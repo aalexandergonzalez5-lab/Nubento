@@ -37,6 +37,34 @@ Lo que se puede leer de esas URLs:
   encaja con lo que dice el código de terceros, pero falta confirmarlo con la respuesta real.
 - **`radar_code`**: `RMA2`, `RMA14` (además de `RMA1` en el código de terceros). La lista completa sale de `/radars`.
 
+## Respuesta real de `/cogs/latest` (RMA14, copiada por el usuario, 16/12/2026)
+
+Guardada en `server/test/fixtures/webmet/cogs-latest-RMA14-pegado.json`. Campos y lo que dicen:
+
+| Campo | Ejemplo | Qué significa / para qué sirve |
+|---|---|---|
+| `id` | `7521793` | el **`cogId`** que usan `frames/{id}/image.png` y `tiles/{id}/…` |
+| `observation_time` | `2026-12-16T21:17:35Z` | hora del barrido, en UTC |
+| `file_name` | `RMA14_0315_01_20261216T211735Z_DBZH.tif` | **confirma** la nomenclatura radar_estrategia_volumen_hora_producto; el dato es un GeoTIFF |
+| `elevation_angle` | `0.0` | ¿barrido más bajo o valor de relleno? a confirmar |
+| `data_min` / `data_max` | `11.0` / `25.9` | rango de dBZ presente en el barrido: permite saber **sin bajar la imagen** si hay ecos fuertes (acá máx. 26 dBZ: lluvia débil) |
+| `cog_data_type` | `raw_float` | el COG guarda **valores reales en dBZ**, no colores: la paleta se aplica al pedir la imagen |
+| `cog_cmap`, `cog_vmin`, `cog_vmax` | `grc_th`, `-20`, `70` | paleta y escala por defecto; `vmin`/`vmax` serían el rango de dBZ que cubre la paleta |
+| `bbox`, `radar_coverage_m` | ±236 160 m | ver georreferenciación |
+| **`tile_url`** | `/api/v1/tiles/7521793/{z}/{x}/{y}.png` | **teselas XYZ**, el formato que MapLibre usa directo |
+
+### Lo que cambia `tile_url`
+
+- Las teselas `{z}/{x}/{y}` son el esquema estándar de los mapas web, en **Web Mercator** (lo habitual en servidores de
+  COG tipo TiTiler). Si es así, WebMet ya reproyecta y **MapLibre las puede dibujar como `raster` source sin
+  procesamiento nuestro**: sin el problema de las 4 esquinas y bajando solo lo que se ve en pantalla.
+  Falta verificar que encajen bien sobre el mapa (comparar con el visor).
+- Si las teselas tienen CORS abierto, el **navegador del usuario** podría pedirlas directo a WebMet, y el 403 a
+  datacenters no afectaría la capa visual. El script ahora pide un par de teselas y registra
+  `access-control-allow-origin`. Igual hay que tener el visto bueno del OHMC: es su servidor el que recibiría el tráfico.
+- Para **nowcasting** (estimar movimiento) el servidor necesitaría los **valores en dBZ**, no colores. Con
+  `raw_float` el dato existe; falta saber si el `.tif` se puede bajar (no hay endpoint conocido para eso).
+
 ## Según código de terceros (sin verificar)
 
 Fuente: `familygw/chusmeteo` (TUI en Go, público en GitHub, `internal/api/ohmc.go` y su test). Dice usar
@@ -56,7 +84,16 @@ Fuente: `familygw/chusmeteo` (TUI en Go, público en GitHub, `internal/api/ohmc.
 
 ## Georreferenciación: el punto crítico
 
-`bbox` alcanza para ubicar la imagen **solo si sabemos en qué proyección está**:
+> Con `tile_url` esto deja de ser crítico para mostrar el radar (ver arriba). Sigue importando si algún día se usan
+> `image.png` o el GeoTIFF en el servidor.
+
+**Verificado con el bbox real de RMA14**: coincide (diferencias de 1–3 km, que pueden venir de usar elipsoide en
+vez de esfera) con la envolvente lat/lon de un **cuadrado de ±236,16 km en metros** alrededor del radar
+(centro estimado −36,158, −61,070). Una grilla lat/lon de ±236 km daría 5,25° de ancho; WebMet da 5,40° y el
+cuadrado métrico, 5,41°. O sea: `image.png` está en una proyección métrica centrada en el radar
+(probablemente azimutal equidistante) y **no se puede pegar con 4 esquinas**.
+
+El análisis previo, con los datos del código de terceros:
 
 - 2 × `radar_coverage_m` (236 460 m) / 473 px = **999,8 m/px**. Y el bbox del test (≈ 485 × 467 km) también es
   casi cuadrado en km. Eso apunta a una **grilla métrica de 1 km centrada en el radar** (p. ej. azimutal
@@ -76,13 +113,13 @@ Fuente: `familygw/chusmeteo` (TUI en Go, público en GitHub, `internal/api/ohmc.
 | 1 | Endpoints | `/cogs`, `/cogs/latest` y `frames/{cogId}/image.png` vistos en el visor; `/radars`, `/frames`, `/colormap/info` por terceros. Falta la lista completa (el script busca OpenAPI y las rutas del JS del visor) |
 | 2–3 | Productos y cómo se identifican | `product_key` (`DBZH` en el visor, `COLMAX` en terceros) + `strategy` + `vol_nr`; faltan los demás |
 | 4 | `cogId` | id de un COG de la lista `/cogs` (por la forma de los pedidos del visor) |
-| 5–6 | Respuestas y formatos | JSON + PNG según terceros; sin verificar |
+| 5–6 | Respuestas y formatos | **`/cogs/latest` visto** (JSON, ver arriba); COG GeoTIFF `raw_float`; PNG por cuadro y teselas XYZ |
 | 7 | Resolución | ~1 km/px inferido; temporal ~10 min por radar inferido |
 | 8 | Frecuencia | idem; medir con `observation_time` |
 | 9 | Cobertura | radares SINARAME/RMA activos; ~236 km de radio cada uno |
-| 10–12 | Parámetros, paletas, `vmin`/`vmax` | `OHMC_dBZ`, `-30..70` usados por terceros; el script pide dos escalas para comparar |
+| 10–12 | Parámetros, paletas, `vmin`/`vmax` | por defecto `grc_th`, −20..70 dBZ (visto); `OHMC_dBZ` en terceros; el script compara dos escalas |
 | 13–14 | Históricos y secuencias | sí: `/cogs` acepta `start_time`/`end_time`; profundidad desconocida |
-| 15–16 | Georreferencia y proyección | `bbox` lat/lon; proyección **desconocida** (ver arriba) |
+| 15–16 | Georreferencia y proyección | `image.png`: grilla métrica centrada en el radar (verificado con el bbox); teselas XYZ, probablemente Web Mercator |
 | 17 | Límites de pedidos | desconocido; 403 desde datacenter |
 | 18 | Autenticación | terceros no usan; el 403 podría cambiar eso |
 | 19–20 | Licencia, condiciones, restricciones | **desconocidas**. Hay que preguntarle al OHMC antes de usarlo en producción |
@@ -94,8 +131,8 @@ Fuente: `familygw/chusmeteo` (TUI en Go, público en GitHub, `internal/api/ohmc.
 2. Correrlo también desde donde vaya a estar el servidor de Nubento, para saber si el 403 depende de la IP.
 3. Escribirle al OHMC: condiciones de uso, atribución, límites, si hay acceso para servicios y en qué proyección
    están los cuadros.
-4. Con datos reales: adaptador `server/providers/ohmc/` (radares → cuadros → reproyección → PNG/WebP con caché),
-   animación temporal en el cliente y leyenda en dBZ con la paleta de `colormap/info`.
+4. Con datos reales: adaptador `server/providers/ohmc/` (radares y lista de cuadros con caché) y capa de radar en
+   MapLibre con las teselas, animación temporal y leyenda en dBZ.
 
 ## Para nowcasting
 

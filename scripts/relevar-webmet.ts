@@ -38,7 +38,7 @@ const pedidos: Pedido[] = [];
 const notas: string[] = [];
 
 /** Headers que dicen algo sobre caché, CORS, límites o formato. */
-const HEADERS_UTILES = /^(content-type|content-length|content-encoding|cache-control|etag|last-modified|expires|age|access-control-allow-origin|retry-after|x-.*|.*rate.*|.*limit.*|server|cf-cache-status|link)$/i;
+const HEADERS_UTILES = /^(access-control-.*|vary|content-type|content-length|content-encoding|cache-control|etag|last-modified|expires|age|access-control-allow-origin|retry-after|x-.*|.*rate.*|.*limit.*|server|cf-cache-status|link)$/i;
 
 async function pedir(url: string, archivo?: string): Promise<{ status: number; body: Uint8Array; tipo: string } | null> {
   await dormir(PAUSA_MS);
@@ -177,6 +177,21 @@ if (ultimo?.id != null) {
   await pedir(`${API}/frames/${ultimo.id}/image.png?colormap=${PALETA}&vmin=10&vmax=60`, `frame-${ultimo.id}-10-60.png`);
   // Sin parámetros: ¿son obligatorios?
   await pedir(`${API}/frames/${ultimo.id}/image.png`);
+  // Tiles XYZ (campo tile_url de /cogs/latest). Pedimos el tile que contiene el centro del radar en z=7 y z=9,
+  // y miramos el header access-control-allow-origin: si falta, el navegador no puede usarlos directo en MapLibre.
+  const b = ultimo.bbox;
+  if (ultimo.tile_url && b) {
+    const lat = (b.min_lat + b.max_lat) / 2;
+    const lon = (b.min_lon + b.max_lon) / 2;
+    for (const z of [7, 9]) {
+      const n = 2 ** z;
+      const x = Math.floor(((lon + 180) / 360) * n);
+      const y = Math.floor(((1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2) * n);
+      const ruta = String(ultimo.tile_url).replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
+      const t = await pedir(new URL(ruta, SITE).href, `tile-${ultimo.id}-${z}-${x}-${y}.png`);
+      if (t?.status === 200 && z === 7) notas.push(`Tile z7: ${JSON.stringify(infoPng(t.body))}`);
+    }
+  }
 }
 
 // 7. Resumen.
