@@ -23,6 +23,20 @@ Relevado el 16/12/2026 consultando los feeds reales.
   `Accept` ni User-Agent. Contiene los mismos enlaces a los CAP. Nubento acepta ambos formatos (`parseFeedIndex`) y
   el panel de fuentes informa `format: 'html'`. No sabemos si el cambio es definitivo.
 - Por seguridad solo se siguen enlaces CAP con host `*.smn.gob.ar`.
+- **16/12/2026 ~22 UTC: `AR.php` volvió a servir RSS** (`real-alertas-rss-con-acp-2026-12-16.xml`) y **también lista los
+  ACP** (`/feeds/CAP/avisocortoplazo/…`). El feed de alertas los ignora (`isAcpLink`) para no mostrarlos duplicados:
+  los trae el feed de ACP, que se consulta cada 60 s.
+
+## ACP real (16/12/2026)
+
+Primeros ACP reales vistos (Mendoza y San Luis), guardados en `server/test/fixtures/real-acp-*.xml`:
+
+- Archivos `/feeds/CAP/avisocortoplazo/AAAA_MM_DD_HHMM_cap_es.xml`; el RSS de ACP los enlaza directo.
+- `msgType=Alert`, `event=TORMENTAS FUERTES`, `urgency=Immediate`, `severity=Severe`, `certainty=Observed`.
+- `headline`: **"AVISO NARANJA POR TORMENTAS FUERTES CON RAFAGAS Y CAIDA DE GRANIZO"** → confirma Severe = naranja.
+- **Sin `onset`** (vigente desde `sent`) y `expires` a **1 h** y **2 h** de la emisión.
+- **`areaDesc` completo**, a diferencia de las alertas: "MENDOZA: RIVADAVIA - SAN CARLOS - SANTA ROSA." Se usa tal cual.
+- Un `<polygon>` por área, en `lat,lon`, como las alertas.
 
 ## Nombres de zona (estimados por Nubento)
 
@@ -39,11 +53,8 @@ El CAP trae solo el polígono. Nubento cruza cada polígono con los límites de 
 
 ## Inferido (verificar)
 
-- **Severidad → color**: `Moderate`→amarillo, `Severe`→naranja, `Extreme`→rojo. El CAP no trae el color explícito y
-  ese día solo había `Moderate`. Contrastar con smn.gob.ar/alertas el próximo día con alerta naranja/roja.
-- **Estructura de un ACP real**: no había ACP emitidos al relevar. El parser asume CAP 1.2 igual que las alertas
-  (polígono y/o círculo) y lo prueba con un fixture **simulado** (`server/test/fixtures/acp-cap-1.xml`).
-  Cuando aparezca un ACP real, guardarlo como fixture y ajustar.
+- **Severidad → color**: `Moderate`→amarillo y `Severe`→naranja ya están confirmados (el ACP real dice "AVISO NARANJA"
+  con `Severe`). Falta ver un `Extreme` para confirmar rojo.
 
 ## Pendiente
 

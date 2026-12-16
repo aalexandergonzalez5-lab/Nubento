@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0f172a" />
-    <meta name="description" content="Nubento: alertas y avisos a muy corto plazo del SMN sobre un mapa simple y rápido." />
+    <meta name="description" content="Nubento: radar, alertas y avisos a muy corto plazo del SMN sobre un mapa simple y rápido." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
     <title>Nubento</title>
@@ -17,6 +17,8 @@
       <button id="theme" class="iconbtn" type="button" aria-label="Cambiar tema claro u oscuro"></button>
     </header>
     <nav id="times" class="times" aria-label="Momento a mostrar"></nav>
+    <div id="radar-bar" class="rbar" role="group" aria-label="Radar"></div>
+    <div id="radar-opts" class="ropts" role="dialog" aria-modal="true" aria-label="Opciones del radar" hidden></div>
     <div id="legend" class="legend" aria-label="Referencias"></div>
     <aside id="panel" class="panel" aria-label="Avisos">
       <button id="handle" class="handle" type="button" aria-label="Expandir o contraer panel" aria-expanded="false"><span></span></button>

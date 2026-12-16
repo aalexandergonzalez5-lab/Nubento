@@ -10,6 +10,8 @@
     "api:sim": "NUBENTO_FIXTURES=acp node --watch server/index.ts",
     "build": "tsc && vite build",
     "start": "node server/index.ts",
+    "start:simulado": "node server/index.ts --radar-simulado",
+    "api:radar-sim": "node --watch server/index.ts --radar-simulado",
     "typecheck": "tsc"
   },
   "keywords": [],

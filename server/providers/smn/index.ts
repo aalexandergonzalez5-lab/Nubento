@@ -4,7 +4,7 @@
  * llevan timestamp y no se reescriben) y mantiene un snapshot normalizado.
  */
 import type { SourceStatus, WarningFeature, WarningKind } from '../../../shared/warnings.ts';
-import { isCapLink, parseCap, parseFeedIndex, type ParsedCap } from './cap.ts';
+import { isAcpLink, isCapLink, parseCap, parseFeedIndex, type ParsedCap } from './cap.ts';
 import { zoneLabel, zonesFor } from '../../geo/zonas.ts';
 
 /** Completa nombre de zona y departamentos cubiertos (una vez por CAP: queda en caché). */
@@ -110,7 +110,8 @@ export class SmnFeed {
     this.status.lastAttempt = new Date().toISOString();
     try {
       const rss = parseFeedIndex(await this.fetcher(this.cfg.url));
-      const capItems = rss.items.filter((it) => isCapLink(it.link));
+      // El índice de alertas también incluye los ACP: esos los publica el feed de ACP, no se duplican.
+      const capItems = rss.items.filter((it) => isCapLink(it.link) && !(this.cfg.kind === 'alerta' && isAcpLink(it.link)));
       const links = [...new Set(capItems.map((it) => it.link))];
       const filler = rss.items.find((it) => !isCapLink(it.link));
 

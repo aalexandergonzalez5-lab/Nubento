@@ -13,6 +13,7 @@ import { addWarningLayers, setWarningData, LEVEL_COLORS, WARNING_FILL_LAYERS } f
 import { activeAt, groupWarnings, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, esc, type PointInfo } from './ui/panel.ts';
+import { RadarController } from './radar/controller.ts';
 
 // ---------- estado ----------
 const ARG_BOUNDS: [[number, number], [number, number]] = [[-74, -55.2], [-53.5, -21.7]];
@@ -71,6 +72,7 @@ let beforeId: string | undefined;
 let ml: typeof import('maplibre-gl');
 let userMarker: Marker | null = null;
 let probeMarker: Marker | null = null;
+let radar: RadarController | null = null;
 
 async function initMap() {
   const saved = readSavedLoc();
@@ -111,6 +113,8 @@ async function initMap() {
     if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     addWarningLayers(map, beforeId, state.theme);
     refreshMapData();
+    radar = new RadarController(map, () => beforeId, render);
+    void radar.init();
   });
 
   map.on('click', (e) => {
@@ -141,6 +145,7 @@ async function switchTheme() {
   map.once('style.load', () => {
     addWarningLayers(map, beforeId, state.theme);
     refreshMapData();
+    radar?.reattach();
   });
   renderThemeBtn();
 }
@@ -330,6 +335,7 @@ function render() {
     selectedKey: state.selectedKey,
     locating: state.locating,
     now: Date.now(),
+    extraSources: radar?.status ? [radar.status] : [],
   });
   for (const c of panelBody.querySelectorAll<HTMLElement>('[data-group]')) if (open.has(c.dataset.group)) c.querySelector('details')!.open = true;
   refreshMapData();

@@ -61,6 +61,18 @@ export function isCapLink(link: string): boolean {
   }
 }
 
+/**
+ * ¿El enlace es un ACP? El índice de alertas (AR.php) también lista los ACP (visto el 16/12/2026);
+ * como el feed de ACP ya los trae (y se consulta más seguido), el de alertas los ignora para no duplicarlos.
+ */
+export function isAcpLink(link: string): boolean {
+  try {
+    return new URL(link).pathname.includes('/avisocortoplazo/');
+  } catch {
+    return false;
+  }
+}
+
 export interface FeedIndex extends RssFeed {
   /** 'rss' normal; 'html' cuando el SMN sirvió la página HTML del feed (visto el 16/12/2026). */
   format: 'rss' | 'html';

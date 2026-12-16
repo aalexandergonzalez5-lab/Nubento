@@ -1,7 +1,8 @@
 # Fuente: WebMet / OHMC — radar (investigación en curso)
 
-Relevado el 16/12/2026. **Todavía no hay nada integrado**: la API no se pudo verificar desde el entorno de
-desarrollo (ver abajo). Este documento separa lo comprobado, lo que sale de código de terceros y lo que es hipótesis.
+Relevado el 16/12/2026 con respuestas reales copiadas por el usuario desde su conexión (desde el entorno de
+desarrollo WebMet responde 403). **Integrado** en `server/providers/webmet/` y `src/radar/` (ver "Integración").
+Este documento separa lo comprobado, lo que sale de código de terceros y lo que es hipótesis.
 
 ## Comprobado
 
@@ -182,8 +183,33 @@ El análisis previo, con los datos del código de terceros:
 2. Correrlo también desde donde vaya a estar el servidor de Nubento, para saber si el 403 depende de la IP.
 3. Escribirle al OHMC: condiciones de uso, atribución, límites, si hay acceso para servicios y en qué proyección
    están los cuadros.
-4. Con datos reales: adaptador `server/providers/ohmc/` (radares y lista de cuadros con caché) y capa de radar en
-   MapLibre con las teselas, animación temporal y leyenda en dBZ.
+4. ~~Adaptador y capa de radar~~ hecho (ver "Integración"). Falta probarlo con WebMet real y ajustar las hipótesis.
+
+## Integración (16/12/2026)
+
+- Servidor: `GET /api/radar` (radares + leyenda), `GET /api/radar/cuadros?radares=…` (barridos de los últimos 100 min
+  con `/cogs`, DBZH, estrategia 0315, volúmenes 01 y 02) y `GET /api/radar/teselas/{id}/{z}/{x}/{y}.png` (pasa por
+  Nubento con caché en memoria). Las teselas se piden con `colormap=grc_th&vmin=-20&vmax=70` explícitos, la escala que
+  traían los barridos reales, para que coincidan con la leyenda aunque WebMet cambie su predeterminada.
+- Cliente: radares que tocan la vista (máx. 8), cuadros cada 10 min armados por radar, animación por opacidad,
+  opciones (Hi-Res = teselas de 256 px; suavizado = `raster-resampling: linear`).
+- **Probado solo con la simulación** (`npm run start:simulado`): falta probarlo contra WebMet real desde Argentina.
+
+### Hipótesis que usa la integración (a verificar con datos reales)
+
+- La respuesta de `/cogs` (lista) no la vimos: se aceptan arreglo, `{items}`, `{results}`, `{data}`, `{cogs}`.
+- Barridos con `radar_coverage_m` > 300 km se descartan como de vigilancia.
+- Si hay volumen 01 y 02 a la misma hora se usa el 01.
+- Que el endpoint de teselas acepte `colormap`/`vmin`/`vmax`. Si los ignora, usa los del barrido (los mismos).
+- Nivel de zoom de detalle máximo: 7 (~1 km/px). Hi-Res permite hasta 8 por si el COG tiene más resolución.
+
+### Limitaciones conocidas
+
+- Donde dos radares se superponen las capas se suman y el color se ve más intenso. Lo correcto es combinar en el
+  servidor tomando el máximo (mosaico). Pendiente.
+- El suavizado interpola colores, no valores de dBZ. Interpolar valores requiere decodificar la paleta. Pendiente.
+- Si el servidor de producción está fuera de Argentina y WebMet lo bloquea, el radar no funciona: hay que hablar
+  con el OHMC o alojar Nubento en Argentina.
 
 ## Para nowcasting
 

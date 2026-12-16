@@ -1,7 +1,7 @@
 # Nubento
 
-Mapa de avisos oficiales del SMN (alertas y Avisos a muy Corto Plazo) para Argentina. Etapa 1: mapa + avisos.
-Próximo: radar de WebMet/OHMC — bloqueado hasta verificar la API (`docs/fuentes-webmet.md`).
+Mapa de radar y avisos oficiales del SMN (alertas y Avisos a muy Corto Plazo) para Argentina.
+Etapa 1: mapa + avisos. Etapa 2 (en curso): radar de WebMet/OHMC con animación y opciones (`docs/fuentes-webmet.md`).
 
 ## Correr
 
@@ -13,6 +13,8 @@ npm start                 # http://localhost:8787  (API + web)
 
 Desarrollo (dos terminales): `npm run api` y `npm run dev` (Vite en :5173, proxy de `/api`).
 Con un **ACP simulado** (etiquetado `[SIMULACIÓN]`) para probar la interfaz: `npm run api:sim`.
+Con **radar simulado** (tormentas inventadas, marcadas como SIMULACIÓN): `npm run build` y `npm run start:simulado`
+(o `npm run api:radar-sim` en desarrollo). Sirve cuando WebMet no responde, p. ej. desde un servidor fuera de Argentina.
 Tests: `npm test`.
 
 > En el contenedor de Claude Code hace falta `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt`
@@ -28,6 +30,9 @@ server/index.ts             HTTP sin framework: /api/warnings (brotli/gzip + ETa
 src/map/basemaps.ts         mapa base intercambiable (OpenFreeMap positron/dark), etiquetas en español
 src/warnings/               lógica pura (tiempo, agrupado, punto-en-polígono) + capas MapLibre + sondeo
 src/ui/panel.ts             panel / bottom-sheet
+shared/radar.ts             modelo normalizado de radar (radares, barridos, leyenda)
+server/providers/webmet/    adaptador WebMet: parse.ts puro, index.ts caché + teselas, simulacion.ts (solo desarrollo)
+src/radar/                  lógica pura (cuadros de animación), capas MapLibre, barra, opciones y leyenda
 docs/fuentes-smn.md         qué está comprobado y qué es inferencia sobre los feeds del SMN
 docs/fuentes-webmet.md      radar WebMet/OHMC: investigación en curso (API no verificada todavía)
 scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argentina (ver el doc)
@@ -42,3 +47,8 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
 - **Filtro temporal por bloques reales**: "Ahora" + cada inicio de aviso futuro.
 - **Nombres de zona estimados** cruzando el polígono con límites del IGN (el SMN no los publica); la UI lo aclara.
 - **Si el SMN no responde**, se conserva el último dato bueno y se indica el error y su antigüedad.
+- **Radar a pedido**: el cliente pide solo los radares que cubren la vista (máx. 8); el servidor guarda 90 s la lista
+  de barridos y en memoria las teselas (un barrido no cambia), así cada tesela se baja de WebMet una vez para todos.
+- **Animación sin recargas**: al animar quedan cargados todos los cuadros y solo cambia la opacidad (tope de 36 capas).
+- **Todo ajuste visual es una opción** (Hi-Res, suavizado, opacidad, duración y velocidad, alcance de radares),
+  guardada en el navegador.

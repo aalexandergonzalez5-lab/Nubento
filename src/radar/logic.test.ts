@@ -1,0 +1,56 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { RadarFrame, RadarSite } from '../../shared/radar.ts';
+import { buildSlots, capSlots, circle, dbzWords, hhmm, radarsInView } from './logic.ts';
+
+const site = (code: string, lat: number, lon: number): RadarSite => ({
+  code, name: code, lat, lon, rangeKm: 240, extent: [lon - 2.7, lat - 2.2, lon + 2.7, lat + 2.2],
+});
+const frame = (radar: string, hhmm: string, vol = '01', id = Math.random()): RadarFrame => ({
+  id, radar, time: `2026-12-16T${hhmm}:00Z`, bbox: [0, 0, 1, 1], dbzMax: 40, vol,
+});
+
+test('radares en la vista: solo los que la tocan, del más cercano al más lejano', () => {
+  const rs = [site('LEJOS', -24, -60), site('A', -36.2, -66.9), site('B', -38.7, -62.2)];
+  assert.deepEqual(radarsInView(rs, [-67, -38, -63, -36], 8), ['A', 'B']);
+  assert.deepEqual(radarsInView(rs, [-67, -38, -63, -36], 1), ['A']);
+});
+
+test('cuadros: cada radar aporta su último barrido hasta esa hora', () => {
+  const fs = [frame('A', '21:00'), frame('A', '21:10'), frame('A', '21:20'), frame('B', '21:04'), frame('B', '21:14')];
+  const s = buildSlots(fs, { minutes: 20 });
+  assert.deepEqual(s.map((x) => new Date(x.time).toISOString().slice(11, 16)), ['21:00', '21:10', '21:20']);
+  assert.deepEqual(s[2].frames.map((f) => f.time.slice(11, 16)).sort(), ['21:14', '21:20']);
+  assert.deepEqual(s[0].frames.map((f) => f.time.slice(11, 16)), ['21:00'], 'B todavía no tenía barrido a las 21:00');
+});
+
+test('cuadros: un barrido demasiado viejo no se muestra', () => {
+  const s = buildSlots([frame('A', '20:00'), frame('B', '21:20')], { minutes: 0, toleranceMin: 15 });
+  assert.equal(s.length, 1);
+  assert.deepEqual(s[0].frames.map((f) => f.radar), ['B']);
+});
+
+test('cuadros: con dos volúmenes a la misma hora se prefiere el 01', () => {
+  const s = buildSlots([frame('A', '21:10', '02', 2), frame('A', '21:10', '01', 1)], { minutes: 0 });
+  assert.equal(s[0].frames[0].id, 1);
+});
+
+test('límite de capas: se conservan los cuadros más nuevos', () => {
+  const s = buildSlots([frame('A', '21:00'), frame('A', '21:10'), frame('A', '21:20'), frame('B', '21:20')], { minutes: 20 });
+  const c = capSlots(s, 4);
+  assert.equal(c.length, 2);
+  assert.equal(c.at(-1)!.time, s.at(-1)!.time);
+});
+
+test('palabras para dBZ y círculo de alcance', () => {
+  assert.equal(dbzWords(62), 'muy intensa, posible granizo');
+  assert.equal(dbzWords(25), 'lluvia débil a moderada');
+  const c = circle(-36, -61, 240);
+  assert.equal(c.length, 65);
+  assert.deepEqual(c[0], c.at(-1));
+  assert.ok(Math.abs(c[0][1] - (-36 + 240 / 111.32)) < 1e-9);
+});
+
+test('hora en formato de 24 h, hora argentina', () => {
+  assert.equal(hhmm(Date.parse('2026-12-16T21:57:00Z')), '18:57');
+});

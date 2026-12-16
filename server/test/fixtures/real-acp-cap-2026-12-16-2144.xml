@@ -1,0 +1,9 @@
+<?xml version = "1.0" encoding = "UTF-8"?>
+		<?xml-stylesheet type="text/xsl"  href="https://ssl.smn.gob.ar/feeds/alerta_cap_es.xsl"?>
+		
+<cap:alert xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+	<cap:identifier>urn:oid:2.49.0.1.32.0.2026.12.16.21.44.00</cap:identifier><cap:sender>smn@smn.gov.ar</cap:sender><cap:sent>2026-12-16T21:44:00-03:00</cap:sent><cap:status>Actual</cap:status><cap:msgType>Alert</cap:msgType><cap:scope>Public</cap:scope><cap:info>
+						<cap:category>Met</cap:category><cap:event>TORMENTAS FUERTES</cap:event><cap:urgency>Immediate</cap:urgency><cap:severity>Severe</cap:severity><cap:certainty>Observed</cap:certainty><cap:expires>2026-12-16T22:44:00-03:00</cap:expires><cap:senderName>SERVICIO METEOROLOGICO NACIONAL - ARGENTINA</cap:senderName><cap:headline>AVISO NARANJA POR TORMENTAS FUERTES CON RAFAGAS Y CAIDA DE GRANIZO</cap:headline><cap:description>TORMENTAS FUERTES CON RAFAGAS Y CAIDA DE GRANIZO</cap:description><cap:instruction>Retirá o asegurá objetos que puedan ser arrastrados por el viento. Cerrá y alejate de puertas y ventanas. Permanecé en construcciones cerradas como casas, escuelas o edificios públicos. No te refugies debajo de marquesinas, carteles publicitarios, árboles o postes. Mantenete alejado de artefactos eléctricos y evitá el uso de teléfonos con cable. Si estás al aire libre, buscá refugio inmediato en un edificio, casa o vehículo cerrado. Para minimizar el riesgo de ser alcanzado por un rayo, no permanezcas en playas, ríos, lagunas o piletas.</cap:instruction><cap:web>https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/2026_12_16_2144_cap_es.xml</cap:web><cap:area><cap:areaDesc>MENDOZA: GRAL ALVEAR. SAN LUIS: GDOR DUPUY. </cap:areaDesc><cap:polygon>-34.81,-66.73 -34.82,-66.28 -35.52,-65.98 -35.50,-66.76 -34.81,-66.73</cap:polygon>
+	   </cap:area>
+	</cap:info>
+</cap:alert>

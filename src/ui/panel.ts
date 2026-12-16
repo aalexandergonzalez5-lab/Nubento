@@ -23,6 +23,8 @@ export interface PanelModel {
   selectedKey: string | null;
   locating: boolean;
   now: number;
+  /** Otras fuentes (radar) para la lista de fuentes. */
+  extraSources?: SourceStatus[];
 }
 
 const kindWord = (g: { kind: string }) => (g.kind === 'acp' ? 'ACP' : 'Alerta');
@@ -129,8 +131,10 @@ function pointCard(m: PanelModel) {
 
 function sourceLine(s: SourceStatus, now: number) {
   const state = s.ok ? 'ok' : 'err';
+  const what = s.id === 'webmet-radar' ? `${s.items} ${s.items === 1 ? 'radar' : 'radares'}` : `${s.items} ${s.items === 1 ? 'aviso publicado' : 'avisos publicados'}`;
+  const note = s.id === 'webmet-radar' && s.note ? `<br><span class="muted">${esc(s.note)}</span>` : '';
   const detail = s.ok
-    ? `actualizado ${relativeAgo(s.lastSuccess, now)} · ${s.items} ${s.items === 1 ? 'aviso publicado' : 'avisos publicados'}`
+    ? `actualizado ${relativeAgo(s.lastSuccess, now)} · ${what}${note}`
     : `error: ${esc(s.error ?? 'desconocido')}${s.lastSuccess ? ` · último dato ${relativeAgo(s.lastSuccess, now)}` : ''}`;
   return `<li class="src ${state}"><span class="dot"></span><span><strong>${esc(s.label)}</strong><br><span class="muted">${detail}</span></span></li>`;
 }
@@ -147,7 +151,7 @@ export function renderPanel(m: PanelModel): string {
   return `
   ${pointCard(m)}
   <section>
-    <h2>Avisos a muy corto plazo <abbr title="Avisos a muy Corto Plazo: tormentas ya detectadas por radar con signos de severidad. Validez ≈ 3 horas.">ACP</abbr></h2>
+    <h2>Avisos a muy corto plazo <abbr title="Avisos a muy Corto Plazo: tormentas ya detectadas con signos de severidad. Validez corta: en los ACP vistos, de 1 a 2 horas.">ACP</abbr></h2>
     ${
       acp.length
         ? acp.map((g) => groupCard(g, m)).join('')
@@ -160,8 +164,9 @@ export function renderPanel(m: PanelModel): string {
   </section>
   <section class="sources" id="sources">
     <h2>Fuentes</h2>
-    <ul>${m.data.sources.map((s) => sourceLine(s, m.now)).join('')}</ul>
+    <ul>${[...m.data.sources, ...(m.extraSources ?? [])].map((s) => sourceLine(s, m.now)).join('')}</ul>
     <p class="muted small">Avisos oficiales del Servicio Meteorológico Nacional (SMN), licencia CC BY 4.0. Nubento muestra la información oficial sin modificarla y no la reemplaza: ante una emergencia, seguí las indicaciones de las autoridades.</p>
+    ${m.extraSources?.some((s) => s.id === 'webmet-radar') ? '<p class="muted small">Radar: imágenes de WebMet (Observatorio Hidro-Meteorológico de Córdoba) a partir de los radares del SINARAME. Muestran reflectividad observada, no lluvia medida ni pronóstico.</p>' : ''}
     ${m.error ? `<p class="warn small">Última actualización falló: ${esc(m.error)}. Se muestran los datos anteriores.</p>` : ''}
   </section>`;
 }

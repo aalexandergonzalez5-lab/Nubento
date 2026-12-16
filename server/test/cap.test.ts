@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseCap, parseCapCircle, parseCapPolygon, parseRss, parseFeedIndex, isCapLink, severityToLevel } from '../providers/smn/cap.ts';
+import { parseCap, parseCapCircle, parseCapPolygon, parseRss, parseFeedIndex, isAcpLink, isCapLink, severityToLevel } from '../providers/smn/cap.ts';
 import { SmnFeed, SMN_FEEDS } from '../providers/smn/index.ts';
 import { fixtureFetcher } from './fixture-fetcher.ts';
 
@@ -103,4 +103,47 @@ test('índice RSS sigue funcionando y solo se siguen enlaces de smn.gob.ar', () 
   assert.equal(isCapLink('https://ssl.smn.gob.ar.evil.example/a.xml'), false);
   assert.equal(isCapLink('https://ssl.smn.gob.ar/feeds/CAP/a.xml'), true);
   assert.throws(() => parseFeedIndex('<!DOCTYPE html><html><body>Error 502</body></html>'));
+});
+
+test('ACP real (16/12/2026): naranja, inmediato, observado, sin onset y con zonas oficiales', () => {
+  const cap = parseCap(fx('real-acp-cap-2026-12-16-2127.xml'), 'u', 'acp');
+  assert.equal(cap.msgType, 'Alert');
+  assert.equal(cap.features.length, 1);
+  const p = cap.features[0].properties;
+  assert.equal(p.kind, 'acp');
+  assert.equal(p.level, 'naranja'); // el headline dice "AVISO NARANJA" y severity=Severe
+  assert.match(p.headline, /AVISO NARANJA/);
+  assert.equal(p.urgency, 'Immediate');
+  assert.equal(p.certainty, 'Observed');
+  assert.equal(p.onset, null);
+  assert.equal(Date.parse(p.expires!) - Date.parse(p.sent), 2 * 3600_000);
+  assert.equal(p.areaNameSource, 'smn');
+  assert.match(p.areaName, /RIVADAVIA - SAN CARLOS - SANTA ROSA/);
+  // CAP: "lat,lon" → GeoJSON [lon, lat]
+  const g = cap.features[0].geometry!;
+  const ring = g.type === 'Polygon' ? (g.coordinates as number[][][])[0] : (g.coordinates as number[][][][])[0][0];
+  assert.deepEqual(ring[0], [-68.75, -33.56]);
+});
+
+test('el índice de alertas también lista los ACP: el feed de alertas no los duplica', async () => {
+  const idx = parseFeedIndex(fx('real-alertas-rss-con-acp-2026-12-16.xml'));
+  const acpLinks = idx.items.filter((i) => isAcpLink(i.link)).map((i) => i.link);
+  assert.deepEqual(acpLinks.sort(), [
+    'https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/2026_12_16_2127_cap_es.xml',
+    'https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/2026_12_16_2144_cap_es.xml',
+  ]);
+  const files: Record<string, string> = {
+    idx: fx('real-alertas-rss-con-acp-2026-12-16.xml'),
+    [acpLinks[0]]: fx('real-acp-cap-2026-12-16-2127.xml'),
+    [acpLinks[1]]: fx('real-acp-cap-2026-12-16-2144.xml'),
+  };
+  const asked: string[] = [];
+  const feed = new SmnFeed({ ...SMN_FEEDS.find((f) => f.kind === 'alerta')!, url: 'idx' }, async (u) => {
+    asked.push(u);
+    if (files[u]) return files[u];
+    throw new Error('sin fixture'); // los CAP de alertas no importan acá
+  });
+  await feed.refresh();
+  assert.equal(asked.some((u) => isAcpLink(u)), false, 'no pide los ACP');
+  assert.equal(feed.features.some((f) => f.properties.kind === 'acp' || isAcpLink(f.properties.sourceUrl)), false);
 });
