@@ -53,6 +53,20 @@ Guardada en `server/test/fixtures/webmet/cogs-latest-RMA14-pegado.json`. Campos 
 | `bbox`, `radar_coverage_m` | ±236 160 m | ver georreferenciación |
 | **`tile_url`** | `/api/v1/tiles/7521793/{z}/{x}/{y}.png` | **teselas XYZ**, el formato que MapLibre usa directo |
 
+### Con tormenta (RMA18, RMA10, RMA17, 16/12/2026 ~21:50 UTC)
+
+Guardadas en `server/test/fixtures/webmet/cogs-latest-tormenta-pegado.json`, con alerta amarilla por tormentas del
+SMN en La Pampa y el sudoeste de Buenos Aires.
+
+- `data_max`: **62 dBZ** en RMA18 Santa Isabel, 53 en RMA10 Espora y 41 en RMA17 Alejandro Roca. Coincide con las
+  alertas: `data_max` sirve como indicador rápido de "hay tormenta fuerte en este radar".
+- `data_min` ≈ **11,0 dBZ en los cuatro barridos vistos**: parece un umbral; los valores menores no se guardan (quedan
+  sin dato y, en las teselas, transparentes). Explicaría la tesela "en blanco" de RMA14. A confirmar.
+- Los cuatro `/cogs/latest` devolvieron `vol_nr` 01 aunque se pidió 01 y 02.
+- **Demora**: barridos de 21:29–21:34 UTC copiados alrededor de las 21:50 UTC, o sea unos 15–20 min entre la
+  observación y lo que se ve (incluye el tiempo que tardó en copiarse). Medir bien con el script: es clave para el
+  nowcasting.
+
 ### Lo que cambia `tile_url`
 
 - Las teselas `{z}/{x}/{y}` son el esquema estándar de los mapas web, en **Web Mercator** (lo habitual en servidores de

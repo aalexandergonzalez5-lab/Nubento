@@ -1,0 +1,80 @@
+{
+ "_nota": "Tres respuestas de /api/v1/cogs/latest (RMA18, RMA10, RMA17; DBZH, strategy 0315, vol_nr 01 y 02) copiadas por el usuario desde el celular el 16/12/2026 ~21:50 UTC, con alerta amarilla por tormentas en La Pampa y sudoeste de Buenos Aires. Comillas repuestas a mano; file_path omitido (es RADAR/AAAA/MM/DD/file_name).",
+ "cogs": [
+  {
+   "id": 7522255,
+   "radar_code": "RMA18",
+   "observation_time": "2026-12-16T21:28:59Z",
+   "data_min": 11.000088691711426,
+   "data_max": 62.01702880859375,
+   "bbox": {
+    "min_lon": -69.63521179926654,
+    "min_lat": -38.3198122744031,
+    "max_lon": -64.23756820073349,
+    "max_lat": -34.06810018302661
+   },
+   "radar_coverage_m": 236160,
+   "product_key": "DBZH",
+   "product_id": 3,
+   "elevation_angle": 0,
+   "file_name": "RMA18_0315_01_20261216T212859Z_DBZH.tif",
+   "tile_url": "/api/v1/tiles/7522255/{z}/{x}/{y}.png",
+   "cog_data_type": "raw_float",
+   "cog_cmap": "grc_th",
+   "cog_vmin": -20,
+   "cog_vmax": 70,
+   "strategy": "0315",
+   "vol_nr": "01"
+  },
+  {
+   "id": 7522100,
+   "radar_code": "RMA10",
+   "observation_time": "2026-12-16T21:31:06Z",
+   "data_min": 11.022506713867188,
+   "data_max": 53.14011001586914,
+   "bbox": {
+    "min_lon": -64.96065327059925,
+    "min_lat": -40.82662601191267,
+    "max_lon": -59.36616672940074,
+    "max_lat": -36.57802645978727
+   },
+   "radar_coverage_m": 236100,
+   "product_key": "DBZH",
+   "product_id": 3,
+   "elevation_angle": 0,
+   "file_name": "RMA10_0315_01_20261216T213106Z_DBZH.tif",
+   "tile_url": "/api/v1/tiles/7522100/{z}/{x}/{y}.png",
+   "cog_data_type": "raw_float",
+   "cog_cmap": "grc_th",
+   "cog_vmin": -20,
+   "cog_vmax": 70,
+   "strategy": "0315",
+   "vol_nr": "01"
+  },
+  {
+   "id": 7522204,
+   "radar_code": "RMA17",
+   "observation_time": "2026-12-16T21:34:00Z",
+   "data_min": 11.031396865844727,
+   "data_max": 41.034873962402344,
+   "bbox": {
+    "min_lon": -66.30326861630608,
+    "min_lat": -35.45213470001263,
+    "max_lon": -61.10393138369391,
+    "max_lat": -31.19809064582519
+   },
+   "radar_coverage_m": 236160,
+   "product_key": "DBZH",
+   "product_id": 3,
+   "elevation_angle": 0,
+   "file_name": "RMA17_0315_01_20261216T213400Z_DBZH.tif",
+   "tile_url": "/api/v1/tiles/7522204/{z}/{x}/{y}.png",
+   "cog_data_type": "raw_float",
+   "cog_cmap": "grc_th",
+   "cog_vmin": -20,
+   "cog_vmax": 70,
+   "strategy": "0315",
+   "vol_nr": "01"
+  }
+ ]
+}
