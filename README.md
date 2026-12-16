@@ -1,0 +1,39 @@
+# Nubento
+
+Mapa de avisos oficiales del SMN (alertas y Avisos a muy Corto Plazo) para Argentina. Etapa 1: mapa + avisos.
+
+## Correr
+
+```bash
+npm install
+npm run build
+npm start                 # http://localhost:8787  (API + web)
+```
+
+Desarrollo (dos terminales): `npm run api` y `npm run dev` (Vite en :5173, proxy de `/api`).
+Con un **ACP simulado** (etiquetado `[SIMULACIÓN]`) para probar la interfaz: `npm run api:sim`.
+Tests: `npm test`.
+
+> En el contenedor de Claude Code hace falta `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt`
+> para que el servidor salga por el proxy. En un servidor normal no.
+
+## Estructura
+
+```
+shared/warnings.ts          modelo normalizado (servidor y cliente)
+server/providers/smn/       adaptador SMN: RSS + CAP 1.2 → GeoJSON (cap.ts puro, index.ts red/caché/sondeo)
+server/index.ts             HTTP sin framework: /api/warnings (brotli/gzip + ETag), estáticos precomprimidos
+src/map/basemaps.ts         mapa base intercambiable (OpenFreeMap positron/dark), etiquetas en español
+src/warnings/               lógica pura (tiempo, agrupado, punto-en-polígono) + capas MapLibre + sondeo
+src/ui/panel.ts             panel / bottom-sheet
+docs/fuentes-smn.md         qué está comprobado y qué es inferencia sobre los feeds del SMN
+```
+
+## Decisiones
+
+- **Sin framework de UI** (TS + DOM): JS inicial ≈ 9 KB gzip. MapLibre (≈ 300 KB gzip) se carga en paralelo con
+  `import()`, así el panel con avisos aparece antes que el mapa.
+- **El servidor procesa, el cliente dibuja**: el navegador nunca toca XML del SMN (además evita CORS y respeta su caché).
+- **Capas meteorológicas debajo de límites y nombres**: los nombres de las ciudades siempre quedan legibles.
+- **Filtro temporal por bloques reales**: "Ahora" + cada inicio de aviso futuro.
+- **Si el SMN no responde**, se conserva el último dato bueno y se indica el error y su antigüedad.

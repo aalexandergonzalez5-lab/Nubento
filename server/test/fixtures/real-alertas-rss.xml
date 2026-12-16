@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="https://ssl.smn.gob.ar/CAP/estilo_ar.xsl"?>
+
+<rss xmlns:geo="http://www.w3.org/2003/01/geo/wgs84_pos#" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:atom="http://www.w3.org/2005/Atom" version="2.0">
+
+<channel>
+
+<title>Ultimos Avisos publicados por el Servicio Meteorologico Nacional (SMN) de Argentina</title>
+
+<link>https://ssl.smn.gob.ar/CAP/AR.php</link>
+
+<description>Ultimos Avisos publicados por el Servicio Meteorologico Nacional (SMN) de Argentina</description>
+
+<dc:publisher>Servicio Meteorologico Nacional (SMN) de Argentina</dc:publisher>
+
+<language>es</language>
+
+<copyright>Copyright 2025 SMN | Derechos de autor, Servicio Meteorologico Nacional (SMN). Licencia CC BY 4.0.</copyright>
+
+<atom:link href="https://ssl.smn.gob.ar/CAP/AR.php" rel="self" type="application/rss+xml"/>
+
+<pubDate>Wed, 16 Dec 2026 19:29:54 GMT</pubDate>
+
+<lastBuildDate>Wed, 16 Dec 2026 19:29:54 GMT</lastBuildDate>
+
+
+<item>
+
+
+<title>Tormentas</title>
+
+<link>https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_20261216091857_Tormenta_Patagonia_alertas_alertas_19.xml</link>
+
+
+<description>El área será afectada por lluvias y tormentas de variada intensidad, algunas puntualmente fuertes. Estas podrían estar acompañadas por abundantes precipitaciones en cortos períodos, con eventual caída de granizo y/o ráfagas intensas. Se esperan valores de precipitación acumulada entre 30 y 60 mm, que pueden ser superados en forma puntual.</description>
+
+<guid>https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_20261216091857_Tormenta_Patagonia_alertas_alertas_19.xml</guid>
+
+<pubDate>Wed, 16 Dec 2026 19:00:13 GMT</pubDate>
+
+</item><item>
+
+
+<title>Tormentas</title>
+
+<link>https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_20261216091857_Tormenta_Patagonia_alertas_alertas_20.xml</link>
+
+
+<description>El área será afectada por lluvias y tormentas de variada intensidad, algunas puntualmente fuertes. Estas podrían estar acompañadas por abundantes precipitaciones en cortos períodos, con eventual caída de granizo y/o ráfagas intensas. Se esperan valores de precipitación acumulada entre 30 y 60 mm, que pueden ser superados en forma puntual.</description>
+
+<guid>https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_20261216091857_Tormenta_Patagonia_alertas_alertas_20.xml</guid>
+
+<pubDate>Wed, 16 Dec 2026 19:00:13 GMT</pubDate>
+
+</item><item>
+
+
+<title>Tormentas</title>
+
+<link>https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_20261216091857_Tormenta_Patagonia_alertas_alertas_21.xml</link>
+
+
+<description>El área será afectada por lluvias y tormentas de variada intensidad, algunas puntualmente fuertes. Estas podrían estar acompañadas por abundantes precipitaciones en cortos períodos, con eventual caída de granizo y/o ráfagas intensas. Se esperan valores de precipitación acumulada entre 30 y 60 mm, que pueden ser superados en forma puntual.</description>
+
+<guid>https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_20261216091857_Tormenta_Patagonia_alertas_alertas_21.xml</guid>
+
+<pubDate>Wed, 16 Dec 2026 19:00:13 GMT</pubDate>
+
+</item>
+</channel>
+</rss>
