@@ -430,6 +430,10 @@ function render() {
     locating: state.locating,
     now: Date.now(),
     extraSources: radar?.status ? [radar.status] : [],
+    radarHtml: (() => {
+      const p = state.probe ?? state.user;
+      return p && radar ? radar.readingHtml(p.lon, p.lat) : '';
+    })(),
   });
   for (const c of panelBody.querySelectorAll<HTMLElement>('[data-group]')) if (open.has(c.dataset.group)) c.querySelector('details')!.open = true;
   refreshMapData();

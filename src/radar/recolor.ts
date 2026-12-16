@@ -103,3 +103,14 @@ export function paint(idx: Int16Array, w: number, h: number, lut: Uint8ClampedAr
   }
   return { data, w: W, h: H };
 }
+
+/** Tesela (x, y) y posición dentro de ella (0..1) de un punto, en la grilla Web Mercator del zoom z. */
+export function tileOf(lng: number, lat: number, z: number): { x: number; y: number; fx: number; fy: number } {
+  const n = 2 ** z;
+  const r = (Math.max(-85.0511, Math.min(85.0511, lat)) * Math.PI) / 180;
+  const gx = ((lng + 180) / 360) * n;
+  const gy = ((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2) * n;
+  const x = Math.floor(gx);
+  const y = Math.floor(gy);
+  return { x, y, fx: gx - x, fy: gy - y };
+}

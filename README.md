@@ -67,6 +67,8 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
   radares), guardada en el navegador.
 - **Pantalla para celular o computadora**: la primera visita pregunta desde dónde se usa (con el logo animado) y arma
   la pantalla según eso; se cambia en Ajustes, junto con tema, animaciones, resaltado del mapa y referencias.
+- **Tocá el mapa y mirá el valor**: el panel del punto muestra lo que mide el radar ahí (dBZ, m/s o ZDR), con hora
+  y radar. Se lee de las teselas ya cargadas, sin bajar nada.
 - **Mapa más legible**: límites de provincias marcados desde lejos y capitales y ciudades grandes resaltadas (opción).
 - **Paletas propias**: el radar se repinta en el navegador con la paleta elegida (incluidas, daltonismo, `.pal`
   importadas o creadas con el editor). La leyenda siempre usa la misma paleta que el mapa.

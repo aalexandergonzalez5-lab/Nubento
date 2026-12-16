@@ -116,6 +116,9 @@ a { color: var(--accent); }
 .status.lvl-naranja { border-color: var(--naranja); }
 .status.lvl-rojo { border-color: var(--rojo); }
 .status .muted { font-size: 13px; }
+.rread { display: flex; gap: 10px; align-items: flex-start; margin-top: 8px; padding: 9px 12px; border-radius: 12px; background: var(--bg-2); font-size: 14px; line-height: 1.4; }
+.rread .muted { font-size: 12.5px; }
+.rr-k { flex: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--accent); margin-top: 2px; }
 
 .mini { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; font-size: 14px; }
 .mini li { display: flex; gap: 10px; align-items: flex-start; }

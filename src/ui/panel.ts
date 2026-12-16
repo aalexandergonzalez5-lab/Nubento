@@ -23,6 +23,8 @@ export interface PanelModel {
   selectedKey: string | null;
   locating: boolean;
   now: number;
+  /** Lo que mide el radar en el punto (HTML armado por el controlador del radar), o vacío. */
+  radarHtml?: string;
   /** Otras fuentes (radar) para la lista de fuentes. */
   extraSources?: SourceStatus[];
 }
@@ -124,6 +126,7 @@ function pointCard(m: PanelModel) {
       ${p.isUser ? '' : '<button class="link" type="button" data-action="clear-point">Quitar</button>'}
     </div>
     ${head}
+    ${m.radarHtml ?? ''}
     ${nowGroups.length > 1 ? `<ul class="mini">${list(p.now)}</ul>` : ''}
     ${p.later.length ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
   </section>`;

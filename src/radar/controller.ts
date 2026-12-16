@@ -11,7 +11,7 @@ import { RadarLayers } from './layers.ts';
 import { loadOptions, saveOptions, SPEED_MS, type RadarOptions } from './options.ts';
 import { colorAt, familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
 import { deleteCustom, OFFICIAL_ID, saveCustom, selectedPalette } from './paletas-store.ts';
-import { configure, registerProtocol } from './protocolo.ts';
+import { configure, registerProtocol, sampleAt } from './protocolo.ts';
 import {
   draftFrom,
   draftGradient,
@@ -184,6 +184,52 @@ export class RadarController {
     this.layers.setCoverage(this.opts.enabled && this.opts.coverage, p.rangeKm);
     this.legend.update(this.info, p, pal, this.opts);
     this.render();
+    // El valor del punto elegido cambia con el cuadro (durante la animación no, para no rehacer el panel a cada paso).
+    if (!this.playing) this.onChange();
+  }
+
+  /**
+   * Lo que mide el radar en un punto, en el cuadro que se está viendo, como HTML para el panel. Se lee de las
+   * teselas ya cargadas (no baja nada). Reflectividad: el máximo de los radares que cubren el punto. Velocidad
+   * y ZDR: el radar más cercano (la velocidad es relativa a cada radar, no se pueden mezclar).
+   */
+  readingHtml(lng: number, lat: number): string {
+    const p = this.product;
+    const cur = this.slots[this.index];
+    if (!this.info || !p || !this.opts.enabled || !cur?.frames.length) return '';
+    const fam = familyOf(p.id);
+    const site = new Map(this.info.radars.map((r) => [r.code, r]));
+    const km = (code: string) => {
+      const r = site.get(code);
+      if (!r) return Infinity;
+      const dy = (lat - r.lat) * 111.2;
+      const dx = (lng - r.lon) * 111.2 * Math.cos((lat * Math.PI) / 180);
+      return Math.hypot(dx, dy);
+    };
+    let best: { v: number | null; f: RadarFrame; d: number } | null = null;
+    let covered = false;
+    for (const f of cur.frames) {
+      const d = km(f.radar);
+      if (d > p.rangeKm) continue;
+      covered = true;
+      const v = sampleAt(p.id, f.id, lng, lat, this.info.nativeZoom);
+      if (v === undefined) continue;
+      const better =
+        !best ||
+        (fam === 'z' ? (v ?? -Infinity) > (best.v ?? -Infinity) : (v !== null && best.v === null) || ((v === null) === (best.v === null) && d < best.d));
+      if (better) best = { v, f, d };
+    }
+    const when = (f: RadarFrame) => `${esc(p.short)} observado ${hhmm(Date.parse(f.time))} · radar ${esc(site.get(f.radar)?.name ?? f.radar)} a ${Math.round(km(f.radar))} km`;
+    if (!covered) return `<div class="rread"><span class="rr-k">Radar</span><span class="muted">Fuera del alcance de los radares para ${esc(p.short)}.</span></div>`;
+    if (!best) return ''; // todavía no se cargó la tesela de ese lugar
+    if (best.v === null) return `<div class="rread"><span class="rr-k">Radar</span><span><strong>Sin eco</strong><br><span class="muted">${when(best.f)}</span></span></div>`;
+    const v = best.v;
+    let main: string;
+    if (fam === 'z') main = `<strong>${Math.round(v)} dBZ</strong> · ${dbzWords(v)}`;
+    else if (fam === 'v')
+      main = Math.abs(v) < 1 ? '<strong>~0 m/s</strong> · casi sin movimiento hacia o desde el radar' : `<strong>${Math.round(Math.abs(v))} m/s</strong> · ${v > 0 ? 'se aleja del radar' : 'se acerca al radar'}`;
+    else main = `<strong>${v.toFixed(1)} dB</strong> (ZDR)`;
+    return `<div class="rread"><span class="rr-k">Radar</span><span>${main}<br><span class="muted">${when(best.f)}. Valor de la celda (~1 km).</span></span></div>`;
   }
 
   // ---------- animación ----------

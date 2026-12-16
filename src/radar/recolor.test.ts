@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decodePixels, makeDecoder, paint } from './recolor.ts';
+import { decodePixels, makeDecoder, paint, tileOf } from './recolor.ts';
 
 const fx = (f: string) => JSON.parse(readFileSync(join(import.meta.dirname, '../../server/test/fixtures/webmet', f), 'utf8'));
 
@@ -35,4 +35,12 @@ test('pinta con la tabla elegida; Hi-Res duplica e interpola valores sin extende
   // Sin dato a la derecha: la mitad derecha queda transparente.
   const edge = paint(new Int16Array([2, -1]), 2, 1, lut, 2);
   assert.deepEqual([0, 1, 2, 3].map((x) => edge.data[x * 4 + 3]), [255, 255, 0, 0]);
+});
+
+test('tileOf: Córdoba en zoom 7 cae en la tesela x 41, y 75 (cuenta a mano con la fórmula de Web Mercator)', () => {
+  const t = tileOf(-64.19, -31.42, 7);
+  assert.deepEqual([t.x, t.y], [41, 75]);
+  assert.ok(t.fx >= 0 && t.fx < 1 && t.fy >= 0 && t.fy < 1);
+  const o = tileOf(0, 0, 1);
+  assert.deepEqual([o.x, o.y, o.fx, o.fy], [1, 1, 0, 0]);
 });
