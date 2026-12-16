@@ -12,6 +12,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { inflateSync } from 'node:zlib';
 
 // Las variables de entorno solo sirven para probar el script contra un servidor local.
 const SITE = process.env.WEBMET_SITE ?? 'https://webmet.ohmc.ar';
@@ -103,6 +104,76 @@ function infoPng(b: Uint8Array) {
   };
 }
 
+/**
+ * Decodifica un PNG de 8 bits y cuenta sus píxeles: transparentes, blancos opacos y con color.
+ * Sirve para distinguir "tesela vacía" de "tesela con radar" sin mirar la imagen.
+ */
+function contarPixeles(b: Uint8Array): { total: number; transparentes: number; blancos: number; conColor: number } | string {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  if (b.length < 33 || dv.getUint32(0) !== 0x89504e47) return 'no es PNG';
+  const ancho = dv.getUint32(16);
+  const alto = dv.getUint32(20);
+  const bits = b[24];
+  const tipo = b[25];
+  if (bits !== 8 || b[28] !== 0) return `formato no soportado (bits=${bits}, entrelazado=${b[28]})`;
+  const canales = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[tipo];
+  if (!canales) return `tipo de color ${tipo} no soportado`;
+  const idat: Uint8Array[] = [];
+  let plte: Uint8Array | null = null;
+  let trns: Uint8Array | null = null;
+  for (let i = 8; i + 8 <= b.length; ) {
+    const len = dv.getUint32(i);
+    const t = texto(b.subarray(i + 4, i + 8));
+    const d = b.subarray(i + 8, i + 8 + len);
+    if (t === 'IDAT') idat.push(d);
+    if (t === 'PLTE') plte = d;
+    if (t === 'tRNS') trns = d;
+    i += 12 + len;
+  }
+  const crudo = inflateSync(Buffer.concat(idat));
+  const fila = ancho * canales;
+  const px = new Uint8Array(fila * alto);
+  for (let y = 0; y < alto; y++) {
+    const filtro = crudo[y * (fila + 1)];
+    for (let x = 0; x < fila; x++) {
+      const v = crudo[y * (fila + 1) + 1 + x];
+      const a = x >= canales ? px[y * fila + x - canales] : 0;
+      const u = y > 0 ? px[(y - 1) * fila + x] : 0;
+      const c = x >= canales && y > 0 ? px[(y - 1) * fila + x - canales] : 0;
+      let pred = 0;
+      if (filtro === 1) pred = a;
+      else if (filtro === 2) pred = u;
+      else if (filtro === 3) pred = (a + u) >> 1;
+      else if (filtro === 4) {
+        const p = a + u - c;
+        const pa = Math.abs(p - a), pb = Math.abs(p - u), pc = Math.abs(p - c);
+        pred = pa <= pb && pa <= pc ? a : pb <= pc ? u : c;
+      }
+      px[y * fila + x] = (v + pred) & 255;
+    }
+  }
+  let transparentes = 0, blancos = 0, conColor = 0;
+  for (let i = 0; i < ancho * alto; i++) {
+    let r: number, g: number, bl: number, al = 255;
+    const o = i * canales;
+    if (tipo === 3) {
+      const k = px[o];
+      [r, g, bl] = plte ? [plte[k * 3], plte[k * 3 + 1], plte[k * 3 + 2]] : [0, 0, 0];
+      if (trns && k < trns.length) al = trns[k];
+    } else if (tipo === 0 || tipo === 4) {
+      r = g = bl = px[o];
+      if (tipo === 4) al = px[o + 1];
+    } else {
+      [r, g, bl] = [px[o], px[o + 1], px[o + 2]];
+      if (tipo === 6) al = px[o + 3];
+    }
+    if (al === 0) transparentes++;
+    else if (r > 245 && g > 245 && bl > 245) blancos++;
+    else conColor++;
+  }
+  return { total: ancho * alto, transparentes, blancos, conColor };
+}
+
 // 1. El frontend del visor: de su JS sale la lista real de endpoints que usa.
 const home = await pedir(`${SITE}/`, 'visor-index.html');
 const rutas = new Set<string>();
@@ -177,20 +248,41 @@ if (ultimo?.id != null) {
   await pedir(`${API}/frames/${ultimo.id}/image.png?colormap=${PALETA}&vmin=10&vmax=60`, `frame-${ultimo.id}-10-60.png`);
   // Sin parámetros: ¿son obligatorios?
   await pedir(`${API}/frames/${ultimo.id}/image.png`);
-  // Tiles XYZ (campo tile_url de /cogs/latest). Pedimos el tile que contiene el centro del radar en z=7 y z=9,
-  // y miramos el header access-control-allow-origin: si falta, el navegador no puede usarlos directo en MapLibre.
+  // Tiles XYZ (campo tile_url de /cogs/latest). Pedimos todas las teselas z7 que cubren el radar y contamos
+  // sus píxeles con color, para distinguir "no había lluvia ahí" de "la tesela sale vacía siempre".
+  // También registramos access-control-allow-origin: si falta, el navegador no puede usarlas directo en MapLibre.
   const b = ultimo.bbox;
   if (ultimo.tile_url && b) {
-    const lat = (b.min_lat + b.max_lat) / 2;
-    const lon = (b.min_lon + b.max_lon) / 2;
-    for (const z of [7, 9]) {
-      const n = 2 ** z;
-      const x = Math.floor(((lon + 180) / 360) * n);
-      const y = Math.floor(((1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2) * n);
-      const ruta = String(ultimo.tile_url).replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y));
-      const t = await pedir(new URL(ruta, SITE).href, `tile-${ultimo.id}-${z}-${x}-${y}.png`);
-      if (t?.status === 200 && z === 7) notas.push(`Tile z7: ${JSON.stringify(infoPng(t.body))}`);
+    notas.push(`Barrido ${ultimo.id}: data_min=${ultimo.data_min} data_max=${ultimo.data_max} dBZ (si el máximo es bajo, es normal que casi no haya color)`);
+    const tx = (lon: number, z: number) => Math.floor(((lon + 180) / 360) * 2 ** z);
+    const ty = (lat: number, z: number) =>
+      Math.floor(((1 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / Math.PI) / 2) * 2 ** z);
+    const urlTesela = (z: number, x: number, y: number, extra = '') =>
+      new URL(String(ultimo.tile_url).replace('{z}', String(z)).replace('{x}', String(x)).replace('{y}', String(y)) + extra, SITE).href;
+    const z = 7;
+    let mejor: { x: number; y: number; color: number } | null = null;
+    for (let x = tx(b.min_lon, z); x <= tx(b.max_lon, z); x++) {
+      for (let y = ty(b.max_lat, z); y <= ty(b.min_lat, z); y++) {
+        const t = await pedir(urlTesela(z, x, y), `tile-${ultimo.id}-${z}-${x}-${y}.png`);
+        if (t?.status !== 200) continue;
+        const c = contarPixeles(t.body);
+        notas.push(`Tesela ${z}/${x}/${y}: ${JSON.stringify(c)}`);
+        if (typeof c !== 'string' && (!mejor || c.conColor > mejor.color)) mejor = { x, y, color: c.conColor };
+      }
     }
+    // Variantes sobre la tesela central: con la paleta del COG y con la fila invertida (convención TMS).
+    const cx = tx((b.min_lon + b.max_lon) / 2, z);
+    const cy = ty((b.min_lat + b.max_lat) / 2, z);
+    const paleta = `?colormap=${ultimo.cog_cmap ?? 'grc_th'}&vmin=${ultimo.cog_vmin ?? -20}&vmax=${ultimo.cog_vmax ?? 70}`;
+    for (const [nombre, url] of [
+      ['con paleta', urlTesela(z, cx, cy, paleta)],
+      ['fila invertida (TMS)', urlTesela(z, cx, 2 ** z - 1 - cy)],
+    ] as const) {
+      const t = await pedir(url);
+      if (t?.status === 200) notas.push(`Tesela central, ${nombre}: ${JSON.stringify(contarPixeles(t.body))}`);
+    }
+    if (mejor) notas.push(`Tesela z7 con más color: ${z}/${mejor.x}/${mejor.y} (${mejor.color} px). Abrila en el navegador: ${urlTesela(z, mejor.x, mejor.y)}`);
+    else notas.push('Ninguna tesela z7 respondió 200.');
   }
 }
 
