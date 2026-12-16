@@ -9,6 +9,9 @@ Este documento separa lo comprobado, lo que sale de código de terceros y lo que
 - `https://webmet.ohmc.ar/` y `https://webmet.ohmc.ar/api/v1/` responden **403 Forbidden** (nginx/1.31.8, HTML
   genérico) al contenedor de Claude Code (IP de datacenter, fuera de Argentina), 16/12/2026 21:03 UTC.
   No sabemos si se bloquea por IP o región, por tipo de cliente o en general. **No intentamos esquivarlo.**
+- **Actualización 16/12/2026 22:17 UTC: desde el mismo contenedor WebMet respondió 200** a `/radars`, `/cogs`,
+  `/colormap/info` y a las teselas, con el mismo User-Agent honesto de siempre (`Nubento/0.1 …`). No sabemos por
+  qué cambió (¿bloqueo temporal?). Puede volver a pasar: el servidor muestra el estado de la fuente si falla.
 - Consecuencia de arquitectura: Nubento procesa en el servidor (ver README). **Si el servidor de producción también
   recibe 403, WebMet no se puede usar como está** y habría que pedirle acceso al OHMC. Es lo primero a despejar.
 
@@ -193,11 +196,22 @@ El análisis previo, con los datos del código de terceros:
   traían los barridos reales, para que coincidan con la leyenda aunque WebMet cambie su predeterminada.
 - Cliente: radares que tocan la vista (máx. 8), cuadros cada 10 min armados por radar, animación por opacidad,
   opciones (Hi-Res = teselas de 256 px; suavizado = `raster-resampling: linear`).
-- **Probado solo con la simulación** (`npm run start:simulado`): falta probarlo contra WebMet real desde Argentina.
+- **Probado con WebMet real** (16/12/2026 22:17 UTC): `/api/radar` lista 20 radares activos, los cuadros y las
+  teselas llegan y se ven en el mapa (captura con ecos alrededor de Córdoba, RMA1). También con la simulación.
+
+### Lista `/cogs` real (RMA1, 16/12/2026 22:17 UTC)
+
+Guardada en `server/test/fixtures/webmet/cogs-lista-RMA1-real.json`.
+- Forma: `{ cogs: [...], count, total, page, page_size }`, **del más nuevo al más viejo**. Cada elemento tiene los
+  mismos campos que `/cogs/latest`, más `product_id`, `elevation_angle` (0), `file_path` y `file_name`
+  (`RMA1_0315_01_20261216T220056Z_DBZH.tif`).
+- En 100 minutos hubo 9 barridos, cada ~9 minutos, todos `vol_nr` 01 aunque se pidió 01 y 02.
+- El último era de 22:00:56 UTC, consultado a las 22:17: unos **17 minutos de demora**.
+- `radar_coverage_m` 236460 (RMA14 informaba 236160).
 
 ### Hipótesis que usa la integración (a verificar con datos reales)
 
-- La respuesta de `/cogs` (lista) no la vimos: se aceptan arreglo, `{items}`, `{results}`, `{data}`, `{cogs}`.
+- ~~La respuesta de `/cogs` (lista) no la vimos~~: vista, es `{cogs: [...]}` (ver arriba); el parser la acepta.
 - Barridos con `radar_coverage_m` > 300 km se descartan como de vigilancia.
 - Si hay volumen 01 y 02 a la misma hora se usa el 01.
 - Que el endpoint de teselas acepte `colormap`/`vmin`/`vmax`. Si los ignora, usa los del barrido (los mismos).
@@ -209,7 +223,8 @@ El análisis previo, con los datos del código de terceros:
   servidor tomando el máximo (mosaico). Pendiente.
 - El suavizado interpola colores, no valores de dBZ. Interpolar valores requiere decodificar la paleta. Pendiente.
 - Si el servidor de producción está fuera de Argentina y WebMet lo bloquea, el radar no funciona: hay que hablar
-  con el OHMC o alojar Nubento en Argentina.
+  con el OHMC o alojar Nubento en Argentina. En Netlify la función corre fuera del país: a verificar.
+- Hay ecos de terreno (puntos sueltos sobre las sierras de Córdoba): falta la opción de quitar ruido.
 
 ## Para nowcasting
 

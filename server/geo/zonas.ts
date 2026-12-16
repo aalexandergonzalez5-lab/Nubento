@@ -8,9 +8,9 @@
  * estén simplificados (se desbordan un poco sobre el vecino) y que una zona
  * parta un departamento (p. ej. zona cordillerana).
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { ZoneRef } from '../../shared/warnings.ts';
+// Import directo (no readFile): así el empaquetador de Netlify lo incluye en la función.
+import deptosJson from '../data/departamentos.json' with { type: 'json' };
 
 interface Depto {
   id: string;
@@ -21,11 +21,8 @@ interface Depto {
   g: number[][][][]; // MultiPolygon: [polígono][anillo][vértice][lon,lat]
 }
 
-let DEPTOS: Depto[] | null = null;
-function deptos(): Depto[] {
-  DEPTOS ??= JSON.parse(readFileSync(join(import.meta.dirname, '../data/departamentos.json'), 'utf8')).departamentos;
-  return DEPTOS!;
-}
+const DEPTOS = (deptosJson as unknown as { departamentos: Depto[] }).departamentos;
+const deptos = (): Depto[] => DEPTOS;
 
 const CABA = 'Ciudad Autónoma de Buenos Aires';
 

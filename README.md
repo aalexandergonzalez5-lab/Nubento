@@ -20,13 +20,23 @@ Tests: `npm test`.
 > En el contenedor de Claude Code hace falta `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt`
 > para que el servidor salga por el proxy. En un servidor normal no.
 
+## Publicar en Netlify
+
+El repo trae `netlify.toml`: Netlify arma la web (`npm run build` → `dist/`) y publica la API como **función**
+(`netlify/functions/api.ts`, ruta `/api/*`). Es el mismo código que `server/index.ts` (`server/api.ts`), pero sin
+procesos de fondo: los avisos del SMN se actualizan cuando llega un pedido (como mucho uno por feed y por intervalo)
+y la CDN de Netlify guarda las respuestas unos segundos (`Netlify-CDN-Cache-Control`). Si el SMN tarda más de 7 s
+la API responde 503 "cargando" y la web reintenta sola a los 3 s.
+
 ## Estructura
 
 ```
 shared/warnings.ts          modelo normalizado (servidor y cliente)
 server/providers/smn/       adaptador SMN: RSS/HTML + CAP 1.2 → GeoJSON (cap.ts puro, index.ts red/caché/sondeo)
 server/geo/zonas.ts         nombres de zona: polígono SMN × departamentos IGN (server/data/departamentos.json)
-server/index.ts             HTTP sin framework: /api/warnings (brotli/gzip + ETag), estáticos precomprimidos
+server/api.ts               la API (/api/*) sobre Request/Response estándar: la usan el servidor Node y Netlify
+server/index.ts             HTTP sin framework: API comprimida (brotli/gzip + ETag) y estáticos precomprimidos
+netlify/functions/api.ts    la misma API como función de Netlify (avisos a pedido, sin sondeo de fondo)
 src/map/basemaps.ts         mapa base intercambiable (OpenFreeMap positron/dark), etiquetas en español
 src/warnings/               lógica pura (tiempo, agrupado, punto-en-polígono) + capas MapLibre + sondeo
 src/ui/panel.ts             panel / bottom-sheet
@@ -34,7 +44,7 @@ shared/radar.ts             modelo normalizado de radar (radares, barridos, leye
 server/providers/webmet/    adaptador WebMet: parse.ts puro, index.ts caché + teselas, simulacion.ts (solo desarrollo)
 src/radar/                  lógica pura (cuadros de animación), capas MapLibre, barra, opciones y leyenda
 docs/fuentes-smn.md         qué está comprobado y qué es inferencia sobre los feeds del SMN
-docs/fuentes-webmet.md      radar WebMet/OHMC: investigación en curso (API no verificada todavía)
+docs/fuentes-webmet.md      radar WebMet/OHMC: qué está comprobado y qué es hipótesis
 scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argentina (ver el doc)
 ```
 

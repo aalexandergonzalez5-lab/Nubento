@@ -1,0 +1,178 @@
+/**
+ * API de Nubento sobre Request/Response estándar (sin framework), para que el mismo
+ * código corra en el servidor Node (server/index.ts) y en una función de Netlify
+ * (netlify/functions/api.ts).
+ *   GET /api/warnings  → WarningsResponse (ETag)
+ *   GET /api/health
+ *   GET /api/lugar?lat=&lon= → departamento/provincia del punto (límites IGN), sin registro
+ *   GET /api/radar           → radares, leyenda y estado de la fuente (RadarInfoResponse)
+ *   GET /api/radar/cuadros?radares=RMA1,RMA2 → barridos recientes (RadarFramesResponse)
+ *   GET /api/radar/teselas/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
+ *
+ * Dos modos para los avisos del SMN:
+ *  - polling: un proceso que vive siempre consulta cada feed con su intervalo (Node).
+ *  - a pedido: sin procesos de fondo (funciones serverless); cada pedido actualiza
+ *    los feeds vencidos, con un tope de espera para no pasarse del tiempo de la función.
+ */
+import { createHash } from 'node:crypto';
+import type { WarningsResponse } from '../shared/warnings.ts';
+import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
+import { placeAt } from './geo/zonas.ts';
+import { WebMet, type Upstream } from './providers/webmet/index.ts';
+
+export interface ApiOptions {
+  fetcher?: Fetcher;
+  radarUpstream: Upstream;
+  /** true: sondeo continuo (proceso persistente). false: actualización a pedido (serverless). */
+  polling: boolean;
+  /** Modo a pedido: cuánto esperar como mucho a los feeds antes de responder con lo que haya. */
+  waitBudgetMs?: number;
+}
+
+export interface Api {
+  /** Responde un pedido de /api/*; null si la ruta no es de la API. */
+  handle(req: Request): Promise<Response | null>;
+}
+
+const TILE_RE = /^\/api\/radar\/teselas\/(\d{1,12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+
+/**
+ * Caché en la CDN de Netlify (el servidor Node la ignora). `durable` la comparte entre
+ * todos los nodos: casi todos los visitantes reciben la copia y la función corre poco.
+ */
+const cdn = (sMaxAge: number, swr: number) => ({
+  'netlify-cdn-cache-control': `public, durable, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`,
+});
+
+function json(body: unknown, status: number, headers: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', ...headers },
+  });
+}
+
+export function createApi(opts: ApiOptions): Api {
+  const fetcher = opts.fetcher ?? httpFetcher;
+  const feeds = SMN_FEEDS.map((c) => new SmnFeed(c, fetcher));
+  const radar = new WebMet(opts.radarUpstream);
+  const waitBudgetMs = opts.waitBudgetMs ?? 7000;
+
+  let snap: { json: string; etag: string } | null = null;
+
+  function rebuild() {
+    // No publicar un snapshot parcial: esperar a que cada feed haya terminado su primer intento.
+    if (!feeds.every((f) => f.status.lastSuccess || f.status.error)) return;
+    // ACP primero: son los más urgentes y se dibujan arriba.
+    const features = feeds.flatMap((f) => f.features).map((f, i) => ({ ...f, id: i }));
+    const body: WarningsResponse = {
+      generatedAt: new Date().toISOString(),
+      license: 'Avisos: Servicio Meteorológico Nacional (SMN) de Argentina, CC BY 4.0',
+      sources: feeds.map((f) => f.status),
+      data: { type: 'FeatureCollection', features },
+    };
+    const s = JSON.stringify(body);
+    snap = { json: s, etag: '"' + createHash('sha1').update(s).digest('base64url').slice(0, 20) + '"' };
+  }
+
+  // Un refresco en curso por feed: pedidos simultáneos esperan el mismo.
+  const inflight = new Map<SmnFeed, Promise<void>>();
+  function refresh(f: SmnFeed): Promise<void> {
+    let p = inflight.get(f);
+    if (!p) {
+      p = f.refresh().finally(() => {
+        inflight.delete(f);
+        rebuild();
+      });
+      inflight.set(f, p);
+    }
+    return p;
+  }
+
+  if (opts.polling) {
+    for (const f of feeds) {
+      const tick = async () => {
+        await refresh(f);
+        setTimeout(tick, f.cfg.intervalMs).unref();
+      };
+      void tick();
+    }
+  }
+
+  /** Modo a pedido: actualiza los feeds vencidos; si tardan más que el tope, sigue con lo que haya. */
+  async function freshEnough() {
+    const now = Date.now();
+    const due = feeds.filter((f) => !f.status.lastAttempt || now - Date.parse(f.status.lastAttempt) >= f.cfg.intervalMs);
+    if (!due.length) return;
+    // Lo que no termine a tiempo sigue en segundo plano; su caché de CAP sirve para el próximo pedido.
+    await Promise.race([Promise.all(due.map(refresh)), new Promise((r) => setTimeout(r, waitBudgetMs))]);
+  }
+
+  async function warnings(req: Request): Promise<Response> {
+    if (!opts.polling) await freshEnough();
+    if (!snap) return json({ error: 'cargando' }, 503, { 'retry-after': '3', 'cache-control': 'no-store' });
+    const headers = {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'public, max-age=30',
+      ...cdn(30, 60),
+      etag: snap.etag,
+    };
+    if (req.headers.get('if-none-match') === snap.etag) return new Response(null, { status: 304, headers });
+    return new Response(snap.json, { status: 200, headers });
+  }
+
+  async function radarRoute(url: URL): Promise<Response> {
+    const path = url.pathname;
+    try {
+      if (path === '/api/radar') return json(await radar.info(), 200, { 'cache-control': 'public, max-age=300', ...cdn(300, 600) });
+      if (path === '/api/radar/cuadros') {
+        const codes = (url.searchParams.get('radares') ?? '')
+          .split(',')
+          .map((c) => c.trim().toUpperCase())
+          .filter((c) => /^[A-Z0-9]{1,10}$/.test(c));
+        return json(await radar.framesFor(codes), 200, { 'cache-control': 'public, max-age=60', ...cdn(60, 60) });
+      }
+      const m = TILE_RE.exec(path);
+      if (m) {
+        const [id, z, x, y] = m.slice(1).map(Number);
+        if (z > 12 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
+        const t = await radar.tile(id, z, x, y);
+        if (t.status !== 200 || !t.body) {
+          return new Response(null, { status: t.status === 404 ? 404 : 502, headers: { 'cache-control': 'public, max-age=60' } });
+        }
+        // El barrido de un id no cambia nunca: la tesela se puede guardar mucho tiempo.
+        return new Response(new Uint8Array(t.body), {
+          status: 200,
+          headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, immutable' },
+        });
+      }
+      return new Response(null, { status: 404 });
+    } catch (e) {
+      return json({ error: (e as Error).message }, 502);
+    }
+  }
+
+  function lugar(url: URL): Response {
+    // Se redondea a ~1 km: alcanza para nombrar el departamento y no se guarda ni se registra.
+    const q = url.searchParams;
+    const lat = Math.round(Number(q.get('lat')) * 100) / 100;
+    const lon = Math.round(Number(q.get('lon')) * 100) / 100;
+    if (q.get('lat') === null || q.get('lon') === null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+      return json({ error: 'lat/lon inválidos' }, 400);
+    }
+    return json({ lugar: placeAt(lon, lat), fuente: 'Límites: IGN vía Georef (datos.gob.ar)' }, 200, { 'cache-control': 'public, max-age=86400' });
+  }
+
+  return {
+    async handle(req) {
+      const url = new URL(req.url);
+      const path = url.pathname;
+      if (req.method !== 'GET' && req.method !== 'HEAD') return path.startsWith('/api/') ? new Response(null, { status: 405 }) : null;
+      if (path === '/api/radar' || path.startsWith('/api/radar/')) return radarRoute(url);
+      if (path === '/api/warnings') return warnings(req);
+      if (path === '/api/lugar') return lugar(url);
+      if (path === '/api/health') return json({ ok: true, sources: [...feeds.map((f) => f.status), radar.status] }, 200, { 'cache-control': 'no-store' });
+      if (path.startsWith('/api/')) return json({ error: 'no existe' }, 404);
+      return null;
+    },
+  };
+}
