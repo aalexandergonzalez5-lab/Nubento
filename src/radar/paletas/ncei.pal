@@ -1,0 +1,21 @@
+Product: BR
+Units: DBZ
+Step: 5
+
+SolidColor4: 0 0 236 236 0
+SolidColor: 5 0 236 236
+SolidColor: 10 1 160 246
+SolidColor: 15 0 0 246
+SolidColor: 20 0 255 0
+SolidColor: 25 0 200 0
+SolidColor: 30 0 144 0
+SolidColor: 35 255 255 0
+SolidColor: 40 231 192 0
+SolidColor: 45 255 144 0
+SolidColor: 50 255 0 0
+SolidColor: 55 214 0 0
+SolidColor: 60 192 0 0
+SolidColor: 65 255 0 255
+SolidColor: 70 153 85 201
+SolidColor: 75 235 235 235
+SolidColor: 79 235 235 235

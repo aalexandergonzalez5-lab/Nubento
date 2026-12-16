@@ -3,6 +3,7 @@
  * se guardan solo en este navegador.
  */
 import type { RadarProductId } from '../../shared/radar.ts';
+import type { Family } from './paletas.ts';
 
 export interface RadarOptions {
   enabled: boolean;
@@ -10,8 +11,13 @@ export interface RadarOptions {
   product: RadarProductId;
   /** Usar la versión filtrada por WebMet (sin ecos de terreno ni ruido). Apagado: dato crudo. */
   filter: boolean;
-  /** Hi-Res: teselas de más detalle (~1 km por píxel en vez de ~2 km). Usa unas 4 veces más datos. */
+  /**
+   * Hi-Res: interpola los valores entre celdas y dibuja el doble de puntos. No baja más datos ni agrega
+   * información (WebMet publica una grilla de ~1,2 km): solo se ve más prolijo.
+   */
   hiRes: boolean;
+  /** Paleta elegida para cada familia de producto (reflectividad, velocidad, ZDR). */
+  palettes: Partial<Record<Family, string>>;
   /** Suavizado: interpola entre píxeles en vez de mostrar cuadraditos. Es solo visual, no agrega información. */
   smooth: boolean;
   opacity: number;
@@ -28,7 +34,8 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   enabled: true,
   product: 'colmax',
   filter: true,
-  hiRes: false,
+  hiRes: true,
+  palettes: {},
   smooth: true,
   opacity: 0.8,
   minutes: 60,
@@ -48,6 +55,7 @@ export function loadOptions(): RadarOptions {
     if (!(o.speed in SPEED_MS)) o.speed = DEFAULT_OPTIONS.speed;
     o.opacity = Math.min(1, Math.max(0.2, Number(o.opacity) || DEFAULT_OPTIONS.opacity));
     if (!PRODUCT_IDS.includes(o.product)) o.product = DEFAULT_OPTIONS.product;
+    o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
     for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {

@@ -5,8 +5,12 @@
  *    Solo se usan los públicos: KDP, RHOHV y WRAD existen pero WebMet los marca como no públicos.
  *  - Las claves terminadas en "o" son la versión "sin filtrar"; sin "o", la filtrada por WebMet.
  *    VRAD solo tiene barridos sin filtrar (VRADo): /products?strategy&vol_nr no lista VRAD.
- *  - Paleta y escala: las que /colormap/info da por defecto para cada producto (las del visor de WebMet).
- *    Se piden explícitas en cada tesela para que la leyenda coincida (comprobado píxel por píxel).
+ *  - `style`: la paleta que /colormap/info da por defecto (la del visor de WebMet): es la paleta "WebMet" de Nubento.
+ *  - `encode`: la paleta con que se PIDEN las teselas. Tiene un color distinto para cada uno de sus 256 escalones,
+ *    así el navegador lee el valor de cada píxel y lo pinta con la paleta que elija el usuario
+ *    (comprobado 16/12/2026: el 100 % de los píxeles de teselas reales coincide exacto con la tabla).
+ *    grc_rain (dBZ, 255 colores distintos), grc_vrad (VRADo: su paleta oficial OHMC_VRAD tiene solo 15),
+ *    grc_zdr (256 distintos).
  *  - Palabras de la escala: resumidas de las `references` de /products (las de dBZ, de Nubento).
  */
 import type { RadarProductId } from '../../../shared/radar.ts';
@@ -22,6 +26,7 @@ export interface ProductDef {
   filteredKey: string | null;
   rawKey: string;
   style: CogStyle;
+  encode: CogStyle;
   rangeKm: number;
   ticks: number[];
   words: { at: number; text: string }[];
@@ -46,6 +51,7 @@ export const PRODUCTS: ProductDef[] = [
     filteredKey: 'COLMAX',
     rawKey: 'COLMAXo',
     style: { colormap: 'OHMC_dBZ', vmin: -30, vmax: 70 },
+    encode: { colormap: 'grc_rain', vmin: -30, vmax: 70 },
     rangeKm: 240,
     ticks: [-20, 0, 20, 30, 40, 50, 60],
     words: DBZ_WORDS,
@@ -61,6 +67,7 @@ export const PRODUCTS: ProductDef[] = [
     filteredKey: 'DBZH',
     rawKey: 'DBZHo',
     style: { colormap: 'OHMC_dBZ', vmin: -30, vmax: 70 },
+    encode: { colormap: 'grc_rain', vmin: -30, vmax: 70 },
     rangeKm: 240,
     ticks: [-20, 0, 20, 30, 40, 50, 60],
     words: DBZ_WORDS,
@@ -76,6 +83,7 @@ export const PRODUCTS: ProductDef[] = [
     filteredKey: null,
     rawKey: 'VRADo',
     style: { colormap: 'OHMC_VRAD', vmin: -30, vmax: 30 },
+    encode: { colormap: 'grc_vrad', vmin: -30, vmax: 30 },
     // radar_coverage_m de los barridos VRADo reales: 116580 m.
     rangeKm: 117,
     ticks: [-30, -15, 0, 15, 30],
@@ -96,6 +104,7 @@ export const PRODUCTS: ProductDef[] = [
     filteredKey: 'ZDR',
     rawKey: 'ZDRo',
     style: { colormap: 'grc_zdr', vmin: -5, vmax: 10.5 },
+    encode: { colormap: 'grc_zdr', vmin: -5, vmax: 10.5 },
     rangeKm: 240,
     ticks: [0, 2, 4, 6, 8],
     words: [

@@ -255,13 +255,15 @@ Guardada en `server/test/fixtures/webmet/cogs-lista-RMA1-real.json`.
 - Barridos con `radar_coverage_m` > 300 km se descartan como de vigilancia.
 - Si hay volumen 01 y 02 a la misma hora se usa el 01.
 - ~~Que el endpoint de teselas acepte `colormap`/`vmin`/`vmax`~~: comprobado, los acepta (ver "Paletas").
-- Nivel de zoom de detalle máximo: 7 (~1 km/px). Hi-Res permite hasta 8 por si el COG tiene más resolución.
+- ~~Nivel de zoom de detalle máximo~~: medido, la grilla de WebMet es de ~1,2 km (una tesela de zoom 10 tiene ~32×32
+  celdas). Más zoom no agrega información, así que Hi-Res ahora interpola valores ×2 (ver "Paletas en el navegador").
 
 ### Limitaciones conocidas
 
 - Donde dos radares se superponen las capas se suman y el color se ve más intenso. Lo correcto es combinar en el
   servidor tomando el máximo (mosaico). Pendiente.
-- El suavizado interpola colores, no valores de dBZ. Interpolar valores requiere decodificar la paleta. Pendiente.
+- ~~El suavizado interpola colores, no valores~~: Hi-Res ahora interpola valores (ver abajo). El suavizado de MapLibre
+  sigue interpolando colores, encima de eso.
 - Si el servidor de producción está fuera de Argentina y WebMet lo bloquea, el radar no funciona: hay que hablar
   con el OHMC o alojar Nubento en Argentina. **En Netlify funciona** (lo confirmó el usuario el 16/12/2026: radar,
   productos y avisos), aunque la función corre fuera del país.
@@ -273,3 +275,19 @@ Guardada en `server/test/fixtures/webmet/cogs-lista-RMA1-real.json`.
 COLMAX sirve para **detectar y seguir núcleos** (incluidos los altos, típicos de granizo). No es tasa de lluvia: pasar
 de dBZ a mm/h necesita una relación Z-R y tiene error grande con granizo. Hay que mostrarlo como **reflectividad
 observada**, no como lluvia medida.
+
+## Paletas en el navegador (16/12/2026)
+
+- El servidor pide cada tesela con una **paleta lectora** de un color distinto por escalón: `grc_rain` (dBZ,
+  -30..70, 255 colores), `grc_vrad` (VRADo, -30..30, 256) y `grc_zdr` (-5..10.5, 256). Verificado contra teselas
+  reales: COLMAX 1812 px y VRADo 20037 px, 0 colores sin escalón. La paleta oficial de VRAD (OHMC_VRAD) tiene solo 15
+  colores, por eso no sirve para leer el valor.
+- `/api/radar` manda esa tabla en `encoding` de cada producto. El cliente (protocolo `nbradar://` de MapLibre,
+  `src/radar/protocolo.ts`) lee el valor de cada píxel y lo pinta con la paleta que elija el usuario. Cambiar de paleta
+  no baja datos: el PNG lo guarda la caché del navegador.
+- Hi-Res: interpolación bilineal de valores ×2; donde la celda más cercana no tiene dato no se pinta (no se inventan
+  bordes).
+- Paletas: la oficial de WebMet, `.pal` incluidas (`src/radar/paletas/`), aptas para daltonismo (viridis y YlGnBu;
+  PuOr para velocidad) y las propias del usuario (importar `.pal`, crear o editar, exportar). Las propias se guardan solo en el
+  navegador. `RadarScope1.pal` **no se incluye**: su encabezado dice "For WDT Use Only!"; el usuario la puede importar.
+- WebMet no publica el coeficiente de correlación (RHOHV) ni KDP: `see_in_open` falso.

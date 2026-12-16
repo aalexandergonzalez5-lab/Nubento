@@ -9,6 +9,20 @@ import { esc } from '../ui/panel.ts';
 import { ago, buildSlots, capSlots, dbzWords, hhmm, radarsInView, spaced, type Slot } from './logic.ts';
 import { RadarLayers } from './layers.ts';
 import { loadOptions, saveOptions, SPEED_MS, type RadarOptions } from './options.ts';
+import { colorAt, familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
+import { deleteCustom, OFFICIAL_ID, saveCustom, selectedPalette } from './paletas-store.ts';
+import { configure, registerProtocol } from './protocolo.ts';
+import {
+  draftFrom,
+  draftGradient,
+  draftPalette,
+  editorView,
+  importView,
+  paletteSection,
+  productRange,
+  setStopColor,
+  type Draft,
+} from './paleta-ui.ts';
 
 const REFRESH_MS = 120_000;
 /** Tope de capas raster (radares × cuadros): cuida la memoria de los celulares. */
@@ -37,6 +51,13 @@ export class RadarController {
   private loading = false;
   error: string | null = null;
   status: SourceStatus | null = null;
+  /** Pantalla del diálogo de opciones: principal, importar paleta o editor. */
+  private view: 'main' | 'import' | 'edit' = 'main';
+  private draft: Draft | null = null;
+  private palError: string | null = null;
+  /** Sube cada vez que se guarda una paleta propia: obliga a repintar aunque el id sea el mismo. */
+  private palVersion = 0;
+  private confKey = '';
 
   constructor(map: MlMap, getBeforeId: () => string | undefined, onChange: () => void) {
     this.map = map;
@@ -57,9 +78,10 @@ export class RadarController {
       if (!r.ok) throw new Error(`el servidor respondió ${r.status}`);
       this.info = (await r.json()) as RadarInfoResponse;
       this.status = this.info.status;
+      await registerProtocol();
       this.layers = new RadarLayers(this.map, this.info);
       this.layers.attach(this.getBeforeId());
-      this.legend.update(this.info, this.product, this.opts);
+      this.legend.update(this.info, this.product, this.palette, this.opts);
     } catch (e) {
       this.error = `No se pudo cargar el radar (${(e as Error).message}).`;
       this.loading = false;
@@ -90,6 +112,12 @@ export class RadarController {
   /** Producto elegido (si el servidor no lo ofrece, el primero). */
   get product(): RadarProduct | null {
     return this.info?.products.find((p) => p.id === this.opts.product) ?? this.info?.products[0] ?? null;
+  }
+
+  /** Paleta elegida para la familia del producto actual (reflectividad, velocidad o ZDR). */
+  get palette(): Palette | null {
+    const p = this.product;
+    return p ? selectedPalette(p, this.opts.palettes[familyOf(p.id)]) : null;
   }
 
   private viewBounds(): [number, number, number, number] {
@@ -144,9 +172,16 @@ export class RadarController {
     const cur = this.slots[this.index];
     const keep = !this.opts.enabled ? [] : this.animated ? this.slots.flatMap((s) => s.frames) : (cur?.frames ?? []);
     const unique = [...new Map(keep.map((f) => [f.id, f])).values()];
-    this.layers.sync(unique, new Set(cur?.frames.map((f) => f.id) ?? []), this.opts, p);
+    const pal = this.palette;
+    const variant = `${p.id}|${pal?.id}|${this.opts.hiRes ? 1 : 0}|${this.palVersion}`;
+    // La tabla de colores se arma solo cuando cambia algo (no en cada cuadro de la animación).
+    if (pal && variant !== this.confKey) {
+      configure(p, pal, this.opts.hiRes);
+      this.confKey = variant;
+    }
+    this.layers.sync(unique, new Set(cur?.frames.map((f) => f.id) ?? []), this.opts, p, variant);
     this.layers.setCoverage(this.opts.enabled && this.opts.coverage, p.rangeKm);
-    this.legend.update(this.info, p, this.opts);
+    this.legend.update(this.info, p, pal, this.opts);
     this.render();
   }
 
@@ -220,6 +255,10 @@ export class RadarController {
     this.dialog.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
       if (t === this.dialog || t.closest('[data-r="close"]')) return this.openDialog(false);
+      const pal = t.closest<HTMLElement>('[data-pal]')?.dataset.pal;
+      if (pal) return this.paletteAction(pal);
+      const pe = t.closest<HTMLElement>('[data-pe]')?.dataset.pe;
+      if (pe === 'add' || pe === 'del') return this.editDraft(t, pe);
       const seg = t.closest<HTMLButtonElement>('[data-seg]');
       if (seg) {
         const k = seg.dataset.seg as 'minutes' | 'speed' | 'product';
@@ -228,20 +267,149 @@ export class RadarController {
     });
     this.dialog.addEventListener('change', (e) => {
       const el = e.target as HTMLInputElement;
+      if (el.dataset.pal === 'file') return void this.readFile(el);
+      if (el.dataset.pe) return this.editDraft(el, el.dataset.pe);
+      if (el.name === 'palette') return this.choosePalette(el.value);
       const k = el.name as keyof RadarOptions;
-      if (el.type === 'checkbox') this.setOption(k, el.checked as never);
+      if (el.type === 'checkbox' && k in this.opts) this.setOption(k, el.checked as never);
     });
     this.dialog.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
       if (el.name === 'opacity') this.setOption('opacity', Number(el.value) / 100);
+      if (el.dataset.pe === 'v' || el.dataset.pe === 'c') this.editDraft(el, el.dataset.pe, false);
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !this.dialog.hidden) this.openDialog(false);
+      if (e.key !== 'Escape' || this.dialog.hidden) return;
+      if (this.view !== 'main') this.showView('main');
+      else this.openDialog(false);
     });
+  }
+
+  // ---------- paletas ----------
+  private choosePalette(id: string) {
+    const p = this.product;
+    if (!p) return;
+    this.setOption('palettes', { ...this.opts.palettes, [familyOf(p.id)]: id });
+  }
+
+  private showView(v: 'main' | 'import' | 'edit') {
+    this.view = v;
+    this.palError = null;
+    this.renderDialog();
+    this.dialog.querySelector<HTMLElement>('.sheet')?.scrollTo(0, 0);
+    this.dialog.querySelector<HTMLElement>(v === 'main' ? '[name="palette"]' : '[data-pal="back"]')?.focus();
+  }
+
+  private paletteAction(a: string) {
+    const p = this.product;
+    const pal = this.palette;
+    if (!p || !pal) return;
+    const range = productRange(p);
+    if (a === 'back') return this.showView('main');
+    if (a === 'import') return this.showView('import');
+    if (a === 'new' || a === 'edit') {
+      this.draft = draftFrom(pal, range, a === 'new' || !pal.custom);
+      return this.showView('edit');
+    }
+    if (a === 'export') {
+      const url = URL.createObjectURL(new Blob([pal.custom && pal.text ? pal.text : toPal(pal)], { type: 'text/plain' }));
+      const link = Object.assign(document.createElement('a'), { href: url, download: `${pal.name.replace(/[^\w\-áéíóúñ ]+/gi, '').trim() || 'paleta'}.pal` });
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return;
+    }
+    if (a === 'delete' && pal.custom) {
+      if (!confirm(`¿Borrar la paleta "${pal.name}"? Solo está guardada en este navegador.`)) return;
+      deleteCustom(pal.id);
+      this.palVersion++;
+      return this.choosePalette(OFFICIAL_ID);
+    }
+    if (a === 'save-import') return this.saveImport();
+    if (a === 'save-edit') return this.saveDraft();
+  }
+
+  private async readFile(el: HTMLInputElement) {
+    const file = el.files?.[0];
+    if (!file) return;
+    if (file.size > 200_000) {
+      this.palError = 'El archivo es demasiado grande para ser una paleta.';
+      return this.renderDialog();
+    }
+    const ta = this.dialog.querySelector<HTMLTextAreaElement>('[name="paltext"]')!;
+    ta.value = await file.text();
+    const name = this.dialog.querySelector<HTMLInputElement>('[name="palname"]')!;
+    if (!name.value) name.value = file.name.replace(/\.[^.]+$/, '').slice(0, 40);
+  }
+
+  private saveImport() {
+    const p = this.product!;
+    const text = this.dialog.querySelector<HTMLTextAreaElement>('[name="paltext"]')?.value ?? '';
+    const name = this.dialog.querySelector<HTMLInputElement>('[name="palname"]')?.value.trim() || 'Paleta importada';
+    try {
+      const parsed = parsePal(text, { id: 'x', name, family: familyOf(p.id) });
+      const id = saveCustom({ name, family: parsed.family, text });
+      this.palVersion++;
+      this.view = 'main';
+      if (parsed.family !== familyOf(p.id)) {
+        // Es para otro producto: queda elegida para ese y se avisa.
+        this.opts = { ...this.opts, palettes: { ...this.opts.palettes, [parsed.family]: id } };
+        saveOptions(this.opts);
+        alert(`La paleta es de ${parsed.family === 'v' ? 'velocidad' : parsed.family === 'zdr' ? 'ZDR' : 'reflectividad'}: se va a usar cuando elijas ese producto.`);
+        return this.renderDialog();
+      }
+      this.choosePalette(id);
+    } catch (e) {
+      this.palError = e instanceof PalError ? e.message : 'No se pudo leer la paleta.';
+      // Se vuelve a dibujar conservando lo que escribió el usuario.
+      this.renderDialog();
+      this.dialog.querySelector<HTMLTextAreaElement>('[name="paltext"]')!.value = text;
+      this.dialog.querySelector<HTMLInputElement>('[name="palname"]')!.value = name;
+    }
+  }
+
+  /** Cambios en el editor. `redraw` false: solo se actualiza la vista previa (no se pierde el foco al escribir). */
+  private editDraft(el: HTMLElement, what: string, redraw = true) {
+    const d = this.draft;
+    const p = this.product;
+    if (!d || !p) return;
+    const range = productRange(p);
+    const name = this.dialog.querySelector<HTMLInputElement>('[name="palname"]');
+    if (name) d.name = name.value;
+    const i = Number(el.closest<HTMLElement>('[data-i]')?.dataset.i);
+    const s = d.stops[i];
+    if (what === 'add') {
+      const last = d.stops[d.stops.length - 1];
+      d.stops.push({ v: last ? Math.min(range[1], +(last.v + (range[1] - range[0]) / 10).toFixed(1)) : range[0], c: last ? [...last.c] : [0, 200, 0, 255] });
+    } else if (what === 'del' && s) d.stops.splice(i, 1);
+    else if (what === 'v' && s) s.v = Number((el as HTMLInputElement).value);
+    else if (what === 'c' && s) setStopColor(s, (el as HTMLInputElement).value);
+    else if (what === 'solid' && s) s.solid = (el as HTMLInputElement).checked;
+    if (redraw && (what === 'add' || what === 'del')) return this.renderDialog();
+    const prev = this.dialog.querySelector<HTMLElement>('.pal-prev');
+    if (prev) prev.style.background = draftGradient(d, range);
+  }
+
+  private saveDraft() {
+    const d = this.draft;
+    const p = this.product;
+    if (!d || !p) return;
+    d.name = this.dialog.querySelector<HTMLInputElement>('[name="palname"]')?.value.trim() || 'Mi paleta';
+    const valid = d.stops.filter((s) => Number.isFinite(s.v));
+    if (valid.length < 2) {
+      this.palError = 'Hacen falta al menos dos colores con su valor.';
+      return this.renderDialog();
+    }
+    d.stops = valid;
+    const id = saveCustom({ id: d.id, name: d.name, family: d.family, text: toPal(draftPalette(d)) });
+    this.palVersion++;
+    this.draft = null;
+    this.view = 'main';
+    this.choosePalette(id);
   }
 
   openDialog(open: boolean) {
     this.dialog.hidden = !open;
+    if (!open) this.view = 'main';
     if (open) {
       this.renderDialog();
       this.dialog.querySelector<HTMLElement>('[data-r="close"]')?.focus();
@@ -320,7 +488,11 @@ export class RadarController {
 
   private renderDialog() {
     if (this.dialog.hidden) return;
+    const p = this.product;
+    if (this.view === 'import' && p) return void (this.dialog.innerHTML = importView(p, this.palError));
+    if (this.view === 'edit' && p && this.draft) return void (this.dialog.innerHTML = editorView(this.draft, productRange(p), p.unit, this.palError));
     const o = this.opts;
+    const pal = this.palette;
     const sw = (name: keyof RadarOptions, label: string, help: string) => `
       <label class="opt"><span><strong>${label}</strong><br><span class="muted">${help}</span></span>
       <input type="checkbox" class="switch" name="${name}" ${o[name] ? 'checked' : ''}></label>`;
@@ -337,7 +509,8 @@ export class RadarController {
         ${sim}
         ${sw('enabled', 'Mostrar radar', 'Lo que observan los radares meteorológicos ahora.')}
         ${this.productOptions()}
-        ${sw('hiRes', 'Hi-Res', 'Más detalle (~1 km por píxel en vez de ~2 km). Usa unas 4 veces más datos.')}
+        ${p && pal ? paletteSection(p, pal) : ''}
+        ${sw('hiRes', 'Hi-Res', 'Estima valores entre las celdas del radar y dibuja el doble de puntos: se ve más fino. No baja más datos. Ojo: WebMet publica una grilla de ~1,2 km, así que el detalle extra es interpolado, no medido.')}
         ${sw('smooth', 'Suavizado', 'Bordes redondeados en vez de cuadraditos. Es solo visual: no agrega información.')}
         ${sw('coverage', 'Alcance de los radares', 'Dibuja hasta dónde ve cada radar. Fuera de esos círculos no hay dato de radar.')}
         <label class="opt col"><strong>Opacidad <span class="muted">${Math.round(o.opacity * 100)} %</span></strong>
@@ -362,16 +535,21 @@ class RadarLegendControl implements IControl {
   onRemove() {
     this.el.remove();
   }
-  update(info: RadarInfoResponse | null, p: RadarProduct | null, o: RadarOptions) {
+  update(info: RadarInfoResponse | null, p: RadarProduct | null, pal: Palette | null, o: RadarOptions) {
     const l = p?.legend;
-    this.el.hidden = !o.enabled || !l;
-    if (!l || !p || !o.enabled) return;
+    this.el.hidden = !o.enabled || !l || !pal;
+    if (!l || !p || !pal || !o.enabled) return;
     // Con el filtro, por debajo de cierto valor no hay dato (p. ej. 10 dBZ): la escala arranca ahí.
     const lo = o.filter && p.filterable && p.filteredFrom !== null ? p.filteredFrom : l.vmin;
     const hi = l.vmax;
-    const color = (v: number) => l.colors[Math.round(((v - l.vmin) / (l.vmax - l.vmin)) * (l.colors.length - 1))];
-    const stops = Array.from({ length: 25 }, (_, i) => lo + ((hi - lo) * i) / 24);
-    const grad = stops.map((d, i) => `${color(d)} ${((i / 24) * 100).toFixed(1)}%`).join(',');
+    // Se muestrea la paleta elegida (la misma con la que se pinta el mapa). Sin color = transparente.
+    const color = (v: number) => {
+      const c = colorAt(pal.stops, v * pal.scale);
+      return c ? `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(2)})` : 'transparent';
+    };
+    const N = 64;
+    const stops = Array.from({ length: N + 1 }, (_, i) => lo + ((hi - lo) * i) / N);
+    const grad = stops.map((d, i) => `${color(d)} ${((i / N) * 100).toFixed(1)}%`).join(',');
     // Los textos en los extremos se alinean hacia adentro para que no se corten.
     const pos = (d: number) => {
       const x = ((d - lo) / (hi - lo)) * 100;
@@ -382,7 +560,9 @@ class RadarLegendControl implements IControl {
     const words = spaced(p.words.filter((w) => inRange(w.at)), (w) => ((w.at - lo) / (hi - lo)) * 100, (w) => w.text.length);
     const ticks = spaced(p.ticks.filter(inRange), (d) => ((d - lo) / (hi - lo)) * 100, (d) => String(d).length);
     this.el.innerHTML = `
-      <div class="rl-title">${esc(p.short)} · ${esc(p.unit)}${raw}${info?.simulation ? ' · <span class="sim">SIMULACIÓN</span>' : ''}</div>
+      <div class="rl-title">${esc(p.short)} · ${esc(p.unit)}${raw}${info?.simulation ? ' · <span class="sim">SIMULACIÓN</span>' : ''}${
+        pal.id === OFFICIAL_ID ? '' : `<span class="muted">&nbsp;· ${esc(pal.name)}</span>`
+      }</div>
       <div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div>
       <div class="rl-ticks">${ticks.map((d) => `<span style="left:${pos(d)}">${d}</span>`).join('')}</div>
       <div class="rl-words">${words
@@ -390,7 +570,7 @@ class RadarLegendControl implements IControl {
         .join('')}</div>`;
     this.el.setAttribute(
       'aria-label',
-      `Escala de ${p.name}, de ${lo} a ${hi} ${p.unit}: ${words.map((w) => `${w.text} cerca de ${w.at}`).join(', ')}`,
+      `Escala de ${p.name} (paleta ${pal.name}), de ${lo} a ${hi} ${p.unit}: ${words.map((w) => `${w.text} cerca de ${w.at}`).join(', ')}`,
     );
   }
 }

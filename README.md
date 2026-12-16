@@ -63,5 +63,7 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
 - **Radar a pedido**: el cliente pide solo los radares que cubren la vista (máx. 8); el servidor guarda 90 s la lista
   de barridos y en memoria las teselas (un barrido no cambia), así cada tesela se baja de WebMet una vez para todos.
 - **Animación sin recargas**: al animar quedan cargados todos los cuadros y solo cambia la opacidad (tope de 36 capas).
-- **Todo ajuste visual es una opción** (Hi-Res, suavizado, opacidad, duración y velocidad, alcance de radares),
-  guardada en el navegador.
+- **Todo ajuste visual es una opción** (paleta, Hi-Res, suavizado, opacidad, duración y velocidad, alcance de
+  radares), guardada en el navegador.
+- **Paletas propias**: el radar se repinta en el navegador con la paleta elegida (incluidas, daltonismo, `.pal`
+  importadas o creadas con el editor). La leyenda siempre usa la misma paleta que el mapa.

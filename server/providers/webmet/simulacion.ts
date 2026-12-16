@@ -21,6 +21,8 @@ const COLORMAPS: Record<string, unknown> = {
   OHMC_VRAD: load('colormap-VRADo-OHMC_VRAD-real.json'),
   grc_zdr: load('colormap-ZDR-grc_zdr-real.json'),
   grc_th: load('colormap-info-DBZH-grc_th-pegado.json'),
+  grc_rain: load('colormap-COLMAX-grc_rain-real.json'),
+  grc_vrad: load('colormap-VRADo-grc_vrad-real.json'),
 };
 const rgb = (c: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16)) as [number, number, number];
 const PALETTES = new Map(Object.entries(COLORMAPS).map(([k, v]) => [k, ((v as { colors: string[] }).colors).map(rgb)]));

@@ -1,0 +1,206 @@
+/**
+ * Paletas de colores del radar. Formato de archivo: el ".pal" de GR2Analyst (el que usan casi todas las
+ * paletas que circulan), con estas líneas:
+ *   Product: BR | BV | ZDR …     qué variable (BR/BZ = reflectividad, BV = velocidad, ZDR)
+ *   Units: DBZ | MPH | KTS | M/S | DB
+ *   Scale: 2.23694               valor_paleta = valor_dato × Scale (si falta, sale de Units: MPH, KTS, KMH)
+ *   Color:  v r g b [r2 g2 b2]   degradé desde v hasta el siguiente valor (al color 2, o al del siguiente)
+ *   Color4: v r g b a [r2 g2 b2 a2]   igual, con transparencia (0–255)
+ *   SolidColor / SolidColor4     color fijo hasta el siguiente valor
+ * Se ignoran RF (plegado de rango: WebMet no lo marca), Step, Decimals y comentarios (; o #).
+ * Por debajo del primer valor no se pinta; por encima del último se usa el último color.
+ *
+ * Funciones puras: se prueban en logic.test.ts sin navegador.
+ */
+export type Family = 'z' | 'v' | 'zdr';
+export type RGBA = [number, number, number, number];
+
+export interface Stop {
+  v: number;
+  c: RGBA;
+  /** Color al final del tramo (si falta, el del siguiente valor). */
+  c2?: RGBA;
+  solid?: boolean;
+}
+
+export interface Palette {
+  id: string;
+  name: string;
+  family: Family;
+  /** De dónde salió (autor, programa o "Nubento"). */
+  source: string;
+  /** Multiplicador de dato → valor de la paleta (m/s → mph = 2.23694). */
+  scale: number;
+  /** Unidad en que están escritos los valores de la paleta, para mostrarla. */
+  units: string;
+  stops: Stop[];
+  /** Texto original (.pal), para paletas propias e importadas. */
+  text?: string;
+  /** Paleta propia del usuario (se puede editar y borrar). */
+  custom?: boolean;
+}
+
+export class PalError extends Error {}
+
+const FAMILY_BY_PRODUCT: Record<string, Family> = {
+  BR: 'z', BZ: 'z', Z: 'z', DBZ: 'z', REF: 'z', CR: 'z',
+  BV: 'v', V: 'v', VEL: 'v', SRV: 'v',
+  ZDR: 'zdr', DR: 'zdr',
+};
+const SCALE_BY_UNITS: Record<string, number> = { MPH: 2.23694, KTS: 1.94384, KT: 1.94384, KMH: 3.6, KPH: 3.6, 'KM/H': 3.6 };
+const UNIT_BY_FAMILY: Record<Family, string> = { z: 'dBZ', v: 'm/s', zdr: 'dB' };
+
+const nums = (s: string) => s.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+const clamp255 = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+
+/** Lee un .pal. `fallback` decide la familia si el archivo no trae "Product". */
+export function parsePal(text: string, meta: { id: string; name?: string; source?: string; family?: Family }): Palette {
+  let family: Family | undefined;
+  let units = '';
+  let scale: number | null = null;
+  let name = meta.name;
+  const stops: Stop[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/[;#].*$/, '').trim();
+    const m = /^([A-Za-z0-9]+)\s*:\s*(.*)$/.exec(line);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const val = m[2].trim();
+    if (key === 'product') {
+      const f = FAMILY_BY_PRODUCT[val.toUpperCase()];
+      if (!f) throw new PalError(`Producto "${val}" no soportado: Nubento tiene reflectividad (BR), velocidad (BV) y ZDR.`);
+      family = f;
+    } else if (key === 'units') units = val.toUpperCase();
+    else if (key === 'scale') scale = Number(val);
+    else if (key === 'name' || key === 'title') name ??= val;
+    else if (key === 'color' || key === 'color4' || key === 'solidcolor' || key === 'solidcolor4') {
+      const n = nums(val);
+      const alpha = key.endsWith('4');
+      const k = alpha ? 4 : 3;
+      if (n.length < 1 + k || n.some((x) => !Number.isFinite(x))) throw new PalError(`Línea mal formada: "${raw.trim()}"`);
+      const c = (o: number): RGBA => [clamp255(n[o]), clamp255(n[o + 1]), clamp255(n[o + 2]), alpha ? clamp255(n[o + 3]) : 255];
+      const stop: Stop = { v: n[0], c: c(1) };
+      if (n.length >= 1 + 2 * k) stop.c2 = c(1 + k);
+      if (key.startsWith('solid')) stop.solid = true;
+      stops.push(stop);
+    }
+  }
+  family ??= meta.family;
+  if (!family) throw new PalError('Falta "Product:" (BR, BV o ZDR) y no se eligió para qué es la paleta.');
+  if (stops.length < 2) throw new PalError('La paleta necesita al menos dos colores.');
+  stops.sort((a, b) => a.v - b.v);
+  if (scale === null || !Number.isFinite(scale) || scale <= 0) scale = SCALE_BY_UNITS[units] ?? 1;
+  return {
+    id: meta.id,
+    name: name || meta.id,
+    family,
+    source: meta.source ?? '',
+    scale,
+    units: units ? units.toLowerCase().replace('dbz', 'dBZ').replace('db', 'dB') : UNIT_BY_FAMILY[family],
+    stops,
+    text,
+  };
+}
+
+/** Color de la paleta para un valor YA escalado a sus unidades. null = no se pinta. */
+export function colorAt(stops: Stop[], pv: number): RGBA | null {
+  if (!stops.length || !(pv >= stops[0].v)) return null;
+  // búsqueda binaria del último tramo que empieza en o antes de pv
+  let lo = 0;
+  let hi = stops.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (stops[mid].v <= pv) lo = mid;
+    else hi = mid - 1;
+  }
+  const s = stops[lo];
+  const next = stops[lo + 1];
+  if (!next || s.solid) return s.c;
+  const end = s.c2 ?? next.c;
+  const f = next.v === s.v ? 0 : (pv - s.v) / (next.v - s.v);
+  return [0, 1, 2, 3].map((i) => Math.round(s.c[i] + (end[i] - s.c[i]) * f)) as RGBA;
+}
+
+/**
+ * Tabla de colores para los `n` escalones de la paleta lectora (vmin..vmax en unidades del dato):
+ * RGBA por escalón, lista para pintar píxel por píxel.
+ */
+export function buildLut(p: Palette, vmin: number, vmax: number, n: number): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    const v = vmin + (i / (n - 1)) * (vmax - vmin);
+    const c = colorAt(p.stops, v * p.scale);
+    if (c) lut.set(c, i * 4);
+  }
+  return lut;
+}
+
+/** Paleta a partir de una tabla de colores repartida entre vmin y vmax (la oficial de WebMet). */
+export function fromColors(meta: Omit<Palette, 'stops' | 'scale' | 'units'>, colors: string[], vmin: number, vmax: number, unit: string): Palette {
+  const stops = colors.map((c, i): Stop => ({ v: vmin + (i / (colors.length - 1)) * (vmax - vmin), c: [...hexRgb(c), 255] as RGBA }));
+  return { ...meta, scale: 1, units: unit, stops };
+}
+
+export function hexRgb(h: string): [number, number, number] {
+  const n = parseInt(h.replace('#', '').slice(0, 6), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+export const rgbHex = (c: RGBA | [number, number, number]) => '#' + [c[0], c[1], c[2]].map((x) => x.toString(16).padStart(2, '0')).join('');
+
+const PRODUCT_CODE: Record<Family, string> = { z: 'BR', v: 'BV', zdr: 'ZDR' };
+
+/** Escribe una paleta como .pal (para exportar y compartir). */
+export function toPal(p: Palette): string {
+  const unit = p.family === 'z' ? 'DBZ' : p.family === 'v' ? (p.scale === 1 ? 'M/S' : p.units.toUpperCase()) : 'DB';
+  const lines = [`; ${p.name}${p.source ? ` — ${p.source}` : ''}`, '; Exportada desde Nubento', `Product: ${PRODUCT_CODE[p.family]}`, `Units: ${unit}`];
+  if (p.scale !== 1) lines.push(`Scale: ${p.scale}`);
+  lines.push('');
+  for (const s of p.stops) {
+    const alpha = s.c[3] !== 255 || (s.c2 && s.c2[3] !== 255);
+    const kw = (s.solid ? 'SolidColor' : 'Color') + (alpha ? '4' : '');
+    const col = (c: RGBA) => (alpha ? c : c.slice(0, 3)).join(' ');
+    lines.push(`${kw}: ${+s.v.toFixed(3)} ${col(s.c)}${s.c2 && !s.solid ? ' ' + col(s.c2) : ''}`);
+  }
+  return lines.join('\n') + '\n';
+}
+
+// ---------------- paletas generadas por Nubento (aptas para daltonismo) ----------------
+
+/** Viridis (aproximación polinómica de la paleta de matplotlib): legible con daltonismo y en gris. */
+export function viridis(t: number): [number, number, number] {
+  const c = [
+    [0.2777273272234177, 0.005407344544966578, 0.3340998053353061],
+    [0.1050930431085774, 1.404613529898575, 1.384590162594685],
+    [-0.3308618287255563, 0.214847559468213, 0.09509516302823659],
+    [-4.634230498983486, -5.799100973351585, -19.33244095627987],
+    [6.228269936347081, 14.17993336680509, 56.69055260068105],
+    [4.776384997670288, -13.74514537774601, -65.35303263337234],
+    [-5.435455855934631, 4.645852612178535, 26.3124352495832],
+  ];
+  return [0, 1, 2].map((k) => clamp255(255 * c.reduceRight((acc, row) => acc * t + row[k], 0))) as [number, number, number];
+}
+
+const gradient = (from: number, to: number, hexes: string[]): Stop[] =>
+  hexes.map((h, i) => ({ v: from + (i / (hexes.length - 1)) * (to - from), c: [...hexRgb(h), 255] as RGBA }));
+
+function generated(id: string, name: string, family: Family, stops: Stop[]): Palette {
+  const p: Palette = { id, name, family, source: 'Nubento · apta para daltonismo', scale: 1, units: UNIT_BY_FAMILY[family], stops };
+  p.text = toPal(p);
+  return p;
+}
+
+const VIRIDIS_9 = Array.from({ length: 9 }, (_, i) => rgbHex(viridis(i / 8)));
+
+/** Paletas para daltonismo: el orden de los colores se entiende por claridad, sin depender de rojo/verde. */
+export const ACCESSIBLE: Palette[] = [
+  generated('nb-viridis-z', 'Daltonismo · Viridis', 'z', gradient(5, 70, VIRIDIS_9)),
+  // ColorBrewer YlGnBu (9): de claro a oscuro, segura para los tres tipos de daltonismo.
+  generated('nb-ylgnbu-z', 'Daltonismo · Alto contraste', 'z', gradient(5, 70, ['#ffffd9', '#edf8b1', '#c7e9b4', '#7fcdbb', '#41b6c4', '#1d91c0', '#225ea8', '#253494', '#081d58'])),
+  // ColorBrewer PuOr (11): violeta = se acerca, naranja = se aleja, gris claro ≈ 0.
+  generated('nb-puor-v', 'Daltonismo · Violeta/naranja', 'v', gradient(-30, 30, ['#2d004b', '#542788', '#8073ac', '#b2abd2', '#d8daeb', '#f7f7f7', '#fee0b6', '#fdb863', '#e08214', '#b35806', '#7f3b08'])),
+  generated('nb-viridis-zdr', 'Daltonismo · Viridis', 'zdr', gradient(-2, 8, VIRIDIS_9)),
+];
+
+/** Familia de cada producto: COLMAX y DBZH comparten paletas de reflectividad. */
+export const familyOf = (product: string): Family => (product === 'vrad' ? 'v' : product === 'zdr' ? 'zdr' : 'z');

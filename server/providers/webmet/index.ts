@@ -154,14 +154,15 @@ export class WebMet {
     return this.radarsPending;
   }
 
-  /** Paleta de un producto, repartida sobre la escala con que se piden sus teselas. */
-  async legend(p: ProductDef): Promise<RadarLegend | null> {
-    const c = this.legends.get(p.id);
+  /** Tabla de colores de una paleta de WebMet para un producto, repartida sobre la escala `style`. */
+  async legend(p: ProductDef, style: CogStyle): Promise<RadarLegend | null> {
+    const key = `${p.id}|${style.colormap}`;
+    const c = this.legends.get(key);
     if (c && this.now() - c.at < TTL.legend) return c.value;
     try {
-      const j = await this.upstream.json(`/colormap/info/${p.filteredKey ?? p.rawKey}?colormap=${encodeURIComponent(p.style.colormap)}`);
-      const value = parseColormap(j, p.style);
-      this.legends.set(p.id, { at: this.now(), value });
+      const j = await this.upstream.json(`/colormap/info/${p.filteredKey ?? p.rawKey}?colormap=${encodeURIComponent(style.colormap)}`);
+      const value = parseColormap(j, style);
+      this.legends.set(key, { at: this.now(), value });
       return value;
     } catch {
       return c?.value ?? null;
@@ -169,7 +170,11 @@ export class WebMet {
   }
 
   async info(): Promise<RadarInfoResponse> {
-    const [radars, legends] = await Promise.all([this.radars().catch(() => [] as RadarSite[]), Promise.all(PRODUCTS.map((p) => this.legend(p)))]);
+    const [radars, legends, encodings] = await Promise.all([
+      this.radars().catch(() => [] as RadarSite[]),
+      Promise.all(PRODUCTS.map((p) => this.legend(p, p.style))),
+      Promise.all(PRODUCTS.map((p) => this.legend(p, p.encode))),
+    ]);
     const products: RadarProduct[] = PRODUCTS.map((p, i) => ({
       id: p.id,
       name: p.name,
@@ -179,6 +184,7 @@ export class WebMet {
       filterable: p.filteredKey !== null,
       rangeKm: p.rangeKm,
       legend: legends[i],
+      encoding: encodings[i],
       ticks: p.ticks,
       words: p.words,
       filteredFrom: p.filteredFrom,
@@ -267,7 +273,8 @@ export class WebMet {
   }
 
   /**
-   * Tesela PNG de un barrido, pintada con la paleta del producto. Inmutable: se guarda en memoria
+   * Tesela PNG de un barrido, pintada con la paleta "lectora" del producto (`encode`): el navegador la vuelve a
+   * pintar con la paleta elegida. Inmutable: se guarda en memoria
    * hasta MAX_TILE_BYTES. Producto desconocido → 404 (no se aceptan paletas arbitrarias).
    */
   async tile(productId: string, id: number, z: number, x: number, y: number): Promise<{ status: number; body: Buffer | null }> {
@@ -282,7 +289,7 @@ export class WebMet {
     }
     let p = this.tilesPending.get(key);
     if (!p) {
-      p = this.limit(() => this.upstream.tile(id, z, x, y, prod.style))
+      p = this.limit(() => this.upstream.tile(id, z, x, y, prod.encode))
         .then((r) => {
           if (r.status === 200 && r.body) {
             this.tiles.set(key, r.body);

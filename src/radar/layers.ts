@@ -7,6 +7,7 @@ import type { Map as MlMap, GeoJSONSource } from 'maplibre-gl';
 import type { RadarFrame, RadarInfoResponse, RadarProduct } from '../../shared/radar.ts';
 import type { RadarOptions } from './options.ts';
 import { circle } from './logic.ts';
+import { SCHEME } from './protocolo.ts';
 
 const COV_SRC = 'nb-radar-cov';
 const COV_FILL = 'nb-radar-cov-fill';
@@ -21,8 +22,7 @@ export class RadarLayers {
   private info: RadarInfoResponse;
   private shown = new Set<number>();
   private beforeId: string | undefined;
-  private tileSize = 0;
-  private product: RadarProduct | null = null;
+  private variant = '';
   private coverageKm = 0;
 
   constructor(map: MlMap, info: RadarInfoResponse) {
@@ -72,16 +72,18 @@ export class RadarLayers {
     for (const l of [COV_FILL, COV_LINE]) if (this.map.getLayer(l)) this.map.setLayoutProperty(l, 'visibility', visible ? 'visible' : 'none');
   }
 
-  private add(f: RadarFrame, o: RadarOptions, p: RadarProduct) {
-    // Dirección absoluta sin codificar: con new URL() las llaves {z}/{x}/{y} quedarían como %7Bz%7D y MapLibre no las reemplaza.
-    const tiles = [location.origin + p.tileTemplate.replace('{id}', String(f.id))];
+  private add(f: RadarFrame, p: RadarProduct, o: RadarOptions) {
+    // Protocolo propio (protocolo.ts): lee el valor de cada píxel y lo pinta con la paleta elegida.
+    // La versión en la dirección hace que un cambio de paleta o de Hi-Res no reutilice teselas viejas.
+    const tiles = [`${SCHEME}://${p.id}/${f.id}/{z}/{x}/{y}?v=${encodeURIComponent(this.variant)}`];
     this.map.addSource(srcId(f.id), {
       type: 'raster',
       tiles,
-      // Hi-Res: teselas de 256 px → MapLibre pide un nivel de zoom más (el doble de detalle).
-      tileSize: o.hiRes ? 256 : 512,
+      // Teselas de 256 px del zoom nativo dibujadas a 512: ~1 km de dato por píxel de pantalla en zoom 8.
+      // Más zoom no agrega detalle (la grilla de WebMet es de ~1,2 km), así que no se pide.
+      tileSize: 512,
       bounds: f.bbox,
-      maxzoom: this.info.nativeZoom + (o.hiRes ? 1 : 0),
+      maxzoom: this.info.nativeZoom,
       attribution: this.info.attribution,
     });
     this.map.addLayer(
@@ -106,17 +108,15 @@ export class RadarLayers {
    * Deja en el mapa exactamente los barridos `keep` (cargados, para animar sin esperas)
    * y hace visibles solo los de `visible`.
    */
-  sync(keep: RadarFrame[], visible: Set<number>, o: RadarOptions, p: RadarProduct) {
-    const size = o.hiRes ? 256 : 512;
-    if (size !== this.tileSize || p !== this.product) {
-      // Cambió Hi-Res o el producto: hay que rehacer las fuentes (otro tamaño de tesela u otra paleta).
+  /** `variant` identifica producto + paleta + Hi-Res: si cambia, se rehacen las fuentes. */
+  sync(keep: RadarFrame[], visible: Set<number>, o: RadarOptions, p: RadarProduct, variant: string) {
+    if (variant !== this.variant) {
       for (const id of [...this.shown]) this.remove(id);
-      this.tileSize = size;
-      this.product = p;
+      this.variant = variant;
     }
     const want = new Set(keep.map((f) => f.id));
     for (const id of [...this.shown]) if (!want.has(id)) this.remove(id);
-    for (const f of keep) if (!this.shown.has(f.id)) this.add(f, o, p);
+    for (const f of keep) if (!this.shown.has(f.id)) this.add(f, p, o);
     for (const id of this.shown) {
       this.map.setPaintProperty(srcId(id), 'raster-opacity', o.enabled && visible.has(id) ? o.opacity : 0);
       this.map.setPaintProperty(srcId(id), 'raster-resampling', o.smooth ? 'linear' : 'nearest');

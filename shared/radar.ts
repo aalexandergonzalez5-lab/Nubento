@@ -60,7 +60,13 @@ export interface RadarProduct {
   filterable: boolean;
   /** Alcance típico de este producto en km (la velocidad Doppler llega menos lejos). */
   rangeKm: number;
+  /** Paleta oficial de WebMet para este producto (la opción "WebMet" del selector de paletas). */
   legend: RadarLegend | null;
+  /**
+   * Paleta con que vienen pintadas las teselas: un color distinto por escalón, para leer el valor de cada
+   * píxel (índice i → vmin + i·(vmax−vmin)/(n−1)) y volver a pintarlo con la paleta elegida.
+   */
+  encoding: RadarLegend | null;
   /** Valores marcados en la escala. */
   ticks: number[];
   /** Palabras debajo de la escala: posición (en la unidad del producto) y texto. */

@@ -116,10 +116,10 @@ test('WebMet: teselas en caché y pedidos simultáneos unificados', async () => 
   const w = new WebMet(up);
   await Promise.all([w.tile('colmax', 1, 7, 42, 77), w.tile('colmax', 1, 7, 42, 77)]);
   await w.tile('colmax', 1, 7, 42, 77);
-  assert.deepEqual(calls.filter((c) => c.startsWith('tile:')), ['tile:1/7/42/77:OHMC_dBZ:-30:70']);
+  assert.deepEqual(calls.filter((c) => c.startsWith('tile:')), ['tile:1/7/42/77:grc_rain:-30:70']);
   // Cada producto pide su paleta; un producto inventado no llega a WebMet.
   await w.tile('vrad', 2, 7, 42, 77);
-  assert.equal(calls.at(-1), 'tile:2/7/42/77:OHMC_VRAD:-30:30');
+  assert.equal(calls.at(-1), 'tile:2/7/42/77:grc_vrad:-30:30');
   assert.equal((await w.tile('cualquiera', 3, 7, 42, 77)).status, 404);
   assert.equal(calls.filter((c) => c.startsWith('tile:')).length, 2);
 });
@@ -217,8 +217,19 @@ test('simulación por producto: velocidad positiva alejándose del radar, ZDR ba
   const info = await w.info();
   assert.deepEqual(info.products.map((p) => p.id), ['colmax', 'dbzh', 'vrad', 'zdr']);
   assert.ok(info.products.every((p) => p.legend && p.legend.colors.length > 100));
+  assert.deepEqual(info.products.map((p) => p.encoding?.colormap), ['grc_rain', 'grc_rain', 'grc_vrad', 'grc_zdr']);
   const { frames } = await w.framesFor(['RMA1'], 'vrad');
   const tile = await w.tile('vrad', frames.at(-1)!.id, 7, 42, 76);
   assert.equal(tile.status, 200);
   assert.equal((await w.framesFor(['AR5'], 'zdr')).frames.length, 0);
+});
+
+test('paletas lectoras: un color distinto por escalón (para leer el valor de cada píxel)', () => {
+  for (const [id, file] of [['colmax', 'colormap-COLMAX-grc_rain-real.json'], ['vrad', 'colormap-VRADo-grc_vrad-real.json'], ['zdr', 'colormap-ZDR-grc_zdr-real.json']] as const) {
+    const p = productById(id)!;
+    const l = parseColormap(fx(file), p.encode)!;
+    const distinct = new Set(l.colors).size;
+    assert.ok(distinct >= 255, `${id}: ${distinct} colores distintos`);
+    assert.equal(fx(file).colormap, p.encode.colormap);
+  }
 });
