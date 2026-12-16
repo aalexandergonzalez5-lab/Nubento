@@ -263,7 +263,8 @@ Guardada en `server/test/fixtures/webmet/cogs-lista-RMA1-real.json`.
   servidor tomando el máximo (mosaico). Pendiente.
 - El suavizado interpola colores, no valores de dBZ. Interpolar valores requiere decodificar la paleta. Pendiente.
 - Si el servidor de producción está fuera de Argentina y WebMet lo bloquea, el radar no funciona: hay que hablar
-  con el OHMC o alojar Nubento en Argentina. En Netlify la función corre fuera del país: a verificar.
+  con el OHMC o alojar Nubento en Argentina. **En Netlify funciona** (lo confirmó el usuario el 16/12/2026: radar,
+  productos y avisos), aunque la función corre fuera del país.
 - Con el filtro de WebMet quedan algunos ecos sueltos (p. ej. sobre las sierras de Córdoba). La opción "Filtrar
   ruido" usa ese filtro; un filtro propio sería trabajo aparte.
 
