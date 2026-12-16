@@ -108,7 +108,10 @@ function infoPng(b: Uint8Array) {
  * Decodifica un PNG de 8 bits y cuenta sus píxeles: transparentes, blancos opacos y con color.
  * Sirve para distinguir "tesela vacía" de "tesela con radar" sin mirar la imagen.
  */
-function contarPixeles(b: Uint8Array): { total: number; transparentes: number; blancos: number; conColor: number } | string {
+function contarPixeles(
+  b: Uint8Array,
+  paleta?: Set<string>,
+): { total: number; transparentes: number; blancos: number; conColor: number; enPaleta?: number } | string {
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
   if (b.length < 33 || dv.getUint32(0) !== 0x89504e47) return 'no es PNG';
   const ancho = dv.getUint32(16);
@@ -152,7 +155,8 @@ function contarPixeles(b: Uint8Array): { total: number; transparentes: number; b
       px[y * fila + x] = (v + pred) & 255;
     }
   }
-  let transparentes = 0, blancos = 0, conColor = 0;
+  let transparentes = 0, blancos = 0, conColor = 0, enPaleta = 0;
+  const hex = (n: number) => n.toString(16).padStart(2, '0');
   for (let i = 0; i < ancho * alto; i++) {
     let r: number, g: number, bl: number, al = 255;
     const o = i * canales;
@@ -170,8 +174,10 @@ function contarPixeles(b: Uint8Array): { total: number; transparentes: number; b
     if (al === 0) transparentes++;
     else if (r > 245 && g > 245 && bl > 245) blancos++;
     else conColor++;
+    if (al > 0 && paleta?.has(`#${hex(r)}${hex(g)}${hex(bl)}`)) enPaleta++;
   }
-  return { total: ancho * alto, transparentes, blancos, conColor };
+  // enPaleta ≈ píxeles visibles → los colores son exactos y se pueden "despintar" a dBZ.
+  return { total: ancho * alto, transparentes, blancos, conColor, ...(paleta?.size ? { enPaleta } : {}) };
 }
 
 // 1. El frontend del visor: de su JS sale la lista real de endpoints que usa.
@@ -233,9 +239,15 @@ const listaCogs = aLista(cogs);
 const listaFrames = listaCogs.length ? listaCogs : aLista(frames);
 if (!listaCogs.length) notas.push('/cogs no devolvió una lista reconocible: revisar cogs-*.json a mano.');
 
-// 5. Paleta (para los dos productos conocidos).
-await pedir(`${API}/colormap/info/DBZH?colormap=${PALETA}`, 'colormap-info-DBZH.json');
+// 5. Paletas. La respuesta trae `available_colormaps`: bajamos todas (son 4 a la fecha) para la leyenda y para
+// ver si alguna es fácil de invertir (p. ej. una en escala de grises).
+const infoGrc = json(await pedir(`${API}/colormap/info/DBZH?colormap=grc_th`, 'colormap-info-DBZH-grc_th.json'));
+for (const cm of (infoGrc?.available_colormaps ?? []).filter((c: string) => c !== 'grc_th').slice(0, 8)) {
+  await pedir(`${API}/colormap/info/DBZH?colormap=${encodeURIComponent(cm)}`, `colormap-info-DBZH-${cm}.json`);
+}
 await pedir(`${API}/colormap/info/${PRODUCTO}?colormap=${PALETA}`, 'colormap-info.json');
+/** Colores exactos de grc_th (la paleta por defecto del COG): para medir si las teselas usan solo esos colores. */
+const coloresGrc = new Set<string>((infoGrc?.colors ?? []).map((c: string) => c.toLowerCase()));
 
 // 6. Un cuadro: metadatos e imagen con dos escalas distintas (para ver qué hacen vmin/vmax).
 const hora = (f: any) => String(f.observation_time ?? f.time ?? f.timestamp ?? f.datetime ?? '');
@@ -265,7 +277,7 @@ if (ultimo?.id != null) {
       for (let y = ty(b.max_lat, z); y <= ty(b.min_lat, z); y++) {
         const t = await pedir(urlTesela(z, x, y), `tile-${ultimo.id}-${z}-${x}-${y}.png`);
         if (t?.status !== 200) continue;
-        const c = contarPixeles(t.body);
+        const c = contarPixeles(t.body, coloresGrc);
         notas.push(`Tesela ${z}/${x}/${y}: ${JSON.stringify(c)}`);
         if (typeof c !== 'string' && (!mejor || c.conColor > mejor.color)) mejor = { x, y, color: c.conColor };
       }
@@ -279,7 +291,7 @@ if (ultimo?.id != null) {
       ['fila invertida (TMS)', urlTesela(z, cx, 2 ** z - 1 - cy)],
     ] as const) {
       const t = await pedir(url);
-      if (t?.status === 200) notas.push(`Tesela central, ${nombre}: ${JSON.stringify(contarPixeles(t.body))}`);
+      if (t?.status === 200) notas.push(`Tesela central, ${nombre}: ${JSON.stringify(contarPixeles(t.body, coloresGrc))}`);
     }
     if (mejor) notas.push(`Tesela z7 con más color: ${z}/${mejor.x}/${mejor.y} (${mejor.color} px). Abrila en el navegador: ${urlTesela(z, mejor.x, mejor.y)}`);
     else notas.push('Ninguna tesela z7 respondió 200.');

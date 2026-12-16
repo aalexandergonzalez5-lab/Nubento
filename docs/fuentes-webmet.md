@@ -65,6 +65,25 @@ Guardada en `server/test/fixtures/webmet/cogs-latest-RMA14-pegado.json`. Campos 
 - Para **nowcasting** (estimar movimiento) el servidor necesitaría los **valores en dBZ**, no colores. Con
   `raw_float` el dato existe; falta saber si el `.tif` se puede bajar (no hay endpoint conocido para eso).
 
+## Paletas (`/colormap/info`, respuesta real copiada por el usuario, 16/12/2026)
+
+`GET /api/v1/colormap/info/DBZH?colormap=grc_th` responde
+`{ product_key, colormap, vmin, vmax, colors: [...], ticks: [{value, color}], available_colormaps: [...] }`.
+Guardada en `server/test/fixtures/webmet/colormap-info-DBZH-grc_th-pegado.json`.
+
+- **Paletas disponibles** para DBZH: `grc_th`, `grc_th2`, `grc_g`, `OHMC_dBZ`.
+- `grc_th`: tabla de colores entre **−30 y 70 dBZ**, ≈ 0,4 dBZ por color. Casi blanca de −30 a −10, celestes y azules
+  hasta ~10, y después verde → amarillo → naranja → rojo → magenta (70).
+- La copia quedó con **253 colores**; la original probablemente tenga 256 (se perdieron algunos al copiar). Para la
+  leyenda alcanza; para invertir colores exactos hay que bajarla con el script (ahora baja las 4 paletas).
+- **Rarezas a aclarar**: los `ticks` no coinciden exacto con `colors` (en −30 y −20 dicen `#000080` y `#000000`, pero la
+  tabla ahí es blanca), y esta respuesta usa `vmin=-30` mientras `/cogs/latest` informa `cog_vmin=-20`.
+- **Para paletas propias y daltónicos**: las teselas vienen pintadas. Para repintarlas hay que pasar cada color a dBZ.
+  Es viable solo si las teselas usan **exactamente** los colores de la tabla (el script lo mide: `enPaleta`). Por encima
+  de 0 dBZ no hay colores repetidos, pero los vecinos difieren muy poco (distancia RGB mínima 2,2 en ~10 dBZ), así que
+  cualquier mezcla o compresión arruina la inversión. Si `grc_g` resultara ser escala de grises, sería la mejor base
+  para repintar (a confirmar).
+
 ## Según código de terceros (sin verificar)
 
 Fuente: `familygw/chusmeteo` (TUI en Go, público en GitHub, `internal/api/ohmc.go` y su test). Dice usar
@@ -117,7 +136,7 @@ El análisis previo, con los datos del código de terceros:
 | 7 | Resolución | ~1 km/px inferido; temporal ~10 min por radar inferido |
 | 8 | Frecuencia | idem; medir con `observation_time` |
 | 9 | Cobertura | radares SINARAME/RMA activos; ~236 km de radio cada uno |
-| 10–12 | Parámetros, paletas, `vmin`/`vmax` | por defecto `grc_th`, −20..70 dBZ (visto); `OHMC_dBZ` en terceros; el script compara dos escalas |
+| 10–12 | Parámetros, paletas, `vmin`/`vmax` | **visto**: 4 paletas (`grc_th`, `grc_th2`, `grc_g`, `OHMC_dBZ`); `grc_th` de −30 a 70 dBZ en ~256 colores. Falta confirmar qué hace `vmin`/`vmax` sobre las teselas |
 | 13–14 | Históricos y secuencias | sí: `/cogs` acepta `start_time`/`end_time`; profundidad desconocida |
 | 15–16 | Georreferencia y proyección | `image.png`: grilla métrica centrada en el radar (verificado con el bbox); teselas XYZ, probablemente Web Mercator |
 | 17 | Límites de pedidos | desconocido; 403 desde datacenter |
