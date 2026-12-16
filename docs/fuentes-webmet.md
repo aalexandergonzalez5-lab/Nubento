@@ -11,6 +11,32 @@ desarrollo (ver abajo). Este documento separa lo comprobado, lo que sale de cód
 - Consecuencia de arquitectura: Nubento procesa en el servidor (ver README). **Si el servidor de producción también
   recibe 403, WebMet no se puede usar como está** y habría que pedirle acceso al OHMC. Es lo primero a despejar.
 
+## Visto en el visor (URLs copiadas del navegador, 16/12/2026)
+
+Pedidos que hace hoy el visor de WebMet. La forma del pedido está confirmada; **la respuesta todavía no la vimos**
+(desde el contenedor sigue dando 403, también en `/cogs/latest`).
+
+```
+GET /api/v1/cogs?product_key=DBZH&page_size=100&start_time=2026-12-16T19:40:00.000Z&end_time=2026-12-16T21:10:00.000Z
+                &vol_nr=01&vol_nr=02&strategy=0315&radar_code=RMA2
+GET /api/v1/cogs/latest?radar_code=RMA14&product_key=DBZH&vol_nr=01&vol_nr=02&strategy=0315
+GET /api/v1/frames/{cogId}/image.png?colormap={NOMBRE_CMAP}&vmin={VALOR}&vmax={VALOR}
+```
+
+Lo que se puede leer de esas URLs:
+
+- **`cogId` sale de `/cogs`**: la lista de COG (Cloud-Optimized GeoTIFF, uno por barrido) se consulta por radar,
+  producto, ventana de tiempo, estrategia y volumen; después `frames/{cogId}/image.png` lo pinta como PNG.
+- **Hay consulta por rango de tiempo** (`start_time`/`end_time` en ISO UTC): sirve para armar animaciones y bajar
+  históricos. Cuánto hacia atrás se puede ir, no lo sabemos.
+- **`/cogs/latest`** da lo último de un radar: alcanza para el sondeo periódico sin pedir la lista entera.
+- **`DBZH`**: es el nombre estándar ODIM de la reflectividad horizontal (dBZ). Que acá signifique eso es hipótesis
+  razonable; no sabemos si es el barrido más bajo o otra cosa. Es distinto del `COLMAX` que usa el código de terceros.
+- **`strategy=0315` y `vol_nr=01/02`**: coinciden con la forma en que se nombran los archivos de los radares RMA
+  (estrategia de escaneo + número de volumen). Que cada volumen sea un barrido distinto (corto alcance / vigilancia)
+  encaja con lo que dice el código de terceros, pero falta confirmarlo con la respuesta real.
+- **`radar_code`**: `RMA2`, `RMA14` (además de `RMA1` en el código de terceros). La lista completa sale de `/radars`.
+
 ## Según código de terceros (sin verificar)
 
 Fuente: `familygw/chusmeteo` (TUI en Go, público en GitHub, `internal/api/ohmc.go` y su test). Dice usar
@@ -27,8 +53,6 @@ Fuente: `familygw/chusmeteo` (TUI en Go, público en GitHub, `internal/api/ohmc.
 - Cada radar **alterna barridos**: los de vigilancia (400+ km, menos detalle) aparecen mezclados en la lista. Ese
   código pide el doble de cuadros y descarta los de vigilancia. Con 10 cuadros en ~100 min, el paso de los
   barridos útiles sería de **~10 min** por radar (inferido).
-- El `{cogId}` del enlace original sería el `id` del cuadro; el nombre sugiere que detrás hay un
-  **Cloud-Optimized GeoTIFF** por barrido (hipótesis).
 
 ## Georreferenciación: el punto crítico
 
@@ -49,15 +73,15 @@ Fuente: `familygw/chusmeteo` (TUI en Go, público en GitHub, `internal/api/ohmc.
 
 | # | Tema | Estado |
 |---|---|---|
-| 1 | Endpoints | 4 conocidos por terceros; falta la lista completa (`relevar-webmet.ts` busca OpenAPI y extrae las rutas del JS del visor) |
-| 2–3 | Productos y cómo se identifican | `product_key` (COLMAX visto); faltan los demás |
-| 4 | `cogId` | probablemente `id` del cuadro (hipótesis) |
+| 1 | Endpoints | `/cogs`, `/cogs/latest` y `frames/{cogId}/image.png` vistos en el visor; `/radars`, `/frames`, `/colormap/info` por terceros. Falta la lista completa (el script busca OpenAPI y las rutas del JS del visor) |
+| 2–3 | Productos y cómo se identifican | `product_key` (`DBZH` en el visor, `COLMAX` en terceros) + `strategy` + `vol_nr`; faltan los demás |
+| 4 | `cogId` | id de un COG de la lista `/cogs` (por la forma de los pedidos del visor) |
 | 5–6 | Respuestas y formatos | JSON + PNG según terceros; sin verificar |
 | 7 | Resolución | ~1 km/px inferido; temporal ~10 min por radar inferido |
 | 8 | Frecuencia | idem; medir con `observation_time` |
 | 9 | Cobertura | radares SINARAME/RMA activos; ~236 km de radio cada uno |
 | 10–12 | Parámetros, paletas, `vmin`/`vmax` | `OHMC_dBZ`, `-30..70` usados por terceros; el script pide dos escalas para comparar |
-| 13–14 | Históricos y secuencias | hay lista de cuadros por radar con `page_size`; profundidad desconocida |
+| 13–14 | Históricos y secuencias | sí: `/cogs` acepta `start_time`/`end_time`; profundidad desconocida |
 | 15–16 | Georreferencia y proyección | `bbox` lat/lon; proyección **desconocida** (ver arriba) |
 | 17 | Límites de pedidos | desconocido; 403 desde datacenter |
 | 18 | Autenticación | terceros no usan; el 403 podría cambiar eso |

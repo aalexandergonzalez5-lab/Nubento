@@ -19,7 +19,7 @@ const API = `${SITE}/api/v1`;
 const OUT = process.env.WEBMET_OUT ?? join(import.meta.dirname, '../server/test/fixtures/webmet');
 const UA = 'Nubento/0.1 (relevamiento de la API; pocos pedidos, a mano)';
 const PAUSA_MS = 700;
-// Lo que usa el visor según código de terceros (familygw/chusmeteo). A confirmar.
+// Producto y paleta que usa familygw/chusmeteo con /frames. A confirmar. El visor hoy pide DBZH a /cogs.
 const PRODUCTO = 'COLMAX';
 const PALETA = 'OHMC_dBZ';
 
@@ -137,18 +137,41 @@ const lista: any[] = radares?.radars ?? (Array.isArray(radares) ? radares : []);
 const codigo = process.argv[2] ?? lista[0]?.code ?? lista[0]?.radar_code ?? 'RMA1';
 
 // 4. Cuadros del radar elegido.
+// 4a. /cogs y /cogs/latest: lo que pide el visor hoy (URLs copiadas del navegador, 16/12/2026).
+const filtroCogs = (extra: Record<string, string> = {}) => {
+  const q = new URLSearchParams({ radar_code: codigo, product_key: 'DBZH', strategy: '0315', ...extra });
+  q.append('vol_nr', '01');
+  q.append('vol_nr', '02');
+  return q;
+};
+const hasta = new Date();
+const desde = new Date(hasta.getTime() - 90 * 60_000);
+const cogs = json(
+  await pedir(
+    `${API}/cogs?${filtroCogs({ page_size: '100', start_time: desde.toISOString(), end_time: hasta.toISOString() })}`,
+    `cogs-${codigo}.json`,
+  ),
+);
+await pedir(`${API}/cogs/latest?${filtroCogs()}`, `cogs-latest-${codigo}.json`);
+// 4b. /frames con COLMAX: lo que usa familygw/chusmeteo. ¿Sigue existiendo?
 const qs = new URLSearchParams({ radar_code: codigo, product_key: PRODUCTO, page_size: '24' });
 const frames = json(await pedir(`${API}/frames?${qs}`, `frames-${codigo}.json`));
-const listaFrames: any[] = frames?.frames ?? frames?.items ?? frames?.results ?? (Array.isArray(frames) ? frames : []);
 
-// 5. Paleta.
+const aLista = (r: any): any[] => r?.cogs ?? r?.frames ?? r?.items ?? r?.results ?? r?.data ?? (Array.isArray(r) ? r : []);
+const listaCogs = aLista(cogs);
+const listaFrames = listaCogs.length ? listaCogs : aLista(frames);
+if (!listaCogs.length) notas.push('/cogs no devolvió una lista reconocible: revisar cogs-*.json a mano.');
+
+// 5. Paleta (para los dos productos conocidos).
+await pedir(`${API}/colormap/info/DBZH?colormap=${PALETA}`, 'colormap-info-DBZH.json');
 await pedir(`${API}/colormap/info/${PRODUCTO}?colormap=${PALETA}`, 'colormap-info.json');
 
 // 6. Un cuadro: metadatos e imagen con dos escalas distintas (para ver qué hacen vmin/vmax).
+const hora = (f: any) => String(f.observation_time ?? f.time ?? f.timestamp ?? f.datetime ?? '');
 let png: ReturnType<typeof infoPng> | null = null;
-const ultimo = [...listaFrames].sort((a, b) => String(b.observation_time).localeCompare(String(a.observation_time)))[0];
+const ultimo = [...listaFrames].sort((a, b) => hora(b).localeCompare(hora(a)))[0];
 if (ultimo?.id != null) {
-  await pedir(`${API}/frames/${ultimo.id}`, `frame-${ultimo.id}.json`);
+  await pedir(`${API}/cogs/${ultimo.id}`, `cog-${ultimo.id}.json`);
   const img = await pedir(`${API}/frames/${ultimo.id}/image.png?colormap=${PALETA}&vmin=-30&vmax=70`, `frame-${ultimo.id}-m30-70.png`);
   if (img?.status === 200) png = infoPng(img.body);
   await pedir(`${API}/frames/${ultimo.id}/image.png?colormap=${PALETA}&vmin=10&vmax=60`, `frame-${ultimo.id}-10-60.png`);
@@ -158,10 +181,23 @@ if (ultimo?.id != null) {
 
 // 7. Resumen.
 const tiempos = listaFrames
-  .map((f) => Date.parse(f.observation_time))
+  .map((f) => Date.parse(hora(f)))
   .filter(Number.isFinite)
   .sort((a, b) => a - b);
 const pasos = tiempos.slice(1).map((t, i) => Math.round((t - tiempos[i]) / 60_000));
+// Cada volumen (01, 02…) es un barrido distinto: la cadencia útil se mide por separado.
+const porVolumen: Record<string, number[]> = {};
+for (const f of listaFrames) {
+  const v = String(f.vol_nr ?? f.volume ?? f.vol ?? 'sin-dato');
+  const t = Date.parse(hora(f));
+  if (Number.isFinite(t)) (porVolumen[v] ??= []).push(t);
+}
+const minutosPorVolumen = Object.fromEntries(
+  Object.entries(porVolumen).map(([v, ts]) => {
+    ts.sort((a, b) => a - b);
+    return [v, ts.slice(1).map((t, i) => Math.round((t - ts[i]) / 60_000))];
+  }),
+);
 const resumen = {
   relevado: new Date().toISOString(),
   radares: lista.length,
@@ -172,6 +208,7 @@ const resumen = {
   camposCuadro: listaFrames[0] ? Object.keys(listaFrames[0]) : [],
   ejemploCuadro: ultimo ?? null,
   minutosEntreCuadros: pasos,
+  minutosPorVolumen,
   latenciaUltimoMin: tiempos.length ? Math.round((Date.now() - tiempos[tiempos.length - 1]) / 60_000) : null,
   png,
   rutasEnElVisor: [...rutas].sort(),
