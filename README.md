@@ -1,6 +1,7 @@
 # Nubento
 
 Mapa de avisos oficiales del SMN (alertas y Avisos a muy Corto Plazo) para Argentina. Etapa 1: mapa + avisos.
+Próximo: radar de WebMet/OHMC — bloqueado hasta verificar la API (`docs/fuentes-webmet.md`).
 
 ## Correr
 
@@ -28,6 +29,8 @@ src/map/basemaps.ts         mapa base intercambiable (OpenFreeMap positron/dark)
 src/warnings/               lógica pura (tiempo, agrupado, punto-en-polígono) + capas MapLibre + sondeo
 src/ui/panel.ts             panel / bottom-sheet
 docs/fuentes-smn.md         qué está comprobado y qué es inferencia sobre los feeds del SMN
+docs/fuentes-webmet.md      radar WebMet/OHMC: investigación en curso (API no verificada todavía)
+scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argentina (ver el doc)
 ```
 
 ## Decisiones
