@@ -1,0 +1,87 @@
+/**
+ * Modelo normalizado de avisos OFICIALES (no propios de Nubento).
+ * Compartido entre servidor y cliente: el cliente solo recibe esto,
+ * nunca el XML original del proveedor.
+ */
+
+/** Tipo de producto oficial. */
+export type WarningKind =
+  | 'alerta' // Alertas por fenómenos (pronóstico, días)  — SMN AR.php
+  | 'acp'; //  Aviso a muy Corto Plazo (≈3 h, tormentas detectadas) — SMN rss_acpCAP
+
+/**
+ * Nivel de color derivado del campo CAP <severity>.
+ * NOTA: el CAP del SMN no trae el color explícito; la correspondencia
+ * Moderate→amarillo, Severe→naranja, Extreme→rojo es una inferencia
+ * (ver docs/fuentes-smn.md) y se debe revisar contra smn.gob.ar/alertas.
+ */
+export type WarningLevel = 'amarillo' | 'naranja' | 'rojo' | 'desconocido';
+
+/** Departamento/partido cubierto por un aviso (estimado por Nubento, no informado por el SMN). */
+export interface ZoneRef {
+  id: string;
+  nombre: string;
+  provincia: string;
+  /** Fracción del área del aviso que cae en este departamento (0–1). */
+  share: number;
+}
+
+export interface WarningProps {
+  /** Id único estable (identifier CAP + índice de área). */
+  id: string;
+  /** Id del mensaje CAP (agrupa áreas del mismo aviso). */
+  capId: string;
+  provider: 'SMN-AR';
+  kind: WarningKind;
+  event: string;
+  headline: string;
+  description: string;
+  instruction: string;
+  areaDesc: string;
+  /** Nombre legible de la zona: areaDesc del SMN si viene, si no el estimado con `zones`. */
+  areaName: string;
+  /** 'smn' si el nombre lo informó el SMN; 'estimado' si lo calculó Nubento con límites del IGN. */
+  areaNameSource: 'smn' | 'estimado' | 'ninguno';
+  zones: ZoneRef[];
+  severity: string;
+  urgency: string;
+  certainty: string;
+  level: WarningLevel;
+  msgType: string;
+  /** ISO 8601 con zona */
+  sent: string;
+  onset: string | null;
+  expires: string | null;
+  web: string | null;
+  sourceUrl: string;
+}
+
+export interface WarningFeature {
+  type: 'Feature';
+  id?: number;
+  geometry: { type: 'Polygon' | 'MultiPolygon'; coordinates: number[][][] | number[][][][] } | null;
+  properties: WarningProps;
+}
+
+export interface SourceStatus {
+  id: string;
+  label: string;
+  url: string;
+  ok: boolean;
+  lastSuccess: string | null;
+  lastAttempt: string | null;
+  error: string | null;
+  /** Ítems publicados en el feed (sin contar relleno tipo "No se han emitido…"). */
+  items: number;
+  /** Texto informativo del feed cuando no hay avisos. */
+  note: string | null;
+  /** Formato del índice recibido ('html' = el SMN sirvió la página en vez del RSS). */
+  format?: 'rss' | 'html';
+}
+
+export interface WarningsResponse {
+  generatedAt: string;
+  license: string;
+  sources: SourceStatus[];
+  data: { type: 'FeatureCollection'; features: WarningFeature[] };
+}

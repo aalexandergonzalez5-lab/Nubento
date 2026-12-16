@@ -1,0 +1,166 @@
+/**
+ * Adaptador SMN Argentina: consulta los feeds RSS de alertas y ACP, descarga
+ * cada CAP referenciado (con caché por URL: los nombres de archivo del SMN
+ * llevan timestamp y no se reescriben) y mantiene un snapshot normalizado.
+ */
+import type { SourceStatus, WarningFeature, WarningKind } from '../../../shared/warnings.ts';
+import { isCapLink, parseCap, parseFeedIndex, type ParsedCap } from './cap.ts';
+import { zoneLabel, zonesFor } from '../../geo/zonas.ts';
+
+/** Completa nombre de zona y departamentos cubiertos (una vez por CAP: queda en caché). */
+function addZones(cap: ParsedCap, kind: WarningKind): ParsedCap {
+  // Los ACP se dibujan a mano y cruzan varios departamentos: muestreo más denso y umbral menor.
+  const opts = kind === 'acp' ? { grid: 24, minShare: 0.05 } : { grid: 14, minShare: 0.12 };
+  for (const f of cap.features) {
+    const g = f.geometry;
+    if (!g) continue;
+    const polys = g.type === 'Polygon' ? [g.coordinates as number[][][]] : (g.coordinates as number[][][][]);
+    try {
+      f.properties.zones = zonesFor(polys, opts);
+    } catch {
+      f.properties.zones = [];
+    }
+    if (f.properties.areaNameSource === 'ninguno' && f.properties.zones.length) {
+      f.properties.areaName = zoneLabel(f.properties.zones);
+      f.properties.areaNameSource = 'estimado';
+    }
+  }
+  return cap;
+}
+
+export interface SmnFeedConfig {
+  id: string;
+  label: string;
+  url: string;
+  kind: WarningKind;
+  /** Intervalo de sondeo en ms. Cloudflare del SMN cachea 60 s. */
+  intervalMs: number;
+}
+
+export const SMN_FEEDS: SmnFeedConfig[] = [
+  {
+    id: 'smn-acp',
+    label: 'SMN · Avisos a muy Corto Plazo',
+    url: 'https://ssl.smn.gob.ar/feeds/CAP/avisocortoplazo/rss_acpCAP.xml',
+    kind: 'acp',
+    intervalMs: 60_000,
+  },
+  {
+    id: 'smn-alertas',
+    label: 'SMN · Alertas',
+    url: 'https://ssl.smn.gob.ar/CAP/AR.php',
+    kind: 'alerta',
+    intervalMs: 180_000,
+  },
+];
+
+const UA = 'Nubento/0.1 (visualizador de avisos; respeta cache-control)';
+const CONCURRENCY = 6;
+const TIMEOUT_MS = 20_000;
+
+export type Fetcher = (url: string) => Promise<string>;
+
+export const httpFetcher: Fetcher = async (url) => {
+  const res = await fetch(url, {
+    headers: { 'user-agent': UA, accept: 'application/xml,text/xml,application/rss+xml;q=0.9,*/*;q=0.5' },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status} en ${url}`);
+  return res.text();
+};
+
+async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let i = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (i < items.length) {
+      const idx = i++;
+      out[idx] = await fn(items[idx]);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+export class SmnFeed {
+  readonly cfg: SmnFeedConfig;
+  private capCache = new Map<string, ParsedCap>();
+  private fetcher: Fetcher;
+  features: WarningFeature[] = [];
+  status: SourceStatus;
+
+  constructor(cfg: SmnFeedConfig, fetcher: Fetcher = httpFetcher) {
+    this.cfg = cfg;
+    this.fetcher = fetcher;
+    this.status = {
+      id: cfg.id,
+      label: cfg.label,
+      url: cfg.url,
+      ok: false,
+      lastSuccess: null,
+      lastAttempt: null,
+      error: null,
+      items: 0,
+      note: null,
+    };
+  }
+
+  /** Una pasada completa. Si falla, conserva el último snapshot bueno. */
+  async refresh(): Promise<void> {
+    this.status.lastAttempt = new Date().toISOString();
+    try {
+      const rss = parseFeedIndex(await this.fetcher(this.cfg.url));
+      const capItems = rss.items.filter((it) => isCapLink(it.link));
+      const links = [...new Set(capItems.map((it) => it.link))];
+      const filler = rss.items.find((it) => !isCapLink(it.link));
+
+      const errors: string[] = [];
+      const parsed = await mapLimit(links, CONCURRENCY, async (link) => {
+        const hit = this.capCache.get(link);
+        if (hit) return hit;
+        try {
+          const cap = addZones(parseCap(await this.fetcher(link), link, this.cfg.kind), this.cfg.kind);
+          this.capCache.set(link, cap);
+          return cap;
+        } catch (e) {
+          errors.push(`${link}: ${(e as Error).message}`);
+          return null;
+        }
+      });
+      // Evitar crecimiento indefinido de la caché.
+      const live = new Set(links);
+      for (const k of this.capCache.keys()) if (!live.has(k)) this.capCache.delete(k);
+
+      const caps = parsed.filter((c): c is ParsedCap => !!c && c.status.toLowerCase() === 'actual');
+      // Un mensaje que referencia a otro presente en el feed lo reemplaza.
+      const superseded = new Set(caps.flatMap((c) => c.references));
+      this.features = caps
+        .filter((c) => !superseded.has(c.identifier) && c.msgType.toLowerCase() !== 'cancel')
+        .flatMap((c) => c.features);
+
+      this.status.ok = errors.length === 0 || caps.length > 0;
+      this.status.error = errors.length ? `${errors.length} CAP con error. Primero: ${errors[0]}` : null;
+      this.status.items = links.length;
+      this.status.note = links.length === 0 && filler ? filler.description || filler.title : null;
+      this.status.format = rss.format;
+      this.status.lastSuccess = new Date().toISOString();
+    } catch (e) {
+      this.status.ok = false;
+      this.status.error = (e as Error).message;
+    }
+  }
+}
+
+/** Sondea todos los feeds con su propio intervalo y notifica cambios. */
+export function startSmnPolling(onUpdate: () => void, fetcher?: Fetcher): SmnFeed[] {
+  const feeds = SMN_FEEDS.map((c) => new SmnFeed(c, fetcher));
+  for (const f of feeds) {
+    const tick = async () => {
+      await f.refresh();
+      onUpdate();
+      setTimeout(tick, f.cfg.intervalMs).unref();
+    };
+    void tick();
+  }
+  return feeds;
+}

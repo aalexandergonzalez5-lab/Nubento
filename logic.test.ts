@@ -1,0 +1,57 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { WarningFeature } from '../../shared/warnings.ts';
+import { activeAt, groupWarnings, maxLevel, rangeText, shortWhen, timeOptions, warningsAtPoint } from './logic.ts';
+
+const sq = (lon: number, lat: number, d = 1) => [[[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d], [lon, lat]]];
+const mk = (id: string, level: any, onset: string | null, expires: string | null, coords = sq(-60, -35), kind: any = 'alerta'): WarningFeature => ({
+  type: 'Feature',
+  geometry: { type: 'Polygon', coordinates: coords },
+  properties: { id, capId: id, provider: 'SMN-AR', kind, event: 'Tormentas', headline: '', description: 'd', instruction: '', areaDesc: '', areaName: '', areaNameSource: 'ninguno', zones: [], severity: '', urgency: '', certainty: '', level, msgType: 'Alert', sent: '', onset, expires, web: null, sourceUrl: '' },
+});
+
+// 16/12/2026 16:30 hora argentina
+const NOW = Date.parse('2026-12-16T16:30:00-03:00');
+
+test('vigencia: onset incluido, expires excluido', () => {
+  const f = mk('a', 'amarillo', '2026-12-16T15:00:00-03:00', '2026-12-17T02:59:59-03:00');
+  assert.ok(activeAt(f, NOW));
+  assert.ok(!activeAt(f, Date.parse('2026-12-17T02:59:59-03:00')));
+  assert.ok(!activeAt(f, Date.parse('2026-12-16T14:59:59-03:00')));
+});
+
+test('opciones de tiempo: Ahora + inicios futuros ordenados y sin duplicados', () => {
+  const fs = [
+    mk('a', 'amarillo', '2026-12-17T15:00:00-03:00', null),
+    mk('b', 'amarillo', '2026-12-16T21:00:00-03:00', null),
+    mk('c', 'amarillo', '2026-12-17T15:00:00-03:00', null),
+    mk('d', 'amarillo', '2026-12-16T09:00:00-03:00', null), // pasado
+  ];
+  assert.deepEqual(timeOptions(fs, NOW).map((o) => o.label), ['Ahora', 'Hoy 21:00', 'Mañana 15:00']);
+});
+
+test('etiquetas de día en hora argentina, cerca de medianoche UTC', () => {
+  // 22:30 ART = 01:30 UTC del día siguiente: debe seguir siendo "hoy"
+  assert.equal(shortWhen(Date.parse('2026-12-16T22:30:00-03:00'), NOW), 'Hoy 22:30');
+  assert.equal(rangeText('2026-12-16T15:00:00-03:00', '2026-12-17T02:59:59-03:00', NOW), 'hoy 15:00 → mañana 02:59');
+});
+
+test('punto en polígono y multipolígono', () => {
+  const a = mk('a', 'amarillo', null, null, sq(-60, -35));
+  const b: WarningFeature = { ...mk('b', 'rojo', null, null), geometry: { type: 'MultiPolygon', coordinates: [sq(-70, -40), sq(-59.5, -34.5)] } };
+  assert.deepEqual(warningsAtPoint([a, b], -59.2, -34.2).map((f) => f.properties.id), ['a', 'b']);
+  assert.deepEqual(warningsAtPoint([a, b], -69.5, -39.5).map((f) => f.properties.id), ['b']);
+  assert.deepEqual(warningsAtPoint([a, b], -50, -30), []);
+  assert.equal(maxLevel([a, b]), 'rojo');
+});
+
+test('agrupado: ACP primero, luego por nivel; bbox combinado', () => {
+  const g = groupWarnings([
+    mk('1', 'amarillo', 'x', 'y', sq(-60, -35)),
+    mk('2', 'amarillo', 'x', 'y', sq(-58, -33)),
+    mk('3', 'naranja', 'x', 'y'),
+    mk('4', 'naranja', 'x', 'y', sq(-60, -35), 'acp'),
+  ]);
+  assert.deepEqual(g.map((x) => [x.kind, x.level, x.features.length]), [['acp', 'naranja', 1], ['alerta', 'naranja', 1], ['alerta', 'amarillo', 2]]);
+  assert.deepEqual(g[2].bbox, [-60, -35, -57, -32]);
+});

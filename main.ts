@@ -1,0 +1,414 @@
+// MapLibre (≈1 MB) se carga de forma dinámica: el panel con los avisos aparece
+// sin esperar a que el navegador descargue y compile el motor del mapa.
+import type { IControl, Map as MlMap, Marker } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre 6 busca su worker junto a su propio módulo; con Vite hay que indicarlo explícitamente.
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import './styles.css';
+import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
+import { loadBasemap, type Theme } from './map/basemaps.ts';
+
+const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
+import { addWarningLayers, setWarningData, LEVEL_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
+import { activeAt, groupWarnings, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { pollWarnings } from './warnings/api.ts';
+import { renderPanel, esc, type PointInfo } from './ui/panel.ts';
+
+// ---------- estado ----------
+const ARG_BOUNDS: [[number, number], [number, number]] = [[-74, -55.2], [-53.5, -21.7]];
+const LS = { theme: 'nb.theme', loc: 'nb.lastLoc' };
+
+const state = {
+  data: null as WarningsResponse | null,
+  error: null as string | null,
+  theme: (localStorage.getItem(LS.theme) as Theme | null) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'oscuro' : 'claro'),
+  time: null as number | null, // null = ahora
+  user: null as { lon: number; lat: number } | null,
+  probe: null as { lon: number; lat: number } | null,
+  selectedKey: null as string | null,
+  locating: false,
+  expanded: false,
+  /** Nombre del departamento del punto consultado, por clave "lat,lon" redondeada. */
+  places: new Map<string, string | null>(),
+};
+
+const placeKey = (p: { lon: number; lat: number }) => `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`;
+
+/** Pide al servidor el departamento del punto (redondeado a ~1 km). No bloquea la UI. */
+async function resolvePlace(p: { lon: number; lat: number }) {
+  const k = placeKey(p);
+  if (state.places.has(k)) return;
+  state.places.set(k, null);
+  try {
+    const r = await fetch(`/api/lugar?lat=${p.lat.toFixed(2)}&lon=${p.lon.toFixed(2)}`);
+    const j = await r.json();
+    const l = j.lugar as { nombre: string; provincia: string } | null;
+    state.places.set(k, l ? (l.provincia === 'Ciudad Autónoma de Buenos Aires' ? l.nombre : `${l.nombre}, ${l.provincia}`) : 'Mar o país vecino');
+    render();
+  } catch {
+    state.places.delete(k);
+  }
+}
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const panelBody = $('panel-body');
+const panel = $('panel');
+const handle = $('handle');
+const statusBtn = $('status');
+const timesNav = $('times');
+const themeBtn = $('theme');
+
+const isMobile = () => matchMedia('(max-width: 799px)').matches;
+const effectiveNow = () => state.time ?? Date.now();
+const allFeatures = (): WarningFeature[] => state.data?.data.features ?? [];
+const visibleFeatures = () => allFeatures().filter((f) => activeAt(f, effectiveNow()));
+
+document.documentElement.dataset.theme = state.theme;
+
+// ---------- mapa ----------
+let map: MlMap;
+let beforeId: string | undefined;
+let ml: typeof import('maplibre-gl');
+let userMarker: Marker | null = null;
+let probeMarker: Marker | null = null;
+
+async function initMap() {
+  const saved = readSavedLoc();
+  // Motor del mapa y estilo base en paralelo.
+  const [mod, prepared] = await Promise.all([import('maplibre-gl'), loadBasemap(state.theme)]);
+  ml = mod;
+  ml.setWorkerUrl(workerUrl);
+  beforeId = prepared.beforeId;
+  map = new ml.Map({
+    container: 'map',
+    style: prepared.style,
+    bounds: saved ? undefined : ARG_BOUNDS,
+    center: saved ? [saved.lon, saved.lat] : undefined,
+    zoom: saved ? 6.5 : undefined,
+    fitBoundsOptions: { padding: 20 },
+    minZoom: 2,
+    maxZoom: 16,
+    dragRotate: false,
+    pitchWithRotate: false,
+    touchPitch: false,
+    // Limitar la densidad de píxeles ahorra GPU/memoria en celulares con pantallas 3x.
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+    fadeDuration: 150,
+    attributionControl: false,
+  });
+  map.touchZoomRotate.disableRotation();
+  map.keyboard.disableRotation();
+
+  // El estilo de OpenFreeMap ya declara su atribución (OpenFreeMap, OpenMapTiles, OSM); sumamos la del SMN.
+  map.addControl(new ml.AttributionControl({ compact: true, customAttribution: SMN_ATTRIBUTION }), 'bottom-right');
+  map.addControl(new LocateControl(), 'bottom-right');
+  map.addControl(new ml.NavigationControl({ showCompass: false }), 'bottom-right');
+  map.addControl(new ml.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
+  map.addControl(new LegendControl(), 'bottom-left');
+
+  map.on('load', () => {
+    // En pantallas chicas la atribución arranca plegada en el botón (i) para no tapar el mapa.
+    if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+    addWarningLayers(map, beforeId, state.theme);
+    refreshMapData();
+  });
+
+  map.on('click', (e) => {
+    state.probe = { lon: e.lngLat.lng, lat: e.lngLat.lat };
+    // ¿se tocó un aviso? → se resalta su grupo
+    const hit = map.queryRenderedFeatures(e.point, { layers: WARNING_FILL_LAYERS.filter((l) => map.getLayer(l)) });
+    state.selectedKey = hit.length ? groupKeyOf(hit[0].properties as WarningFeature['properties']) : null;
+    placeProbe();
+    setExpanded(true, false);
+    render();
+  });
+  const setCursor = (c: string) => () => (map.getCanvas().style.cursor = c);
+  for (const l of WARNING_FILL_LAYERS) {
+    map.on('mouseenter', l, setCursor('pointer'));
+    map.on('mouseleave', l, setCursor(''));
+  }
+}
+
+const groupKeyOf = (p: WarningFeature['properties']) => [p.kind, p.event, p.level, p.onset, p.expires, p.description].join('|');
+
+async function switchTheme() {
+  state.theme = state.theme === 'claro' ? 'oscuro' : 'claro';
+  localStorage.setItem(LS.theme, state.theme);
+  document.documentElement.dataset.theme = state.theme;
+  const prepared = await loadBasemap(state.theme);
+  beforeId = prepared.beforeId;
+  map.setStyle(prepared.style, { diff: false });
+  map.once('style.load', () => {
+    addWarningLayers(map, beforeId, state.theme);
+    refreshMapData();
+  });
+  renderThemeBtn();
+}
+
+function refreshMapData() {
+  if (!map?.isStyleLoaded() && !map?.getSource('nb-warnings')) return;
+  const vis = visibleFeatures();
+  const keys = new Set(vis.filter((f) => groupKeyOf(f.properties) === state.selectedKey).map((f) => f.properties.id));
+  setWarningData(map, vis, keys);
+}
+
+function sheetPadding() {
+  if (isMobile()) {
+    const h = panel.getBoundingClientRect().height;
+    return { top: 110, bottom: h + 20, left: 30, right: 30 };
+  }
+  return { top: 110, bottom: 40, left: 40, right: panel.getBoundingClientRect().width + 40 };
+}
+
+function focusGroup(key: string) {
+  state.selectedKey = state.selectedKey === key ? null : key;
+  const g = groupWarnings(visibleFeatures()).find((x) => x.key === key);
+  if (g?.bbox && state.selectedKey) {
+    if (isMobile()) setExpanded(false, false);
+    map.fitBounds([[g.bbox[0], g.bbox[1]], [g.bbox[2], g.bbox[3]]], { padding: sheetPadding(), maxZoom: 9, duration: 700 });
+  }
+  render();
+}
+
+function dotEl(cls: string, label: string) {
+  const el = document.createElement('div');
+  el.className = cls;
+  el.setAttribute('aria-label', label);
+  return el;
+}
+
+function placeProbe() {
+  if (!state.probe) {
+    probeMarker?.remove();
+    probeMarker = null;
+    return;
+  }
+  if (!probeMarker) probeMarker = new ml.Marker({ element: dotEl('probe', 'Punto elegido'), anchor: 'bottom' });
+  probeMarker.setLngLat([state.probe.lon, state.probe.lat]).addTo(map);
+}
+
+// ---------- ubicación ----------
+function readSavedLoc(): { lon: number; lat: number } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(LS.loc) ?? 'null');
+    return v && Number.isFinite(v.lon) && Number.isFinite(v.lat) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function locate() {
+  if (!('geolocation' in navigator)) {
+    state.error = 'Este navegador no permite obtener la ubicación.';
+    render();
+    return;
+  }
+  state.locating = true;
+  render();
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      state.locating = false;
+      state.user = { lon: pos.coords.longitude, lat: pos.coords.latitude };
+      state.probe = null;
+      placeProbe();
+      // Se guarda redondeada (~1 km) solo en este dispositivo, para abrir más rápido la próxima vez.
+      localStorage.setItem(LS.loc, JSON.stringify({ lon: +state.user.lon.toFixed(2), lat: +state.user.lat.toFixed(2) }));
+      if (!userMarker) userMarker = new ml.Marker({ element: dotEl('user-dot', 'Tu ubicación') });
+      userMarker.setLngLat([state.user.lon, state.user.lat]).addTo(map);
+      map.easeTo({ center: [state.user.lon, state.user.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
+      render();
+    },
+    (err) => {
+      state.locating = false;
+      state.error = err.code === err.PERMISSION_DENIED ? 'Permiso de ubicación denegado. Podés tocar el mapa para consultar un lugar.' : 'No se pudo obtener la ubicación.';
+      render();
+    },
+    { enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 },
+  );
+}
+
+class LocateControl implements IControl {
+  private el = document.createElement('div');
+  onAdd() {
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    this.el.innerHTML = `<button type="button" class="locate-btn" title="Mi ubicación" aria-label="Ir a mi ubicación"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="3.2" fill="currentColor"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>`;
+    this.el.querySelector('button')!.addEventListener('click', locate);
+    return this.el;
+  }
+  onRemove() {
+    this.el.remove();
+  }
+}
+
+class LegendControl implements IControl {
+  private el = document.createElement('div');
+  onAdd() {
+    this.el.className = 'maplibregl-ctrl legend';
+    const sw = (c: { fill: string; line: string }, extra = '') => `<i style="background:${c.fill};border-color:${c.line}"${extra}></i>`;
+    this.el.innerHTML = `
+      <span>${sw(LEVEL_COLORS.amarillo)}Amarilla</span>
+      <span>${sw(LEVEL_COLORS.naranja)}Naranja</span>
+      <span>${sw(LEVEL_COLORS.rojo)}Roja</span>
+      <span>${sw(LEVEL_COLORS.naranja, ' class="acp"')}ACP</span>`;
+    this.el.setAttribute('aria-label', 'Referencias: alerta amarilla, naranja, roja y Aviso a muy Corto Plazo');
+    return this.el;
+  }
+  onRemove() {
+    this.el.remove();
+  }
+}
+
+// ---------- UI ----------
+function momentLabel() {
+  return state.time === null ? 'ahora' : shortWhen(state.time, Date.now()).toLowerCase();
+}
+
+function pointInfo(): PointInfo | null {
+  const p = state.probe ?? state.user;
+  if (!p) return null;
+  const all = allFeatures();
+  const t = effectiveNow();
+  const here = warningsAtPoint(all, p.lon, p.lat);
+  void resolvePlace(p);
+  return {
+    label: state.probe ? 'Punto elegido' : 'Tu ubicación',
+    place: state.places.get(placeKey(p)) ?? null,
+    isUser: !state.probe,
+    now: here.filter((f) => activeAt(f, t)),
+    later: here.filter((f) => f.properties.onset && Date.parse(f.properties.onset) > t),
+  };
+}
+
+function renderTimes() {
+  const now = Date.now();
+  const opts = timeOptions(allFeatures(), now);
+  if (state.time !== null && !opts.some((o) => o.t === state.time)) state.time = null;
+  timesNav.innerHTML = opts
+    .map((o) => `<button type="button" class="tchip" data-t="${o.t ?? ''}" aria-pressed="${o.t === state.time}">${esc(o.label)}</button>`)
+    .join('');
+}
+
+function renderStatus() {
+  const d = state.data;
+  statusBtn.className = 'pill';
+  if (!d) {
+    statusBtn.textContent = state.error ? 'Sin conexión' : 'Cargando avisos…';
+    if (state.error) statusBtn.classList.add('err');
+    return;
+  }
+  const anyErr = d.sources.some((s) => !s.ok) || !!state.error;
+  const acp = d.data.features.filter((f) => f.properties.kind === 'acp' && activeAt(f, Date.now()));
+  const latest = d.sources.map((s) => s.lastSuccess).filter(Boolean).sort().at(0) ?? null;
+  if (acp.length) {
+    statusBtn.classList.add('acp');
+    statusBtn.textContent = `${new Set(acp.map((f) => f.properties.capId.split('#')[0])).size > 1 ? 'Hay ACP vigentes' : 'ACP vigente'} · SMN`;
+  } else {
+    statusBtn.textContent = `SMN · ${relativeAgo(latest, Date.now())}`;
+  }
+  if (anyErr) statusBtn.classList.add('err');
+}
+
+function renderThemeBtn() {
+  themeBtn.innerHTML =
+    state.theme === 'claro'
+      ? '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="currentColor"/></svg>'
+      : '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>';
+}
+
+function render() {
+  renderTimes();
+  renderStatus();
+  const open = new Set(
+    [...panelBody.querySelectorAll<HTMLElement>('[data-group]')].filter((c) => c.querySelector('details')?.open).map((c) => c.dataset.group),
+  );
+  panelBody.innerHTML = renderPanel({
+    data: state.data,
+    error: state.error,
+    visible: visibleFeatures(),
+    momentLabel: momentLabel(),
+    point: pointInfo(),
+    selectedKey: state.selectedKey,
+    locating: state.locating,
+    now: Date.now(),
+  });
+  for (const c of panelBody.querySelectorAll<HTMLElement>('[data-group]')) if (open.has(c.dataset.group)) c.querySelector('details')!.open = true;
+  refreshMapData();
+}
+
+function setExpanded(v: boolean, rerender = true) {
+  state.expanded = v;
+  document.documentElement.classList.toggle('sheet-expanded', v);
+  handle.setAttribute('aria-expanded', String(v));
+  if (rerender) render();
+}
+
+// eventos (delegados: el panel se re-renderiza)
+panelBody.addEventListener('click', (e) => {
+  const t = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
+  if (!t) return;
+  const action = t.dataset.action;
+  if (action === 'locate') locate();
+  if (action === 'clear-point') {
+    state.probe = null;
+    placeProbe();
+    render();
+  }
+  if (action === 'focus') {
+    const key = t.closest<HTMLElement>('[data-group]')?.dataset.group;
+    if (key) focusGroup(key);
+  }
+});
+timesNav.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tchip');
+  if (!b) return;
+  state.time = b.dataset.t ? Number(b.dataset.t) : null;
+  state.selectedKey = null;
+  render();
+});
+handle.addEventListener('click', () => setExpanded(!state.expanded));
+statusBtn.addEventListener('click', () => {
+  setExpanded(true);
+  document.getElementById('sources')?.scrollIntoView({ behavior: 'smooth' });
+});
+themeBtn.addEventListener('click', () => void switchTheme());
+
+// gesto simple de arrastre vertical para el bottom-sheet
+let dragY: number | null = null;
+handle.addEventListener('touchstart', (e) => (dragY = e.touches[0].clientY), { passive: true });
+handle.addEventListener(
+  'touchend',
+  (e) => {
+    if (dragY === null) return;
+    const dy = e.changedTouches[0].clientY - dragY;
+    dragY = null;
+    if (Math.abs(dy) > 30) {
+      e.preventDefault(); // evita el click posterior
+      setExpanded(dy < 0);
+    }
+  },
+  { passive: false },
+);
+
+// refresco de textos relativos ("hace 2 min") y de "ahora"
+setInterval(() => {
+  if (!document.hidden) render();
+}, 60_000);
+
+// ---------- arranque ----------
+renderThemeBtn();
+render();
+initMap().catch((e) => {
+  state.error = (e as Error).message;
+  render();
+});
+pollWarnings(
+  (d) => {
+    state.data = d;
+    state.error = null;
+    render();
+  },
+  (e) => {
+    state.error = e.message;
+    render();
+  },
+);
