@@ -65,6 +65,24 @@ Guardada en `server/test/fixtures/webmet/cogs-latest-RMA14-pegado.json`. Campos 
 - Para **nowcasting** (estimar movimiento) el servidor necesitaría los **valores en dBZ**, no colores. Con
   `raw_float` el dato existe; falta saber si el `.tif` se puede bajar (no hay endpoint conocido para eso).
 
+## Radares (`/radars?active_only=true`, respuesta real copiada por el usuario, 16/12/2026)
+
+Guardada en `server/test/fixtures/webmet/radars-pegado.json`. **21 radares activos**: AR5 Pergamino, AR7 Paraná,
+RMA1 Córdoba, RMA2 Ezeiza, RMA3 Las Lomitas, RMA4 Resistencia, RMA5 Bernardo de Irigoyen, RMA6 Mar del Plata,
+RMA7 Neuquén, RMA8 Mercedes, RMA9 Río Grande, RMA10 Espora, RMA11 Termas de Río Hondo, RMA12 Las Grutas,
+RMA14 Bolívar, RMA15 Patquía, RMA16 Villa Reynolds, RMA17 Alejandro Roca, RMA18 Santa Isabel, RMA19 Santa Rosa
+(Mendoza), RMA20 Las Lajitas.
+
+- Campos: `code`, `title`, `description`, `center_lat`, `center_long`, `img_radio` (240, en km), `is_active`,
+  `detail_view_enabled` (falso solo en AR5) y `extent`.
+- `extent` es una **caja simple** de ±240 km convertida a grados en la latitud del radar (verificado: 240,0 km
+  exactos). Sirve para saber qué radares cubren un punto, no para ubicar la imagen.
+- **Proyección de `image.png`, verificada con el centro exacto de RMA14**: un cuadrado azimutal equidistante de
+  ±236,16 km centrado en el radar reproduce el `bbox` del COG con diferencias de 0,4–0,7 km en tres bordes y 3 km en
+  el sur (esfera, no elipsoide). Con Web Mercator la diferencia es de ~5–6 km.
+- AR5 y AR7 no siguen la nomenclatura RMA: puede que usen otra `strategy` en `/cogs`. Sin probar.
+- Cobertura: Patagonia sur casi sin radar (solo Río Grande). Ahí Nubento va a necesitar satélite.
+
 ## Paletas (`/colormap/info`, respuesta real copiada por el usuario, 16/12/2026)
 
 `GET /api/v1/colormap/info/DBZH?colormap=grc_th` responde
