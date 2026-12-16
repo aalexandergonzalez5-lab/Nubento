@@ -17,6 +17,15 @@ export type WarningKind =
  */
 export type WarningLevel = 'amarillo' | 'naranja' | 'rojo' | 'desconocido';
 
+/** Departamento/partido cubierto por un aviso (estimado por Nubento, no informado por el SMN). */
+export interface ZoneRef {
+  id: string;
+  nombre: string;
+  provincia: string;
+  /** Fracción del área del aviso que cae en este departamento (0–1). */
+  share: number;
+}
+
 export interface WarningProps {
   /** Id único estable (identifier CAP + índice de área). */
   id: string;
@@ -29,6 +38,11 @@ export interface WarningProps {
   description: string;
   instruction: string;
   areaDesc: string;
+  /** Nombre legible de la zona: areaDesc del SMN si viene, si no el estimado con `zones`. */
+  areaName: string;
+  /** 'smn' si el nombre lo informó el SMN; 'estimado' si lo calculó Nubento con límites del IGN. */
+  areaNameSource: 'smn' | 'estimado' | 'ninguno';
+  zones: ZoneRef[];
   severity: string;
   urgency: string;
   certainty: string;
@@ -61,6 +75,8 @@ export interface SourceStatus {
   items: number;
   /** Texto informativo del feed cuando no hay avisos. */
   note: string | null;
+  /** Formato del índice recibido ('html' = el SMN sirvió la página en vez del RSS). */
+  format?: 'rss' | 'html';
 }
 
 export interface WarningsResponse {

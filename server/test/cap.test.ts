@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseCap, parseCapCircle, parseCapPolygon, parseRss, isCapLink, severityToLevel } from '../providers/smn/cap.ts';
+import { parseCap, parseCapCircle, parseCapPolygon, parseRss, parseFeedIndex, isCapLink, severityToLevel } from '../providers/smn/cap.ts';
 import { SmnFeed, SMN_FEEDS } from '../providers/smn/index.ts';
 import { fixtureFetcher } from './fixture-fetcher.ts';
 
@@ -80,12 +80,27 @@ test('Update que referencia a otro mensaje presente lo reemplaza; Cancel se desc
   const mk = (id: string, ref: string, type: string) =>
     `<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><identifier>${id}</identifier><sent>2026-01-01T00:00:00-03:00</sent><status>Actual</status><msgType>${type}</msgType>${ref ? `<references>s,${ref},2026-01-01T00:00:00-03:00</references>` : ''}<info><language>es-AR</language><event>E</event><severity>Moderate</severity><area><areaDesc/><polygon>-34,-58 -35,-58 -35,-59 -34,-58</polygon></area></info></alert>`;
   const files: Record<string, string> = {
-    rss: `<rss><channel><item><link>https://h/a.xml</link></item><item><link>https://h/b.xml</link></item><item><link>https://h/c.xml</link></item></channel></rss>`,
-    'https://h/a.xml': mk('A', '', 'Alert'),
-    'https://h/b.xml': mk('B', 'A', 'Update'),
-    'https://h/c.xml': mk('C', '', 'Cancel'),
+    rss: `<rss><channel><item><link>https://ssl.smn.gob.ar/x/a.xml</link></item><item><link>https://ssl.smn.gob.ar/x/b.xml</link></item><item><link>https://ssl.smn.gob.ar/x/c.xml</link></item></channel></rss>`,
+    'https://ssl.smn.gob.ar/x/a.xml': mk('A', '', 'Alert'),
+    'https://ssl.smn.gob.ar/x/b.xml': mk('B', 'A', 'Update'),
+    'https://ssl.smn.gob.ar/x/c.xml': mk('C', '', 'Cancel'),
   };
   const feed = new SmnFeed({ ...SMN_FEEDS[1], url: 'rss' }, async (u) => files[u]);
   await feed.refresh();
   assert.deepEqual(feed.features.map((f) => f.properties.capId), ['B']);
+});
+
+test('índice en HTML (cambio del SMN del 16/12/2026): se extraen los 140 CAP', () => {
+  const idx = parseFeedIndex(fx('real-alertas-html-2026-12-16.html'));
+  assert.equal(idx.format, 'html');
+  assert.equal(idx.items.length, 140);
+  assert.ok(idx.items.every((i) => i.link.startsWith('https://ssl.smn.gob.ar/feeds/CAP/xml_generados/')));
+});
+
+test('índice RSS sigue funcionando y solo se siguen enlaces de smn.gob.ar', () => {
+  assert.equal(parseFeedIndex(fx('real-alertas-rss.xml')).format, 'rss');
+  assert.equal(isCapLink('https://evil.example/CAP.xml'), false);
+  assert.equal(isCapLink('https://ssl.smn.gob.ar.evil.example/a.xml'), false);
+  assert.equal(isCapLink('https://ssl.smn.gob.ar/feeds/CAP/a.xml'), true);
+  assert.throws(() => parseFeedIndex('<!DOCTYPE html><html><body>Error 502</body></html>'));
 });

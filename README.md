@@ -21,7 +21,8 @@ Tests: `npm test`.
 
 ```
 shared/warnings.ts          modelo normalizado (servidor y cliente)
-server/providers/smn/       adaptador SMN: RSS + CAP 1.2 → GeoJSON (cap.ts puro, index.ts red/caché/sondeo)
+server/providers/smn/       adaptador SMN: RSS/HTML + CAP 1.2 → GeoJSON (cap.ts puro, index.ts red/caché/sondeo)
+server/geo/zonas.ts         nombres de zona: polígono SMN × departamentos IGN (server/data/departamentos.json)
 server/index.ts             HTTP sin framework: /api/warnings (brotli/gzip + ETag), estáticos precomprimidos
 src/map/basemaps.ts         mapa base intercambiable (OpenFreeMap positron/dark), etiquetas en español
 src/warnings/               lógica pura (tiempo, agrupado, punto-en-polígono) + capas MapLibre + sondeo
@@ -36,4 +37,5 @@ docs/fuentes-smn.md         qué está comprobado y qué es inferencia sobre los
 - **El servidor procesa, el cliente dibuja**: el navegador nunca toca XML del SMN (además evita CORS y respeta su caché).
 - **Capas meteorológicas debajo de límites y nombres**: los nombres de las ciudades siempre quedan legibles.
 - **Filtro temporal por bloques reales**: "Ahora" + cada inicio de aviso futuro.
+- **Nombres de zona estimados** cruzando el polígono con límites del IGN (el SMN no los publica); la UI lo aclara.
 - **Si el SMN no responde**, se conserva el último dato bueno y se indica el error y su antigüedad.

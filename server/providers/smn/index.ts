@@ -4,7 +4,29 @@
  * llevan timestamp y no se reescriben) y mantiene un snapshot normalizado.
  */
 import type { SourceStatus, WarningFeature, WarningKind } from '../../../shared/warnings.ts';
-import { isCapLink, parseCap, parseRss, type ParsedCap } from './cap.ts';
+import { isCapLink, parseCap, parseFeedIndex, type ParsedCap } from './cap.ts';
+import { zoneLabel, zonesFor } from '../../geo/zonas.ts';
+
+/** Completa nombre de zona y departamentos cubiertos (una vez por CAP: queda en caché). */
+function addZones(cap: ParsedCap, kind: WarningKind): ParsedCap {
+  // Los ACP se dibujan a mano y cruzan varios departamentos: muestreo más denso y umbral menor.
+  const opts = kind === 'acp' ? { grid: 24, minShare: 0.05 } : { grid: 14, minShare: 0.12 };
+  for (const f of cap.features) {
+    const g = f.geometry;
+    if (!g) continue;
+    const polys = g.type === 'Polygon' ? [g.coordinates as number[][][]] : (g.coordinates as number[][][][]);
+    try {
+      f.properties.zones = zonesFor(polys, opts);
+    } catch {
+      f.properties.zones = [];
+    }
+    if (f.properties.areaNameSource === 'ninguno' && f.properties.zones.length) {
+      f.properties.areaName = zoneLabel(f.properties.zones);
+      f.properties.areaNameSource = 'estimado';
+    }
+  }
+  return cap;
+}
 
 export interface SmnFeedConfig {
   id: string;
@@ -87,7 +109,7 @@ export class SmnFeed {
   async refresh(): Promise<void> {
     this.status.lastAttempt = new Date().toISOString();
     try {
-      const rss = parseRss(await this.fetcher(this.cfg.url));
+      const rss = parseFeedIndex(await this.fetcher(this.cfg.url));
       const capItems = rss.items.filter((it) => isCapLink(it.link));
       const links = [...new Set(capItems.map((it) => it.link))];
       const filler = rss.items.find((it) => !isCapLink(it.link));
@@ -97,7 +119,7 @@ export class SmnFeed {
         const hit = this.capCache.get(link);
         if (hit) return hit;
         try {
-          const cap = parseCap(await this.fetcher(link), link, this.cfg.kind);
+          const cap = addZones(parseCap(await this.fetcher(link), link, this.cfg.kind), this.cfg.kind);
           this.capCache.set(link, cap);
           return cap;
         } catch (e) {
@@ -120,6 +142,7 @@ export class SmnFeed {
       this.status.error = errors.length ? `${errors.length} CAP con error. Primero: ${errors[0]}` : null;
       this.status.items = links.length;
       this.status.note = links.length === 0 && filler ? filler.description || filler.title : null;
+      this.status.format = rss.format;
       this.status.lastSuccess = new Date().toISOString();
     } catch (e) {
       this.status.ok = false;

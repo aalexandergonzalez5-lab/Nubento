@@ -7,6 +7,8 @@ export const esc = (s: string) =>
 
 export interface PointInfo {
   label: string; // "Tu ubicación" | "Punto elegido"
+  /** Departamento del punto ("Tandil, Buenos Aires"), si ya se conoce. */
+  place: string | null;
   isUser: boolean;
   now: WarningFeature[]; // vigentes en el momento seleccionado
   later: WarningFeature[]; // que empiezan después
@@ -34,8 +36,31 @@ function title(kind: string, level: WarningLevel, event: string) {
   return `${kindWord({ kind })}${lvl} · ${esc(event)}`;
 }
 
+const CABA = 'Ciudad Autónoma de Buenos Aires';
+const listJoin = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}`);
+
+/** Nombres de zona sin repetir (el SMN publica a veces el mismo polígono en dos archivos). */
+function zoneNames(fs: WarningFeature[]): string[] {
+  return [...new Set(fs.map((f) => f.properties.areaName).filter(Boolean))];
+}
+
+/** "Buenos Aires, La Pampa y Córdoba" (ordenadas por cantidad de departamentos). */
+function provinceSummary(fs: WarningFeature[], max = 3): string {
+  const c = new Map<string, number>();
+  for (const f of fs) for (const z of f.properties.zones ?? []) c.set(z.provincia, (c.get(z.provincia) ?? 0) + 1);
+  const ps = [...c.entries()].sort((a, b) => b[1] - a[1]).map(([p]) => (p === CABA ? 'CABA' : p));
+  if (ps.length > max) return `${ps.slice(0, max).join(', ')} y ${ps.length - max} más`;
+  return listJoin(ps);
+}
+
+const ESTIMADO_NOTE =
+  '<p class="muted small">El SMN publica solo el polígono de cada zona: los nombres los estima Nubento cruzándolo con los límites de departamentos del IGN.</p>';
+
 function groupCard(g: WarningGroup, m: PanelModel) {
-  const n = g.features.length;
+  const names = zoneNames(g.features);
+  const n = names.length || g.features.length;
+  const provs = provinceSummary(g.features);
+  const estimated = g.features.some((f) => f.properties.areaNameSource === 'estimado');
   const sel = m.selectedKey === g.key;
   return `
   <article class="card${sel ? ' selected' : ''}${g.kind === 'acp' ? ' is-acp' : ''}" data-group="${esc(g.key)}">
@@ -43,16 +68,23 @@ function groupCard(g: WarningGroup, m: PanelModel) {
       ${badge(g.level, g.kind)}
       <span class="card-text">
         <strong>${title(g.kind, g.level, g.event)}</strong>
+        ${provs ? `<span class="where">${esc(provs)}</span>` : ''}
         <span class="muted">${esc(rangeText(g.onset, g.expires, m.now))} · ${n} ${n === 1 ? 'zona' : 'zonas'}</span>
       </span>
     </button>
     <details>
-      <summary>Detalle oficial</summary>
+      <summary>Zonas y detalle oficial</summary>
+      ${names.length ? `<ul class="zones">${names.map((z) => `<li>${esc(z)}</li>`).join('')}</ul>${estimated ? ESTIMADO_NOTE : ''}` : ''}
       <p>${esc(g.description)}</p>
       ${g.instruction ? `<p class="instr"><strong>Recomendaciones:</strong> ${esc(g.instruction)}</p>` : ''}
       ${g.web ? `<p><a href="${esc(g.web)}" target="_blank" rel="noopener">Ver en smn.gob.ar</a></p>` : ''}
     </details>
   </article>`;
+}
+
+function zoneLine(fs: WarningFeature[]) {
+  const z = zoneNames(fs)[0];
+  return z ? `<span class="zone-of muted">Zona: ${esc(z)}</span>` : '';
 }
 
 function pointCard(m: PanelModel) {
@@ -74,19 +106,19 @@ function pointCard(m: PanelModel) {
     nowGroups.length === 0
       ? `<div class="status ok"><strong>Sin alertas ni ACP</strong><span class="muted">para ${esc(m.momentLabel)}</span></div>`
       : nowGroups.length === 1
-        ? `<div class="status lvl-${lvl}"><strong>${title(one.kind, one.level, one.event)}</strong><span class="muted">${esc(rangeText(one.onset, one.expires, m.now))}</span></div>`
+        ? `<div class="status lvl-${lvl}"><strong>${title(one.kind, one.level, one.event)}</strong><span class="muted">${esc(rangeText(one.onset, one.expires, m.now))}</span>${zoneLine(one.features)}</div>`
         : `<div class="status lvl-${lvl}"><strong>${nowGroups.length} avisos vigentes</strong><span class="muted">para ${esc(m.momentLabel)}</span></div>`;
   const list = (fs: WarningFeature[]) =>
     groupWarnings(fs)
       .map(
         (g) =>
-          `<li>${badge(g.level, g.kind)}<span>${title(g.kind, g.level, g.event)}<br><span class="muted">${esc(rangeText(g.onset, g.expires, m.now))}</span></span></li>`,
+          `<li>${badge(g.level, g.kind)}<span>${title(g.kind, g.level, g.event)}<br><span class="muted">${esc(rangeText(g.onset, g.expires, m.now))}</span>${zoneLine(g.features)}</span></li>`,
       )
       .join('');
   return `
   <section class="point">
     <div class="point-head">
-      <h2>${esc(p.label)}</h2>
+      <h2>${esc(p.label)}${p.place ? `<span class="place">${esc(p.place)}</span>` : ''}</h2>
       ${p.isUser ? '' : '<button class="link" type="button" data-action="clear-point">Quitar</button>'}
     </div>
     ${head}

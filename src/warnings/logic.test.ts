@@ -7,7 +7,7 @@ const sq = (lon: number, lat: number, d = 1) => [[[lon, lat], [lon + d, lat], [l
 const mk = (id: string, level: any, onset: string | null, expires: string | null, coords = sq(-60, -35), kind: any = 'alerta'): WarningFeature => ({
   type: 'Feature',
   geometry: { type: 'Polygon', coordinates: coords },
-  properties: { id, capId: id, provider: 'SMN-AR', kind, event: 'Tormentas', headline: '', description: 'd', instruction: '', areaDesc: '', severity: '', urgency: '', certainty: '', level, msgType: 'Alert', sent: '', onset, expires, web: null, sourceUrl: '' },
+  properties: { id, capId: id, provider: 'SMN-AR', kind, event: 'Tormentas', headline: '', description: 'd', instruction: '', areaDesc: '', areaName: '', areaNameSource: 'ninguno', zones: [], severity: '', urgency: '', certainty: '', level, msgType: 'Alert', sent: '', onset, expires, web: null, sourceUrl: '' },
 });
 
 // 16/12/2026 16:30 hora argentina

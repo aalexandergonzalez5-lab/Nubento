@@ -19,6 +19,24 @@ Relevado el 16/12/2026 consultando los feeds reales.
   polígonos superpuestos (archivos "Llanura" y "Patagonia"). Nubento agrupa por fenómeno+nivel+período+texto.
 - Día relevado: 140 zonas (Tormentas, Lluvias, Nevadas), todas `severity=Moderate`.
 
+- **16/12/2026 20:06 GMT: `AR.php` pasó a servir una página HTML** ("RSS CAP SMN") en lugar del RSS, sin importar
+  `Accept` ni User-Agent. Contiene los mismos enlaces a los CAP. Nubento acepta ambos formatos (`parseFeedIndex`) y
+  el panel de fuentes informa `format: 'html'`. No sabemos si el cambio es definitivo.
+- Por seguridad solo se siguen enlaces CAP con host `*.smn.gob.ar`.
+
+## Nombres de zona (estimados por Nubento)
+
+El CAP trae solo el polígono. Nubento cruza cada polígono con los límites de departamentos/partidos de
+**Georef (datos.gob.ar, fuente IGN, CC BY 4.0)**, guardados simplificados en `server/data/departamentos.json`
+(regenerar con `node scripts/build-departamentos.ts`).
+
+- Se muestrean puntos en grilla dentro del polígono (14×14 alertas, 24×24 ACP) y se cuenta el departamento de cada uno.
+- Se listan departamentos hasta cubrir el 85 % del área, ignorando franjas < 4 % (desbordes por simplificación).
+- Las 15 comunas porteñas se nombran "Ciudad de Buenos Aires".
+- Las zonas del SMN resultaron ser **grupos de departamentos** (p. ej. "Bolívar, Pehuajó, Carlos Tejedor y 1 más").
+- La UI aclara que el nombre es estimado; si algún día el SMN completa `areaDesc`, se usa el oficial.
+- `GET /api/lugar?lat=&lon=` devuelve el departamento de un punto (redondeado a ~1 km, sin registro).
+
 ## Inferido (verificar)
 
 - **Severidad → color**: `Moderate`→amarillo, `Severe`→naranja, `Extreme`→rojo. El CAP no trae el color explícito y
@@ -29,4 +47,4 @@ Relevado el 16/12/2026 consultando los feeds reales.
 
 ## Pendiente
 
-- Nombre de cada zona (geocodificación inversa del polígono, p. ej. API Georef de datos.gob.ar, cacheada en servidor).
+- Validar los nombres estimados contra el mapa de smn.gob.ar/alertas en algunos casos.

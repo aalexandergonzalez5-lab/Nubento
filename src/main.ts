@@ -28,7 +28,27 @@ const state = {
   selectedKey: null as string | null,
   locating: false,
   expanded: false,
+  /** Nombre del departamento del punto consultado, por clave "lat,lon" redondeada. */
+  places: new Map<string, string | null>(),
 };
+
+const placeKey = (p: { lon: number; lat: number }) => `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`;
+
+/** Pide al servidor el departamento del punto (redondeado a ~1 km). No bloquea la UI. */
+async function resolvePlace(p: { lon: number; lat: number }) {
+  const k = placeKey(p);
+  if (state.places.has(k)) return;
+  state.places.set(k, null);
+  try {
+    const r = await fetch(`/api/lugar?lat=${p.lat.toFixed(2)}&lon=${p.lon.toFixed(2)}`);
+    const j = await r.json();
+    const l = j.lugar as { nombre: string; provincia: string } | null;
+    state.places.set(k, l ? (l.provincia === 'Ciudad Autónoma de Buenos Aires' ? l.nombre : `${l.nombre}, ${l.provincia}`) : 'Mar o país vecino');
+    render();
+  } catch {
+    state.places.delete(k);
+  }
+}
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const panelBody = $('panel-body');
@@ -249,8 +269,10 @@ function pointInfo(): PointInfo | null {
   const all = allFeatures();
   const t = effectiveNow();
   const here = warningsAtPoint(all, p.lon, p.lat);
+  void resolvePlace(p);
   return {
     label: state.probe ? 'Punto elegido' : 'Tu ubicación',
+    place: state.places.get(placeKey(p)) ?? null,
     isUser: !state.probe,
     now: here.filter((f) => activeAt(f, t)),
     later: here.filter((f) => f.properties.onset && Date.parse(f.properties.onset) > t),

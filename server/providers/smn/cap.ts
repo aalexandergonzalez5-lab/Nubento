@@ -46,8 +46,41 @@ export function parseRss(xml: string): RssFeed {
   return { items, pubDate: str(ch.pubDate) || null };
 }
 
-/** Un ítem apunta a un CAP si su link termina en .xml. El feed ACP vacío trae un ítem de relleno sin CAP. */
-export const isCapLink = (link: string) => /^https?:\/\/.+\.xml(\?.*)?$/i.test(link);
+/**
+ * Un ítem apunta a un CAP si su link es un .xml de smn.gob.ar (o del host de fixtures de desarrollo).
+ * Restringir el host evita que un índice adulterado haga que el servidor descargue de cualquier lado.
+ * El feed ACP vacío trae un ítem de relleno que no es CAP.
+ */
+export function isCapLink(link: string): boolean {
+  try {
+    const u = new URL(link);
+    const hostOk = /(^|\.)smn\.gob\.ar$/i.test(u.hostname) || u.hostname === 'fixture.nubento.local';
+    return hostOk && (u.protocol === 'https:' || u.protocol === 'http:') && /\.xml$/i.test(u.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export interface FeedIndex extends RssFeed {
+  /** 'rss' normal; 'html' cuando el SMN sirvió la página HTML del feed (visto el 16/12/2026). */
+  format: 'rss' | 'html';
+}
+
+/**
+ * Índice de avisos: RSS si se puede; si el SMN devuelve la versión HTML, se toman
+ * los enlaces a CAP de la página (los datos reales están en cada CAP, no en el índice).
+ */
+export function parseFeedIndex(text: string): FeedIndex {
+  const head = text.slice(0, 600).toLowerCase();
+  if (!head.includes('<html') && !head.includes('<!doctype html')) return { ...parseRss(text), format: 'rss' };
+  const links = [...text.matchAll(/href\s*=\s*"([^"]+)"/gi)].map((m) => m[1].replace(/&amp;/g, '&')).filter(isCapLink);
+  if (!links.length && !/<h1[^>]*>[^<]*(RSS|CAP)/i.test(text)) throw new Error('Respuesta HTML sin avisos reconocibles (¿página de error?)');
+  return {
+    format: 'html',
+    pubDate: null,
+    items: [...new Set(links)].map((link) => ({ title: '', link, description: '', guid: link, pubDate: '' })),
+  };
+}
 
 export function severityToLevel(sev: string): WarningLevel {
   switch (sev.toLowerCase()) {
@@ -170,7 +203,7 @@ export function parseCap(xml: string, sourceUrl: string, kind: WarningKind): Par
     features.push({
       type: 'Feature',
       geometry,
-      properties: { ...base, id: `${identifier}#${idx}`, areaDesc: str(ar.areaDesc) },
+      properties: { ...base, id: `${identifier}#${idx}`, areaDesc: str(ar.areaDesc), areaName: str(ar.areaDesc), areaNameSource: str(ar.areaDesc) ? 'smn' : 'ninguno', zones: [] },
     });
   });
 

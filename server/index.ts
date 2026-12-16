@@ -2,16 +2,22 @@
  * Servidor Nubento (sin framework): API de avisos + estáticos del build.
  *   GET /api/warnings  → WarningsResponse (gzip/brotli, ETag)
  *   GET /api/health
+ *   GET /api/lugar?lat=&lon= → departamento/provincia del punto (límites IGN), sin registro
  *   resto              → dist/ (solo si existe; en dev lo sirve Vite)
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { brotliCompressSync, gzipSync, constants as zc } from 'node:zlib';
+import { brotliCompress, brotliCompressSync, gzip, gzipSync, constants as zc } from 'node:zlib';
+import { promisify } from 'node:util';
+
+const brotliAsync = promisify(brotliCompress);
+const gzipAsync = promisify(gzip);
 import { extname, join, normalize, resolve } from 'node:path';
 import type { WarningsResponse } from '../shared/warnings.ts';
 import { httpFetcher, startSmnPolling, type Fetcher } from './providers/smn/index.ts';
 import { fixtureFetcher } from './test/fixture-fetcher.ts';
+import { placeAt } from './geo/zonas.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = resolve(import.meta.dirname, '../dist');
@@ -99,7 +105,11 @@ function compressed(file: string, mtimeMs: number) {
   const key = `${file}:${mtimeMs}`;
   let p = zcache.get(key);
   if (!p) {
-    p = readFile(file).then((d) => ({ br: brotliCompressSync(d, { params: { [zc.BROTLI_PARAM_QUALITY]: 11 } }), gz: gzipSync(d, { level: 9 }) }));
+    // Asíncrono (pool de hilos de libuv): brotli 11 sobre MapLibre tarda segundos y no debe bloquear el event loop.
+    p = readFile(file).then(async (d) => {
+      const [br, gz] = await Promise.all([brotliAsync(d, { params: { [zc.BROTLI_PARAM_QUALITY]: 11 } }), gzipAsync(d, { level: 9 })]);
+      return { br, gz };
+    });
     zcache.set(key, p);
   }
   return p;
@@ -159,6 +169,20 @@ async function sendStatic(req: IncomingMessage, res: ServerResponse) {
 createServer((req, res) => {
   const path = (req.url ?? '/').split('?')[0];
   if (path === '/api/warnings') return sendWarnings(req, res);
+  if (path === '/api/lugar') {
+    // Se redondea a ~1 km: alcanza para nombrar el departamento y no se guarda ni se registra.
+    const q = new URL(req.url ?? '', 'http://x').searchParams;
+    const lat = Math.round(Number(q.get('lat')) * 100) / 100;
+    const lon = Math.round(Number(q.get('lon')) * 100) / 100;
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || q.get('lat') === null || q.get('lon') === null) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end('{"error":"lat/lon inválidos"}');
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=86400' });
+    res.end(JSON.stringify({ lugar: placeAt(lon, lat), fuente: 'Límites: IGN vía Georef (datos.gob.ar)' }));
+    return;
+  }
   if (path === '/api/health') {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ ok: true, sources: feeds.map((f) => f.status) }));
