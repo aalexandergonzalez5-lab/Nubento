@@ -1,0 +1,133 @@
+/**
+ * Productos de radar de WebMet que ofrece Nubento. Todo sale de respuestas reales (16/12/2026, ver
+ * docs/fuentes-webmet.md y server/test/fixtures/webmet/productos-real.json):
+ *  - /products: nombre, unidad, rango, y `see_in_open` (WebMet los muestra en su visor público).
+ *    Solo se usan los públicos: KDP, RHOHV y WRAD existen pero WebMet los marca como no públicos.
+ *  - Las claves terminadas en "o" son la versión "sin filtrar"; sin "o", la filtrada por WebMet.
+ *    VRAD solo tiene barridos sin filtrar (VRADo): /products?strategy&vol_nr no lista VRAD.
+ *  - Paleta y escala: las que /colormap/info da por defecto para cada producto (las del visor de WebMet).
+ *    Se piden explícitas en cada tesela para que la leyenda coincida (comprobado píxel por píxel).
+ *  - Palabras de la escala: resumidas de las `references` de /products (las de dBZ, de Nubento).
+ */
+import type { RadarProductId } from '../../../shared/radar.ts';
+import type { CogStyle } from './parse.ts';
+
+export interface ProductDef {
+  id: RadarProductId;
+  name: string;
+  short: string;
+  unit: string;
+  help: string;
+  /** Clave de WebMet de la versión filtrada (null si no existe) y de la versión cruda. */
+  filteredKey: string | null;
+  rawKey: string;
+  style: CogStyle;
+  rangeKm: number;
+  ticks: number[];
+  words: { at: number; text: string }[];
+  filteredFrom: number | null;
+  note: string | null;
+}
+
+const DBZ_WORDS = [
+  { at: 15, text: 'débil' },
+  { at: 35, text: 'moderada' },
+  { at: 50, text: 'fuerte' },
+  { at: 62, text: 'granizo?' },
+];
+
+export const PRODUCTS: ProductDef[] = [
+  {
+    id: 'colmax',
+    name: 'Reflectividad máxima (COLMAX)',
+    short: 'Z máx',
+    unit: 'dBZ',
+    help: 'El eco más fuerte en toda la altura de la nube: muestra mejor los núcleos de tormenta, aunque la lluvia todavía no llegue al suelo.',
+    filteredKey: 'COLMAX',
+    rawKey: 'COLMAXo',
+    style: { colormap: 'OHMC_dBZ', vmin: -30, vmax: 70 },
+    rangeKm: 240,
+    ticks: [-20, 0, 20, 30, 40, 50, 60],
+    words: DBZ_WORDS,
+    filteredFrom: 10,
+    note: null,
+  },
+  {
+    id: 'dbzh',
+    name: 'Reflectividad a 0,5° (DBZH)',
+    short: 'Z 0,5°',
+    unit: 'dBZ',
+    help: 'El barrido más bajo: lo más parecido a lo que cae. Lejos del radar el haz pasa cada vez más alto.',
+    filteredKey: 'DBZH',
+    rawKey: 'DBZHo',
+    style: { colormap: 'OHMC_dBZ', vmin: -30, vmax: 70 },
+    rangeKm: 240,
+    ticks: [-20, 0, 20, 30, 40, 50, 60],
+    words: DBZ_WORDS,
+    filteredFrom: 10,
+    note: null,
+  },
+  {
+    id: 'vrad',
+    name: 'Velocidad Doppler (VRAD)',
+    short: 'Velocidad',
+    unit: 'm/s',
+    help: 'Viento a lo largo del haz del radar: colores fríos se acercan, cálidos se alejan. Si quedan pegados en poco espacio, puede haber rotación.',
+    filteredKey: null,
+    rawKey: 'VRADo',
+    style: { colormap: 'OHMC_VRAD', vmin: -30, vmax: 30 },
+    // radar_coverage_m de los barridos VRADo reales: 116580 m.
+    rangeKm: 117,
+    ticks: [-30, -15, 0, 15, 30],
+    words: [
+      { at: -20, text: '← se acerca' },
+      { at: 0, text: '±2' },
+      { at: 20, text: 'se aleja →' },
+    ],
+    filteredFrom: null,
+    note: 'WebMet la publica solo sin filtrar, y llega hasta unos 117 km del radar.',
+  },
+  {
+    id: 'zdr',
+    name: 'Reflectividad diferencial (ZDR)',
+    short: 'ZDR',
+    unit: 'dB',
+    help: 'Forma de lo que cae: alto, gotas grandes y achatadas; cerca de 0, granizo, llovizna o nieve. Muy alto suele ser ruido o insectos.',
+    filteredKey: 'ZDR',
+    rawKey: 'ZDRo',
+    style: { colormap: 'grc_zdr', vmin: -5, vmax: 10.5 },
+    rangeKm: 240,
+    ticks: [0, 2, 4, 6, 8],
+    words: [
+      { at: 0, text: 'granizo?' },
+      { at: 4, text: 'lluvia' },
+      { at: 8, text: 'ruido' },
+    ],
+    filteredFrom: null,
+    note: 'Solo los radares RMA (AR5 y AR7 no lo publican).',
+  },
+];
+
+export const DEFAULT_PRODUCT: RadarProductId = 'colmax';
+
+export const productById = (id: string | null | undefined): ProductDef | undefined => PRODUCTS.find((p) => p.id === id);
+
+/** Clave de WebMet a pedir según el filtro elegido. */
+export function webmetKey(p: ProductDef, filtered: boolean): string {
+  return filtered && p.filteredKey ? p.filteredKey : p.rawKey;
+}
+
+/**
+ * Estrategias de escaneo y volúmenes, como los pide el visor de WebMet en su modo "C+D"
+ * (js/v2/constants.js, 16/12/2026). El modo de vigilancia (RMA vol 04, AR vol 01, ~400 km) no se usa.
+ */
+const SCANS: { prefix: string; strategy: string; vols: string[] }[] = [
+  { prefix: 'RMA', strategy: '0315', vols: ['01', '02'] },
+  { prefix: 'AR', strategy: '1000', vols: ['02', '03'] },
+];
+
+/** Combinaciones estrategia/volúmenes para un radar; si el prefijo no se conoce, todas (igual que el visor). */
+export function scansFor(code: string) {
+  const own = SCANS.filter((s) => code.toUpperCase().startsWith(s.prefix));
+  return own.length ? own : SCANS;
+}

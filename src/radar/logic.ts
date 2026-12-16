@@ -112,3 +112,22 @@ export function circle(lat: number, lon: number, km: number, n = 64): [number, n
   }
   return out;
 }
+
+/**
+ * Deja solo las etiquetas que entran sin pisarse en una escala de ~208 px (medida en un celular; letra de 10 px ≈ 5,2 px
+ * por carácter).
+ * `pos` en % de la escala; `len` en caracteres. Se recorre de izquierda a derecha.
+ */
+export function spaced<T>(items: T[], pos: (t: T) => number, len: (t: T) => number, widthPx = 208): T[] {
+  const out: T[] = [];
+  let lastPos = -Infinity;
+  let lastLen = 0;
+  for (const it of items) {
+    const gapPct = ((((len(it) + lastLen) / 2) * 5.2 + 3) / widthPx) * 100;
+    if (pos(it) - lastPos < gapPct) continue;
+    out.push(it);
+    lastPos = pos(it);
+    lastLen = len(it);
+  }
+  return out;
+}

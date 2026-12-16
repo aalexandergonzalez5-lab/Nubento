@@ -61,8 +61,13 @@ test('API: lugar, radar y rutas desconocidas', async () => {
   assert.equal(info.simulation, true);
   const cuadros = await (await api.handle(get('/api/radar/cuadros?radares=RMA1,../x')))!.json();
   assert.ok(cuadros.frames.every((f: { radar: string }) => f.radar === 'RMA1'));
-  const tile = (await api.handle(get(`/api/radar/teselas/${cuadros.frames[0].id}/7/42/76.png`)))!;
+  const tile = (await api.handle(get(`/api/radar/teselas/colmax/${cuadros.frames[0].id}/7/42/76.png`)))!;
   assert.equal(tile.headers.get('content-type'), 'image/png');
+  assert.equal((await api.handle(get(`/api/radar/teselas/inventado/${cuadros.frames[0].id}/7/42/76.png`)))!.status, 404);
+  const vrad = await (await api.handle(get('/api/radar/cuadros?radares=RMA1&producto=vrad&filtro=1')))!.json();
+  assert.deepEqual([vrad.product, vrad.filtered], ['vrad', false], 'VRAD no tiene versión filtrada');
+  const crudo = await (await api.handle(get('/api/radar/cuadros?radares=RMA1&producto=zdr&filtro=0')))!.json();
+  assert.deepEqual([crudo.product, crudo.filtered], ['zdr', false]);
 
   assert.equal((await api.handle(get('/api/nada')))!.status, 404);
   assert.equal(await api.handle(get('/index.html')), null, 'lo que no es /api/ no lo atiende');

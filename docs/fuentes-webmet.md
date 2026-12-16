@@ -209,12 +209,52 @@ Guardada en `server/test/fixtures/webmet/cogs-lista-RMA1-real.json`.
 - El último era de 22:00:56 UTC, consultado a las 22:17: unos **17 minutos de demora**.
 - `radar_coverage_m` 236460 (RMA14 informaba 236160).
 
+### Productos (comprobado 16/12/2026 ~22:20 UTC, respuestas guardadas en fixtures/webmet/)
+
+- **`GET /products`** (`productos-real.json`): `{products: [...], count}` con `product_key`, `product_title`,
+  `product_description`, `enabled`, **`see_in_open`**, `min_value`, `max_value`, `unit` y `references` (valores con
+  título y color). Productos: COLMAX, DBZH, KDP, RHOHV, VRAD, WRAD y ZDR. La clave terminada en **"o" es la versión
+  "sin filtrar"** (lo dice `product_description`). KDP, KDPo, RHOHVo y WRADo tienen `see_in_open: false`: Nubento
+  **no los ofrece**, porque WebMet no los muestra en su visor público.
+- **`/products?strategy=…&vol_nr=…`** dice qué productos hay en cada tipo de barrido:
+  - RMA, estrategia 0315, vol 01+02: COLMAX, COLMAXo, DBZH, DBZHo, VRADo, ZDR, ZDRo y los no públicos.
+    **VRAD (filtrado) no aparece**: solo hay VRADo.
+  - AR, estrategia 1000, vol 02+03: COLMAX, COLMAXo, DBZH, DBZHo, VRADo. **Los AR no tienen ZDR.**
+  - Vigilancia (RMA vol 04, AR vol 01): solo reflectividad.
+- **Estrategias por radar**, tal como las usa el visor (`js/v2/constants.js` y `js/shared/api.js`):
+  - Los RMA usan 0315 con vol 01+02.
+  - Los AR usan 1000 con vol 02+03 ("C+D").
+  - El modo VIG (vigilancia, ~400 km) usa RMA vol 04 y AR vol 01.
+
+  Antes Nubento pedía 0315 para todos, así que AR5 y AR7 quedaban sin datos. Con 1000 tienen barridos cada 10 min
+  (vol 03, `radar_coverage_m` 239500).
+- **VRADo**: vol 02, `radar_coverage_m` 116580 (unos 117 km), `cog_cmap` grc_vrad, de −30 a 30 m/s. Según
+  `references`, positivo es "m/s desde el radar" y negativo "hacia el radar".
+- **ZDR**: `cog_cmap` grc_zdr. El filtrado va de −2 a 7,5 y el crudo de −7,5 a 7,5.
+- **COLMAX filtrado**: `data_min` alrededor de 11 dBZ. Crudo (COLMAXo): hasta −22 dBZ, con ecos de terreno y
+  rayos de interferencia (se ven en el mapa).
+
+### Paletas de las teselas (comprobado)
+
+- `GET /colormap/options`: lista de paletas por producto. VRADo solo tiene OHMC_VRAD.
+- Paleta por defecto según `/colormap/info/{producto}`:
+  - COLMAX y DBZH: OHMC_dBZ, de −30 a 70.
+  - VRAD: OHMC_VRAD, de −30 a 30.
+  - ZDR: grc_zdr, de −5 a 10,5.
+- **El parámetro `colormap` de `/tiles` se respeta.** Con `grc_rain` los colores cambian por completo; sin
+  parámetros sale la paleta por defecto. **`vmin`/`vmax` también se respetan**: COLMAXo con `vmin=10` dejó 965
+  píxeles pintados en vez de 10761; lo que queda por debajo de `vmin` sale transparente.
+- Nubento pide cada tesela con la paleta por defecto del producto y su escala, explícitas. Comprobado píxel por
+  píxel en teselas reales de COLMAX, VRADo y ZDR: todos los colores pintados están en la tabla de
+  `/colormap/info` con esa paleta.
+- Esto también deja abierta la opción de **elegir otra paleta** (`available_colormaps`). Pendiente.
+
 ### Hipótesis que usa la integración (a verificar con datos reales)
 
 - ~~La respuesta de `/cogs` (lista) no la vimos~~: vista, es `{cogs: [...]}` (ver arriba); el parser la acepta.
 - Barridos con `radar_coverage_m` > 300 km se descartan como de vigilancia.
 - Si hay volumen 01 y 02 a la misma hora se usa el 01.
-- Que el endpoint de teselas acepte `colormap`/`vmin`/`vmax`. Si los ignora, usa los del barrido (los mismos).
+- ~~Que el endpoint de teselas acepte `colormap`/`vmin`/`vmax`~~: comprobado, los acepta (ver "Paletas").
 - Nivel de zoom de detalle máximo: 7 (~1 km/px). Hi-Res permite hasta 8 por si el COG tiene más resolución.
 
 ### Limitaciones conocidas
@@ -224,7 +264,8 @@ Guardada en `server/test/fixtures/webmet/cogs-lista-RMA1-real.json`.
 - El suavizado interpola colores, no valores de dBZ. Interpolar valores requiere decodificar la paleta. Pendiente.
 - Si el servidor de producción está fuera de Argentina y WebMet lo bloquea, el radar no funciona: hay que hablar
   con el OHMC o alojar Nubento en Argentina. En Netlify la función corre fuera del país: a verificar.
-- Hay ecos de terreno (puntos sueltos sobre las sierras de Córdoba): falta la opción de quitar ruido.
+- Con el filtro de WebMet quedan algunos ecos sueltos (p. ej. sobre las sierras de Córdoba). La opción "Filtrar
+  ruido" usa ese filtro; un filtro propio sería trabajo aparte.
 
 ## Para nowcasting
 

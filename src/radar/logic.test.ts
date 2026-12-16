@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RadarFrame, RadarSite } from '../../shared/radar.ts';
-import { buildSlots, capSlots, circle, dbzWords, hhmm, radarsInView } from './logic.ts';
+import { buildSlots, capSlots, circle, dbzWords, hhmm, radarsInView, spaced } from './logic.ts';
 
 const site = (code: string, lat: number, lon: number): RadarSite => ({
   code, name: code, lat, lon, rangeKm: 240, extent: [lon - 2.7, lat - 2.2, lon + 2.7, lat + 2.2],
 });
 const frame = (radar: string, hhmm: string, vol = '01', id = Math.random()): RadarFrame => ({
-  id, radar, time: `2026-12-16T${hhmm}:00Z`, bbox: [0, 0, 1, 1], dbzMax: 40, vol,
+  id, radar, time: `2026-12-16T${hhmm}:00Z`, bbox: [0, 0, 1, 1], min: 11, max: 40, vol,
 });
 
 test('radares en la vista: solo los que la tocan, del más cercano al más lejano', () => {
@@ -53,4 +53,13 @@ test('palabras para dBZ y círculo de alcance', () => {
 
 test('hora en formato de 24 h, hora argentina', () => {
   assert.equal(hhmm(Date.parse('2026-12-16T21:57:00Z')), '18:57');
+});
+
+test('etiquetas de la escala: se saltean las que se pisarían', () => {
+  // dBZ sin filtrar (−30..70): "fuerte" queda pegada a "moderada" y se omite; las de los extremos quedan.
+  const words = [{ at: 15, text: 'débil' }, { at: 35, text: 'moderada' }, { at: 50, text: 'fuerte' }, { at: 62, text: 'granizo?' }];
+  const pos = (w: { at: number }) => w.at + 30;
+  assert.deepEqual(spaced(words, pos, (w) => w.text.length).map((w) => w.text), ['débil', 'moderada', 'granizo?']);
+  // Con el filtro (10..70) hay lugar para todas.
+  assert.equal(spaced(words, (w) => ((w.at - 10) / 60) * 100, (w) => w.text.length).length, 4);
 });

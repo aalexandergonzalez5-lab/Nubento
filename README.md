@@ -1,7 +1,9 @@
 # Nubento
 
 Mapa de radar y avisos oficiales del SMN (alertas y Avisos a muy Corto Plazo) para Argentina.
-Etapa 1: mapa + avisos. Etapa 2 (en curso): radar de WebMet/OHMC con animación y opciones (`docs/fuentes-webmet.md`).
+Etapa 1: mapa + avisos. Etapa 2 (en curso): radar de WebMet/OHMC con animación y opciones (`docs/fuentes-webmet.md`):
+reflectividad máxima (COLMAX), reflectividad a 0,5° (DBZH), velocidad Doppler (VRAD) y ZDR, con o sin el filtro de
+ruido de WebMet.
 
 ## Correr
 
@@ -41,7 +43,8 @@ src/map/basemaps.ts         mapa base intercambiable (OpenFreeMap positron/dark)
 src/warnings/               lógica pura (tiempo, agrupado, punto-en-polígono) + capas MapLibre + sondeo
 src/ui/panel.ts             panel / bottom-sheet
 shared/radar.ts             modelo normalizado de radar (radares, barridos, leyenda)
-server/providers/webmet/    adaptador WebMet: parse.ts puro, index.ts caché + teselas, simulacion.ts (solo desarrollo)
+server/providers/webmet/    adaptador WebMet: parse.ts puro, productos.ts (catálogo verificado), index.ts caché + teselas,
+                            simulacion.ts (solo desarrollo)
 src/radar/                  lógica pura (cuadros de animación), capas MapLibre, barra, opciones y leyenda
 docs/fuentes-smn.md         qué está comprobado y qué es inferencia sobre los feeds del SMN
 docs/fuentes-webmet.md      radar WebMet/OHMC: qué está comprobado y qué es hipótesis

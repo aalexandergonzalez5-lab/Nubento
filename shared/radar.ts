@@ -2,8 +2,8 @@
  * Modelo normalizado de radar meteorológico. Compartido entre servidor y cliente:
  * el cliente nunca ve las respuestas originales del proveedor.
  *
- * Lo que se muestra es REFLECTIVIDAD OBSERVADA (dBZ), no lluvia medida: la relación
- * entre dBZ y mm/h depende del tipo de precipitación y tiene error grande con granizo.
+ * Todo lo que se muestra es OBSERVADO por el radar (reflectividad, velocidad Doppler, ZDR), no lluvia
+ * medida: la relación entre dBZ y mm/h depende del tipo de precipitación y tiene error grande con granizo.
  */
 import type { SourceStatus } from './warnings.ts';
 
@@ -29,8 +29,9 @@ export interface RadarFrame {
   time: string;
   /** Extensión de la imagen [oeste, sur, este, norte]. */
   bbox: [number, number, number, number];
-  /** Eco más fuerte del barrido (dBZ), si el proveedor lo informa. */
-  dbzMax: number | null;
+  /** Valores mínimo y máximo del barrido en la unidad del producto (dBZ, m/s, dB), si el proveedor los informa. */
+  min: number | null;
+  max: number | null;
   /** Volumen / barrido dentro de la estrategia de escaneo ("01", "02"…). */
   vol: string | null;
 }
@@ -43,26 +44,55 @@ export interface RadarLegend {
   colors: string[];
 }
 
+export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr';
+
+/** Una variable que miden los radares (reflectividad, velocidad Doppler…), con su escala de colores. */
+export interface RadarProduct {
+  id: RadarProductId;
+  /** Nombre completo, p. ej. "Reflectividad máxima (COLMAX)". */
+  name: string;
+  /** Nombre corto para la barra, p. ej. "Z máx". */
+  short: string;
+  unit: string;
+  /** Qué muestra, en una frase. */
+  help: string;
+  /** El proveedor publica una versión filtrada (sin ecos de terreno ni ruido). */
+  filterable: boolean;
+  /** Alcance típico de este producto en km (la velocidad Doppler llega menos lejos). */
+  rangeKm: number;
+  legend: RadarLegend | null;
+  /** Valores marcados en la escala. */
+  ticks: number[];
+  /** Palabras debajo de la escala: posición (en la unidad del producto) y texto. */
+  words: { at: number; text: string }[];
+  /** Con el filtro activo, la escala arranca acá (por debajo el proveedor no publica dato). */
+  filteredFrom: number | null;
+  /** Aclaración (p. ej. qué radares lo miden). */
+  note: string | null;
+  /** Teselas servidas por Nubento: reemplazar {id}, {z}, {x}, {y}. */
+  tileTemplate: string;
+}
+
 /** GET /api/radar */
 export interface RadarInfoResponse {
   generatedAt: string;
   /** true si los datos son simulados (modo desarrollo). La UI lo tiene que decir siempre. */
   simulation: boolean;
   attribution: string;
-  product: { key: string; label: string; unit: 'dBZ' };
+  products: RadarProduct[];
   radars: RadarSite[];
-  legend: RadarLegend | null;
-  /** Plantilla de teselas servidas por Nubento: reemplazar {id}, {z}, {x}, {y}. */
-  tileTemplate: string;
   /** Nivel de zoom de máximo detalle de las teselas del proveedor. */
   nativeZoom: number;
   status: SourceStatus;
 }
 
-/** GET /api/radar/cuadros?radares=A,B */
+/** GET /api/radar/cuadros?radares=A,B&producto=colmax&filtro=1 */
 export interface RadarFramesResponse {
   generatedAt: string;
   simulation: boolean;
+  product: RadarProductId;
+  /** Si los barridos son la versión filtrada (false también cuando el producto no tiene filtro). */
+  filtered: boolean;
   frames: RadarFrame[];
   status: SourceStatus;
 }

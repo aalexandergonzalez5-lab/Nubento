@@ -86,7 +86,8 @@ export function parseCog(c: any): ParsedCog | null {
       radar,
       time: new Date(t).toISOString(),
       bbox: bbox as [number, number, number, number],
-      dbzMax: num(c?.data_max),
+      min: num(c?.data_min),
+      max: num(c?.data_max),
       vol: str(c?.vol_nr),
     },
     style: colormap && vmin !== null && vmax !== null && vmax > vmin ? { colormap, vmin, vmax } : null,
@@ -103,8 +104,8 @@ export function parseCogs(json: unknown): ParsedCog[] {
 export function parseColormap(json: any, style: CogStyle): RadarLegend | null {
   const colors = Array.isArray(json?.colors) ? json.colors.map((c: unknown) => String(c).trim().toLowerCase()) : [];
   if (colors.length < 2 || !colors.every((c: string) => /^#[0-9a-f]{6}$/.test(c))) return null;
-  // Los colores se reparten sobre la escala con que se pintan las teselas (la del barrido), no sobre la de esta
-  // respuesta: /colormap/info dice −30..70 y los barridos −20..70 (ver el doc). Pedimos las teselas con la del barrido.
+  // Los colores se reparten sobre la escala con que Nubento pide las teselas (`style`, explícita en cada pedido),
+  // que puede no ser la de esta respuesta: así la leyenda y las teselas coinciden siempre.
   return { colormap: style.colormap, vmin: style.vmin, vmax: style.vmax, colors };
 }
 

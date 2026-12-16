@@ -2,27 +2,22 @@
  * Adaptador de radar WebMet (OHMC, Córdoba). Pide solo lo que el cliente está mirando, con caché:
  *   - radares: 6 h
  *   - lista de barridos por radar: 90 s
- *   - paleta: 24 h
+ *   - paleta de cada producto: 24 h
  *   - teselas: en memoria (un barrido no cambia: su id es fijo), con tope de tamaño
  *
  * Las teselas pasan por el servidor de Nubento porque no sabemos si WebMet permite que otras
  * páginas las usen directo (CORS), y así cada tesela se baja una sola vez para todos los usuarios.
  * Ver docs/fuentes-webmet.md: desde IPs de datacenter WebMet responde 403.
  */
-import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarLegend, RadarSite } from '../../../shared/radar.ts';
+import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarLegend, RadarProduct, RadarSite } from '../../../shared/radar.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { parseCogs, parseColormap, parseRadars, type CogStyle } from './parse.ts';
+import { DEFAULT_PRODUCT, PRODUCTS, productById, scansFor, webmetKey, type ProductDef } from './productos.ts';
 
 export const WEBMET_API = 'https://webmet.ohmc.ar/api/v1';
 const UA = 'Nubento/0.1 (visor de radar; caché propia, pocos pedidos)';
 const TIMEOUT_MS = 15_000;
 
-/** Producto y estrategia que pide el visor de WebMet (URLs copiadas del navegador, 16/12/2026). */
-export const PRODUCT = 'DBZH';
-const STRATEGY = '0315';
-const VOLS = ['01', '02'];
-/** Paleta y escala que traían los 4 barridos reales vistos. Se piden explícitas para que la leyenda coincida. */
-export const DEFAULT_STYLE: CogStyle = { colormap: 'grc_th', vmin: -20, vmax: 70 };
 /** Ventana de barridos que se piden por radar (la animación usa hasta 90 min). */
 export const WINDOW_MIN = 100;
 /** ~1 km por píxel: zoom 7 con teselas de 256 px en latitudes argentinas. */
@@ -95,15 +90,13 @@ export class WebMet {
   readonly status: SourceStatus;
   private radarsCache: Cached<RadarSite[]> | null = null;
   private radarsPending: Promise<RadarSite[]> | null = null;
-  private legendCache: Cached<RadarLegend | null> | null = null;
+  private legends = new Map<string, Cached<RadarLegend | null>>();
   private frames = new Map<string, Cached<RadarFrame[]>>();
   private framesPending = new Map<string, Promise<RadarFrame[]>>();
   private tiles = new Map<string, Buffer>();
   private tileBytes = 0;
   private tilesPending = new Map<string, Promise<{ status: number; body: Buffer | null }>>();
   private limit = limiter(MAX_UPSTREAM);
-  /** Barridos cuya paleta propia difiere de la de la leyenda (para avisar si WebMet ignora los parámetros). */
-  private styleMismatch = 0;
 
   private upstream: Upstream;
   private now: () => number;
@@ -161,14 +154,14 @@ export class WebMet {
     return this.radarsPending;
   }
 
-  async legend(): Promise<RadarLegend | null> {
-    const c = this.legendCache;
+  /** Paleta de un producto, repartida sobre la escala con que se piden sus teselas. */
+  async legend(p: ProductDef): Promise<RadarLegend | null> {
+    const c = this.legends.get(p.id);
     if (c && this.now() - c.at < TTL.legend) return c.value;
-    const s = DEFAULT_STYLE;
     try {
-      const j = await this.upstream.json(`/colormap/info/${PRODUCT}?colormap=${encodeURIComponent(s.colormap)}`);
-      const value = parseColormap(j, s);
-      this.legendCache = { at: this.now(), value };
+      const j = await this.upstream.json(`/colormap/info/${p.filteredKey ?? p.rawKey}?colormap=${encodeURIComponent(p.style.colormap)}`);
+      const value = parseColormap(j, p.style);
+      this.legends.set(p.id, { at: this.now(), value });
       return value;
     } catch {
       return c?.value ?? null;
@@ -176,83 +169,111 @@ export class WebMet {
   }
 
   async info(): Promise<RadarInfoResponse> {
-    const [radars, legend] = await Promise.all([this.radars().catch(() => [] as RadarSite[]), this.legend()]);
+    const [radars, legends] = await Promise.all([this.radars().catch(() => [] as RadarSite[]), Promise.all(PRODUCTS.map((p) => this.legend(p)))]);
+    const products: RadarProduct[] = PRODUCTS.map((p, i) => ({
+      id: p.id,
+      name: p.name,
+      short: p.short,
+      unit: p.unit,
+      help: p.help,
+      filterable: p.filteredKey !== null,
+      rangeKm: p.rangeKm,
+      legend: legends[i],
+      ticks: p.ticks,
+      words: p.words,
+      filteredFrom: p.filteredFrom,
+      note: p.note,
+      tileTemplate: `/api/radar/teselas/${p.id}/{id}/{z}/{x}/{y}.png`,
+    }));
     return {
       generatedAt: new Date(this.now()).toISOString(),
       simulation: this.simulation,
       attribution: this.simulation
         ? 'Radar: SIMULACIÓN de Nubento (no son datos reales)'
         : 'Radar: <a href="https://webmet.ohmc.ar/" target="_blank" rel="noopener">WebMet · OHMC</a> (SINARAME)',
-      product: { key: PRODUCT, label: 'Reflectividad (DBZH)', unit: 'dBZ' },
+      products,
       radars,
-      legend,
-      tileTemplate: '/api/radar/teselas/{id}/{z}/{x}/{y}.png',
       nativeZoom: NATIVE_ZOOM,
       status: this.statusSnapshot(),
     };
   }
 
   private statusSnapshot(): SourceStatus {
-    const note = this.styleMismatch
-      ? `${this.styleMismatch} barridos usan otra escala de colores que la leyenda: revisar.`
-      : this.simulation
-        ? 'Modo simulación: tormentas inventadas para probar la interfaz.'
-        : null;
+    const note = this.simulation ? 'Modo simulación: tormentas inventadas para probar la interfaz.' : null;
     return { ...this.status, note };
   }
 
-  private framesOf(code: string): Promise<RadarFrame[]> {
-    const c = this.frames.get(code);
+  /** Barridos recientes de un radar para una clave de producto de WebMet (p. ej. "COLMAX" o "VRADo"). */
+  private framesOf(code: string, key: string): Promise<RadarFrame[]> {
+    const ck = `${code}|${key}`;
+    const c = this.frames.get(ck);
     if (c && this.now() - c.at < TTL.frames) return Promise.resolve(c.value);
-    let p = this.framesPending.get(code);
+    let p = this.framesPending.get(ck);
     if (!p) {
       const end = new Date(this.now());
       const start = new Date(end.getTime() - WINDOW_MIN * 60_000);
-      const q = new URLSearchParams({
-        radar_code: code,
-        product_key: PRODUCT,
-        strategy: STRATEGY,
-        page_size: '100',
-        start_time: start.toISOString(),
-        end_time: end.toISOString(),
+      // Una consulta por estrategia de escaneo (los AR usan otra que los RMA), como el visor de WebMet.
+      const queries = scansFor(code).map((scan) => {
+        const q = new URLSearchParams({
+          radar_code: code,
+          product_key: key,
+          strategy: scan.strategy,
+          page_size: '100',
+          start_time: start.toISOString(),
+          end_time: end.toISOString(),
+        });
+        for (const v of scan.vols) q.append('vol_nr', v);
+        return this.limit(() => this.track(this.upstream.json(`/cogs?${q}`)));
       });
-      for (const v of VOLS) q.append('vol_nr', v);
-      p = this.limit(() => this.track(this.upstream.json(`/cogs?${q}`)))
-        .then((j) => {
-          const parsed = parseCogs(j).filter((c) => c.frame.radar === code);
-          this.styleMismatch += parsed.filter(
-            (c) => c.style && (c.style.colormap !== DEFAULT_STYLE.colormap || c.style.vmin !== DEFAULT_STYLE.vmin || c.style.vmax !== DEFAULT_STYLE.vmax),
-          ).length;
-          const value = parsed.map((c) => c.frame).sort((a, b) => a.time.localeCompare(b.time));
-          this.frames.set(code, { at: this.now(), value });
+      p = Promise.all(queries)
+        .then((js) => {
+          const seen = new Set<number>();
+          const value = js
+            .flatMap((j) => parseCogs(j))
+            .map((c) => c.frame)
+            .filter((f) => f.radar === code && !seen.has(f.id) && seen.add(f.id))
+            .sort((a, b) => a.time.localeCompare(b.time));
+          this.frames.set(ck, { at: this.now(), value });
           return value;
         })
         .catch((e) => {
           if (c) return c.value;
           throw e;
         })
-        .finally(() => this.framesPending.delete(code));
-      this.framesPending.set(code, p);
+        .finally(() => this.framesPending.delete(ck));
+      this.framesPending.set(ck, p);
     }
     return p;
   }
 
-  /** Barridos recientes de los radares pedidos. Los códigos desconocidos se ignoran. */
-  async framesFor(codes: string[]): Promise<RadarFramesResponse> {
+  /**
+   * Barridos recientes de los radares pedidos, para un producto. Los códigos desconocidos se ignoran;
+   * un producto desconocido usa el de por defecto. `filtered` se ignora si el producto no tiene versión filtrada.
+   */
+  async framesFor(codes: string[], productId: string = DEFAULT_PRODUCT, filtered = true): Promise<RadarFramesResponse> {
+    const p = productById(productId) ?? productById(DEFAULT_PRODUCT)!;
+    const key = webmetKey(p, filtered);
     const known = new Set((await this.radars().catch(() => [])).map((r) => r.code));
     const wanted = [...new Set(codes)].filter((c) => known.has(c)).slice(0, MAX_RADARS_PER_REQUEST);
-    const lists = await Promise.all(wanted.map((c) => this.framesOf(c).catch(() => [] as RadarFrame[])));
+    const lists = await Promise.all(wanted.map((c) => this.framesOf(c, key).catch(() => [] as RadarFrame[])));
     return {
       generatedAt: new Date(this.now()).toISOString(),
       simulation: this.simulation,
+      product: p.id,
+      filtered: key === p.filteredKey,
       frames: lists.flat(),
       status: this.statusSnapshot(),
     };
   }
 
-  /** Tesela PNG de un barrido. Inmutable: se guarda en memoria hasta MAX_TILE_BYTES. */
-  async tile(id: number, z: number, x: number, y: number): Promise<{ status: number; body: Buffer | null }> {
-    const key = `${id}/${z}/${x}/${y}`;
+  /**
+   * Tesela PNG de un barrido, pintada con la paleta del producto. Inmutable: se guarda en memoria
+   * hasta MAX_TILE_BYTES. Producto desconocido → 404 (no se aceptan paletas arbitrarias).
+   */
+  async tile(productId: string, id: number, z: number, x: number, y: number): Promise<{ status: number; body: Buffer | null }> {
+    const prod = productById(productId);
+    if (!prod) return { status: 404, body: null };
+    const key = `${prod.id}/${id}/${z}/${x}/${y}`;
     const hit = this.tiles.get(key);
     if (hit) {
       this.tiles.delete(key); // LRU: al final
@@ -261,7 +282,7 @@ export class WebMet {
     }
     let p = this.tilesPending.get(key);
     if (!p) {
-      p = this.limit(() => this.upstream.tile(id, z, x, y, DEFAULT_STYLE))
+      p = this.limit(() => this.upstream.tile(id, z, x, y, prod.style))
         .then((r) => {
           if (r.status === 200 && r.body) {
             this.tiles.set(key, r.body);

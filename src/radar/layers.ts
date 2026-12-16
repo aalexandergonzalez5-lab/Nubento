@@ -4,7 +4,7 @@
  * se cambia la opacidad.
  */
 import type { Map as MlMap, GeoJSONSource } from 'maplibre-gl';
-import type { RadarFrame, RadarInfoResponse } from '../../shared/radar.ts';
+import type { RadarFrame, RadarInfoResponse, RadarProduct } from '../../shared/radar.ts';
 import type { RadarOptions } from './options.ts';
 import { circle } from './logic.ts';
 
@@ -22,6 +22,8 @@ export class RadarLayers {
   private shown = new Set<number>();
   private beforeId: string | undefined;
   private tileSize = 0;
+  private product: RadarProduct | null = null;
+  private coverageKm = 0;
 
   constructor(map: MlMap, info: RadarInfoResponse) {
     this.map = map;
@@ -32,13 +34,7 @@ export class RadarLayers {
   attach(fallbackBeforeId: string | undefined) {
     this.shown.clear();
     this.beforeId = ABOVE.find((l) => this.map.getLayer(l)) ?? fallbackBeforeId;
-    const features = this.info.radars.map((r) => ({
-      type: 'Feature' as const,
-      properties: { code: r.code, name: r.name },
-      geometry: { type: 'Polygon' as const, coordinates: [circle(r.lat, r.lon, r.rangeKm)] },
-    }));
-    if (!this.map.getSource(COV_SRC)) this.map.addSource(COV_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features } });
-    else (this.map.getSource(COV_SRC) as GeoJSONSource).setData({ type: 'FeatureCollection', features });
+    if (!this.map.getSource(COV_SRC)) this.map.addSource(COV_SRC, { type: 'geojson', data: this.coverageData(this.coverageKm) });
     if (!this.map.getLayer(COV_FILL))
       this.map.addLayer(
         { id: COV_FILL, type: 'fill', source: COV_SRC, layout: { visibility: 'none' }, paint: { 'fill-color': '#0369a1', 'fill-opacity': 0.05 } },
@@ -57,13 +53,28 @@ export class RadarLayers {
       );
   }
 
-  setCoverage(visible: boolean) {
+  /** Círculos de alcance; `km` 0 usa el alcance nominal de cada radar. */
+  private coverageData(km: number) {
+    const features = this.info.radars.map((r) => ({
+      type: 'Feature' as const,
+      properties: { code: r.code, name: r.name },
+      geometry: { type: 'Polygon' as const, coordinates: [circle(r.lat, r.lon, km ? Math.min(km, r.rangeKm) : r.rangeKm)] },
+    }));
+    return { type: 'FeatureCollection' as const, features };
+  }
+
+  /** Muestra u oculta el alcance; `km` es el del producto elegido (la velocidad Doppler llega menos lejos). */
+  setCoverage(visible: boolean, km: number) {
+    if (km !== this.coverageKm) {
+      this.coverageKm = km;
+      (this.map.getSource(COV_SRC) as GeoJSONSource | undefined)?.setData(this.coverageData(km));
+    }
     for (const l of [COV_FILL, COV_LINE]) if (this.map.getLayer(l)) this.map.setLayoutProperty(l, 'visibility', visible ? 'visible' : 'none');
   }
 
-  private add(f: RadarFrame, o: RadarOptions) {
+  private add(f: RadarFrame, o: RadarOptions, p: RadarProduct) {
     // Dirección absoluta sin codificar: con new URL() las llaves {z}/{x}/{y} quedarían como %7Bz%7D y MapLibre no las reemplaza.
-    const tiles = [location.origin + this.info.tileTemplate.replace('{id}', String(f.id))];
+    const tiles = [location.origin + p.tileTemplate.replace('{id}', String(f.id))];
     this.map.addSource(srcId(f.id), {
       type: 'raster',
       tiles,
@@ -95,16 +106,17 @@ export class RadarLayers {
    * Deja en el mapa exactamente los barridos `keep` (cargados, para animar sin esperas)
    * y hace visibles solo los de `visible`.
    */
-  sync(keep: RadarFrame[], visible: Set<number>, o: RadarOptions) {
+  sync(keep: RadarFrame[], visible: Set<number>, o: RadarOptions, p: RadarProduct) {
     const size = o.hiRes ? 256 : 512;
-    if (size !== this.tileSize) {
-      // Cambió Hi-Res: hay que rehacer las fuentes con el nuevo tamaño de tesela.
+    if (size !== this.tileSize || p !== this.product) {
+      // Cambió Hi-Res o el producto: hay que rehacer las fuentes (otro tamaño de tesela u otra paleta).
       for (const id of [...this.shown]) this.remove(id);
       this.tileSize = size;
+      this.product = p;
     }
     const want = new Set(keep.map((f) => f.id));
     for (const id of [...this.shown]) if (!want.has(id)) this.remove(id);
-    for (const f of keep) if (!this.shown.has(f.id)) this.add(f, o);
+    for (const f of keep) if (!this.shown.has(f.id)) this.add(f, o, p);
     for (const id of this.shown) {
       this.map.setPaintProperty(srcId(id), 'raster-opacity', o.enabled && visible.has(id) ? o.opacity : 0);
       this.map.setPaintProperty(srcId(id), 'raster-resampling', o.smooth ? 'linear' : 'nearest');
