@@ -14,6 +14,8 @@ import { activeAt, groupWarnings, relativeAgo, shortWhen, timeOptions, warningsA
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, esc, type PointInfo } from './ui/panel.ts';
 import { RadarController } from './radar/controller.ts';
+import { ajustesView, applyPrefs, loadPrefs, savePrefs, showWelcome } from './ui/ajustes.ts';
+import { markSvg } from './ui/marca.ts';
 
 // ---------- estado ----------
 const ARG_BOUNDS: [[number, number], [number, number]] = [[-74, -55.2], [-53.5, -21.7]];
@@ -58,8 +60,16 @@ const handle = $('handle');
 const statusBtn = $('status');
 const timesNav = $('times');
 const themeBtn = $('theme');
+const ajustesBtn = $('ajustes-btn');
+const ajustesDlg = $('ajustes');
 
-const isMobile = () => matchMedia('(max-width: 799px)').matches;
+const prefs = loadPrefs();
+applyPrefs(prefs);
+$('brand-mark').innerHTML = markSvg('m-top');
+// Las ondas del logo se mueven mientras se cargan los datos.
+document.documentElement.classList.add('cargando');
+
+const isMobile = () => document.documentElement.dataset.modo === 'celu';
 const effectiveNow = () => state.time ?? Date.now();
 const allFeatures = (): WarningFeature[] => state.data?.data.features ?? [];
 const visibleFeatures = () => allFeatures().filter((f) => activeAt(f, effectiveNow()));
@@ -77,7 +87,7 @@ let radar: RadarController | null = null;
 async function initMap() {
   const saved = readSavedLoc();
   // Motor del mapa y estilo base en paralelo.
-  const [mod, prepared] = await Promise.all([import('maplibre-gl'), loadBasemap(state.theme)]);
+  const [mod, prepared] = await Promise.all([import('maplibre-gl'), loadBasemap(state.theme, prefs.mapaResaltado)]);
   ml = mod;
   ml.setWorkerUrl(workerUrl);
   beforeId = prepared.beforeId;
@@ -106,14 +116,14 @@ async function initMap() {
   map.addControl(new LocateControl(), 'bottom-right');
   map.addControl(new ml.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new ml.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
-  map.addControl(new LegendControl(), 'bottom-left');
+  map.addControl(legends, 'bottom-left');
 
   map.on('load', () => {
     // En pantallas chicas la atribución arranca plegada en el botón (i) para no tapar el mapa.
     if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     addWarningLayers(map, beforeId, state.theme);
     refreshMapData();
-    radar = new RadarController(map, () => beforeId, render);
+    radar = new RadarController(map, () => beforeId, render, legends.radarHost);
     void radar.init();
   });
 
@@ -135,11 +145,18 @@ async function initMap() {
 
 const groupKeyOf = (p: WarningFeature['properties']) => [p.kind, p.event, p.level, p.onset, p.expires, p.description].join('|');
 
-async function switchTheme() {
-  state.theme = state.theme === 'claro' ? 'oscuro' : 'claro';
+async function switchTheme(to: Theme = state.theme === 'claro' ? 'oscuro' : 'claro') {
+  state.theme = to;
   localStorage.setItem(LS.theme, state.theme);
   document.documentElement.dataset.theme = state.theme;
-  const prepared = await loadBasemap(state.theme);
+  await reloadStyle();
+  renderThemeBtn();
+}
+
+/** Vuelve a cargar el mapa base (cambio de tema o de resaltado) y repone las capas propias. */
+async function reloadStyle() {
+  if (!map) return;
+  const prepared = await loadBasemap(state.theme, prefs.mapaResaltado);
   beforeId = prepared.beforeId;
   map.setStyle(prepared.style, { diff: false });
   map.once('style.load', () => {
@@ -147,7 +164,6 @@ async function switchTheme() {
     refreshMapData();
     radar?.reattach();
   });
-  renderThemeBtn();
 }
 
 function refreshMapData() {
@@ -245,23 +261,98 @@ class LocateControl implements IControl {
   }
 }
 
+/** Una sola tarjeta de referencias: escala del radar arriba y niveles de aviso abajo. Se puede minimizar. */
 class LegendControl implements IControl {
   private el = document.createElement('div');
-  onAdd() {
-    this.el.className = 'maplibregl-ctrl legend';
+  readonly radarHost = document.createElement('div');
+  constructor() {
+    this.el.className = 'maplibregl-ctrl legends';
     const sw = (c: { fill: string; line: string }, extra = '') => `<i style="background:${c.fill};border-color:${c.line}"${extra}></i>`;
     this.el.innerHTML = `
-      <span>${sw(LEVEL_COLORS.amarillo)}Amarilla</span>
-      <span>${sw(LEVEL_COLORS.naranja)}Naranja</span>
-      <span>${sw(LEVEL_COLORS.rojo)}Roja</span>
-      <span>${sw(LEVEL_COLORS.naranja, ' class="acp"')}ACP</span>`;
-    this.el.setAttribute('aria-label', 'Referencias: alerta amarilla, naranja, roja y Aviso a muy Corto Plazo');
+      <button type="button" class="lg-toggle" data-lg="toggle"></button>
+      <div class="lg-warn" aria-label="Referencias: alerta amarilla, naranja, roja y Aviso a muy Corto Plazo">
+        <span>${sw(LEVEL_COLORS.amarillo)}Amarilla</span>
+        <span>${sw(LEVEL_COLORS.naranja)}Naranja</span>
+        <span>${sw(LEVEL_COLORS.rojo)}Roja</span>
+        <span>${sw(LEVEL_COLORS.naranja, ' class="acp"')}ACP</span>
+      </div>`;
+    this.radarHost.className = 'lg-radar';
+    this.el.prepend(this.radarHost);
+    // Minimizada, tocar cualquier parte de la tarjeta la despliega.
+    this.el.addEventListener('click', (e) => {
+      if (prefs.refMin || (e.target as HTMLElement).closest('[data-lg="toggle"]')) setPref('refMin', !prefs.refMin);
+    });
+    this.sync();
+  }
+  sync() {
+    const b = this.el.querySelector<HTMLButtonElement>('.lg-toggle')!;
+    b.textContent = prefs.refMin ? '+' : '−';
+    b.setAttribute('aria-label', prefs.refMin ? 'Mostrar referencias completas' : 'Minimizar referencias');
+    b.setAttribute('aria-expanded', String(!prefs.refMin));
+  }
+  onAdd() {
     return this.el;
   }
   onRemove() {
     this.el.remove();
   }
 }
+
+const legends = new LegendControl();
+
+// ---------- ajustes ----------
+function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
+  prefs[k] = v;
+  savePrefs(prefs);
+  applyPrefs(prefs);
+  if (k === 'mapaResaltado') void reloadStyle();
+  if (k === 'refMin') legends.sync();
+  if (k === 'modo') {
+    setExpanded(false, false);
+    map?.resize();
+  }
+  renderAjustes();
+  render();
+}
+
+function openAjustes(open: boolean) {
+  ajustesDlg.hidden = !open;
+  if (open) {
+    renderAjustes();
+    ajustesDlg.querySelector<HTMLElement>('[data-aj="close"]')?.focus();
+  } else ajustesBtn.focus();
+}
+
+function renderAjustes() {
+  if (!ajustesDlg.hidden) ajustesDlg.innerHTML = ajustesView(prefs, state.theme);
+}
+
+function welcome() {
+  showWelcome($('welcome'), (m) => setPref('modo', m));
+}
+
+ajustesBtn.addEventListener('click', () => openAjustes(true));
+ajustesDlg.addEventListener('click', (e) => {
+  const t = e.target as HTMLElement;
+  if (t === ajustesDlg) return openAjustes(false);
+  const b = t.closest<HTMLButtonElement>('button[data-aj]');
+  const a = b?.dataset.aj;
+  if (a === 'close') openAjustes(false);
+  if (a === 'modo' && b!.value !== document.documentElement.dataset.modo) setPref('modo', b!.value as 'celu' | 'compu');
+  if (a === 'tema' && b!.value !== state.theme) void switchTheme(b!.value as Theme).then(renderAjustes);
+  if (a === 'bienvenida') {
+    openAjustes(false);
+    welcome();
+  }
+});
+ajustesDlg.addEventListener('change', (e) => {
+  const el = e.target as HTMLInputElement;
+  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin';
+  if (el.type === 'checkbox' && k) setPref(k, el.checked);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !ajustesDlg.hidden) openAjustes(false);
+});
 
 // ---------- UI ----------
 function momentLabel() {
@@ -288,6 +379,9 @@ function renderTimes() {
   const now = Date.now();
   const opts = timeOptions(allFeatures(), now);
   if (state.time !== null && !opts.some((o) => o.t === state.time)) state.time = null;
+  // Con un solo momento ("Ahora") no hay nada que elegir: no se muestra la fila.
+  timesNav.hidden = opts.length < 2;
+  document.documentElement.classList.toggle('has-times', opts.length > 1);
   timesNav.innerHTML = opts
     .map((o) => `<button type="button" class="tchip" data-t="${o.t ?? ''}" aria-pressed="${o.t === state.time}">${esc(o.label)}</button>`)
     .join('');
@@ -403,6 +497,7 @@ setInterval(() => {
 // ---------- arranque ----------
 renderThemeBtn();
 render();
+if (!prefs.modo) welcome();
 initMap().catch((e) => {
   state.error = (e as Error).message;
   render();
@@ -411,10 +506,12 @@ pollWarnings(
   (d) => {
     state.data = d;
     state.error = null;
+    document.documentElement.classList.remove('cargando');
     render();
   },
   (e) => {
     state.error = e.message;
+    document.documentElement.classList.remove('cargando');
     render();
   },
 );

@@ -2,7 +2,7 @@
  * Radar en el mapa: qué radares pedir según la vista, actualización periódica, animación,
  * barra de control, panel de opciones y leyenda.
  */
-import type { IControl, Map as MlMap } from 'maplibre-gl';
+import type { Map as MlMap } from 'maplibre-gl';
 import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarProduct } from '../../shared/radar.ts';
 import type { SourceStatus } from '../../shared/warnings.ts';
 import { esc } from '../ui/panel.ts';
@@ -35,7 +35,7 @@ export class RadarController {
   private onChange: () => void;
   private bar: HTMLElement;
   private dialog: HTMLElement;
-  private legend = new RadarLegendControl();
+  private legend: RadarLegend;
   opts: RadarOptions = loadOptions();
   info: RadarInfoResponse | null = null;
   private layers: RadarLayers | null = null;
@@ -59,14 +59,15 @@ export class RadarController {
   private palVersion = 0;
   private confKey = '';
 
-  constructor(map: MlMap, getBeforeId: () => string | undefined, onChange: () => void) {
+  /** `legendHost`: dónde va la escala del radar (la tarjeta de referencias del mapa). */
+  constructor(map: MlMap, getBeforeId: () => string | undefined, onChange: () => void, legendHost: HTMLElement) {
     this.map = map;
     this.getBeforeId = getBeforeId;
     this.onChange = onChange;
     this.bar = document.getElementById('radar-bar')!;
     this.dialog = document.getElementById('radar-opts')!;
     this.bindUi();
-    map.addControl(this.legend, 'bottom-left');
+    this.legend = new RadarLegend(legendHost);
     this.render();
   }
 
@@ -525,15 +526,12 @@ export class RadarController {
 }
 
 /** Leyenda del radar: escala de colores real de las teselas del producto elegido, con palabras orientativas. */
-class RadarLegendControl implements IControl {
+class RadarLegend {
   private el = document.createElement('div');
-  onAdd() {
-    this.el.className = 'maplibregl-ctrl legend rlegend';
+  constructor(host: HTMLElement) {
+    this.el.className = 'rlegend';
     this.el.hidden = true;
-    return this.el;
-  }
-  onRemove() {
-    this.el.remove();
+    host.append(this.el);
   }
   update(info: RadarInfoResponse | null, p: RadarProduct | null, pal: Palette | null, o: RadarOptions) {
     const l = p?.legend;

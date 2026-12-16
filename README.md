@@ -65,5 +65,8 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
 - **Animación sin recargas**: al animar quedan cargados todos los cuadros y solo cambia la opacidad (tope de 36 capas).
 - **Todo ajuste visual es una opción** (paleta, Hi-Res, suavizado, opacidad, duración y velocidad, alcance de
   radares), guardada en el navegador.
+- **Pantalla para celular o computadora**: la primera visita pregunta desde dónde se usa (con el logo animado) y arma
+  la pantalla según eso; se cambia en Ajustes, junto con tema, animaciones, resaltado del mapa y referencias.
+- **Mapa más legible**: límites de provincias marcados desde lejos y capitales y ciudades grandes resaltadas (opción).
 - **Paletas propias**: el radar se repinta en el navegador con la paleta elegida (incluidas, daltonismo, `.pal`
   importadas o creadas con el editor). La leyenda siempre usa la misma paleta que el mapa.
