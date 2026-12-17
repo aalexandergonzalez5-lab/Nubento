@@ -40,7 +40,22 @@ const etagCache = new Map<string, { br: Buffer; gz: Buffer }>();
 async function sendApi(req: IncomingMessage, res: ServerResponse) {
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) if (typeof v === 'string') headers.set(k, v);
-  const r = await api.handle(new Request(`http://localhost${req.url ?? '/'}`, { method: req.method, headers }));
+  let reqBody: string | undefined;
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    // Solo el editor de alertas manda cuerpo (una lista de alertas): con 512 KB sobra.
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const c of req as AsyncIterable<Buffer>) {
+      size += c.length;
+      if (size > 512_000) {
+        res.writeHead(413, { 'content-type': 'application/json' }).end('{"error":"Demasiado grande"}');
+        return true;
+      }
+      chunks.push(c);
+    }
+    reqBody = Buffer.concat(chunks).toString("utf8");
+  }
+  const r = await api.handle(new Request(`http://localhost${req.url ?? '/'}`, { method: req.method, headers, body: reqBody }));
   if (!r) return false;
   const out: Record<string, string> = {};
   r.headers.forEach((v, k) => {

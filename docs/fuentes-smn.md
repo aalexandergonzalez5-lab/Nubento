@@ -121,3 +121,16 @@ alertas que `AR.php`, sin los ACP; solo cambia la hoja de estilo (`estilo_cap_20
 La emisión del 17/12 09:31 trae cada alerta de tormenta dos veces ("Tormenta_Llanura" y "Tormenta_Patagonia",
 102 + 102, mismo polígono, horario y nivel; la del 16/12 09:18 también, 63 + 63). El servidor deja una
 (`dedupeFeatures`): 217 → 115.
+
+## De dónde saca las zonas el mapa oficial (17/12/2026)
+
+En una copia pública de la página smn.gob.ar/alertas (guardada en GitHub por un tercero; la página misma da 403 de
+Cloudflare a este servidor) se ve que el mapa **no usa el CAP**: `smn_alerts/templates/js/alerts.js` pide las
+alertas a `https://ws1.smn.gob.ar/v1` con un token (JWT) que la página guarda en `localStorage`. Esa API devuelve
+las zonas por departamento, con viento y zonda incluidos. `mapa.smn.gob.ar/mapcache/...argentina_smn_3857_alertas`
+es solo el mapa de fondo.
+
+Nubento **no usa** esa API: el token es de la web del SMN, no está ofrecido a terceros, y se puede cortar en
+cualquier momento. En su lugar está el **editor de alertas** (server/editor.ts): el administrador copia a mano,
+mirando el mapa oficial, las zonas que faltan. Se publican con `provider: 'Nubento'` y `manual: true`; la interfaz
+las marca con ✎, explica de dónde salen y se pueden ocultar en Ajustes.

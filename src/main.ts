@@ -1,6 +1,6 @@
 // MapLibre (≈1 MB) se carga de forma dinámica: el panel con los avisos aparece
 // sin esperar a que el navegador descargue y compile el motor del mapa.
-import type { IControl, Map as MlMap, Marker } from 'maplibre-gl';
+import type { IControl, Map as MlMap, MapMouseEvent, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 busca su worker junto a su propio módulo; con Vite hay que indicarlo explícitamente.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -77,7 +77,11 @@ document.documentElement.classList.add('cargando');
 
 const isMobile = () => document.documentElement.dataset.modo === 'celu';
 const effectiveNow = () => state.time ?? Date.now();
-const allFeatures = (): WarningFeature[] => state.data?.data.features ?? [];
+/** Todo lo recibido; las zonas cargadas a mano (editor de alertas) solo si el usuario las quiere ver. */
+const allFeatures = (): WarningFeature[] => {
+  const fs = state.data?.data.features ?? [];
+  return prefs.mostrarManuales ? fs : fs.filter((f) => !f.properties.manual);
+};
 /**
  * Lo que se muestra: lo vigente en el momento elegido o, con "Todos los días", todas las alertas que siguen en pie
  * (vigentes o por empezar). Los ACP son siempre de ahora.
@@ -99,6 +103,8 @@ let ml: typeof import('maplibre-gl');
 let userMarker: Marker | null = null;
 let probeMarker: Marker | null = null;
 let radar: RadarController | null = null;
+/** Mientras el editor de alertas elige departamentos, los toques en el mapa son suyos. */
+let clickHook: ((e: MapMouseEvent) => boolean) | null = null;
 
 async function initMap() {
   const saved = readSavedLoc();
@@ -144,6 +150,7 @@ async function initMap() {
   });
 
   map.on('click', (e) => {
+    if (clickHook?.(e)) return;
     state.probe = { lon: e.lngLat.lng, lat: e.lngLat.lat };
     // ¿se tocó un aviso? → se resalta su grupo
     const hit = map.queryRenderedFeatures(e.point, { layers: WARNING_FILL_LAYERS.filter((l) => map.getLayer(l)) });
@@ -361,6 +368,10 @@ ajustesDlg.addEventListener('click', (e) => {
   if (a === 'close') openAjustes(false);
   if (a === 'modo' && b!.value !== document.documentElement.dataset.modo) setPref('modo', b!.value as 'celu' | 'compu');
   if (a === 'tema' && b!.value !== state.theme) void switchTheme(b!.value as Theme).then(renderAjustes);
+  if (a === 'editor') {
+    openAjustes(false);
+    void abrirEditor();
+  }
   if (a === 'bienvenida') {
     openAjustes(false);
     welcome();
@@ -368,12 +379,40 @@ ajustesDlg.addEventListener('click', (e) => {
 });
 ajustesDlg.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;
-  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin' | 'acpRelleno';
+  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin' | 'acpRelleno' | 'mostrarManuales';
   if (el.type === 'checkbox' && k) setPref(k, el.checked);
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !ajustesDlg.hidden) openAjustes(false);
 });
+
+// ---------- editor de alertas (se descarga solo si alguien lo abre) ----------
+let warningsPoll: { refresh: () => void } | null = null;
+async function abrirEditor() {
+  const m = await import('./ui/editor.ts');
+  await m.openEditor({
+    map: () => map,
+    setClickHook: (fn) => (clickHook = fn),
+    refresh: () => warningsPoll?.refresh(),
+    horariosOficiales: () => {
+      const now = Date.now();
+      const of = (state.data?.data.features ?? []).filter((f) => f.properties.kind === 'alerta' && !f.properties.manual && notExpired(f, now));
+      return groupWarnings(of).flatMap((g) =>
+        g.periods
+          .filter((p) => p.onset && p.expires && g.level !== 'desconocido')
+          .map((p) => ({
+            label: `${g.event} · ${g.level} · ${shortWhen(Date.parse(p.onset!), now)} → ${shortWhen(Date.parse(p.expires!), now)}`,
+            fenomeno: g.event,
+            nivel: g.level as 'amarillo' | 'naranja' | 'rojo',
+            desde: p.onset!,
+            hasta: p.expires!,
+          })),
+      );
+    },
+  });
+}
+// Entrada directa: nubento.onrender.com/#editor
+if (location.hash === '#editor') void abrirEditor();
 
 // ---------- UI ----------
 function momentLabel() {
@@ -595,7 +634,7 @@ initMap().catch((e) => {
   state.error = (e as Error).message;
   render();
 });
-pollWarnings(
+warningsPoll = pollWarnings(
   (d) => {
     state.data = d;
     state.error = null;

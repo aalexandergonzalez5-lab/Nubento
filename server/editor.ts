@@ -1,17 +1,17 @@
 /**
- * Modo "priv": el administrador entra con una clave y carga a mano zonas de alerta que el mapa oficial del SMN
+ * Editor de alertas: el administrador entra con una clave y carga a mano zonas de alerta que el mapa oficial del SMN
  * (smn.gob.ar/alertas) muestra pero que no están en sus datos abiertos (CAP). Ejemplo: Cuyo, 16 y 17/12/2026.
  *
- *   GET  /api/priv/estado   → { habilitado, persistente }            (sin clave)
- *   POST /api/priv/entrar   { clave } → { token, vence }               (con freno a los intentos fallidos)
- *   GET  /api/priv/alertas  → { alertas, persistente, guardado }       (con token)
- *   PUT  /api/priv/alertas  { alertas } → igual                        (con token; reemplaza la lista entera)
- *   GET  /api/priv/deptos   → GeoJSON de departamentos para elegir     (con token)
+ *   GET  /api/editor/estado   → { habilitado, persistente }            (sin clave)
+ *   POST /api/editor/entrar   { clave } → { token, vence }               (con freno a los intentos fallidos)
+ *   GET  /api/editor/alertas  → { alertas, persistente, guardado }       (con token)
+ *   PUT  /api/editor/alertas  { alertas } → igual                        (con token; reemplaza la lista entera)
+ *   GET  /api/editor/deptos   → GeoJSON de departamentos para elegir     (con token)
  *
  * Configuración (variables de entorno, nunca en el repositorio):
- *   NUBENTO_PRIV_CLAVE  la clave (mínimo 8 caracteres). Sin ella el modo priv queda apagado.
+ *   NUBENTO_EDITOR_CLAVE  la clave (mínimo 8 caracteres). Sin ella el editor de alertas queda apagado.
  *   NUBENTO_GH_TOKEN    token de GitHub con permiso de escritura en "Contents" de este repositorio. Con él, las
- *                       alertas se guardan en la rama NUBENTO_GH_RAMA (por defecto "datos-priv"), que Render no
+ *                       alertas se guardan en la rama NUBENTO_GH_RAMA (por defecto "datos-editor"), que Render no
  *                       publica (no gasta minutos de build). Sin él se guardan en un archivo temporal que se pierde
  *                       cuando Render reinicia o duerme el servicio.
  *   NUBENTO_GH_REPO     dueño/repositorio (por defecto aalexandergonzalez5-lab/Nubento).
@@ -41,7 +41,7 @@ export interface AlertaManual {
   editada: string;
 }
 
-export interface PrivStore {
+export interface EditorStore {
   readonly persistente: boolean;
   readonly donde: string;
   load(): Promise<AlertaManual[]>;
@@ -140,7 +140,7 @@ export function aFeatures(alertas: AlertaManual[], now = Date.now()): WarningFea
     });
 }
 
-/** Departamentos para el selector del modo priv (GeoJSON liviano: id, nombre y provincia). */
+/** Departamentos para el selector del editor de alertas (GeoJSON liviano: id, nombre y provincia). */
 export function deptosGeoJson(): string {
   return JSON.stringify({
     type: 'FeatureCollection',
@@ -155,7 +155,7 @@ export function deptosGeoJson(): string {
 // ---------- dónde se guarda ----------
 
 /** Archivo temporal: sirve para probar; en Render se pierde cuando el servicio se reinicia o se duerme. */
-export function fileStore(path = join(tmpdir(), 'nubento-priv-alertas.json')): PrivStore {
+export function fileStore(path = join(tmpdir(), 'nubento-editor-alertas.json')): EditorStore {
   return {
     persistente: false,
     donde: 'archivo temporal del servidor (se pierde si Render se reinicia o se duerme)',
@@ -174,9 +174,9 @@ export function fileStore(path = join(tmpdir(), 'nubento-priv-alertas.json')): P
 }
 
 /** Un archivo JSON en una rama aparte del repositorio de GitHub (API de contenidos). */
-export function githubStore(opts: { token: string; repo: string; branch: string; path?: string; fetchImpl?: typeof fetch }): PrivStore {
+export function githubStore(opts: { token: string; repo: string; branch: string; path?: string; fetchImpl?: typeof fetch }): EditorStore {
   const f = opts.fetchImpl ?? fetch;
-  const path = opts.path ?? 'priv/alertas-manuales.json';
+  const path = opts.path ?? 'editor/alertas-manuales.json';
   const api = `https://api.github.com/repos/${opts.repo}`;
   const headers = {
     authorization: `Bearer ${opts.token}`,
@@ -244,10 +244,10 @@ export function githubStore(opts: { token: string; repo: string; branch: string;
   };
 }
 
-export function storeFromEnv(env: Record<string, string | undefined> = process.env): PrivStore {
+export function storeFromEnv(env: Record<string, string | undefined> = process.env): EditorStore {
   const token = env.NUBENTO_GH_TOKEN?.trim();
   if (!token) return fileStore();
-  return githubStore({ token, repo: env.NUBENTO_GH_REPO?.trim() || 'aalexandergonzalez5-lab/Nubento', branch: env.NUBENTO_GH_RAMA?.trim() || 'datos-priv' });
+  return githubStore({ token, repo: env.NUBENTO_GH_REPO?.trim() || 'aalexandergonzalez5-lab/Nubento', branch: env.NUBENTO_GH_RAMA?.trim() || 'datos-editor' });
 }
 
 // ---------- acceso ----------
@@ -258,7 +258,7 @@ const FALLOS_IP = 5;
 const FALLOS_TOTAL = 30;
 const BLOQUEO_MS = 15 * 60_000;
 
-export interface Priv {
+export interface Editor {
   /** Avisos cargados a mano, para sumar a /api/warnings. */
   features(): WarningFeature[];
   handle(req: Request): Promise<Response>;
@@ -273,7 +273,7 @@ function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
   });
 }
 
-export function createPriv(opts: { clave?: string; store: PrivStore; onChange: () => void; now?: () => number }): Priv {
+export function createEditor(opts: { clave?: string; store: EditorStore; onChange: () => void; now?: () => number }): Editor {
   const now = opts.now ?? Date.now;
   const clave = opts.clave && opts.clave.length >= 8 ? opts.clave : null;
   // La clave de firma cambia en cada arranque: si el servidor se reinicia, hay que volver a entrar.
@@ -333,7 +333,7 @@ export function createPriv(opts: { clave?: string; store: PrivStore; onChange: (
   });
 
   async function entrar(req: Request) {
-    if (!clave) return json({ error: 'El modo priv no está configurado en el servidor.' }, 503);
+    if (!clave) return json({ error: 'El editor de alertas no está configurado en el servidor.' }, 503);
     const ip = ipOf(req);
     if (bloqueado(ip)) return json({ error: 'Demasiados intentos. Probá de nuevo en 15 minutos.' }, 429, { 'retry-after': '900' });
     let intento = '';
@@ -357,15 +357,15 @@ export function createPriv(opts: { clave?: string; store: PrivStore; onChange: (
     ready,
     async handle(req) {
       const path = new URL(req.url).pathname;
-      if (path === '/api/priv/estado' && req.method === 'GET') return json({ habilitado: !!clave, persistente: opts.store.persistente });
-      if (path === '/api/priv/entrar') return req.method === 'POST' ? entrar(req) : json({ error: 'método' }, 405);
-      if (!clave) return json({ error: 'El modo priv no está configurado en el servidor.' }, 503);
+      if (path === '/api/editor/estado' && req.method === 'GET') return json({ habilitado: !!clave, persistente: opts.store.persistente });
+      if (path === '/api/editor/entrar') return req.method === 'POST' ? entrar(req) : json({ error: 'método' }, 405);
+      if (!clave) return json({ error: 'El editor de alertas no está configurado en el servidor.' }, 503);
       if (!tokenOk(req)) return json({ error: 'Sesión vencida o inválida: volvé a entrar.' }, 401);
-      if (path === '/api/priv/deptos' && req.method === 'GET') {
+      if (path === '/api/editor/deptos' && req.method === 'GET') {
         deptosCache ??= deptosGeoJson();
         return new Response(deptosCache, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, max-age=86400' } });
       }
-      if (path === '/api/priv/alertas') {
+      if (path === '/api/editor/alertas') {
         if (req.method === 'GET') {
           await ready;
           return json(estado());
@@ -380,7 +380,7 @@ export function createPriv(opts: { clave?: string; store: PrivStore; onChange: (
           const v = validar(body);
           if (!v.ok) return json({ error: v.error }, 400);
           try {
-            await opts.store.save(v.alertas, `priv: ${v.alertas.length} alertas cargadas a mano`);
+            await opts.store.save(v.alertas, `editor: ${v.alertas.length} alertas cargadas a mano`);
           } catch (e) {
             return json({ error: `No se pudo guardar: ${(e as Error).message}` }, 502);
           }

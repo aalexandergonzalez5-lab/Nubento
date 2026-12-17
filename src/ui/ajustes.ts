@@ -22,13 +22,15 @@ export interface Prefs {
   mostrarAlertas: boolean;
   /** ACP con relleno de color (apagado: solo el borde, para ver el radar debajo). */
   acpRelleno: boolean;
+  /** Zonas que cargó a mano el editor de alertas copiando el mapa oficial del SMN (no están en sus datos abiertos). */
+  mostrarManuales: boolean;
 }
 
 const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, refMin: false, mostrarAcp: true, mostrarAlertas: true, acpRelleno: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, refMin: false, mostrarAcp: true, mostrarAlertas: true, acpRelleno: false, mostrarManuales: true };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -39,6 +41,7 @@ export function loadPrefs(): Prefs {
       mostrarAcp: v.mostrarAcp !== false,
       mostrarAlertas: v.mostrarAlertas !== false,
       acpRelleno: v.acpRelleno === true,
+      mostrarManuales: v.mostrarManuales !== false,
     };
   } catch {
     return d;
@@ -110,9 +113,11 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       <div class="opt col"><strong>Tema</strong>${seg('tema', [['claro', 'Claro'], ['oscuro', 'Oscuro']], theme)}</div>
       ${sw('mapaResaltado', 'Resaltar provincias y ciudades', 'Límites de provincias más marcados y capitales en negrita. Apagado: el mapa base original.')}
       ${sw('acpRelleno', 'Relleno en los ACP', 'Pinta el interior de los avisos a muy corto plazo. Apagado: solo el borde, para ver el radar debajo.')}
+      ${sw('mostrarManuales', 'Zonas cargadas a mano', 'El mapa oficial del SMN a veces muestra zonas que no publica en sus datos abiertos; Nubento las copia a mano y las marca con ✎. Apagado: solo lo que publica el SMN.')}
       ${sw('animaciones', 'Animaciones', 'Logo animado y transiciones. Apagalo si tu celular va lento o te molesta el movimiento.')}
       ${sw('refMin', 'Referencias minimizadas', 'Muestra solo la barra de colores del radar; tocándola se despliega.')}
       <button type="button" class="chipbtn" data-aj="bienvenida">Ver la pantalla de bienvenida</button>
       <p class="muted small">Todo se guarda solo en este navegador.</p>
+      <button type="button" class="link small ed-entry" data-aj="editor">Editor de alertas</button>
     </div>`;
 }

@@ -32,6 +32,30 @@ Límites del plan gratis (diciembre 2026): 5 GB de tráfico de salida y 500 minu
 RAM y 0,1 CPU. Se duerme tras 15 min sin visitas y tarda alrededor de 1 min en despertar. Sin tarjeta cargada,
 si se pasa de un límite Render suspende el servicio hasta el mes siguiente en vez de cobrar.
 
+## Editor de alertas (zonas cargadas a mano)
+
+El mapa oficial del SMN a veces muestra zonas que no publica en sus datos abiertos (ver docs/fuentes-smn.md). El
+editor sirve para copiarlas a mano: Ajustes → «Editor de alertas» (o entrar a `/#editor`). Lo cargado se ve para
+todos, marcado con ✎, y cada visitante lo puede ocultar en Ajustes.
+
+Para activarlo en Render: el servicio → **Environment** → **Add Environment Variable**:
+
+| Variable | Qué poner |
+| --- | --- |
+| `NUBENTO_EDITOR_CLAVE` | La clave para entrar (mínimo 8 caracteres; mejor 12 o más). Sin esta, el editor queda apagado. |
+| `NUBENTO_GH_TOKEN` | Un token de GitHub para guardar lo cargado (si falta, se borra cada vez que Render duerme el servicio). |
+
+Cómo sacar el token de GitHub: github.com → foto de perfil → **Settings** → **Developer settings** →
+**Personal access tokens** → **Fine-grained tokens** → **Generate new token**. Repository access: **Only select
+repositories** → este repositorio. Permissions → **Contents: Read and write**. Copiarlo y pegarlo en Render.
+
+Lo cargado se guarda en el archivo `editor/alertas-manuales.json` de la rama `datos-editor` (se crea sola). Render
+solo publica `main`, así que guardar alertas no gasta minutos de build. Opcionales: `NUBENTO_GH_REPO` (otro
+repositorio) y `NUBENTO_GH_RAMA` (otra rama).
+
+Seguridad: la clave nunca va en el código; después de 5 intentos fallidos desde un mismo lugar, el editor no deja
+probar por 15 minutos. La sesión dura 12 horas.
+
 ## Publicar en Netlify
 
 El repo trae `netlify.toml`: Netlify arma la web (`npm run build` → `dist/`) y publica la API como **función**

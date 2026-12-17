@@ -88,7 +88,8 @@ const listJoin = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0
 /** Nombres de zona sin repetir (el SMN publica a veces el mismo polígono en dos archivos). */
 /** Nombres de las zonas del SMN (uno por polígono; acortado: "A, B, C y 2 más, Provincia"). Para contarlas. */
 function zoneNames(fs: WarningFeature[]): string[] {
-  return [...new Set(fs.map((f) => f.properties.areaName).filter(Boolean))];
+  // Una zona del SMN es un polígono; en lo cargado a mano, cada departamento cuenta como una zona.
+  return [...new Set(fs.flatMap((f) => (f.properties.manual ? f.properties.zones.map((z) => `${z.nombre} (${z.provincia})`) : [f.properties.areaName])).filter(Boolean))];
 }
 
 /**
@@ -131,6 +132,19 @@ function provinceSummary(fs: WarningFeature[], max = 3): string {
 
 const ESTIMADO_NOTE =
   '<p class="muted small">El SMN publica solo el polígono de cada zona: los departamentos los estima Nubento cruzándolo con los límites del IGN. «(parte)»: la zona cubre menos de la mitad del departamento.</p>';
+
+const MANUAL_NOTE =
+  '<p class="manual-note small">✎ Zonas cargadas a mano por Nubento copiando el mapa oficial de <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>: el SMN las muestra ahí pero no las publica en sus datos abiertos. Se pueden ocultar en Ajustes.</p>';
+
+/** Departamentos de lo publicado por el SMN y, aparte y marcados con ✎, los cargados a mano. */
+function zoneList(fs: WarningFeature[]) {
+  const of = fs.filter((f) => !f.properties.manual);
+  const man = fs.filter((f) => f.properties.manual);
+  const li = (z: string) => `<li>${esc(z)}</li>`;
+  return `<ul class="zones">${deptLines(of).map(li).join('')}${deptLines(man)
+    .map((z) => `<li class="manual">✎ ${esc(z)}</li>`)
+    .join('')}</ul>`;
+}
 
 const FIXED_NOTE =
   '<p class="muted small">Hora corregida por Nubento: el SMN publica la hora de los ACP en UTC aunque diga "-03:00".</p>';
@@ -180,11 +194,12 @@ function alertCard(g: WarningGroup, m: PanelModel) {
   const descs = [...new Set(g.features.map((f) => f.properties.description).filter(Boolean))];
   const provs = provinceSummary(g.features);
   const estimated = g.features.some((f) => f.properties.areaNameSource === 'estimado');
+  const manual = g.features.some((f) => f.properties.manual);
   const sel = m.selectedKey === g.key;
   return `
   <article class="card lvl-${g.level}${sel ? ' selected' : ''}" data-group="${esc(g.key)}">
     <button class="card-main" type="button" data-action="focus" aria-pressed="${sel}">
-      <span class="card-top"><span class="tag tag-${g.level}">${esc(LEVEL_LABEL[g.level])}</span><strong>${esc(sentenceCase(g.event))}</strong></span>
+      <span class="card-top"><span class="tag tag-${g.level}">${esc(LEVEL_LABEL[g.level])}</span><strong>${esc(sentenceCase(g.event))}</strong>${manual ? '<span class="man-tag" title="Incluye zonas cargadas a mano">✎</span>' : ''}</span>
       ${provs ? `<span class="where">${esc(provs)}</span>` : ''}
       <span class="muted">${esc(multi ? `${timeText(g, m.now)} (varía según la zona)` : times[0])} · ${zoneCount(g.features)}</span>
     </button>
@@ -195,11 +210,12 @@ function alertCard(g: WarningGroup, m: PanelModel) {
           ? ''
           : multi
             ? g.periods
-                .map((p, i) => `<p class="per">${esc(times[i])} · ${zoneCount(p.features)}</p><ul class="zones">${deptLines(p.features).map((z) => `<li>${esc(z)}</li>`).join('')}</ul>`)
+                .map((p, i) => `<p class="per">${esc(times[i])} · ${zoneCount(p.features)}</p>${zoneList(p.features)}`)
                 .join('')
-            : `<ul class="zones">${deptLines(g.features).map((z) => `<li>${esc(z)}</li>`).join('')}</ul>`
+            : zoneList(g.features)
       }
       ${names.length && estimated ? ESTIMADO_NOTE : ''}
+      ${manual ? MANUAL_NOTE : ''}
       ${descs.map((d) => `<p>${esc(d)}</p>`).join('')}
       ${g.instruction ? `<p class="instr"><strong>Qué hacer:</strong> ${esc(g.instruction)}</p>` : ''}
       ${g.web ? `<p><a href="${esc(g.web)}" target="_blank" rel="noopener">Ver en smn.gob.ar</a></p>` : ''}
