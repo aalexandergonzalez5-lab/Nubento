@@ -243,3 +243,16 @@ test('paletas lectoras: un color distinto por escalón (para leer el valor de ca
     assert.equal(fx(file).colormap, p.encode.colormap);
   }
 });
+
+test('núcleos y topes del OHMC: cada núcleo con su tope y su máximo (respuesta real)', async () => {
+  const { parseTopsFeatures, parseTopsList } = await import('../providers/webmet/parse.ts');
+  const list = parseTopsList(JSON.parse(readFileSync(new URL('./fixtures/webmet/tops-cores-lista-real.json', import.meta.url), 'utf8')));
+  assert.ok(list.length > 0 && list.every((r) => r.id > 0 && r.radar && !Number.isNaN(Date.parse(r.time))));
+  const cores = parseTopsFeatures(JSON.parse(readFileSync(new URL('./fixtures/webmet/tops-cores-features-real.json', import.meta.url), 'utf8')));
+  assert.equal(cores.length, 7);
+  assert.equal(cores[0].dbz, 51);
+  assert.equal(cores[0].maxDbz, 55);
+  // Los 7 topes se reparten uno por núcleo.
+  assert.equal(cores.filter((c) => c.topM !== null).length, 7);
+  assert.ok(cores.every((c) => c.topM === null || (c.topM > 1000 && c.topM < 20000)));
+});

@@ -130,3 +130,35 @@ export interface RadarFramesResponse {
   frames: RadarFrame[];
   status: SourceStatus;
 }
+
+/**
+ * Núcleo convectivo calculado por el OHMC con el volumen completo del radar (todas las elevaciones), de
+ * /api/v1/tops-cores de WebMet. Observado (procesado por el OHMC), no estimado por Nubento.
+ */
+export interface StormCore {
+  lon: number;
+  lat: number;
+  /** Intensidad del núcleo (dBZ, la que usa el OHMC para separarlos). */
+  dbz: number;
+  /** Máximo dentro del núcleo (dBZ), si viene. */
+  maxDbz: number | null;
+  /** Altura del tope (m sobre el nivel del mar): la elevación más alta con eco en la columna del núcleo. */
+  topM: number | null;
+  /** Reflectividad en ese tope (dBZ). */
+  topDbz: number | null;
+}
+
+export interface StormCoresRecord {
+  radar: string;
+  /** Hora del volumen (ISO UTC): la misma que la del barrido de la estrategia/volumen indicados. */
+  time: string;
+  strategy: string | null;
+  vol: string | null;
+  cores: StormCore[];
+}
+
+/** GET /api/radar/topes?radares=RMA1,RMA2 */
+export interface RadarTopsResponse {
+  generatedAt: string;
+  records: StormCoresRecord[];
+}

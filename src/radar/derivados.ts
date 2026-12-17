@@ -78,3 +78,62 @@ export const CTX_DBZ: [number, number] = [15, 65];
 export function hailWord(h: number): string {
   return h < 10 ? 'señal débil de granizo' : h < 21 ? 'señal moderada de granizo' : 'señal fuerte de granizo';
 }
+
+/** Mediana de los vecinos válidos (3×3) de cada píxel; NaN si el píxel no tiene dato o hay menos de 3 vecinos. */
+function median3(v: Float32Array, w: number, h: number): Float32Array {
+  const out = new Float32Array(v.length).fill(NaN);
+  const buf: number[] = [];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (Number.isNaN(v[i])) continue;
+      buf.length = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const u = v[ny * w + nx];
+          if (!Number.isNaN(u)) buf.push(u);
+        }
+      if (buf.length < 3) continue;
+      buf.sort((a, b) => a - b);
+      out[i] = buf[buf.length >> 1];
+    }
+  return out;
+}
+
+/** Promedio de los vecinos válidos (3×3) de cada píxel con dato; `lin`: promedia en unidades lineales (dBZ → Z). */
+function mean3(v: Float32Array, w: number, h: number, lin = false): Float32Array {
+  const out = new Float32Array(v.length).fill(NaN);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (Number.isNaN(v[i])) continue;
+      let s = 0, n = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const u = v[ny * w + nx];
+          if (Number.isNaN(u)) continue;
+          s += lin ? Math.pow(10, u / 10) : u;
+          n++;
+        }
+      out[i] = lin ? 10 * Math.log10(s / n) : s / n;
+    }
+  return out;
+}
+
+/**
+ * Campo de HDR de una tesela (dB; NaN = sin dato o por debajo de `minZ`). ZDR píxel a píxel es muy ruidoso y
+ * daba puntitos sueltos: antes se suaviza (ZDR con la mediana 3×3, que saca los picos; Z promediada en unidades
+ * lineales) y el HDR resultante se promedia otra vez 3×3. Así la señal sale como zonas continuas dentro del
+ * núcleo, ~3–5 km, que es la escala real de una zona de granizo, en vez de píxeles aislados de 1 km.
+ */
+export function hdrField(z: Float32Array, d: Float32Array, w: number, h: number, minZ = -Infinity): Float32Array {
+  const zs = mean3(z, w, h, true);
+  const ds = median3(d, w, h);
+  const raw = new Float32Array(z.length).fill(NaN);
+  for (let i = 0; i < raw.length; i++) if (zs[i] >= minZ && !Number.isNaN(ds[i])) raw[i] = hdr(zs[i], ds[i]);
+  return mean3(raw, w, h);
+}

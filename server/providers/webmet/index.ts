@@ -9,9 +9,9 @@
  * páginas las usen directo (CORS), y así cada tesela se baja una sola vez para todos los usuarios.
  * Ver docs/fuentes-webmet.md: desde IPs de datacenter WebMet responde 403.
  */
-import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarLegend, RadarProduct, RadarRange, RadarSite } from '../../../shared/radar.ts';
+import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarLegend, RadarProduct, RadarRange, RadarSite, RadarTopsResponse, StormCore, StormCoresRecord } from '../../../shared/radar.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
-import { parseCogs, parseColormap, parseRadars, type CogStyle } from './parse.ts';
+import { parseCogs, parseColormap, parseRadars, parseTopsFeatures, parseTopsList, type CogStyle } from './parse.ts';
 import { DEFAULT_PRODUCT, LONG_RANGE_KM, PRODUCTS, productById, scansFor, webmetKey, type ProductDef } from './productos.ts';
 
 export const WEBMET_API = 'https://webmet.ohmc.ar/api/v1';
@@ -94,6 +94,10 @@ export class WebMet {
   private frames = new Map<string, Cached<RadarFrame[]>>();
   private framesPending = new Map<string, Promise<RadarFrame[]>>();
   private tiles = new Map<string, Buffer>();
+  /** Núcleos y topes del OHMC: la lista por grupo de radares (dura poco) y los núcleos de cada registro (inmutables). */
+  private topsLists = new Map<string, Cached<{ id: number; radar: string; time: string; strategy: string | null; vol: string | null }[]>>();
+  private topsCores = new Map<number, StormCore[]>();
+  private topsPending = new Map<number, Promise<StormCore[]>>();
   private tileBytes = 0;
   private tilesPending = new Map<string, Promise<{ status: number; body: Buffer | null }>>();
   private limit = limiter(MAX_UPSTREAM);
@@ -331,5 +335,57 @@ export class WebMet {
       this.tilesPending.set(key, p);
     }
     return p;
+  }
+
+  /**
+   * Núcleos convectivos y topes de los últimos WINDOW_MIN minutos, calculados por el OHMC con el volumen completo
+   * (GET /tops-cores y /tops-cores/{id}/features, como el visor de WebMet). La lista se pide como mucho cada 90 s
+   * por grupo de radares; los núcleos de cada registro no cambian y se guardan.
+   */
+  async topes(codes: string[]): Promise<RadarTopsResponse> {
+    const known = new Set((await this.radars().catch(() => [])).map((r) => r.code));
+    const wanted = [...new Set(codes)].filter((c) => known.has(c)).sort().slice(0, MAX_RADARS_PER_REQUEST);
+    const generatedAt = new Date(this.now()).toISOString();
+    if (!wanted.length || this.simulation) return { generatedAt, records: [] };
+    const ck = wanted.join(',');
+    let list = this.topsLists.get(ck);
+    if (!list || this.now() - list.at >= TTL.frames) {
+      const end = new Date(this.now());
+      const q = new URLSearchParams({ time_from: new Date(end.getTime() - WINDOW_MIN * 60_000).toISOString(), time_to: end.toISOString() });
+      for (const c of wanted) q.append('radar_codes', c);
+      try {
+        list = { at: this.now(), value: parseTopsList(await this.limit(() => this.upstream.json(`/tops-cores?${q}`))) };
+        this.topsLists.set(ck, list);
+        if (this.topsLists.size > 200) this.topsLists.delete(this.topsLists.keys().next().value!);
+      } catch {
+        if (!list) return { generatedAt, records: [] };
+      }
+    }
+    const cores = (id: number) => {
+      const hit = this.topsCores.get(id);
+      if (hit) return Promise.resolve(hit);
+      let p = this.topsPending.get(id);
+      if (!p) {
+        p = this.limit(() => this.upstream.json(`/tops-cores/${id}/features`))
+          .then((j) => {
+            const v = parseTopsFeatures(j);
+            this.topsCores.set(id, v);
+            if (this.topsCores.size > 3000) this.topsCores.delete(this.topsCores.keys().next().value!);
+            return v;
+          })
+          .finally(() => this.topsPending.delete(id));
+        this.topsPending.set(id, p);
+      }
+      return p;
+    };
+    const records: StormCoresRecord[] = [];
+    await Promise.all(
+      list.value.map(async (r) => {
+        const c = await cores(r.id).catch(() => null);
+        if (c) records.push({ radar: r.radar, time: r.time, strategy: r.strategy, vol: r.vol, cores: c });
+      }),
+    );
+    records.sort((a, b) => a.time.localeCompare(b.time) || a.radar.localeCompare(b.radar));
+    return { generatedAt, records };
   }
 }

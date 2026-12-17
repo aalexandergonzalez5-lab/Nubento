@@ -2,7 +2,7 @@
  * Interpretación de las respuestas de la API de WebMet (OHMC). Funciones puras, probadas con
  * respuestas reales en server/test/fixtures/webmet/. Ver docs/fuentes-webmet.md.
  */
-import type { RadarFrame, RadarLegend, RadarSite } from '../../../shared/radar.ts';
+import type { RadarFrame, RadarLegend, RadarSite, StormCore } from '../../../shared/radar.ts';
 
 const num = (v: unknown): number | null => {
   const n = typeof v === 'string' ? Number(v) : v;
@@ -117,4 +117,65 @@ export function parseColormap(json: any, style: CogStyle): RadarLegend | null {
 export function upstreamTileUrl(base: string, id: number, z: number, x: number, y: number, style: CogStyle): string {
   const q = new URLSearchParams({ colormap: style.colormap, vmin: String(style.vmin), vmax: String(style.vmax) });
   return `${base}/tiles/${id}/${z}/${x}/${y}.png?${q}`;
+}
+
+/** GET /tops-cores?time_from&time_to&radar_codes → registros disponibles (id, radar, hora). */
+export function parseTopsList(json: unknown): { id: number; radar: string; time: string; strategy: string | null; vol: string | null }[] {
+  const out: { id: number; radar: string; time: string; strategy: string | null; vol: string | null }[] = [];
+  for (const r of asList(json, 'records', 'tops_cores')) {
+    const id = num(r?.id);
+    const radar = str(r?.radar_code);
+    const t = str(r?.observation_time);
+    if (id === null || !radar || !t || Number.isNaN(Date.parse(t))) continue;
+    if (r?.status && r.status !== 'available') continue;
+    out.push({ id, radar, time: new Date(Date.parse(t)).toISOString(), strategy: str(r?.strategy), vol: str(r?.vol_nr) });
+  }
+  return out;
+}
+
+/**
+ * GET /tops-cores/{id}/features → núcleos con su tope. El GeoJSON trae puntos «core» (intensity_dbz), polígonos
+ * «blob» (max_dbz; su primer vértice es el punto del núcleo) y puntos «top» (altitude_m, dbz, parent_core_dbz).
+ * Cada tope se asigna a un núcleo: el más cercano entre los de la misma intensidad (parent_core_dbz), y si no
+ * hay, el más cercano (como el visor de WebMet). Cada tope se usa una sola vez.
+ */
+export function parseTopsFeatures(json: unknown): StormCore[] {
+  const fs = asList(json, 'features');
+  const pt = (f: any): [number, number] | null => {
+    const c = f?.geometry?.coordinates;
+    return Array.isArray(c) && num(c[0]) !== null && num(c[1]) !== null ? [Number(c[0]), Number(c[1])] : null;
+  };
+  const cores: StormCore[] = [];
+  const blobs: { p: [number, number]; max: number | null }[] = [];
+  const tops: { p: [number, number]; alt: number | null; dbz: number | null; parent: number | null; used: boolean }[] = [];
+  for (const f of fs) {
+    const t = f?.properties?.type;
+    if (t === 'core') {
+      const p = pt(f);
+      const dbz = num(f.properties.intensity_dbz);
+      if (p && dbz !== null) cores.push({ lon: p[0], lat: p[1], dbz, maxDbz: null, topM: null, topDbz: null });
+    } else if (t === 'blob') {
+      const ring = f?.geometry?.coordinates?.[0];
+      if (Array.isArray(ring) && Array.isArray(ring[0])) blobs.push({ p: [Number(ring[0][0]), Number(ring[0][1])], max: num(f.properties.max_dbz) });
+    } else if (t === 'top') {
+      const p = pt(f);
+      if (p) tops.push({ p, alt: num(f.properties.altitude_m), dbz: num(f.properties.dbz), parent: num(f.properties.parent_core_dbz), used: false });
+    }
+  }
+  const d2 = (a: [number, number], b: [number, number]) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+  for (const c of cores) {
+    const here: [number, number] = [c.lon, c.lat];
+    const blob = blobs.reduce<{ p: [number, number]; max: number | null } | null>((b, x) => (!b || d2(x.p, here) < d2(b.p, here) ? x : b), null);
+    if (blob && d2(blob.p, here) < 1e-6) c.maxDbz = blob.max;
+    const pick = (ok: (t: (typeof tops)[number]) => boolean) =>
+      tops.filter((t) => !t.used && ok(t)).reduce<(typeof tops)[number] | null>((b, t) => (!b || d2(t.p, here) < d2(b.p, here) ? t : b), null);
+    // Un tope a más de ~30 km no es de este núcleo.
+    const top = pick((t) => t.parent === c.dbz && d2(t.p, here) < 0.08) ?? pick((t) => d2(t.p, here) < 0.08);
+    if (top) {
+      top.used = true;
+      c.topM = top.alt;
+      c.topDbz = top.dbz;
+    }
+  }
+  return cores;
 }

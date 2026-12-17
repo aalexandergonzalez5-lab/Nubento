@@ -32,3 +32,19 @@ test('HDR: lluvia fuerte sin señal, granizo con señal', () => {
   assert.equal(hdr(50, 1), 4);
   assert.notEqual(hailWord(5), hailWord(25));
 });
+
+test('campo de HDR: un pico suelto de ZDR no da señal; un núcleo con ZDR bajo da una zona continua', async () => {
+  const { hdrField } = await import('./derivados.ts');
+  const w = 9, h = 9;
+  const z = new Float32Array(w * h).fill(50);
+  const d = new Float32Array(w * h).fill(2.5); // lluvia fuerte: gotas grandes
+  d[4 * w + 4] = -0.5; // un píxel de ruido con ZDR negativo
+  let f = hdrField(z, d, w, h, 45);
+  assert.ok([...f].every((v) => v < 0), 'sin señal por un solo píxel');
+  // Núcleo de 5×5 con 60 dBZ y ZDR ~0: señal en todo el núcleo.
+  for (let y = 2; y <= 6; y++) for (let x = 2; x <= 6; x++) (z[y * w + x] = 60), (d[y * w + x] = 0.2);
+  f = hdrField(z, d, w, h, 45);
+  let n = 0;
+  for (let y = 3; y <= 5; y++) for (let x = 3; x <= 5; x++) if (f[y * w + x] > 10) n++;
+  assert.equal(n, 9);
+});

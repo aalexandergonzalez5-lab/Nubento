@@ -6,7 +6,7 @@
  * tesela son ~65 mil píxeles, y con el mapa alejado una tesela se arma con hasta 16 de detalle. Si el navegador no
  * tiene workers con canvas, protocolo.ts lo usa directo en el hilo principal (como antes).
  */
-import { CTX_DBZ, hdr, HDR_RANGE, HDR_STEPS } from './derivados.ts';
+import { CTX_DBZ, HDR_RANGE, HDR_STEPS, hdrField } from './derivados.ts';
 import { decodePixels, makeDecoder, mergeParts, paint, poolChildren, tileBbox, tileOf, type Decoder, type Part } from './recolor.ts';
 
 export interface ProductSetup {
@@ -115,16 +115,19 @@ export class Engine {
     if (!d || !zt || d.w !== zt.w || d.h !== zt.h) return null;
     const dn = c.decoder.colors.length - 1;
     const zn = c.pair.decoder.colors.length - 1;
-    const out = new Int16Array(d.idx.length);
-    for (let i = 0; i < out.length; i++) {
-      const a = d.idx[i];
-      const b = zt.idx[i];
-      if (a < 0 || b < 0) {
-        out[i] = -1;
-        continue;
-      }
-      const dbz = c.pair.vmin + (b / zn) * (c.pair.vmax - c.pair.vmin);
-      const h = dbz < c.pair.minZ ? -1 : hdr(dbz, c.srcMin + (a / dn) * (c.srcMax - c.srcMin));
+    const n = d.idx.length;
+    const zv = new Float32Array(n).fill(NaN);
+    const dv = new Float32Array(n).fill(NaN);
+    for (let i = 0; i < n; i++) {
+      if (zt.idx[i] >= 0) zv[i] = c.pair.vmin + (zt.idx[i] / zn) * (c.pair.vmax - c.pair.vmin);
+      if (d.idx[i] >= 0) dv[i] = c.srcMin + (d.idx[i] / dn) * (c.srcMax - c.srcMin);
+    }
+    // HDR sobre Z y ZDR suavizados (ver hdrField): zonas continuas en vez de puntitos por el ruido de ZDR.
+    const f = hdrField(zv, dv, d.w, d.h, c.pair.minZ);
+    const out = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const h = f[i];
+      const dbz = zv[i];
       if (h >= c.vmin) out[i] = HDR_STEPS + Math.round(((Math.min(h, c.vmax) - c.vmin) / (c.vmax - c.vmin)) * (HDR_STEPS - 1));
       else if (c.pair.context && dbz >= CTX_DBZ[0]) out[i] = Math.round(((Math.min(dbz, CTX_DBZ[1]) - CTX_DBZ[0]) / (CTX_DBZ[1] - CTX_DBZ[0])) * (HDR_STEPS - 1));
       else out[i] = -1;
@@ -134,10 +137,10 @@ export class Engine {
 
   /**
    * ZDR no se arma así: el valor más alto de ZDR en una zona no dice nada útil; se usa la de WebMet. El granizo
-   * tampoco (se vería en bloques): al alejar lo marcan los íconos de cada núcleo.
+   * sí: se calcula en las teselas de detalle (las de zoom bajo de WebMet promedian y la señal desaparece).
    */
   private pooled(product: string, z: number) {
-    return this.o.keepPeaks && z < this.o.nativeZoom && product !== 'zdr' && !this.conf.get(product)?.pair;
+    return this.o.keepPeaks && z < this.o.nativeZoom && product !== 'zdr';
   }
 
   /** Valor (unidad del producto) de un escalón. NaN: sin dato o, en granizo, solo el gris de fondo. */
@@ -174,10 +177,9 @@ export class Engine {
   }
 
   /** Escalones de la tesela de un barrido (de la caché o bajándola). null: no hay tesela (fuera del barrido). */
-  /** `peaks`: armarla con las de detalle aunque el producto no lo haga al pintar (íconos de granizo). */
-  private frameTile(product: string, id: number, z: number, x: number, y: number, c: ProductConf, store = true, peaks = false): Promise<Tile | null> {
-    const pool = peaks ? z < this.o.nativeZoom : this.pooled(product, z);
-    const key = `${product}/${id}/${z}/${x}/${y}${pool && !this.pooled(product, z) ? '/p' : ''}`;
+  private frameTile(product: string, id: number, z: number, x: number, y: number, c: ProductConf, store = true): Promise<Tile | null> {
+    const pool = this.pooled(product, z);
+    const key = `${product}/${id}/${z}/${x}/${y}`;
     const hit = this.decoded.get(key);
     if (hit) return Promise.resolve(hit);
     let p = this.inflight.get(key);
@@ -201,13 +203,13 @@ export class Engine {
   }
 
   /** Mosaico (escalones) de los barridos `ids` en una tesela. null: ningún barrido tiene dato ahí. */
-  private async mosaicTile(product: string, ids: number[], z: number, x: number, y: number, c: ProductConf, mode: 'max' | 'nearest', store = true, peaks = false) {
+  private async mosaicTile(product: string, ids: number[], z: number, x: number, y: number, c: ProductConf, mode: 'max' | 'nearest', store = true) {
     const tb = tileBbox(z, x, y);
     const touching = ids.filter((id) => {
       const f = this.frames.get(id);
       return !f || (f.bbox[0] < tb[2] && tb[0] < f.bbox[2] && f.bbox[1] < tb[3] && tb[1] < f.bbox[3]);
     });
-    const got = await Promise.all(touching.map((id) => this.frameTile(product, id, z, x, y, c, store, peaks)));
+    const got = await Promise.all(touching.map((id) => this.frameTile(product, id, z, x, y, c, store)));
     const parts: (Part & { w: number; h: number })[] = [];
     got.forEach((g, i) => {
       const f = this.frames.get(touching[i]);
@@ -233,8 +235,7 @@ export class Engine {
   async values(product: string, ids: number[], z: number, x: number, y: number) {
     const c = this.conf.get(product);
     if (!c) return null;
-    // Granizo: los núcleos se buscan con todo el detalle aunque el mapa esté alejado.
-    const t = await this.mosaicTile(product, ids, z, x, y, c, 'max', false, Boolean(c.pair));
+    const t = await this.mosaicTile(product, ids, z, x, y, c, 'max', false);
     if (!t) return null;
     const v = new Float32Array(t.idx.length);
     for (let i = 0; i < v.length; i++) v[i] = this.valueOf(c, t.idx[i]);

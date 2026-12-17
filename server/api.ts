@@ -9,6 +9,7 @@
  *   GET /api/radar           → radares, leyenda y estado de la fuente (RadarInfoResponse)
  *   GET /api/radar/cuadros?radares=RMA1,RMA2&producto=colmax&filtro=1 → barridos recientes (RadarFramesResponse)
  *   GET /api/radar/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
+ *   GET /api/radar/topes?radares=RMA1,RMA2 → núcleos y topes del OHMC (volumen completo) de los últimos minutos
  *
  * Dos modos para los avisos del SMN:
  *  - polling: un proceso que vive siempre consulta cada feed con su intervalo (Node).
@@ -155,6 +156,13 @@ export function createApi(opts: ApiOptions): Api {
         const filtro = url.searchParams.get('filtro') !== '0';
         const alcance = url.searchParams.get('alcance') === 'largo' ? 'largo' : 'normal';
         return json(await radar.framesFor(codes, producto, filtro, alcance), 200, { 'cache-control': 'public, max-age=60', ...cdn(60, 60) });
+      }
+      if (path === '/api/radar/topes') {
+        const codes = (url.searchParams.get('radares') ?? '')
+          .split(',')
+          .map((c) => c.trim().toUpperCase())
+          .filter((c) => /^[A-Z0-9]{1,10}$/.test(c));
+        return json(await radar.topes(codes), 200, { 'cache-control': 'public, max-age=60', ...cdn(60, 60) });
       }
       const m = TILE_RE.exec(path);
       if (m) {

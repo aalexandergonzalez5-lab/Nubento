@@ -39,8 +39,6 @@ export interface RadarOptions {
   granizoEco: boolean;
   /** Granizo: la reflectividad en gris debajo, para ver dónde está la tormenta. */
   granizoFondo: boolean;
-  /** Granizo: un ícono en cada núcleo con señal, con su intensidad. */
-  granizoMarcas: boolean;
   /** Paleta elegida para cada familia de producto (reflectividad, velocidad, ZDR). */
   palettes: Partial<Record<Family, string>>;
   /** Suavizado: interpola entre píxeles en vez de mostrar cuadraditos. Es solo visual, no agrega información. */
@@ -95,7 +93,6 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   lluviaTope: true,
   granizoEco: true,
   granizoFondo: true,
-  granizoMarcas: true,
   smooth: true,
   opacity: 0.8,
   minutes: 60,
@@ -139,7 +136,7 @@ export function loadOptions(): RadarOptions {
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoMarcas'] as const) o[k] = Boolean(o[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };
