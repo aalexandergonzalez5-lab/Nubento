@@ -109,6 +109,8 @@ export function configure(
   pairMinZ = -Infinity,
   /** Granizo: la reflectividad en gris de fondo (null: sin fondo); `dark`: tonos para el mapa oscuro. */
   context: { dark: boolean } | null = null,
+  /** De dónde salen las teselas, si no es la fuente del producto (acumulado: la ventana y la fórmula, ver accSrc). */
+  srcOverride?: string,
 ): boolean {
   const enc = p.encoding;
   if (!enc) return false;
@@ -119,7 +121,7 @@ export function configure(
     t: 'configure',
     p: {
       product: p.id,
-      src: p.derived?.source ?? p.id,
+      src: srcOverride ?? p.derived?.source ?? p.id,
       colors: enc.colors,
       vmin: enc.vmin,
       vmax: enc.vmax,

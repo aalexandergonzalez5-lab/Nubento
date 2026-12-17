@@ -193,7 +193,8 @@ export class SplitView {
           pane.fetchedAt = Date.now();
           pane.status = j.frames.length ? '' : 'sin datos';
           setFrames(j.frames, new Map(this.host.info.radars.map((x) => [x.code, x])));
-          pane.slots = capSlots(buildSlots(j.frames, { minutes: o.minutes }), MAX_LAYERS);
+          // Acumulado: sin animación, solo la última suma.
+          pane.slots = capSlots(buildSlots(j.frames, { minutes: p.derived?.kind === 'acumulado' ? 0 : o.minutes }), MAX_LAYERS);
         } catch {
           pane.status = 'no se pudo cargar';
         }
@@ -277,14 +278,14 @@ export class SplitView {
     const pal = p ? selectedPalette(p, o.palettes[familyOf(p.id)]) : null;
     const html = `<label class="rpane-sel"><span class="sr-only">Producto del panel ${n}</span><select>${products
       .map((x) => `<option value="${x.id}"${x.id === product ? ' selected' : ''}>${x.short}</option>`)
-      .join('')}</select></label><span class="rpane-t">${when}</span>${p && pal ? miniScale(p, pal) : ''}`;
+      .join('')}</select></label><span class="rpane-t">${when}</span>${p && pal ? miniScale(p, pal, o.acumHoras) : ''}`;
     // Durante la animación solo cambia la hora: no se rearma el selector (perdería el foco).
-    if (chip.dataset.key === `${product}|${pal?.id}`) {
+    if (chip.dataset.key === `${product}|${pal?.id}|${o.acumHoras}`) {
       const t = chip.querySelector('.rpane-t');
       if (t) t.textContent = when;
       return;
     }
-    chip.dataset.key = `${product}|${pal?.id}`;
+    chip.dataset.key = `${product}|${pal?.id}|${o.acumHoras}`;
     chip.innerHTML = html;
     chip.querySelector('select')!.onchange = (e) => {
       const v = (e.target as HTMLSelectElement).value as RadarProductId;
@@ -353,9 +354,10 @@ export class SplitView {
 }
 
 /** Escala chiquita del panel: el degradé de la paleta con los extremos. */
-function miniScale(p: RadarProduct, pal: Palette): string {
+function miniScale(p: RadarProduct, pal: Palette, hours: 1 | 3): string {
   const [lo, hi] = productRange(p);
-  const rain = p.derived?.kind === 'lluvia';
+  // Lluvia y acumulado: escala logarítmica.
+  const rain = p.derived?.kind === 'lluvia' || p.derived?.kind === 'acumulado';
   const N = 24;
   const grad = Array.from({ length: N + 1 }, (_, i) => {
     const v = rain ? lo * Math.pow(hi / lo, i / N) : lo + ((hi - lo) * i) / N;
@@ -363,6 +365,6 @@ function miniScale(p: RadarProduct, pal: Palette): string {
     return `${c ? `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(2)})` : 'transparent'} ${(((rain ? logPos(v, lo, hi) : i / N)) * 100).toFixed(1)}%`;
   }).join(',');
   const f = (v: number) => (Math.abs(v) < 10 && !Number.isInteger(v) ? v.toLocaleString('es-AR', { maximumFractionDigits: 1 }) : String(Math.round(v)));
-  const unit = p.derived?.kind === 'granizo' ? 'dB' : p.unit;
+  const unit = p.derived?.kind === 'granizo' ? 'dB' : p.derived?.kind === 'acumulado' ? `mm · ${hours} h` : p.unit;
   return `<span class="rpane-scale"><i style="background:linear-gradient(90deg,${grad})"></i><span>${f(lo)}</span><span>${f(hi)} ${unit}</span></span>`;
 }

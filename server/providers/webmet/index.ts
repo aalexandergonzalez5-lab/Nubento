@@ -13,6 +13,9 @@ import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarLegend, R
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { parseCogs, parseColormap, parseRadars, parseTopsFeatures, parseTopsList, type CogStyle } from './parse.ts';
 import { DEFAULT_PRODUCT, LONG_RANGE_KM, PRODUCTS, productById, scansFor, webmetKey, type ProductDef } from './productos.ts';
+import { decodePngRgba, encodePngRgba } from './png.ts';
+import { ACC_MAX, ACC_N, ACC_STEP, accColor, accColors, accWeights, parseAccSrc, type AccHours, type AccZR } from '../../../shared/acumulado.ts';
+import { rainRate } from '../../../src/radar/derivados.ts';
 
 export const WEBMET_API = 'https://webmet.ohmc.ar/api/v1';
 const UA = 'Nubento/0.1 (visor de radar; caché propia, pocos pedidos)';
@@ -20,6 +23,12 @@ const TIMEOUT_MS = 15_000;
 
 /** Ventana de barridos que se piden por radar (la animación usa hasta 90 min). */
 export const WINDOW_MIN = 100;
+/** Lluvia acumulada: 3 h más un barrido de margen (el primero de la ventana cuenta desde el anterior). */
+export const ACC_WINDOW_MIN = 200;
+/** Lo mínimo que se suma (dBZ): menos es ruido o llovizna que no deja nada. */
+const ACC_MIN_DBZ = 10;
+/** Menos que esto (mm) queda transparente en la tesela de acumulado. */
+const ACC_MIN_MM = 0.25;
 /** ~1 km por píxel: zoom 7 con teselas de 256 px en latitudes argentinas. */
 export const NATIVE_ZOOM = 7;
 export const MAX_RADARS_PER_REQUEST = 8;
@@ -62,6 +71,31 @@ export function httpUpstream(base = WEBMET_API): Upstream {
       if (!r.ok) return { status: r.status, body: null };
       return { status: 200, body: Buffer.from(await r.arrayBuffer()) };
     },
+  };
+}
+
+/** Escalón de cada color de una paleta lectora (exacto; si no está, el más parecido, y se recuerda). */
+function colorLookup(hex: string[]) {
+  const colors = hex.map((h) => parseInt(h.replace('#', '').slice(0, 6), 16));
+  const index = new Map<number, number>();
+  colors.forEach((c, i) => {
+    if (!index.has(c)) index.set(c, i);
+  });
+  return (rgb: number) => {
+    const hit = index.get(rgb);
+    if (hit !== undefined) return hit;
+    let best = 0;
+    let bestD = Infinity;
+    const r = rgb >> 16, g = (rgb >> 8) & 255, b = rgb & 255;
+    colors.forEach((c, i) => {
+      const d = (r - (c >> 16)) ** 2 + (g - ((c >> 8) & 255)) ** 2 + (b - (c & 255)) ** 2;
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    });
+    index.set(rgb, best);
+    return best;
   };
 }
 
@@ -176,9 +210,10 @@ export class WebMet {
   async info(): Promise<RadarInfoResponse> {
     const [radars, legends, encodings] = await Promise.all([
       this.radars().catch(() => [] as RadarSite[]),
-      Promise.all(PRODUCTS.map((p) => this.legend(p, p.style))),
-      Promise.all(PRODUCTS.map((p) => this.legend(p, p.encode))),
+      Promise.all(PRODUCTS.map((p) => (p.derived?.kind === 'acumulado' ? null : this.legend(p, p.style)))),
+      Promise.all(PRODUCTS.map((p) => (p.derived?.kind === 'acumulado' ? null : this.legend(p, p.encode)))),
     ]);
+    const acc: RadarLegend = { colormap: 'nubento-acumulado', vmin: 0, vmax: ACC_MAX, colors: accColors() };
     const products: RadarProduct[] = PRODUCTS.map((p, i) => ({
       id: p.id,
       name: p.name,
@@ -189,8 +224,8 @@ export class WebMet {
       rangeKm: p.rangeKm,
       longRange: p.longRange,
       longRangeKm: p.longRange ? LONG_RANGE_KM : null,
-      legend: legends[i],
-      encoding: encodings[i],
+      legend: p.derived?.kind === 'acumulado' ? acc : legends[i],
+      encoding: p.derived?.kind === 'acumulado' ? acc : encodings[i],
       ticks: p.ticks,
       words: p.words,
       filteredFrom: p.filteredFrom,
@@ -218,14 +253,14 @@ export class WebMet {
   }
 
   /** Barridos recientes de un radar para una clave de producto de WebMet (p. ej. "COLMAX" o "VRADo"). */
-  private framesOf(code: string, key: string, range: RadarRange = 'normal'): Promise<RadarFrame[]> {
-    const ck = `${code}|${key}|${range}`;
+  private framesOf(code: string, key: string, range: RadarRange = 'normal', windowMin = WINDOW_MIN): Promise<RadarFrame[]> {
+    const ck = `${code}|${key}|${range}|${windowMin}`;
     const c = this.frames.get(ck);
     if (c && this.now() - c.at < TTL.frames) return Promise.resolve(c.value);
     let p = this.framesPending.get(ck);
     if (!p) {
       const end = new Date(this.now());
-      const start = new Date(end.getTime() - WINDOW_MIN * 60_000);
+      const start = new Date(end.getTime() - windowMin * 60_000);
       // Una consulta por estrategia de escaneo (los AR usan otra que los RMA), como el visor de WebMet.
       const queries = scansFor(code, range).map((scan) => {
         const q = new URLSearchParams({
@@ -271,8 +306,21 @@ export class WebMet {
     const range: RadarRange = wantRange === 'largo' && p.longRange ? 'largo' : 'normal';
     const known = new Set((await this.radars().catch(() => [])).map((r) => r.code));
     const wanted = [...new Set(codes)].filter((c) => known.has(c)).slice(0, MAX_RADARS_PER_REQUEST);
-    let lists = await Promise.all(wanted.map((c) => this.framesOf(c, key, range).catch(() => [] as RadarFrame[])));
     const d = p.derived;
+    const win = d?.kind === 'acumulado' ? ACC_WINDOW_MIN : WINDOW_MIN;
+    let lists = await Promise.all(wanted.map((c) => this.framesOf(c, key, range, win).catch(() => [] as RadarFrame[])));
+    if (d?.kind === 'acumulado') {
+      // No hay animación: alcanzan los últimos barridos de cada radar, con cuántos entran en cada suma.
+      lists = lists.map((l) =>
+        l.slice(-3).map((f) => ({
+          ...f,
+          acc: {
+            '1': this.accSummary(l, f.id, 1),
+            '3': this.accSummary(l, f.id, 3),
+          },
+        })),
+      );
+    }
     if (d?.kind === 'granizo') {
       // Cada barrido de ZDR con el de Z 0,5° de la misma hora y radar (WebMet los publica juntos, con otro id).
       const zp = productById(d.pair)!;
@@ -303,6 +351,8 @@ export class WebMet {
    * hasta MAX_TILE_BYTES. Producto desconocido → 404 (no se aceptan paletas arbitrarias).
    */
   async tile(productId: string, id: number, z: number, x: number, y: number): Promise<{ status: number; body: Buffer | null }> {
+    const acc = parseAccSrc(productId);
+    if (acc) return this.accTile(productId, acc.hours, acc.zr, acc.cap, id, z, x, y);
     const prod = productById(productId);
     if (!prod) return { status: 404, body: null };
     const key = `${prod.id}/${id}/${z}/${x}/${y}`;
@@ -316,15 +366,7 @@ export class WebMet {
     if (!p) {
       p = this.limit(() => this.upstream.tile(id, z, x, y, prod.encode))
         .then((r) => {
-          if (r.status === 200 && r.body) {
-            this.tiles.set(key, r.body);
-            this.tileBytes += r.body.length;
-            for (const [k, v] of this.tiles) {
-              if (this.tileBytes <= MAX_TILE_BYTES) break;
-              this.tiles.delete(k);
-              this.tileBytes -= v.length;
-            }
-          }
+          if (r.status === 200 && r.body) this.store(key, r.body);
           return r;
         })
         .catch((e) => {
@@ -334,6 +376,128 @@ export class WebMet {
         .finally(() => this.tilesPending.delete(key));
       this.tilesPending.set(key, p);
     }
+    return p;
+  }
+
+  private store(key: string, body: Buffer) {
+    this.tiles.set(key, body);
+    this.tileBytes += body.length;
+    for (const [k, v] of this.tiles) {
+      if (this.tileBytes <= MAX_TILE_BYTES) break;
+      this.tiles.delete(k);
+      this.tileBytes -= v.length;
+    }
+  }
+
+  /**
+   * Barridos que entran en la suma que termina en `endId`, de más viejo a más nuevo, con su peso (horas). Si hay
+   * dos volúmenes a la misma hora se usa uno solo (el 01). Lista vacía: el barrido no está en la lista `l`.
+   */
+  private accFrames(l: RadarFrame[], endId: number, hours: AccHours): { frames: RadarFrame[]; w: number[]; coverage: number } {
+    const end = l.find((f) => f.id === endId);
+    if (!end) return { frames: [], w: [], coverage: 0 };
+    const tEnd = Date.parse(end.time);
+    const from = tEnd - hours * 3600_000 - 20 * 60_000;
+    const picked: RadarFrame[] = [];
+    for (const f of [...l].sort((a, b) => a.time.localeCompare(b.time))) {
+      const t = Date.parse(f.time);
+      if (t < from || t > tEnd) continue;
+      const last = picked.at(-1);
+      if (last && t - Date.parse(last.time) < 60_000) {
+        // Mismo momento: queda el final pedido, o si no el volumen 01.
+        if (f.id === endId || (last.id !== endId && f.vol === '01' && last.vol !== '01')) picked[picked.length - 1] = f;
+        continue;
+      }
+      picked.push(f);
+    }
+    const { w, coverage } = accWeights(picked.map((f) => Date.parse(f.time)), hours);
+    return { frames: picked, w, coverage };
+  }
+
+  private accSummary(l: RadarFrame[], endId: number, hours: AccHours) {
+    const a = this.accFrames(l, endId, hours);
+    return { n: a.w.filter((x) => x > 0).length, coverage: Math.round(a.coverage * 100) / 100 };
+  }
+
+  /** La lista de barridos de DBZH (filtrada o no) que tiene este id, de las que se pidieron para acumulados. */
+  private accList(id: number): RadarFrame[] | null {
+    for (const [k, c] of this.frames) {
+      if (!k.endsWith(`|normal|${ACC_WINDOW_MIN}`)) continue;
+      if (c.value.some((f) => f.id === id)) return c.value;
+    }
+    return null;
+  }
+
+  /**
+   * Tesela de lluvia acumulada de un radar: suma la lluvia estimada (Z‑R) de cada barrido de DBZH de la ventana,
+   * por su intervalo, y la devuelve pintada con la paleta lectora de acumulado (ver shared/acumulado.ts). Se guarda:
+   * los barridos de una ventana que ya pasó no cambian.
+   */
+  private accTile(src: string, hours: AccHours, zr: AccZR, cap: boolean, id: number, z: number, x: number, y: number): Promise<{ status: number; body: Buffer | null }> {
+    const key = `${src}/${id}/${z}/${x}/${y}`;
+    const hit = this.tiles.get(key);
+    if (hit) return Promise.resolve({ status: 200, body: hit });
+    let p = this.tilesPending.get(key);
+    if (p) return p;
+    p = (async () => {
+      const l = this.accList(id);
+      if (!l) return { status: 404, body: null };
+      const { frames, w } = this.accFrames(l, id, hours);
+      const dbzh = productById('dbzh')!;
+      const legend = await this.legend(dbzh, dbzh.encode);
+      if (!legend) return { status: 502, body: null };
+      const use = frames.map((f, i) => ({ f, w: w[i] })).filter((u) => u.w > 0);
+      const got = await Promise.all(use.map((u) => this.tile('dbzh', u.f.id, z, x, y)));
+      if (got.some((g) => g.status !== 200 && g.status !== 404)) return { status: 502, body: null };
+      const lookup = colorLookup(legend.colors);
+      const n = legend.colors.length - 1;
+      // Lluvia (mm/h) de cada escalón de la paleta lectora de WebMet: una sola vez por tesela.
+      const rate = new Float32Array(legend.colors.length).map((_, i) => {
+        const dbz = legend.vmin + (i / n) * (legend.vmax - legend.vmin);
+        return dbz < ACC_MIN_DBZ ? 0 : rainRate(dbz, zr, cap);
+      });
+      let sum: Float32Array | null = null;
+      let seen: Uint8Array | null = null;
+      let W = 0, H = 0;
+      got.forEach((g, k) => {
+        if (g.status !== 200 || !g.body) return;
+        const img = decodePngRgba(g.body);
+        if (!img) return;
+        if (!sum) {
+          W = img.width;
+          H = img.height;
+          sum = new Float32Array(W * H);
+          seen = new Uint8Array(W * H);
+        }
+        if (img.width !== W || img.height !== H) return;
+        const px = img.rgba;
+        for (let i = 0, j = 0; i < W * H; i++, j += 4) {
+          if (px[j + 3] < 128) continue;
+          const r = rate[lookup((px[j] << 16) | (px[j + 1] << 8) | px[j + 2])];
+          if (r > 0) {
+            sum![i] += r * use[k].w;
+            seen![i] = 1;
+          }
+        }
+      });
+      if (!sum) return { status: 404, body: null };
+      const s = sum as Float32Array;
+      const out = new Uint8Array(W * H * 4);
+      for (let i = 0; i < W * H; i++) {
+        if (!seen![i] || s[i] < ACC_MIN_MM) continue;
+        const c = accColor(Math.min(ACC_N - 1, Math.round(s[i] / ACC_STEP)));
+        out[i * 4] = parseInt(c.slice(1, 3), 16);
+        out[i * 4 + 1] = parseInt(c.slice(3, 5), 16);
+        out[i * 4 + 2] = parseInt(c.slice(5, 7), 16);
+        out[i * 4 + 3] = 255;
+      }
+      const body = encodePngRgba(W, H, out);
+      this.store(key, body);
+      return { status: 200, body };
+    })()
+      .catch(() => ({ status: 502, body: null }))
+      .finally(() => this.tilesPending.delete(key));
+    this.tilesPending.set(key, p);
     return p;
   }
 

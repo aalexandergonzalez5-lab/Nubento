@@ -170,6 +170,30 @@ export const PRODUCTS: ProductDef[] = [
     longRange: false,
     derived: { kind: 'granizo', source: 'zdr', pair: 'dbzh' },
   },
+  {
+    // Sumado por Nubento en el servidor con todos los barridos de DBZH de la ventana: ver shared/acumulado.ts.
+    id: 'acumulado',
+    name: 'Lluvia acumulada (1 h o 3 h, desde Z a 0,5°)',
+    short: 'Acumulado',
+    unit: 'mm',
+    help: 'Cuánto llovió en la última hora o en las últimas 3 horas, en milímetros, sumando la lluvia estimada de cada barrido del radar. Es una estimación: no hay pluviómetros detrás.',
+    filteredKey: 'DBZH',
+    rawKey: 'DBZHo',
+    style: { colormap: 'OHMC_dBZ', vmin: -30, vmax: 70 },
+    encode: { colormap: 'grc_rain', vmin: -30, vmax: 70 },
+    rangeKm: 240,
+    ticks: [1, 2, 5, 10, 20, 50, 100, 200],
+    words: [
+      { at: 1, text: 'poco' },
+      { at: 5, text: 'moderado' },
+      { at: 20, text: 'mucho' },
+      { at: 50, text: 'extremo' },
+    ],
+    filteredFrom: null,
+    note: 'Estimado por Nubento sumando los barridos (~cada 9 min): una tormenta rápida puede dejar marcas en forma de cuentas entre barrido y barrido. Sin filtro, los ecos de terreno se suman como lluvia.',
+    longRange: false,
+    derived: { kind: 'acumulado', source: 'dbzh' },
+  },
 ];
 
 export const DEFAULT_PRODUCT: RadarProductId = 'colmax';

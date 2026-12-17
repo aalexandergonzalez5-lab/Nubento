@@ -80,6 +80,8 @@ export class Engine {
     if (o.keepPeaks !== this.o.keepPeaks || o.nativeZoom !== this.o.nativeZoom) this.decoded.clear();
     this.o = o;
     const prev = this.conf.get(p.product);
+    // Otra fuente de teselas (acumulado: otra ventana o fórmula): lo leído antes de este producto ya no vale.
+    if (prev && prev.src !== p.src) for (const k of [...this.decoded.keys()]) if (k.startsWith(`${p.product}/`)) this.decoded.delete(k);
     const decoder = prev?.decoder ?? makeDecoder(p.colors);
     const pair = p.pair && { src: p.pair.src, decoder: prev?.pair?.decoder ?? makeDecoder(p.pair.colors), vmin: p.pair.vmin, vmax: p.pair.vmax, minZ: p.pair.minZ, context: p.pair.context };
     const [vmin, vmax] = pair ? HDR_RANGE : [p.vmin, p.vmax];

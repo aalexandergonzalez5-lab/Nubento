@@ -144,6 +144,15 @@ referencia de algoritmos y para probar con datos reales (NEXRAD Nivel II es abie
   - **24 h:** ~144 barridos por radar. Factible solo si el servidor va acumulando todo el día. En Render gratis el
     servidor se duerme, así que habría que bajar el histórico de WebMet al despertar. Falta medir cuánto permite.
 - Se suman los errores de RR. Mostrar siempre como "estimado por radar, sin pluviómetros".
+- **Hecho (17/12/2026), producto «Acumulado»:**
+  - El servidor suma la lluvia (Z‑R, la misma fórmula y tope que «Lluvia») de cada barrido de DBZH de la ventana.
+    Cada barrido vale desde el anterior (tope 15 min, así un radar caído no se rellena). Ver `shared/acumulado.ts`.
+  - Sale como teselas PNG con una paleta lectora propia (0 a 300 mm, cada 0,25 mm) y se guarda en la caché del
+    servidor: se calcula una vez para todos. Con datos reales: ~0,5–1,5 s la primera vez por tesela.
+  - Sin animación (cada cuadro sería otra suma entera). La barra y la lectura dicen cuántos barridos entran y avisan
+    si faltan.
+  - **Falta:** interpolar el movimiento entre barridos. Hoy las tormentas rápidas quedan como «cuentas de collar»
+    (está dicho en la (i)). Necesita el vector de movimiento por zona y las teselas vecinas: pesado para Render gratis.
 
 ---
 
@@ -327,9 +336,9 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
 
 ## Propuesta de orden
 
-1. **Intensidad de lluvia + acumulado 1 h/3 h** (estimado, Z‑R con opción Marshall‑Palmer o convectiva). Fácil, útil
+1. ✅ **Intensidad de lluvia + acumulado 1 h/3 h** (estimado, Z‑R con opción Marshall‑Palmer o convectiva). Fácil, útil
    para cualquiera.
-2. **Señal de granizo HDR** en los RMA, con el alcance donde tiene sentido dibujado en el mapa.
+2. ✅ **Señal de granizo HDR** en los RMA, con el alcance donde tiene sentido dibujado en el mapa.
 3. **Atributos por celda** en el seguimiento: Z máx, HDR, ritmo de rayos y **salto de rayos**.
 4. **AzShear + traza de rotación**, probado primero contra NEXRAD/MRMS.
 5. **Pedido al OHMC / SMN:** acceso a `RHOHV` y `KDP` (ya existen en WebMet) y, si se puede, a volúmenes. Con

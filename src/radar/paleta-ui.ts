@@ -7,14 +7,15 @@ import { esc } from '../ui/panel.ts';
 import { colorAt, familyOf, hexRgb, rgbHex, type Family, type Palette, type RGBA, type Stop } from './paletas.ts';
 import { palettesFor } from './paletas-store.ts';
 import { HDR_RANGE, RR_MIN } from './derivados.ts';
+import { ACC_RANGE } from '../../shared/acumulado.ts';
 
-export const FAMILY_NAME: Record<Family, string> = { z: 'reflectividad', v: 'velocidad', zdr: 'ZDR', rr: 'lluvia', hdr: 'granizo' };
+export const FAMILY_NAME: Record<Family, string> = { z: 'reflectividad', v: 'velocidad', zdr: 'ZDR', rr: 'lluvia', hdr: 'granizo', acc: 'lluvia acumulada' };
 
 /** Degradé CSS de una paleta entre lo y hi (unidades del dato). Lo transparente se ve como el fondo. */
 export function paletteGradient(p: Palette, lo: number, hi: number, steps = 48): string {
   const parts: string[] = [];
-  // Lluvia: escala logarítmica (de 0,1 a 150 mm/h, lo débil ocupa tanto lugar como lo fuerte).
-  const log = p.family === 'rr' && lo > 0;
+  // Lluvia y acumulado: escala logarítmica (lo débil ocupa tanto lugar como lo fuerte).
+  const log = (p.family === 'rr' || p.family === 'acc') && lo > 0;
   for (let i = 0; i <= steps; i++) {
     const v = log ? lo * Math.pow(hi / lo, i / steps) : lo + ((hi - lo) * i) / steps;
     const c = colorAt(p.stops, v * p.scale);
@@ -25,7 +26,8 @@ export function paletteGradient(p: Palette, lo: number, hi: number, steps = 48):
 }
 
 /** Rango en que se muestra la escala del producto. */
-export const productRange = (p: RadarProduct): [number, number] => p.derived?.kind === 'lluvia' ? [RR_MIN, 150] : p.derived?.kind === 'granizo' ? HDR_RANGE : [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
+export const productRange = (p: RadarProduct): [number, number] =>
+  p.derived?.kind === 'lluvia' ? [RR_MIN, 150] : p.derived?.kind === 'granizo' ? HDR_RANGE : p.derived?.kind === 'acumulado' ? ACC_RANGE : [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
 
 export function paletteSection(p: RadarProduct, current: Palette): string {
   const groups = palettesFor(p)

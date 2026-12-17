@@ -35,6 +35,8 @@ export interface RadarOptions {
   lluviaZR: 'conv' | 'mp';
   /** Lluvia estimada: no sumar por encima de 53 dBZ (posible granizo). */
   lluviaTope: boolean;
+  /** Lluvia acumulada: ventana en horas (la fórmula Z‑R y el tope son los de la lluvia estimada). */
+  acumHoras: 1 | 3;
   /** Granizo: marcar solo donde además hay eco fuerte (Z ≥ 45 dBZ). Evita falsas señales por calibración de ZDR. */
   granizoEco: boolean;
   /** Granizo: la reflectividad en gris debajo, para ver dónde está la tormenta. */
@@ -85,7 +87,7 @@ export interface RadarOptions {
   rayosGuardar: 0 | 1 | 6 | 24;
 }
 
-export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia', 'granizo'];
+export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia', 'granizo', 'acumulado'];
 
 export const DEFAULT_OPTIONS: RadarOptions = {
   enabled: true,
@@ -98,6 +100,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   palettes: {},
   lluviaZR: 'conv',
   lluviaTope: true,
+  acumHoras: 1,
   granizoEco: true,
   granizoFondo: true,
   granizoPoh: true,
@@ -144,6 +147,7 @@ export function loadOptions(): RadarOptions {
     if (o.rayosTiempo !== 'radar' && o.rayosTiempo !== 'ahora') o.rayosTiempo = DEFAULT_OPTIONS.rayosTiempo;
     if (![0, 1, 6, 24].includes(o.rayosGuardar)) o.rayosGuardar = DEFAULT_OPTIONS.rayosGuardar;
     if (o.lluviaZR !== 'conv' && o.lluviaZR !== 'mp') o.lluviaZR = DEFAULT_OPTIONS.lluviaZR;
+    if (o.acumHoras !== 1 && o.acumHoras !== 3) o.acumHoras = DEFAULT_OPTIONS.acumHoras;
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     if (o.granizoColor !== 'poh' && o.granizoColor !== 'mesh') o.granizoColor = DEFAULT_OPTIONS.granizoColor;

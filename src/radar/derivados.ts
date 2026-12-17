@@ -137,3 +137,13 @@ export function hdrField(z: Float32Array, d: Float32Array, w: number, h: number,
   for (let i = 0; i < raw.length; i++) if (zs[i] >= minZ && !Number.isNaN(ds[i])) raw[i] = hdr(zs[i], ds[i]);
   return mean3(raw, w, h);
 }
+
+/** Milímetros acumulados, en texto: "0,8", "4,5", "37". */
+export function fmtMm(v: number): string {
+  return v < 10 ? v.toLocaleString('es-AR', { maximumFractionDigits: 1 }) : String(Math.round(v));
+}
+
+/** Palabras del acumulado (las mismas que la escala): poco < 5 mm ≤ moderado < 20 ≤ mucho < 50 ≤ extremo. */
+export function accWord(v: number): string {
+  return v < 5 ? 'poco' : v < 20 ? 'moderado' : v < 50 ? 'mucho' : 'extremo';
+}

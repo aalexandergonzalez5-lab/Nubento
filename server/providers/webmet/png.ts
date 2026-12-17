@@ -1,5 +1,5 @@
-/** Codificador PNG mínimo (RGBA 8 bits, sin filtros) para las teselas simuladas. */
-import { deflateSync } from 'node:zlib';
+/** PNG mínimo: codificador RGBA (teselas simuladas y lluvia acumulada) y decodificador de 8 bits. */
+import { deflateSync, inflateSync } from 'node:zlib';
 
 const CRC = new Uint32Array(256).map((_, n) => {
   let c = n;
@@ -39,4 +39,82 @@ export function encodePngRgba(width: number, height: number, rgba: Uint8Array): 
     chunk('IDAT', deflateSync(raw, { level: 6 })),
     chunk('IEND', new Uint8Array(0)),
   ]);
+}
+
+/**
+ * Decodificador PNG mínimo (8 bits; gris, RGB, paleta, gris+alfa o RGBA; sin entrelazado) → RGBA. Para leer las
+ * teselas de WebMet en el servidor (lluvia acumulada). null si el PNG no es de un tipo soportado.
+ */
+export function decodePngRgba(buf: Uint8Array): { width: number; height: number; rgba: Uint8Array } | null {
+  const b = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
+  if (b.length < 33 || b.readUInt32BE(0) !== 0x89504e47) return null;
+  let width = 0, height = 0, depth = 0, type = 0, interlace = 0;
+  let plte: Uint8Array | null = null;
+  let trns: Uint8Array | null = null;
+  const idat: Buffer[] = [];
+  for (let p = 8; p + 8 <= b.length; ) {
+    const len = b.readUInt32BE(p);
+    const kind = b.toString('ascii', p + 4, p + 8);
+    const data = b.subarray(p + 8, p + 8 + len);
+    if (kind === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      depth = data[8];
+      type = data[9];
+      interlace = data[12];
+    } else if (kind === 'PLTE') plte = data;
+    else if (kind === 'tRNS') trns = data;
+    else if (kind === 'IDAT') idat.push(data);
+    else if (kind === 'IEND') break;
+    p += 12 + len;
+  }
+  const channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[type];
+  if (!width || !height || depth !== 8 || interlace !== 0 || !channels || (type === 3 && !plte)) return null;
+  const raw = inflateSync(Buffer.concat(idat));
+  const stride = width * channels;
+  if (raw.length < (stride + 1) * height) return null;
+  const px = new Uint8Array(stride * height);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)];
+    const src = y * (stride + 1) + 1;
+    const row = y * stride;
+    for (let i = 0; i < stride; i++) {
+      const x = raw[src + i];
+      const a = i >= channels ? px[row + i - channels] : 0;
+      const up = y > 0 ? px[row - stride + i] : 0;
+      const c = y > 0 && i >= channels ? px[row - stride + i - channels] : 0;
+      let v: number;
+      if (f === 0) v = x;
+      else if (f === 1) v = x + a;
+      else if (f === 2) v = x + up;
+      else if (f === 3) v = x + ((a + up) >> 1);
+      else if (f === 4) {
+        const pp = a + up - c;
+        const pa = Math.abs(pp - a), pb = Math.abs(pp - up), pc = Math.abs(pp - c);
+        v = x + (pa <= pb && pa <= pc ? a : pb <= pc ? up : c);
+      } else return null;
+      px[row + i] = v & 255;
+    }
+  }
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0, j = 0; i < width * height; i++, j += 4) {
+    if (type === 6) rgba.set(px.subarray(i * 4, i * 4 + 4), j);
+    else if (type === 2) {
+      rgba[j] = px[i * 3];
+      rgba[j + 1] = px[i * 3 + 1];
+      rgba[j + 2] = px[i * 3 + 2];
+      rgba[j + 3] = 255;
+    } else if (type === 3) {
+      const k = px[i];
+      rgba[j] = plte![k * 3];
+      rgba[j + 1] = plte![k * 3 + 1];
+      rgba[j + 2] = plte![k * 3 + 2];
+      rgba[j + 3] = trns && k < trns.length ? trns[k] : 255;
+    } else {
+      const g = px[i * channels];
+      rgba[j] = rgba[j + 1] = rgba[j + 2] = g;
+      rgba[j + 3] = type === 4 ? px[i * 2 + 1] : 255;
+    }
+  }
+  return { width, height, rgba };
 }

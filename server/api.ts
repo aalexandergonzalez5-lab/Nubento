@@ -52,7 +52,7 @@ export interface Api {
   handle(req: Request): Promise<Response | null>;
 }
 
-const TILE_RE = /^\/api\/radar\/teselas\/([a-z]{2,10})\/(\d{1,12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+const TILE_RE = /^\/api\/radar\/teselas\/([a-z][a-z0-9]{1,15})\/(\d{1,12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 
 /**
  * Caché en la CDN de Netlify (el servidor Node la ignora). `durable` la comparte entre

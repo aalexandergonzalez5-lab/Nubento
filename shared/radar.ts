@@ -38,6 +38,8 @@ export interface RadarFrame {
   rangeKm?: number | null;
   /** Productos calculados de dos variables (granizo): id del barrido de la otra variable, de la misma hora. */
   pair?: number;
+  /** Lluvia acumulada: cuántos barridos entran en la suma de 1 h y de 3 h hasta este, y qué parte de la ventana cubren (0–1). */
+  acc?: Record<'1' | '3', { n: number; coverage: number }>;
 }
 
 /**
@@ -54,7 +56,7 @@ export interface RadarLegend {
   colors: string[];
 }
 
-export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr' | 'lluvia' | 'granizo';
+export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr' | 'lluvia' | 'granizo' | 'acumulado';
 
 /** Una variable que miden los radares (reflectividad, velocidad Doppler…), con su escala de colores. */
 export interface RadarProduct {
@@ -102,8 +104,12 @@ export interface RadarProduct {
  * Cómo se calcula un producto de Nubento:
  *  - lluvia: cada valor de `source` (dBZ) pasa a mm/h.
  *  - granizo: HDR, de `source` (ZDR) y `pair` (Z 0,5°) del mismo barrido, píxel a píxel.
+ *  - acumulado: lluvia de 1 h o 3 h sumada en el servidor con los barridos de `source` (ver shared/acumulado.ts).
  */
-export type RadarDerived = { kind: 'lluvia'; source: RadarProductId } | { kind: 'granizo'; source: RadarProductId; pair: RadarProductId };
+export type RadarDerived =
+  | { kind: 'lluvia'; source: RadarProductId }
+  | { kind: 'granizo'; source: RadarProductId; pair: RadarProductId }
+  | { kind: 'acumulado'; source: RadarProductId };
 
 /** GET /api/radar */
 export interface RadarInfoResponse {
