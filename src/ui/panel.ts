@@ -1,4 +1,5 @@
 /** Render del panel/bottom-sheet. Plantillas simples con escape: sin framework. */
+import { infoBtn, infoText } from './info.ts';
 import type { SourceStatus, WarningFeature, WarningLevel, WarningsResponse } from '../../shared/warnings.ts';
 import { LEVEL_LABEL, LEVEL_ORDER, acpType, endMs, formatAreaDesc, groupWarnings, inText, maxLevel, relativeAgo, sentenceCase, whenWord, type AcpRelation, type WarningGroup } from '../warnings/logic.ts';
 
@@ -239,9 +240,9 @@ function alertCard(g: WarningGroup, m: PanelModel) {
 }
 
 /** Fila de la pestaña: qué es (corto) y el interruptor "En el mapa". */
-function secRow(help: string, pref: 'mostrarAcp' | 'mostrarAlertas', on: boolean) {
-  return `<div class="sec-row"><span class="muted">${help}</span><label class="msw"><span>En el mapa</span>
-    <input type="checkbox" class="switch sm" data-pref="${pref}" ${on ? 'checked' : ''} aria-label="Mostrar en el mapa"></label></div>`;
+function secRow(label: string, help: string, pref: 'mostrarAcp' | 'mostrarAlertas', on: boolean) {
+  return `<div class="sec-row"><span class="ot"><span class="muted">${label}</span>${infoBtn(`p-${pref}`, label)}</span><label class="msw"><span>En el mapa</span>
+    <input type="checkbox" class="switch sm" data-pref="${pref}" ${on ? 'checked' : ''} aria-label="Mostrar en el mapa"></label></div>${infoText(`p-${pref}`, help)}`;
 }
 
 /** Pestañas ACP / Alertas (van fijas arriba del panel). */
@@ -326,7 +327,12 @@ function acpTab(m: PanelModel) {
   );
   const src = m.data?.sources.find((s) => s.id === 'smn-acp');
   return `
-  ${secRow('Tormentas que el SMN ya ve en el radar. Duran 1 a 2 horas.', 'mostrarAcp', m.showAcp)}
+  ${secRow(
+    'Avisos a corto plazo',
+    '<p><strong>ACP:</strong> tormentas que el SMN ya ve en el radar, con la zona por donde pueden pasar. Duran 1 a 2 horas.</p><p><strong>Fuertes</strong> (rojo) y <strong>severas</strong> (violeta): las severas pueden traer granizo grande, ráfagas muy fuertes o mucha lluvia en poco tiempo.</p>',
+    'mostrarAcp',
+    m.showAcp,
+  )}
   ${acp.length ? acp.map((g) => acpCard(g, m)).join('') : `<p class="empty-msg muted">${esc(src?.note ?? 'No hay ACP vigentes. Cuando el SMN vea en el radar una tormenta fuerte o severa, aparece acá.')}</p>`}`;
 }
 
@@ -355,15 +361,31 @@ function alertTab(m: PanelModel) {
   return `
   ${chips}
   ${days}
-  ${secRow(`Pronóstico del SMN por zonas.${esc(issued)}`, 'mostrarAlertas', m.showAlerts)}
-  ${dayLabel ? `<p class="muted small alldays-note">Todas las alertas de ${esc(dayLabel.toLowerCase())}, de 00:00 a 24:00: donde se pisan, se ve el nivel más alto. Cada tarjeta dice el horario de cada zona.</p>` : ''}
-  ${m.allDays ? '<p class="muted small alldays-note">Todos los días juntos: donde se pisan, se ve el nivel más alto. Cada tarjeta dice el horario de cada zona.</p>' : ''}
+  ${secRow(
+    `Pronóstico por zonas${esc(issued.replace(/\.$/, '').replace(' Emitido', ' · emitido'))}`,
+    `<p><strong>Alertas:</strong> pronóstico del SMN para las próximas horas o días, por zonas. <strong>Amarilla</strong>: fenómeno que puede causar daños o molestias. <strong>Naranja</strong>: puede ser peligroso. <strong>Roja</strong>: excepcional, muy peligroso.</p><p>Arriba elegís el momento o el día. ${
+      dayLabel || m.allDays ? 'Donde se pisan dos alertas se ve el nivel más alto; cada tarjeta dice el horario de cada zona.' : ''
+    }</p>`,
+    'mostrarAlertas',
+    m.showAlerts,
+  )}
+  ${dayLabel ? `<p class="muted small alldays-note">${esc(dayLabel)} completo, de 00:00 a 24:00.</p>` : ''}
+  ${m.allDays ? '<p class="muted small alldays-note">Todos los días juntos.</p>' : ''}
   ${
     incompleto
       ? /Se completó/.test(incompleto) && m.respaldoOn
-        ? `<p class="gap-note small"><strong>La última emisión del SMN vino con un error</strong> (un grupo de alertas salió con los datos de otro). Nubento completó esas zonas con la emisión anterior: aparecen con ↺. Mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a> ante la duda. <span class="muted">Detalle: ${esc(incompleto)}</span></p>`
-        : `<p class="gap-note bad small"><strong>Hoy los datos abiertos del SMN vienen incompletos.</strong> Un grupo de alertas salió con los datos de otro (error del SMN, no de Nubento): pueden faltar zonas, sobre todo en Cuyo y la Patagonia. Mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>. <span class="muted">Detalle: ${esc(incompleto)}</span></p>`
-      : '<p class="gap-note small">Ojo: el mapa oficial del SMN a veces muestra zonas en alerta que no están en los datos abiertos que publica (tampoco publica alertas por viento). Ante la duda, mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>.</p>'
+        ? `<div class="gap-note small"><span class="ot"><span><strong>Emisión del SMN con error</strong> · completada con la anterior (↺)</span>${infoBtn('p-gap', 'el error')}</span>${infoText(
+            'p-gap',
+            `Un grupo de alertas salió con los datos de otro. Nubento completó esas zonas con la emisión anterior: aparecen con ↺. Ante la duda, mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>.<br><span class="muted">Detalle: ${esc(incompleto)}</span>`,
+          )}</div>`
+        : `<div class="gap-note bad small"><span class="ot"><span><strong>Hoy los datos abiertos del SMN vienen incompletos:</strong> pueden faltar zonas. Mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>.</span>${infoBtn('p-gap', 'el error')}</span>${infoText(
+            'p-gap',
+            `Un grupo de alertas salió con los datos de otro (error del SMN, no de Nubento), sobre todo en Cuyo y la Patagonia.<br><span class="muted">Detalle: ${esc(incompleto)}</span>`,
+          )}</div>`
+      : `<div class="gap-note small"><span class="ot"><span>Datos abiertos del SMN: pueden no estar todas las zonas.</span>${infoBtn('p-gap', 'los datos abiertos')}</span>${infoText(
+          'p-gap',
+          'El mapa oficial del SMN a veces muestra zonas en alerta que no están en los datos abiertos que publica (tampoco publica alertas por viento). Ante la duda, mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>.',
+        )}</div>`
   }
   ${
     alerts.length

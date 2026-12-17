@@ -6,7 +6,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import './styles.css';
 import type { SourceStatus, WarningFeature, WarningsResponse } from '../shared/warnings.ts';
-import { installInfo } from './ui/info.ts';
+import { infoBtn, infoText, installInfo } from './ui/info.ts';
 import { loadBasemap, type BaseId, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
@@ -298,9 +298,11 @@ class LegendControl implements IControl {
       <button type="button" class="lg-toggle" data-lg="toggle"></button>
       <div class="lg-warn" role="group" aria-label="Referencias de avisos del SMN">
         <div class="lg-row" data-k="al"><span class="lg-k">Alertas</span>
-          <span>${sw(LEVEL_COLORS.amarillo)}Amarilla</span><span>${sw(LEVEL_COLORS.naranja)}Naranja</span><span>${sw(LEVEL_COLORS.rojo)}Roja</span></div>
-        <div class="lg-row" data-k="acp"><span class="lg-k">ACP (Avisos a Corto Plazo)</span>
-          <span><i class="acp" style="--c:${ACP_COLORS.fuertes}"></i>Fuerte</span><span><i class="acp" style="--c:${ACP_COLORS.severas}"></i>Severo</span></div>
+          <span>${sw(LEVEL_COLORS.amarillo)}Amarilla</span><span>${sw(LEVEL_COLORS.naranja)}Naranja</span><span>${sw(LEVEL_COLORS.rojo)}Roja</span>${infoBtn('l-al', 'las alertas')}</div>
+        ${infoText('l-al', 'Pronóstico del SMN por zonas. Amarilla: puede causar daños o molestias. Naranja: puede ser peligroso. Roja: excepcional, muy peligroso.')}
+        <div class="lg-row" data-k="acp"><span class="lg-k">ACP</span>
+          <span><i class="acp" style="--c:${ACP_COLORS.fuertes}"></i>Fuerte</span><span><i class="acp" style="--c:${ACP_COLORS.severas}"></i>Severo</span>${infoBtn('l-acp', 'los ACP')}</div>
+        ${infoText('l-acp', 'Avisos a Corto Plazo: tormentas que el SMN ya ve en el radar, con la zona por donde pueden pasar en la próxima hora o dos. Se dibujan con borde (el relleno se prende en Ajustes).')}
       </div>`;
     this.radarHost.className = 'lg-radar';
     this.el.prepend(this.radarHost);

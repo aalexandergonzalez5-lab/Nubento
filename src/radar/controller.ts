@@ -995,9 +995,14 @@ class RadarLegend {
     const words = spaced(p.words.filter((w) => inRange(w.at)), (w) => ((w.at - lo) / (hi - lo)) * 100, (w) => w.text.length);
     const ticks = spaced(p.ticks.filter(inRange), (d) => ((d - lo) / (hi - lo)) * 100, (d) => String(d).length);
     this.el.innerHTML = `
-      <div class="rl-title">${esc(p.short)} · ${esc(p.unit)}${raw}${info?.simulation ? ' · <span class="sim">SIMULACIÓN</span>' : ''}${
+      <div class="rl-title"><span class="rl-t">${esc(p.short)} · ${esc(p.unit)}${raw}${info?.simulation ? ' · <span class="sim">SIMULACIÓN</span>' : ''}${
         pal.id === OFFICIAL_ID ? '' : `<span class="muted">&nbsp;· ${esc(pal.name)}</span>`
-      }</div>
+      }</span>${infoBtn('l-radar', 'la escala')}</div>${infoText(
+        'l-radar',
+        `<p><strong>${esc(p.name)}.</strong> ${esc(p.help)}</p><p>Las palabras de la escala son orientativas: el radar mide ${
+          p.unit === 'dBZ' ? 'cuánta energía devuelven las gotas o el granizo, no milímetros de lluvia' : p.unit === 'm/s' ? 'la velocidad hacia el radar (negativo, se acerca) o desde el radar (positivo, se aleja), no el viento total' : 'la forma de lo que hay en la nube'
+        }. Fuente: ${esc(info?.attribution ?? 'WebMet · OHMC')}.</p>`,
+      )}
       <div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div>
       <div class="rl-ticks">${ticks.map((d) => `<span style="left:${pos(d)}">${d}</span>`).join('')}</div>
       <div class="rl-words">${words
@@ -1006,11 +1011,14 @@ class RadarLegend {
         now
           ? `<div class="rl-now">${nowcastIcon(o.nowcastStyle)}<span>${
               now.count
-                ? `<strong>Seguimiento:</strong> gris, por dónde pasó; ${
-                    o.nowcastStyle === 'linea' ? 'punteado, hacia dónde iría' : o.nowcastStyle === 'zona' ? 'sombreado, por dónde podría pasar' : 'sombreado, por dónde podría pasar; punteado, lo más probable'
-                  } (<strong>estimado</strong>, hasta ${now.horizon} min)${now.discarded ? `. ${esc(now.discarded)}` : ''}`
-                : `<strong>Movimiento estimado:</strong> ${esc(now.note ?? 'calculando…')}`
-            }</span></div>`
+                ? `<strong>Seguimiento</strong> · estimado, ${now.horizon} min${now.discarded ? ` · ${esc(now.discarded.match(/\d+/)?.[0] ?? '')} descartados` : ''}`
+                : `<strong>Movimiento:</strong> ${esc(now.note ?? 'calculando…')}`
+            }</span>${infoBtn('l-now', 'el seguimiento')}</div>${infoText(
+              'l-now',
+              `Gris: por dónde pasó cada tormenta (observado). ${
+                o.nowcastStyle === 'linea' ? 'Punteado: hacia dónde iría' : o.nowcastStyle === 'zona' ? 'Sombreado: por dónde podría pasar' : 'Sombreado: por dónde podría pasar; punteado: lo más probable'
+              } si sigue igual, hasta ${now.horizon} min. Es una <strong>estimación</strong>, no un pronóstico del SMN.${now.discarded ? ` ${esc(now.discarded)}.` : ''}`,
+            )}`
           : ''
       }${
         o.rayos
@@ -1018,7 +1026,10 @@ class RadarLegend {
               ray ? ` · <b>${fmt(ray.inView)}</b> en pantalla${ray.live ? '' : ` · ${hhmm(ray.ref)}`}` : ''
             }</span>${ageClassesFor(o.rayosMin)
               .map((c) => `<span>${o.rayosSimbolo === 'rayo' ? boltSvg(c.color, 13) : `<i style="background:${c.color}"></i>`}${c.label}</span>`)
-              .join('')}<span class="muted">satélite, sin + / −</span></div>`
+              .join('')}${infoBtn('l-ray', 'los rayos')}</div>${infoText(
+              'l-ray',
+              'Rayos detectados por el satélite GOES-19 (NOAA), entre nubes y a tierra, con ubicación aproximada (±10 km). El color es la antigüedad. El satélite no distingue rayos positivos de negativos. Más opciones en Radar → Rayos.',
+            )}`
           : ''
       }`;
     this.el.setAttribute(
