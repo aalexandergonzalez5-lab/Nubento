@@ -95,12 +95,14 @@ referencia de algoritmos y para probar con datos reales (NEXRAD Nivel II es abie
     (Besic et al. 2016) viene ajustado para banda C.
 - **Viabilidad:** sin CC ni KDP, no. Con ZDR + Z a 0,5° solo se puede un indicador de granizo (ver HDR abajo).
 
-### Echo Tops (topes de eco) — 🔴
+### Echo Tops (topes de eco) — ✅ por tormenta (OHMC)
 - **Qué es:** altura máxima donde hay eco por encima de un umbral (18 dBZ, 30 dBZ, etc.). Torres altas = corriente
   ascendente fuerte.
 - **Unidad:** km. **Necesita:** volumen con todas las elevaciones. **Radar:** cualquiera. **Tipo:** derivado.
-- **Viabilidad:** no hay volúmenes abiertos. Como **alternativa satelital**, la altura de tope de nube del GOES-19
-  (ABI) mide la nube, no el eco del radar, y habría que etiquetarlo así.
+- **Hecho:** no hay volúmenes abiertos, pero el OHMC publica por núcleo el tope (~30 dBZ, grilla 3D de ~586 m) en
+  `/tops-cores`. Capa **Topes** (Capas → Topes, apagada por defecto): un punto por tormenta con el color del tope y la
+  altura en km; los núcleos que se tocan, o que ven dos radares, se agrupan (`src/radar/nucleos.ts`). No es un campo
+  continuo píxel a píxel: es un dato por tormenta.
 
 ---
 
@@ -324,7 +326,7 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
 | CC / ρHV | 0–1 | polarimétrico | observado | 🔴 no público (pedir) |
 | KDP | °/km | polarimétrico | derivado | 🔴 no público (pedir) |
 | HCA | clases | polarimétrico | derivado | 🔴 |
-| Echo tops | km | cualquiera | derivado | 🔴 (alternativa: tope de nube GOES) |
+| Echo tops | km | cualquiera | derivado | ✅ por tormenta (núcleos del OHMC) |
 | Intensidad de lluvia | mm/h | cualquiera | derivado | 🟢 estimado |
 | Acumulado 1 h / 3 h | mm | cualquiera | derivado | 🟢 estimado |
 | Acumulado 24 h | mm | cualquiera | derivado | 🟡 (costo y huecos) |

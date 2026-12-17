@@ -8,7 +8,11 @@ import type { SourceStatus } from '../../shared/warnings.ts';
 import { esc } from '../ui/panel.ts';
 import { ago, around, buildSlots, slotWindow, dbzWords, hhmm, radarsInView, spaced, traceSlot, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
-import { NOWCAST_DBZ, Nowcaster, trackText } from './nowcast-layer.ts';
+import { NOWCAST_DBZ, Nowcaster, trackText, type NowcastTrack } from './nowcast-layer.ts';
+import { headingShort } from './nowcast.ts';
+import { coresForFrames, groupAt, groupCores } from './nucleos.ts';
+import { card, num, section, type Tile } from './lectura.ts';
+import { TOP_CLASSES, TopsLayer } from './topes-layer.ts';
 import { fmtKm, HAIL_SIZES, HailCores, meshText, POH_CLASSES, pohWord, type HailClass } from './poh-layer.ts';
 import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
 import { infoBtn, infoText, installInfo, optCol, optRow } from '../ui/info.ts';
@@ -20,7 +24,7 @@ import { previewUrl } from './vista-previa.ts';
 import { SplitView, type SplitHost } from './split.ts';
 import { configure, registerProtocol, sampleAt, setFrames } from './protocolo.ts';
 import { ACC_RANGE, accSrc } from '../../shared/acumulado.ts';
-import { BIN_MIN, BINS, CellData, JUMP_MIN_RATE, cellHtml, cellRates, cellRefOf, lightningJump, stormFromCores } from './celdas.ts';
+import { BIN_MIN, BINS, CellData, JUMP_MIN_RATE, cellRates, cellRefOf, lightningJump, stormFromCores } from './celdas.ts';
 import {
   draftFrom,
   draftGradient,
@@ -86,6 +90,7 @@ export class RadarController {
   private splitHooks: Pick<SplitHost, 'basemap' | 'pick'> | null = null;
   private nowcaster: Nowcaster | null = null;
   private cores: HailCores | null = null;
+  private tops: TopsLayer | null = null;
   /** Alcance de los barridos que se están mostrando (lo confirma el servidor). */
   private range: 'normal' | 'largo' = 'normal';
   private nowTimer: number | undefined;
@@ -125,6 +130,8 @@ export class RadarController {
       this.layers.attach(this.getBeforeId());
       this.cores = new HailCores(this.map);
       this.cores.attach(this.getBeforeId());
+      this.tops = new TopsLayer(this.map);
+      this.tops.attach(this.getBeforeId());
       this.nowcaster = new Nowcaster(this.map);
       // Para revisar desde la consola por qué no se sigue una tormenta: localStorage nb.debug = 1 → nbNowcast.audit.
       if (localStorage.getItem('nb.debug') === '1') (window as unknown as { nbNowcast: Nowcaster }).nbNowcast = this.nowcaster;
@@ -159,6 +166,7 @@ export class RadarController {
     if (!this.layers) return;
     this.layers.attach(this.getBeforeId());
     this.cores?.attach(this.getBeforeId());
+    this.tops?.attach(this.getBeforeId());
     this.nowcaster?.attach(this.getBeforeId());
     this.rayos?.attach(this.getBeforeId());
     void this.split?.restyle();
@@ -255,6 +263,7 @@ export class RadarController {
     this.applyNowcast();
     this.applyRayos();
     this.applyCores();
+    this.applyTops();
     this.applySplit();
     this.legend.update(this.info, p, pal, this.opts, this.nowcastState(), this.rayosStats());
     this.render();
@@ -391,6 +400,24 @@ export class RadarController {
     return Boolean(this.opts.enabled && this.opts.granizoPoh && p?.derived?.kind === 'granizo' && this.info && !this.info.simulation);
   }
 
+  /** Topes de las tormentas: los núcleos del OHMC del cuadro que se ve (en el último, el volumen más reciente). */
+  private applyTops() {
+    const t = this.tops;
+    if (!t) return;
+    const on = Boolean(this.opts.enabled && this.opts.topes && this.info && !this.info.simulation);
+    t.setVisible(on);
+    if (!on) return;
+    const frames = this.slots[this.index]?.frames ?? [];
+    const last = this.index === this.slots.length - 1;
+    t.show(this.cellData.topes(), frames, last);
+    void this.cellData.refresh(this.codes.split('|')[0]).then((changed) => {
+      if (!changed || !this.opts.topes) return;
+      t.show(this.cellData.topes(), this.slots[this.index]?.frames ?? [], this.index === this.slots.length - 1);
+      this.reading.key = this.reading.asked = '';
+      if (!this.playing) this.onChange();
+    });
+  }
+
   private applyCores() {
     const c = this.cores;
     if (!c) return;
@@ -398,23 +425,68 @@ export class RadarController {
     c.setVisible(on);
     if (!on) return;
     c.setMode(this.opts.granizoColor);
-    c.show(this.slots[this.index]?.frames ?? []);
+    const last = () => this.index === this.slots.length - 1;
+    c.show(this.slots[this.index]?.frames ?? [], last());
     void c.load(this.codes.split('|')[0]).then((changed) => {
       if (!changed || !this.coresOn) return;
-      c.show(this.slots[this.index]?.frames ?? []);
+      c.show(this.slots[this.index]?.frames ?? [], last());
       this.reading.key = this.reading.asked = '';
       if (!this.playing) this.onChange();
     });
   }
 
-  /** El núcleo del OHMC en el punto tocado, con su granizo estimado. */
-  private coresHtml(lng: number, lat: number): string {
-    // Tolerancia de ~12 px de pantalla (un dedo), y al menos 3 km.
+  /**
+   * La tormenta en el punto tocado: lo que calcula el OHMC con el volumen completo (núcleos, tope, máximo) más el
+   * granizo estimado por Nubento, y del seguimiento el movimiento, la tendencia y los rayos. Si varios núcleos se
+   * tocan es un sistema: se muestra lo peor de todos.
+   */
+  private async stormParts(lng: number, lat: number, frames: RadarFrame[], t: NowcastTrack | null): Promise<{ html: string; notes: string[] }> {
+    if (!this.opts.nowcastCeldas) return { html: '', notes: [] };
+    await this.cellData.refresh(this.codes.split('|')[0]);
+    const tops = this.cellData.topes();
     const kmPerPx = (40075 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** this.map.getZoom());
-    const c = this.coresOn ? this.cores?.at(lng, lat, Math.max(3, 12 * kmPerPx)) : null;
-    const h = c?.hail;
-    if (!c || !h) return '';
-    return `<div class="rread"><span class="rr-k est">Estimado</span><span><strong>Granizo ${pohWord(h.poh)}</strong> · ${h.poh >= 0.9 ? '90 % o más' : `~${Math.round(h.poh * 10) * 10} %`} · tamaño ${esc(meshText(h.mesh))}<br><span class="muted">Tormenta del volumen de las ${hhmm(Date.parse(c.time))}: núcleo ${Math.round(c.maxDbz ?? c.dbz)} dBZ, eco hasta ${fmtKm(h.top)} km, 0 °C a ${fmtKm(h.h0)} km (modelo GFS). Probabilidad (POH) y tamaño (MESH) aproximados: orientativos, pueden quedarse cortos.</span></span></div>`;
+    const g = tops ? groupAt(groupCores(coresForFrames(tops.records, frames, this.index === this.slots.length - 1)), lng, lat, Math.max(3, 14 * kmPerPx)) : null;
+    if (!g && !t) return { html: '', notes: [] };
+    const tiles: Tile[] = [];
+    const notes: string[] = [];
+    const maxDbz = Math.max(g?.maxDbz ?? -Infinity, t?.max ?? -Infinity);
+    if (Number.isFinite(maxDbz)) tiles.push({ k: 'Máximo', v: `${Math.round(maxDbz)} <small>dBZ</small>`, sub: esc(dbzWords(maxDbz)) });
+    if (g?.topM != null) tiles.push({ k: 'Tope del eco', v: `${fmtKm(g.topM)} <small>km</small>`, sub: g.topAsl ? 'sobre el nivel del mar' : 'sobre el radar' });
+    if (g?.h45 != null) tiles.push({ k: 'Eco 45 dBZ', v: `${fmtKm(g.h45)} <small>km</small>`, sub: g.h0 != null ? `de altura · 0 °C a ${fmtKm(g.h0)} km` : 'de altura', est: true });
+    if (g?.poh != null && g.poh >= 0.1)
+      tiles.push({ k: 'Granizo', v: g.poh >= 0.9 ? '90 % +' : `${Math.floor(g.poh * 10) * 10} %`, sub: esc(pohWord(g.poh)), est: true, warn: g.poh >= 0.7 });
+    if (g?.meshMm != null && g.meshMm >= 5) tiles.push({ k: 'Tamaño', v: esc(meshText(g.meshMm).split(' · ')[0]), sub: esc(meshText(g.meshMm).split(' · ')[1] ?? ''), est: true, warn: g.meshMm >= 20 });
+    if (g?.vild != null) tiles.push({ k: 'Dens. VIL', v: `${num(g.vild, 1)} <small>g/m³</small>`, sub: g.vild >= 3.5 ? 'alta: granizo grande' : g.vild >= 2 ? 'moderada' : 'baja', est: true, warn: g.vild >= 3.5 });
+    if (t) {
+      tiles.push({ k: 'Rumbo', v: t.kmh < 5 ? 'Casi quieta' : `${headingShort(t.heading)} <small>${Math.round(t.kmh / 5) * 5} km/h</small>`, sub: `${Math.round(((t.heading % 360) + 360) % 360)}°${t.source === 'vecinas' ? ' · de tormentas vecinas' : ''}`, est: true });
+      if (t.trend)
+        tiles.push({ k: 'Tendencia', v: t.trend === 'crece' ? 'Crece ↑' : t.trend === 'debilita' ? 'Debilita ↓' : 'Estable', sub: t.prevMax !== null ? `${Math.round(t.prevMax)} → ${Math.round(t.max)} dBZ${t.trend === 'debilita' && t.max >= t.prevMax ? ', se achica' : t.trend === 'crece' && t.max <= t.prevMax ? ', se agranda' : ''}` : '', warn: t.trend === 'crece' && t.max >= 55 });
+      const l = t.lightning;
+      if (l) {
+        const now = l.rates.at(-1) ?? 0;
+        const before = l.rates.at(-6);
+        tiles.push({
+          k: 'Rayos',
+          v: `${fmtRate(now)} <small>/min</small>`,
+          sub: l.jump ? `<b>Salto de rayos ${hhmm(l.jump.at)}</b>` : before !== undefined ? `hace 10 min: ${fmtRate(before)}/min` : '',
+          warn: Boolean(l.jump),
+        });
+        if (l.jump) notes.push(`<b>Salto de rayos</b> a las ${hhmm(l.jump.at)}: el ritmo subió de golpe, a ${fmtRate(l.jump.rate)}/min. Suele adelantarse 10–30 min a granizo, viento fuerte o un tornado: la tormenta se está intensificando.`);
+        else if (!l.complete) notes.push('Rayos: falta parte de los últimos 20 min; el salto de rayos no se puede evaluar todavía.');
+      }
+      const w = (t.box[2] - t.box[0]) * 111.32 * Math.cos((t.lat * Math.PI) / 180);
+      const h = (t.box[3] - t.box[1]) * 110.57;
+      tiles.push({ k: 'Extensión', v: `${Math.round(w)} × ${Math.round(h)} <small>km</small>`, sub: 'núcleo de ' + NOWCAST_DBZ + ' dBZ o más' });
+      notes.push(`<b>Movimiento:</b> ${esc(trackText(t))} Comparado con el barrido de las ${hhmm(t.prevTime)}.`);
+    }
+    const n = g?.cores.length ?? 1;
+    const title = n > 1 ? `Sistema · ${n} núcleos` : 'Tormenta';
+    if (g)
+      notes.push(
+        `Núcleos, máximo y tope: OHMC con el volumen completo del radar ${esc(g.radars.join(' y '))} de las ${hhmm(Date.parse(g.time))}.${g.poh != null ? ' Granizo (POH, MESH, densidad de VIL): estimado por Nubento con el núcleo, el tope y las isotermas del modelo GFS; orientativo, puede quedarse corto.' : ''}`,
+      );
+    if (t?.lightning) notes.push('Rayos: satélite GOES-19 (NOAA).');
+    return { html: section(title, tiles, g ? `vol. ${hhmm(Date.parse(g.time))}` : ''), notes };
   }
 
   /** Muestra u oculta las trayectorias y, si hace falta, las recalcula (con una pequeña espera: no en cada paso). */
@@ -526,10 +598,11 @@ export class RadarController {
         (fam === 'z' || fam === 'acc' || fam === 'rot' ? (v ?? -Infinity) > (best.v ?? -Infinity) : (v !== null && best.v === null) || ((v === null) === (best.v === null) && d < best.d));
       if (better) best = { v, f, d, blockKm: s.blockKm };
     }
-    const when = (f: RadarFrame) =>
-      fam === 'acc'
-        ? `${esc(accWhen(f, this.opts.acumHoras))} · radar ${esc(site.get(f.radar)?.name ?? f.radar)} a ${Math.round(km(f.radar))} km`
-        : `${esc(p.short)} ${p.derived ? '· calculado del barrido de las' : 'observado'} ${hhmm(Date.parse(f.time))} · radar ${esc(site.get(f.radar)?.name ?? f.radar)} a ${Math.round(km(f.radar))} km`;
+    const radarTxt = (f: RadarFrame) => `${esc(site.get(f.radar)?.name ?? f.radar)} a ${Math.round(km(f.radar))} km`;
+    const kick = (f: RadarFrame) =>
+      fam === 'acc' ? `${esc(accWhen(f, this.opts.acumHoras))} · ${radarTxt(f)}` : `${esc(p.short)} · ${hhmm(Date.parse(f.time))}${p.derived ? ' (calculado)' : ''} · ${radarTxt(f)}`;
+    const open = this.moreOpen;
+    const around = (): string => section('Alrededor', [this.rayosTile(lng, lat)].filter((x): x is Tile => !!x));
     if (!covered) {
       // ¿Hay un radar que cubre el punto pero no tiene barrido reciente? (caído o atrasado): decirlo así.
       const silent = this.info.radars
@@ -539,9 +612,9 @@ export class RadarController {
       if (silent) {
         const last = this.frames.filter((f) => f.radar === silent.r.code).map((f) => Date.parse(f.time)).sort((a, b) => b - a)[0];
         const since = last ? ` desde las ${hhmm(last)}` : '';
-        return `<div class="rread"><span class="rr-k">Radar</span><span><strong>Sin dato reciente</strong><br><span class="muted">El radar ${esc(silent.r.name)} cubre este punto pero no publica barridos${since}. No se muestra un dato viejo.</span></span></div>${this.rayosHtml(lng, lat)}`;
+        return card({ kick: `${esc(p.short)} · radar ${esc(silent.r.name)}`, value: 'Sin dato reciente', sub: `El radar no publica barridos${since}. No se muestra un dato viejo.`, sections: [around()], notes: [], open });
       }
-      return `<div class="rread"><span class="rr-k">Radar</span><span class="muted">Fuera del alcance de los radares para ${esc(p.short)}.</span></div>${this.rayosHtml(lng, lat)}`;
+      return card({ kick: esc(p.short), value: 'Fuera de alcance', sub: `Ningún radar cubre este punto para ${esc(p.short)}.`, sections: [around()], notes: [], open });
     }
     if (!best) {
       // Todavía no se cargó la tesela de ese lugar: se prueba de nuevo en un rato (pocas veces).
@@ -549,42 +622,46 @@ export class RadarController {
       await new Promise((r) => setTimeout(r, 1500));
       return this.computeReading(lng, lat, tries + 1);
     }
-    const cell = (fam === 'hdr' ? this.coresHtml(lng, lat) : '') + (await this.panesHtml(lng, lat));
-    if (best.v === null) return `<div class="rread"><span class="rr-k">Radar</span><span><strong>${fam === 'hdr' ? (cell ? 'Sin señal en el barrido más bajo' : 'Sin señal de granizo') : fam === 'acc' ? `Sin lluvia ${this.opts.acumHoras === 1 ? 'en la última hora' : 'en las últimas 3 horas'}` : fam === 'rot' ? `Sin rotación${this.traceMin ? ` en los últimos ${this.traceMin} min` : ''}` : 'Sin eco'}</strong><br><span class="muted">${when(best.f)}</span></span></div>${cell}${this.rayosHtml(lng, lat)}`;
+    const t = this.nowcastOn ? this.nowcaster?.trackAt(lng, lat) ?? null : null;
+    const [storm, panes] = await Promise.all([this.stormParts(lng, lat, cur.frames, t), this.panesTiles(lng, lat)]);
     const v = best.v;
-    let main: string;
-    if (fam === 'rr') {
+    let o: { value: string; unit?: string; word?: string; est?: boolean };
+    if (v === null)
+      o = {
+        value: fam === 'hdr' ? 'Sin señal' : fam === 'acc' ? 'Sin lluvia' : fam === 'rot' ? 'Sin rotación' : 'Sin eco',
+        word: fam === 'hdr' ? (storm.html ? 'en el barrido más bajo' : 'de granizo') : fam === 'acc' ? (this.opts.acumHoras === 1 ? 'en la última hora' : 'en las últimas 3 horas') : fam === 'rot' && this.traceMin ? `en los últimos ${this.traceMin} min` : '',
+      };
+    else if (fam === 'rr') {
       const r = rainRate(v, this.opts.lluviaZR, this.opts.lluviaTope);
-      main = r < RR_MIN
-        ? `<strong>Sin lluvia apreciable</strong> · ${Math.round(v)} dBZ`
-        : `<strong>~${fmtRate(r)} mm/h</strong> · lluvia ${rateWord(r)} <span class="muted">(estimado, ${Math.round(v)} dBZ${this.opts.lluviaTope && v > HAIL_CAP_DBZ ? ', posible granizo' : ''})</span>`;
-    } else if (fam === 'acc')
-      main = v < ACC_RANGE[0]
-        ? '<strong>Menos de 0,5 mm</strong> <span class="muted">(estimado)</span>'
-        : `<strong>~${fmtMm(v)} mm</strong> · ${accWord(v)} <span class="muted">(estimado, ${this.opts.acumHoras === 1 ? 'última hora' : 'últimas 3 horas'})</span>`;
-    else if (fam === 'rot')
-      main = `<strong>${esc(rotWord(v))}</strong>${this.opts.rotacionSentido === 'ambas' ? '' : ' ciclónica'} <span class="muted">(estimado, AzShear ${v.toLocaleString('es-AR', { maximumFractionDigits: 1 })} × 10⁻³ s⁻¹)</span>`;
-    else if (fam === 'hdr') main = `<strong>Señal de granizo</strong> · ${hailWord(v)} <span class="muted">(estimado, HDR +${Math.round(v)} dB)</span>`;
-    else if (fam === 'z') main = `<strong>${Math.round(v)} dBZ</strong> · ${dbzWords(v)}`;
-    else if (fam === 'v')
-      main = Math.abs(v) < 1 ? '<strong>~0 m/s</strong> · casi sin movimiento hacia o desde el radar' : `<strong>${Math.round(Math.abs(v))} m/s</strong> · ${v > 0 ? 'se aleja del radar' : 'se acerca al radar'}`;
-    else main = `<strong>${v.toFixed(1)} dB</strong> (ZDR)`;
-    const t = fam === 'z' && this.nowcastOn ? this.nowcaster?.trackAt(lng, lat) : null;
-    const cellInfo = t && this.opts.nowcastCeldas ? cellHtml(t.lightning, t.storm) : '';
-    const move = t
-      ? `<div class="rread"><span class="rr-k est">Estimado</span><span><strong>Movimiento:</strong> ${esc(trackText(t))}<br><span class="muted">Comparado con el barrido de las ${hhmm(t.prevTime)}.</span></span></div>${
-          cellInfo ? `<div class="rread"><span class="rr-k">Tormenta</span><span>${cellInfo}<br><span class="muted">Rayos: satélite GOES-19 (NOAA). Tope y granizo: núcleos del OHMC con el volumen del radar; granizo estimado por Nubento.</span></span></div>` : ''
-        }`
-      : '';
-    return `<div class="rread"><span class="rr-k">Radar</span><span>${main}<br><span class="muted">${when(best.f)}. ${
-      best.blockKm ? `Lo más ${fam === 'v' ? 'fuerte' : 'alto'} en ~${Math.round(best.blockKm)} km a la redonda: acercá el mapa para ver el punto exacto.` : 'Valor de la celda (~1 km).'
-    }</span></span></div>${cell}${move}${this.rayosHtml(lng, lat)}`;
+      o = r < RR_MIN ? { value: 'Sin lluvia', word: `apreciable · ${Math.round(v)} dBZ` } : { value: `~${fmtRate(r)}`, unit: 'mm/h', word: `lluvia ${rateWord(r)}${this.opts.lluviaTope && v > HAIL_CAP_DBZ ? ', posible granizo' : ''}`, est: true };
+    } else if (fam === 'acc') o = v < ACC_RANGE[0] ? { value: '< 0,5', unit: 'mm', est: true } : { value: `~${fmtMm(v)}`, unit: 'mm', word: accWord(v), est: true };
+    else if (fam === 'rot') o = { value: num(v, 1), unit: '×10⁻³ s⁻¹', word: `${rotWord(v)}${this.opts.rotacionSentido === 'ambas' ? '' : ' ciclónica'}`, est: true };
+    else if (fam === 'hdr') o = { value: `+${Math.round(v)}`, unit: 'dB', word: hailWord(v), est: true };
+    else if (fam === 'z') o = { value: String(Math.round(v)), unit: 'dBZ', word: dbzWords(v) };
+    else if (fam === 'v') o = Math.abs(v) < 1 ? { value: '~0', unit: 'm/s', word: 'casi sin movimiento hacia o desde el radar' } : { value: String(Math.round(Math.abs(v))), unit: 'm/s', word: v > 0 ? 'se aleja del radar' : 'se acerca al radar' };
+    else o = { value: num(v, 1), unit: 'dB', word: 'ZDR' };
+    return card({
+      kick: kick(best.f),
+      ...o,
+      word: o.word ? esc(o.word) : undefined,
+      sub: best.blockKm && v !== null ? `Lo más ${fam === 'v' ? 'fuerte' : 'alto'} en ~${Math.round(best.blockKm)} km a la redonda: acercá el mapa para el punto exacto.` : '',
+      sections: [storm.html, section('Paneles', panes), around()],
+      notes: [
+        ...storm.notes,
+        `${esc(p.short)}: ${p.derived ? 'calculado por Nubento del' : 'observado en el'} barrido de las ${hhmm(Date.parse(best.f.time))} del radar ${radarTxt(best.f)} (WebMet · OHMC). ${best.blockKm ? '' : 'Valor de la celda (~1 km).'}`,
+        this.rayosOn && this.rayos?.store.latest ? 'Rayos cerca: satélite GOES-19 (NOAA), ubicación aproximada, ±10 km.' : '',
+      ],
+      open,
+    });
   }
 
+  /** Si el «Detalle y fuentes» de la tarjeta quedó abierto (se mantiene al redibujar). */
+  moreOpen = false;
+
   /** Pantalla dividida: el valor de cada panel en el punto tocado, en una línea por panel. */
-  private async panesHtml(lng: number, lat: number): Promise<string> {
+  private async panesTiles(lng: number, lat: number): Promise<Tile[]> {
     const panes = this.split?.panesNow() ?? [];
-    if (!panes.length || !this.info) return '';
+    if (!panes.length || !this.info) return [];
     const site = new Map(this.info.radars.map((r) => [r.code, r]));
     const km = (code: string) => {
       const r = site.get(code);
@@ -594,10 +671,11 @@ export class RadarController {
       panes.map(async ({ n, product: p, frames }) => {
         const fam = familyOf(p.id);
         const near = frames.filter((f) => km(f.radar) <= (f.rangeKm ?? this.rangeKm(p))).sort((a, b) => km(a.radar) - km(b.radar));
-        if (!near.length) return `<span class="muted">${n} · ${esc(p.short)}:</span> fuera de alcance`;
+        const k = `${n} · ${esc(p.short)}`;
+        if (!near.length) return { k, v: 'fuera de alcance' };
         const ss = await Promise.all(near.map((f) => sampleAt(p.id, f.id, lng, lat, this.info!.nativeZoom)));
         const vals = ss.filter((x) => x !== undefined).map((x) => x!.v);
-        if (!vals.length) return `<span class="muted">${n} · ${esc(p.short)}:</span> cargando…`;
+        if (!vals.length) return { k, v: 'cargando…' };
         // Reflectividad y derivados: el máximo de los radares; velocidad y ZDR: el radar más cercano con dato.
         const v = fam === 'z' || fam === 'rr' || fam === 'hdr' || fam === 'acc' || fam === 'rot' ? vals.reduce<number | null>((a, b) => (b !== null && (a === null || b > a) ? b : a), null) : (vals.find((x) => x !== null) ?? null);
         let t: string;
@@ -611,21 +689,18 @@ export class RadarController {
           t = r < RR_MIN ? 'sin lluvia apreciable' : `<strong>~${fmtRate(r)} mm/h</strong>`;
         } else if (fam === 'hdr') t = `<strong>${esc(hailWord(v))}</strong>`;
         else t = `<strong>${v.toFixed(1)} dB</strong>`;
-        return `<span class="muted">${n} · ${esc(p.short)}:</span> ${t}`;
+        return { k, v: t };
       }),
     );
-    return `<div class="rread"><span class="rr-k">Paneles</span><span>${rows.join('<br>')}</span></div>`;
+    return rows;
   }
 
   /** Rayos cerca del punto tocado (observado por satélite). */
-  private rayosHtml(lng: number, lat: number): string {
-    if (!this.rayosOn || !this.rayos?.store.latest) return '';
+  private rayosTile(lng: number, lat: number): Tile | null {
+    if (!this.rayosOn || !this.rayos?.store.latest) return null;
     const { n, newestMin } = this.rayos.near(lng, lat, 10);
     const w = this.opts.rayosMin;
-    const txt = n
-      ? `<strong>${n} ${n === 1 ? 'rayo' : 'rayos'}</strong> a menos de 10 km en los últimos ${w} min; el último hace ${Math.max(1, Math.round(newestMin!))} min.`
-      : `<strong>Sin rayos</strong> a menos de 10 km en los últimos ${w} min.`;
-    return `<div class="rread"><span class="rr-k">Rayos</span><span>${txt}<br><span class="muted">Satélite GOES-19 (NOAA): ubicación aproximada, ±10 km.</span></span></div>`;
+    return { k: 'Rayos a 10 km', v: n ? `${n}` : 'Ninguno', sub: n ? `en ${w} min · último hace ${Math.max(1, Math.round(newestMin!))} min` : `en los últimos ${w} min`, warn: n >= 10 };
   }
 
   // ---------- animación ----------
@@ -677,7 +752,9 @@ export class RadarController {
     if (!cur || !this.layers || !this.product) return this.apply();
     // La ventana de cuadros cargados avanza con la animación: se suma el que viene y se suelta el que pasó.
     this.layers.sync(this.loadedSlots(), slotKey(cur), this.opts, this.product, this.lastVariant);
-    if (this.coresOn) this.cores?.show(cur.frames);
+    const last = this.index === this.slots.length - 1;
+    if (this.coresOn) this.cores?.show(cur.frames, last);
+    if (this.opts.enabled && this.opts.topes) this.tops?.show(this.cellData.topes(), cur.frames, last);
     if (this.split?.active) this.split.step(cur.time);
     // Los rayos acompañan al cuadro (si se eligió «con el radar»).
     this.rayos?.setRadarTime(this.index < this.slots.length - 1 ? cur.time : null);
@@ -747,7 +824,7 @@ export class RadarController {
         this.quickOpen = null;
         if (q.slice(2) !== this.opts.product) this.setOption('product', q.slice(2) as RadarProductId);
         else this.renderQuick();
-      } else if (q === 'rayos' || q === 'nowcast') this.setOption(q, !this.opts[q]);
+      } else if (q === 'rayos' || q === 'nowcast' || q === 'topes') this.setOption(q, !this.opts[q]);
       else if (q?.startsWith('split:')) this.setOption('split', Number(q.slice(6)) as RadarOptions['split']);
       else if (q === 'alertas') document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
     });
@@ -1002,13 +1079,13 @@ export class RadarController {
     const ps = this.info?.products ?? [];
     if (!host || !ps.length) return;
     const o = this.opts;
-    const key = `${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.rayos}|${o.nowcast}|${this.alertsShown}|${o.split}|${this.quickOpen}`;
+    const key = `${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.rayos}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}|${this.quickOpen}`;
     if (key === this.quickKey) return;
     this.quickKey = key;
     const p = ps.find((x) => x.id === o.product) ?? ps[0];
     const thumb = (x: RadarProduct, w: number, h: number) => previewUrl(x, selectedPalette(x, o.palettes[familyOf(x.id)]), w, h);
     const caret = '<svg class="qcaret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-    const nLayers = [o.rayos, o.nowcast, this.alertsShown, o.split > 1].filter(Boolean).length;
+    const nLayers = [o.rayos, o.nowcast, o.topes, this.alertsShown, o.split > 1].filter(Boolean).length;
     const layersIcon = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 3 2 8l10 5 10-5zm-7.6 8.6L2 13l10 5 10-5-2.4-1.4L12 15.4zm0 4L2 17l10 5 10-5-2.4-1.4L12 19.4z"/></svg>';
     let panel = '';
     if (this.quickOpen === 'prod')
@@ -1027,7 +1104,7 @@ export class RadarController {
         o.nowcast,
         'Seguimiento',
         'Hacia dónde va cada tormenta (estimado)',
-      )}${row('alertas', this.alertsShown, 'Alertas del SMN', 'Amarilla, naranja y roja en el mapa')}<div class="qsplit"><span><strong>Pantalla dividida</strong><span class="muted">Varios productos a la vez</span></span><div class="seg" role="group">${[1, 2, 4]
+      )}${row('topes', o.topes, 'Topes', 'Hasta qué altura sube cada tormenta (OHMC)')}${row('alertas', this.alertsShown, 'Alertas del SMN', 'Amarilla, naranja y roja en el mapa')}<div class="qsplit"><span><strong>Pantalla dividida</strong><span class="muted">Varios productos a la vez</span></span><div class="seg" role="group">${[1, 2, 4]
         .map((n) => `<button type="button" data-q="split:${n}" aria-pressed="${o.split === n}">${n === 1 ? 'No' : n}</button>`)
         .join('')}</div></div><button type="button" class="qmore" data-q="opts">Todas las opciones del radar…</button></div>`;
     }
@@ -1272,10 +1349,11 @@ export class RadarController {
       ${optCol('r-nmin', 'Proyección', 'Hasta cuántos minutos hacia adelante dibujar hacia dónde iría.', seg('nowcastMin', [['30', '30 min'], ['60', '1 h']]))}
       ${optCol('r-nsty', 'Estilo', 'Zona: por dónde podría pasar, más ancha cuanto menos segura es la medida. Línea: el camino más probable, con marcas cada 15 min. Frente: el ancho de la tormenta cada 15 min. Todo se achica al alejar el mapa.', seg('nowcastStyle', [['ambas', 'Zona y línea'], ['zona', 'Zona'], ['linea', 'Línea'], ['barras', 'Frente']]))}
       ${sw('nowcastEtiqueta', 'dBZ, rumbo y velocidad', 'Debajo de cada tormenta: su reflectividad máxima y hacia dónde va y a qué velocidad («ENE a 50 km/h»: hacia el este-noreste). Medido con los últimos barridos: es una estimación.')}
-      ${sw('nowcastCeldas', 'Datos de cada tormenta', `<p>Arriba de cada tormenta seguida, sus rayos por minuto (satélite GOES-19) y si viene subiendo o bajando. Al tocarla, además el tope del eco y el granizo estimado (núcleos del OHMC).</p><p><strong>Salto de rayos:</strong> cuando el ritmo de rayos sube de golpe (más de 2 veces lo que variaba en los 10 min anteriores, método «2σ» de Schultz y otros, 2009, y al menos ${JUMP_MIN_RATE} rayos/min). Suele adelantarse 10–30 min a granizo, viento fuerte o un tornado. Es un aviso de intensificación, no una garantía.</p><p class="muted">Necesita 20 min de rayos sin huecos. El satélite ve algo menos rayos que las redes en tierra y ubica cada uno con ±10 km de error.</p>`)}
       ${sw('nowcastQc', 'Control de calidad', 'No sigue lo que parece eco falso del radar: franjas finas (interferencia), manchas fuertes sin lluvia alrededor (terreno, aves, insectos), ecos quietos pegados al radar y núcleos que no estaban en el barrido anterior. Apagado: sigue todo lo que pase el umbral.')}`
           : ''
-      }`;
+      }
+      ${sw('nowcastCeldas', 'Datos de cada tormenta', `<p>Al tocar una tormenta: su máximo, el tope del eco, hasta dónde llegan los 45 dBZ, el granizo estimado (probabilidad, tamaño y densidad de VIL) y, si se la sigue, su movimiento, tendencia, tamaño y rayos por minuto. Si varios núcleos se tocan, se muestra el sistema entero. Con el seguimiento prendido, arriba de cada tormenta van sus rayos por minuto (satélite GOES-19) y si suben o bajan.</p><p><strong>Salto de rayos:</strong> cuando el ritmo de rayos sube de golpe (más de 2 veces lo que variaba en los 10 min anteriores, método «2σ» de Schultz y otros, 2009, y al menos ${JUMP_MIN_RATE} rayos/min). Suele adelantarse 10–30 min a granizo, viento fuerte o un tornado. Es un aviso de intensificación, no una garantía.</p><p class="muted">Necesita 20 min de rayos sin huecos. El satélite ve algo menos rayos que las redes en tierra y ubica cada uno con ±10 km de error.</p>`)}
+      ${sw('topes', 'Topes de las tormentas', '<p>Un punto sobre cada tormenta con el color de la altura del tope del eco (hasta dónde sube la tormenta) y, al acercar el mapa, la altura en km. Más alto suele ser más fuerte: arriba de 12 km son tormentas muy desarrolladas. Se ve sobre cualquier producto.</p><p class="muted">Lo calcula el OHMC con todas las elevaciones del radar (volumen completo, cada ~10 min), en una grilla de ~600 m de alto. Si la tormenta está muy cerca del radar el tope puede quedar corto (cono de silencio). Solo radares RMA.</p>')}`;
   }
 
   private tabRayos(sw: SwFn, seg: SegFn): string {
@@ -1367,9 +1445,9 @@ function discardedText(why: string[]): string {
 
 /** Ícono de la leyenda del seguimiento: recorrido gris, tormenta, y la zona o la línea hacia adelante. */
 /** Escala rayada (granizo por tormenta): una celda por clase, con el umbral debajo. */
-function hatchScale(title: string, list: HailClass[]): string {
+function hatchScale(title: string, list: HailClass[], solid = false): string {
   const cols = `style="grid-template-columns:repeat(${list.length},1fr)"`;
-  return `<div class="rl-hs"><span>${title}</span><div class="rl-hs-bar" ${cols}>${list.map((c) => `<i style="--c:${c.color}"></i>`).join('')}</div><div class="rl-hs-lab" ${cols}>${list
+  return `<div class="rl-hs${solid ? ' solid' : ''}"><span>${title}</span><div class="rl-hs-bar" ${cols}>${list.map((c) => `<i style="--c:${c.color}"></i>`).join('')}</div><div class="rl-hs-lab" ${cols}>${list
     .map((c) => `<span>${c.label}</span>`)
     .join('')}</div></div>`;
 }
@@ -1479,6 +1557,10 @@ class RadarLegend {
                 o.nowcastStyle === 'barras' ? 'Marcas: dónde estaría el frente de la tormenta cada 15 min, más anchas cuanto menos seguro' : o.nowcastStyle === 'linea' ? 'Punteado: hacia dónde iría' : o.nowcastStyle === 'zona' ? 'Sombreado: por dónde podría pasar' : 'Sombreado: por dónde podría pasar; punteado: lo más probable'
               } si sigue igual, hasta ${now.horizon} min. Es una <strong>estimación</strong>, no un pronóstico del SMN.${now.discarded ? ` ${esc(now.discarded)}.` : ''}`,
             )}`
+          : ''
+      }${
+        o.topes && !info?.simulation
+          ? `${hatchScale('puntos: tope del eco por tormenta (OHMC)', TOP_CLASSES, true)}`
           : ''
       }${
         o.rayos

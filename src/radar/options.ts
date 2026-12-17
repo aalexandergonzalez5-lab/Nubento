@@ -47,6 +47,8 @@ export interface RadarOptions {
   rotacionSentido: 'ciclonica' | 'ambas';
   /** Seguimiento: datos de cada tormenta (rayos por minuto, salto de rayos, tope y granizo del OHMC). */
   nowcastCeldas: boolean;
+  /** Topes de las tormentas (OHMC): un punto por tormenta con el color de la altura del eco. */
+  topes: boolean;
   /** Granizo: marcar solo donde además hay eco fuerte (Z ≥ 45 dBZ). Evita falsas señales por calibración de ZDR. */
   granizoEco: boolean;
   /** Granizo: la reflectividad en gris debajo, para ver dónde está la tormenta. */
@@ -118,6 +120,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   rotacionFondo: true,
   rotacionSentido: 'ciclonica',
   nowcastCeldas: true,
+  topes: false,
   granizoEco: true,
   granizoFondo: true,
   granizoPoh: true,
@@ -175,7 +178,7 @@ export function loadOptions(): RadarOptions {
     if (o.split !== 1 && o.split !== 2 && o.split !== 4) o.split = DEFAULT_OPTIONS.split;
     o.splitProducts = DEFAULT_OPTIONS.splitProducts.map((d, i) => (Array.isArray(o.splitProducts) && PRODUCT_IDS.includes(o.splitProducts[i]) ? o.splitProducts[i] : d));
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas'] as const) o[k] = Boolean(o[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas', 'topes'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

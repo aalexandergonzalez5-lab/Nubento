@@ -242,7 +242,7 @@ function placeProbe() {
     probeMarker = null;
     return;
   }
-  if (!probeMarker) probeMarker = new ml.Marker({ element: dotEl('probe', 'Punto elegido'), anchor: 'bottom' });
+  if (!probeMarker) probeMarker = new ml.Marker({ element: dotEl('probe', 'Punto elegido'), anchor: 'center' });
   probeMarker.setLngLat([state.probe.lon, state.probe.lat]).addTo(map);
 }
 
@@ -559,6 +559,9 @@ function render() {
   panelBody.innerHTML = renderPanel(model);
   for (const c of panelBody.querySelectorAll<HTMLElement>('[data-group]')) if (open.has(c.dataset.group)) c.querySelector('details')!.open = true;
   if (srcOpen) (panelBody.querySelector('#sources') as HTMLDetailsElement).open = true;
+  // El «Detalle y fuentes» de la lectura del radar sigue abierto si se lo abrió (la tarjeta se redibuja seguido).
+  const more = panelBody.querySelector<HTMLDetailsElement>('.rc-more');
+  if (more && radar) more.open = radar.moreOpen;
   const chips = panelBody.querySelector('.times');
   if (chips) chips.scrollLeft = prevChips;
   refreshMapData();
@@ -587,6 +590,14 @@ panelBody.addEventListener('click', (e) => {
     if (key) focusGroup(key);
   }
 });
+panelBody.addEventListener(
+  'toggle',
+  (e) => {
+    const d = e.target as HTMLElement;
+    if (radar && d.classList?.contains('rc-more')) radar.moreOpen = (d as HTMLDetailsElement).open;
+  },
+  true,
+);
 panelBody.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;
   const k = el.dataset.pref as 'mostrarAcp' | 'mostrarAlertas' | undefined;

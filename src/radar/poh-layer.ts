@@ -5,7 +5,8 @@
  * Se ve el volumen que coincide con el barrido que se está mirando (mismo radar y hora, ±90 s).
  */
 import type { GeoJSONSource, Map as MlMap } from 'maplibre-gl';
-import type { RadarFrame, RadarTopsResponse, StormCore } from '../../shared/radar.ts';
+import type { RadarFrame, RadarTopsResponse } from '../../shared/radar.ts';
+import { type Core, type CoreGroup, coresForFrames, groupAt, groupCores } from './nucleos.ts';
 
 const SRC = 'nb-poh';
 const L_FILL = 'nb-poh-fill';
@@ -81,13 +82,12 @@ function hatch(color: string): ImageData {
   return g.getImageData(0, 0, s, s);
 }
 
-type Shown = StormCore & { radar: string; time: string };
 
 export class HailCores {
   private map: MlMap;
   private visible = false;
   private records: RadarTopsResponse['records'] = [];
-  private shown: Shown[] = [];
+  private groups: CoreGroup[] = [];
   private query = '';
   private loadedAt = 0;
   private mode: HailColorMode = 'poh';
@@ -148,21 +148,20 @@ export class HailCores {
     }
   }
 
-  /** Los núcleos de los volúmenes que coinciden (radar y hora, ±90 s) con los barridos del cuadro. */
-  show(frames: RadarFrame[]) {
-    const out: Shown[] = [];
-    for (const f of frames) {
-      const t = Date.parse(f.time);
-      const rec = this.records.find((r) => r.radar === f.radar && Math.abs(Date.parse(r.time) - t) <= 90_000);
-      if (rec) for (const c of rec.cores) if (c.hail && c.ring) out.push({ ...c, radar: rec.radar, time: rec.time });
-    }
-    this.shown = out;
+  /**
+   * Los núcleos de los volúmenes que coinciden (radar y hora, ±90 s) con los barridos del cuadro, agrupados: los
+   * que se tocan (o ven dos radares) son una sola tormenta, con un solo contorno y lo peor de sus núcleos.
+   */
+  show(frames: RadarFrame[], latest = false) {
+    // Todos los núcleos (también los sin granizo) para agrupar igual que la tarjeta de la tormenta y los topes.
+    const cores: Core[] = coresForFrames(this.records, frames, latest);
+    this.groups = groupCores(cores);
     (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
   }
 
-  /** Cuántos núcleos con granizo probable (POH ≥ 30 %) se ven. */
+  /** Cuántas tormentas con granizo probable (POH ≥ 30 %) se ven. */
   get count() {
-    return this.shown.filter((c) => (c.hail?.poh ?? 0) >= POH_CLASSES[0].min).length;
+    return this.groups.filter((g) => (g.poh ?? 0) >= POH_CLASSES[0].min).length;
   }
 
   private geojson() {
@@ -170,36 +169,21 @@ export class HailCores {
     const list = mesh ? HAIL_SIZES : POH_CLASSES;
     return {
       type: 'FeatureCollection' as const,
-      features: this.shown
-        .map((c) => ({ c, k: mesh ? sizeClass(c.hail!.mesh) : pohClass(c.hail!.poh) }))
-        .filter((x) => x.k >= 0)
+      features: this.groups
+        .map((g) => ({ g, k: mesh ? sizeClass(g.meshMm ?? 0) : pohClass(g.poh ?? 0) }))
+        .filter((x) => x.k >= 0 && x.g.hull.length >= 3)
         // Las más probables (o más grandes) arriba.
         .sort((a, b) => a.k - b.k)
-        .map(({ c, k }) => ({
+        .map(({ g, k }) => ({
           type: 'Feature' as const,
           properties: { img: `nb-${this.mode}-${k}`, c: list[k].color },
-          geometry: { type: 'Polygon' as const, coordinates: [[...c.ring!, c.ring![0]]] },
+          geometry: { type: 'Polygon' as const, coordinates: [[...g.hull, g.hull[0]]] },
         })),
     };
   }
 
-  /** El núcleo en ese punto (dentro del contorno o a menos de `km` del centro), el de mayor POH. */
-  at(lon: number, lat: number, km = 4): Shown | null {
-    let best: Shown | null = null;
-    for (const c of this.shown) {
-      const d = Math.hypot((c.lon - lon) * 111 * Math.cos((lat * Math.PI) / 180), (c.lat - lat) * 111);
-      if ((d <= km || inside(c.ring!, lon, lat)) && (!best || c.hail!.poh > best.hail!.poh)) best = c;
-    }
-    return best;
+  /** La tormenta en ese punto (dentro del contorno o a menos de `km` de un núcleo). */
+  at(lon: number, lat: number, km = 4): CoreGroup | null {
+    return groupAt(this.groups.filter((g) => g.poh !== null), lon, lat, km);
   }
-}
-
-function inside(ring: [number, number][], x: number, y: number): boolean {
-  let o = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) o = !o;
-  }
-  return o;
 }
