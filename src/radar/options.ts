@@ -41,6 +41,11 @@ export interface RadarOptions {
   granizoFondo: boolean;
   /** Granizo: rayado con la probabilidad (POH) sobre cada núcleo del OHMC. */
   granizoPoh: boolean;
+  /** Granizo por tormenta: colorear por probabilidad o por tamaño. */
+  granizoColor: 'poh' | 'mesh';
+  /** Pantalla dividida: cantidad de paneles y producto de los paneles 2 a 4. */
+  split: 1 | 2 | 4;
+  splitProducts: RadarProductId[];
   /** Paleta elegida para cada familia de producto (reflectividad, velocidad, ZDR). */
   palettes: Partial<Record<Family, string>>;
   /** Suavizado: interpola entre píxeles en vez de mostrar cuadraditos. Es solo visual, no agrega información. */
@@ -96,6 +101,9 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   granizoEco: true,
   granizoFondo: true,
   granizoPoh: true,
+  granizoColor: 'poh',
+  split: 1,
+  splitProducts: ['vrad', 'zdr', 'granizo'],
   smooth: true,
   opacity: 0.8,
   minutes: 60,
@@ -138,6 +146,9 @@ export function loadOptions(): RadarOptions {
     if (o.lluviaZR !== 'conv' && o.lluviaZR !== 'mp') o.lluviaZR = DEFAULT_OPTIONS.lluviaZR;
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
+    if (o.granizoColor !== 'poh' && o.granizoColor !== 'mesh') o.granizoColor = DEFAULT_OPTIONS.granizoColor;
+    if (o.split !== 1 && o.split !== 2 && o.split !== 4) o.split = DEFAULT_OPTIONS.split;
+    o.splitProducts = DEFAULT_OPTIONS.splitProducts.map((d, i) => (Array.isArray(o.splitProducts) && PRODUCT_IDS.includes(o.splitProducts[i]) ? o.splitProducts[i] : d));
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
     for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh'] as const) o[k] = Boolean(o[k]);
     return o;

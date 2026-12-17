@@ -1,6 +1,6 @@
 // MapLibre (≈1 MB) se carga de forma dinámica: el panel con los avisos aparece
 // sin esperar a que el navegador descargue y compile el motor del mapa.
-import type { IControl, Map as MlMap, MapMouseEvent, Marker } from 'maplibre-gl';
+import type { IControl, LngLat, Map as MlMap, MapMouseEvent, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 busca su worker junto a su propio módulo; con Vite hay que indicarlo explícitamente.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
@@ -149,18 +149,16 @@ async function initMap() {
     refreshMapData();
     radar = new RadarController(map, () => beforeId, render, legends.radarHost);
     radar.setAlertsShown(prefs.mostrarAlertas);
+    radar.setSplitHooks({
+      basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase),
+      pick: (lng, lat) => pickAt(new ml.LngLat(lng, lat)),
+    });
     void radar.init();
   });
 
   map.on('click', (e) => {
     if (clickHook?.(e)) return;
-    state.probe = { lon: e.lngLat.lng, lat: e.lngLat.lat };
-    // ¿se tocó un aviso? → se resalta su grupo
-    const hit = map.queryRenderedFeatures(e.point, { layers: WARNING_FILL_LAYERS.filter((l) => map.getLayer(l)) });
-    state.selectedKey = hit.length ? groupKey(hit[0].properties as WarningFeature['properties']) : null;
-    placeProbe();
-    setExpanded(true, false);
-    render();
+    pickAt(e.lngLat);
   });
   const setCursor = (c: string) => () => (map.getCanvas().style.cursor = c);
   for (const l of WARNING_FILL_LAYERS) {
@@ -225,7 +223,20 @@ function dotEl(cls: string, label: string) {
   return el;
 }
 
+/** Elegir un punto (tocando el mapa o un panel de la pantalla dividida). */
+function pickAt(ll: LngLat) {
+  state.probe = { lon: ll.lng, lat: ll.lat };
+  // ¿se tocó un aviso? → se resalta su grupo (si el punto está a la vista del mapa principal)
+  const pt = map.project(ll);
+  const hit = map.queryRenderedFeatures(pt, { layers: WARNING_FILL_LAYERS.filter((l) => map.getLayer(l)) });
+  state.selectedKey = hit.length ? groupKey(hit[0].properties as WarningFeature['properties']) : null;
+  placeProbe();
+  setExpanded(true, false);
+  render();
+}
+
 function placeProbe() {
+  radar?.setProbe(state.probe ? [state.probe.lon, state.probe.lat] : null);
   if (!state.probe) {
     probeMarker?.remove();
     probeMarker = null;

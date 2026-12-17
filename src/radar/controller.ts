@@ -9,7 +9,7 @@ import { esc } from '../ui/panel.ts';
 import { ago, around, buildSlots, capSlots, dbzWords, hhmm, radarsInView, spaced, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText } from './nowcast-layer.ts';
-import { fmtKm, HailCores, meshText, POH_CLASSES, pohWord } from './poh-layer.ts';
+import { fmtKm, HAIL_SIZES, HailCores, meshText, POH_CLASSES, pohWord, type HailClass } from './poh-layer.ts';
 import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
 import { infoBtn, infoText, installInfo, optCol, optRow } from '../ui/info.ts';
 import { fmtRate, HAIL_CAP_DBZ, hailWord, HAIL_MIN_DBZ, HDR_RANGE, logPos, rainRate, rateWord, RR_MIN, ZR_PARAMS } from './derivados.ts';
@@ -17,6 +17,7 @@ import { loadOptions, saveOptions, SPEED_MS, type RadarOptions } from './options
 import { colorAt, familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
 import { deleteCustom, OFFICIAL_ID, saveCustom, selectedPalette } from './paletas-store.ts';
 import { previewUrl } from './vista-previa.ts';
+import { SplitView, type SplitHost } from './split.ts';
 import { configure, registerProtocol, sampleAt, setFrames } from './protocolo.ts';
 import {
   draftFrom,
@@ -34,7 +35,7 @@ const REFRESH_MS = 120_000;
 
 type SwFn = (name: keyof RadarOptions, label: string, help: string, disabled?: boolean) => string;
 type SegFn = (k: SegKey, items: [string, string, boolean?][], cls?: string) => string;
-type SegKey = 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'range' | 'nowcastThr' | 'nowcastStyle' | 'rayosMin' | 'rayosSimbolo' | 'rayosTam' | 'rayosTiempo' | 'rayosGuardar' | 'lluviaZR';
+type SegKey = 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'range' | 'nowcastThr' | 'nowcastStyle' | 'rayosMin' | 'rayosSimbolo' | 'rayosTam' | 'rayosTiempo' | 'rayosGuardar' | 'lluviaZR' | 'granizoColor' | 'split';
 /** Tope de capas raster (radares × cuadros): cuida la memoria de los celulares. */
 const MAX_LAYERS = 36;
 const MAX_RADARS = 8;
@@ -77,7 +78,10 @@ export class RadarController {
   private palError: string | null = null;
   /** Sube cada vez que se guarda una paleta propia: obliga a repintar aunque el id sea el mismo. */
   private palVersion = 0;
-  private confKey = '';
+  /** Variante con la que se configuró el motor, por producto (el principal y los de los paneles). */
+  private confKeys = new Map<string, string>();
+  private split: SplitView | null = null;
+  private splitHooks: Pick<SplitHost, 'basemap' | 'pick'> | null = null;
   private nowcaster: Nowcaster | null = null;
   private cores: HailCores | null = null;
   /** Alcance de los barridos que se están mostrando (lo confirma el servidor). */
@@ -151,6 +155,7 @@ export class RadarController {
     this.cores?.attach(this.getBeforeId());
     this.nowcaster?.attach(this.getBeforeId());
     this.rayos?.attach(this.getBeforeId());
+    void this.split?.restyle();
     this.apply();
   }
 
@@ -206,6 +211,7 @@ export class RadarController {
       this.loading = false;
     }
     this.rebuild();
+    void this.split?.refresh(force);
     this.onChange();
   }
 
@@ -233,24 +239,73 @@ export class RadarController {
     const cur = this.slots[this.index];
     const keep = !this.opts.enabled ? [] : this.animated ? this.slots : cur ? [cur] : [];
     const pal = this.palette;
-    const variant = `${p.id}|${pal?.id}|${this.opts.hiRes ? 1 : 0}|${this.opts.merge}|${this.opts.keepPeaks ? 1 : 0}|${this.palVersion}|${
-      p.derived ? `${this.opts.lluviaZR}${this.opts.lluviaTope ? 1 : 0}${this.opts.granizoEco ? 1 : 0}${this.opts.granizoFondo ? 1 : 0}${document.documentElement.dataset.theme}` : ''
-    }`;
-    // La tabla de colores se arma solo cuando cambia algo (no en cada cuadro de la animación).
-    if (pal && variant !== this.confKey) {
-      configure(p, pal, this.opts.hiRes, this.opts.merge, this.opts.keepPeaks, this.info?.nativeZoom ?? 7, this.transform(p), this.pairOf(p), this.opts.granizoEco ? HAIL_MIN_DBZ : -Infinity, this.opts.granizoFondo ? { dark: document.documentElement.dataset.theme === 'oscuro' } : null);
-      this.confKey = variant;
-    }
+    const variant = this.variantFor(p, pal);
+    this.ensureConfigured(p);
     this.lastVariant = variant;
     this.layers.sync(keep, cur ? slotKey(cur) : null, this.opts, p, variant);
     this.layers.setCoverage(this.opts.enabled && this.opts.coverage, this.rangeKm(p));
     this.applyNowcast();
     this.applyRayos();
     this.applyCores();
+    this.applySplit();
     this.legend.update(this.info, p, pal, this.opts, this.nowcastState(), this.rayosStats());
     this.render();
     // El valor del punto elegido cambia con el cuadro (durante la animación no, para no rehacer el panel a cada paso).
     if (!this.playing) this.onChange();
+  }
+
+  /** Identifica cómo se pinta un producto: si cambia, las teselas se rehacen. */
+  private variantFor(p: RadarProduct, pal: Palette | null): string {
+    const o = this.opts;
+    return `${p.id}|${pal?.id}|${o.hiRes ? 1 : 0}|${o.merge}|${o.keepPeaks ? 1 : 0}|${this.palVersion}|${
+      p.derived ? `${o.lluviaZR}${o.lluviaTope ? 1 : 0}${o.granizoEco ? 1 : 0}${o.granizoFondo ? 1 : 0}${document.documentElement.dataset.theme}` : ''
+    }`;
+  }
+
+  /** Arma la tabla de colores del producto solo si cambió algo (no en cada cuadro). null: no se puede pintar. */
+  private ensureConfigured(p: RadarProduct): string | null {
+    const pal = selectedPalette(p, this.opts.palettes[familyOf(p.id)]);
+    if (!pal) return null;
+    const v = this.variantFor(p, pal);
+    if (this.confKeys.get(p.id) !== v) {
+      const o = this.opts;
+      const dark = document.documentElement.dataset.theme === 'oscuro';
+      if (!configure(p, pal, o.hiRes, o.merge, o.keepPeaks, this.info?.nativeZoom ?? 7, this.transform(p), this.pairOf(p), o.granizoEco ? HAIL_MIN_DBZ : -Infinity, o.granizoFondo ? { dark } : null)) return null;
+      this.confKeys.set(p.id, v);
+    }
+    return v;
+  }
+
+  /** main.ts da el mapa base y qué hacer al tocar un punto en un panel (lo mismo que en el mapa). */
+  setSplitHooks(h: Pick<SplitHost, 'basemap' | 'pick'>) {
+    this.splitHooks = h;
+    this.applySplit();
+  }
+
+  /** Cruz del punto elegido en los paneles. */
+  setProbe(pt: [number, number] | null) {
+    this.split?.setProbe(pt);
+  }
+
+  private applySplit() {
+    if (!this.info || !this.splitHooks) return;
+    const n = this.opts.enabled ? this.opts.split : 1;
+    if (!this.split && n === 1) return;
+    if (!this.split) {
+      const info = this.info;
+      this.split = new SplitView(this.map, {
+        info,
+        opts: () => this.opts,
+        ensureConfigured: (p) => this.ensureConfigured(p),
+        radars: () => this.codes.split('|')[0],
+        basemap: () => this.splitHooks!.basemap(),
+        pick: (lng, lat) => this.splitHooks!.pick(lng, lat),
+        main: () => ({ product: this.product?.id ?? this.opts.product, time: this.slots[this.index]?.time ?? null }),
+      });
+    }
+    void this.split.setLayout(n, this.opts.splitProducts);
+    const cur = this.slots[this.index];
+    this.split.setTime(cur?.time ?? null, this.animated);
   }
 
   /** Productos calculados: de la unidad de la fuente (dBZ) a la del producto (mm/h). */
@@ -320,6 +375,7 @@ export class RadarController {
     const on = this.coresOn;
     c.setVisible(on);
     if (!on) return;
+    c.setMode(this.opts.granizoColor);
     c.show(this.slots[this.index]?.frames ?? []);
     void c.load(this.codes.split('|')[0]).then((changed) => {
       if (!changed || !this.coresOn) return;
@@ -375,7 +431,7 @@ export class RadarController {
     if (!this.info || !p || !this.opts.enabled || !cur?.frames.length) return '';
     // Los valores los tienen los workers del motor: la respuesta llega un instante después. Mientras tanto se
     // muestra la lectura anterior de ese mismo punto (si la hay) y al llegar se vuelve a dibujar el panel.
-    const key = `${lng},${lat},${p.id},${slotKey(cur)},${this.nowcaster?.tracks.length ?? 0},${this.nowcastOn}`;
+    const key = `${lng},${lat},${p.id},${slotKey(cur)},${this.nowcaster?.tracks.length ?? 0},${this.nowcastOn},${this.split?.stateKey() ?? ''}`;
     const point = `${lng},${lat}`;
     if (this.reading.key !== key && this.reading.asked !== key) {
       this.reading.asked = key;
@@ -438,7 +494,7 @@ export class RadarController {
       await new Promise((r) => setTimeout(r, 1500));
       return this.computeReading(lng, lat, tries + 1);
     }
-    const cell = fam === 'hdr' ? this.coresHtml(lng, lat) : '';
+    const cell = (fam === 'hdr' ? this.coresHtml(lng, lat) : '') + (await this.panesHtml(lng, lat));
     if (best.v === null) return `<div class="rread"><span class="rr-k">Radar</span><span><strong>${fam === 'hdr' ? (cell ? 'Sin señal en el barrido más bajo' : 'Sin señal de granizo') : 'Sin eco'}</strong><br><span class="muted">${when(best.f)}</span></span></div>${cell}${this.rayosHtml(lng, lat)}`;
     const v = best.v;
     let main: string;
@@ -459,6 +515,40 @@ export class RadarController {
     return `<div class="rread"><span class="rr-k">Radar</span><span>${main}<br><span class="muted">${when(best.f)}. ${
       best.blockKm ? `Lo más ${fam === 'v' ? 'fuerte' : 'alto'} en ~${Math.round(best.blockKm)} km a la redonda: acercá el mapa para ver el punto exacto.` : 'Valor de la celda (~1 km).'
     }</span></span></div>${cell}${move}${this.rayosHtml(lng, lat)}`;
+  }
+
+  /** Pantalla dividida: el valor de cada panel en el punto tocado, en una línea por panel. */
+  private async panesHtml(lng: number, lat: number): Promise<string> {
+    const panes = this.split?.panesNow() ?? [];
+    if (!panes.length || !this.info) return '';
+    const site = new Map(this.info.radars.map((r) => [r.code, r]));
+    const km = (code: string) => {
+      const r = site.get(code);
+      return r ? Math.hypot((lng - r.lon) * 111.2 * Math.cos((lat * Math.PI) / 180), (lat - r.lat) * 111.2) : Infinity;
+    };
+    const rows = await Promise.all(
+      panes.map(async ({ n, product: p, frames }) => {
+        const fam = familyOf(p.id);
+        const near = frames.filter((f) => km(f.radar) <= (f.rangeKm ?? this.rangeKm(p))).sort((a, b) => km(a.radar) - km(b.radar));
+        if (!near.length) return `<span class="muted">${n} · ${esc(p.short)}:</span> fuera de alcance`;
+        const ss = await Promise.all(near.map((f) => sampleAt(p.id, f.id, lng, lat, this.info!.nativeZoom)));
+        const vals = ss.filter((x) => x !== undefined).map((x) => x!.v);
+        if (!vals.length) return `<span class="muted">${n} · ${esc(p.short)}:</span> cargando…`;
+        // Reflectividad y derivados: el máximo de los radares; velocidad y ZDR: el radar más cercano con dato.
+        const v = fam === 'z' || fam === 'rr' || fam === 'hdr' ? vals.reduce<number | null>((a, b) => (b !== null && (a === null || b > a) ? b : a), null) : (vals.find((x) => x !== null) ?? null);
+        let t: string;
+        if (v === null) t = fam === 'hdr' ? 'sin señal' : 'sin eco';
+        else if (fam === 'z') t = `<strong>${Math.round(v)} dBZ</strong>`;
+        else if (fam === 'v') t = Math.abs(v) < 1 ? '<strong>~0 m/s</strong>' : `<strong>${Math.round(Math.abs(v))} m/s</strong> ${v > 0 ? 'se aleja' : 'se acerca'}`;
+        else if (fam === 'rr') {
+          const r = rainRate(v, this.opts.lluviaZR, this.opts.lluviaTope);
+          t = r < RR_MIN ? 'sin lluvia apreciable' : `<strong>~${fmtRate(r)} mm/h</strong>`;
+        } else if (fam === 'hdr') t = `<strong>${esc(hailWord(v))}</strong>`;
+        else t = `<strong>${v.toFixed(1)} dB</strong>`;
+        return `<span class="muted">${n} · ${esc(p.short)}:</span> ${t}`;
+      }),
+    );
+    return `<div class="rread"><span class="rr-k">Paneles</span><span>${rows.join('<br>')}</span></div>`;
   }
 
   /** Rayos cerca del punto tocado (observado por satélite). */
@@ -511,6 +601,7 @@ export class RadarController {
     if (!cur || !this.layers) return this.apply();
     this.layers.show(slotKey(cur), this.opts);
     if (this.coresOn) this.cores?.show(cur.frames);
+    if (this.split?.active) this.split.step(cur.time);
     // Los rayos acompañan al cuadro (si se eligió «con el radar»).
     this.rayos?.setRadarTime(this.index < this.slots.length - 1 ? cur.time : null);
     this.render();
@@ -534,6 +625,7 @@ export class RadarController {
       this.pause();
       this.animated = false;
     }
+    if (k === 'filter' || k === 'range' || k === 'minutes' || k === 'splitProducts') void this.split?.refresh(true);
     if (k === 'product' || k === 'filter' || k === 'range') {
       // Otros barridos: se descartan los cuadros actuales y se piden los del producto nuevo.
       this.pause();
@@ -566,7 +658,17 @@ export class RadarController {
       if (q?.startsWith('p:')) {
         if (q.slice(2) !== this.opts.product) this.setOption('product', q.slice(2) as RadarProductId);
       } else if (q === 'rayos' || q === 'nowcast') this.setOption(q, !this.opts[q]);
+      else if (q === 'split') this.setOption('split', this.opts.split === 1 ? 2 : this.opts.split === 2 ? 4 : 1);
       else if (q === 'alertas') document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
+    });
+    // El selector de producto de un panel de la pantalla dividida.
+    document.addEventListener('nb-split-product', (e) => {
+      const { pane, product } = (e as CustomEvent<{ pane: number; product: RadarProductId }>).detail;
+      // Panel 1: es el mapa principal.
+      if (pane < 0) return this.setOption('product', product);
+      const list = [...this.opts.splitProducts];
+      list[pane] = product;
+      this.setOption('splitProducts', list);
     });
     this.bar.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
@@ -596,7 +698,7 @@ export class RadarController {
       const seg = t.closest<HTMLButtonElement>('[data-seg]');
       if (seg) {
         const k = seg.dataset.seg as SegKey;
-        const num = k === 'minutes' || k === 'nowcastMin' || k === 'nowcastThr' || k === 'rayosMin' || k === 'rayosGuardar';
+        const num = k === 'split' || k === 'minutes' || k === 'nowcastMin' || k === 'nowcastThr' || k === 'rayosMin' || k === 'rayosGuardar';
         if (String(this.opts[k]) !== seg.value) this.setOption(k, (num ? Number(seg.value) : seg.value) as never);
       }
     });
@@ -796,7 +898,7 @@ export class RadarController {
     const ps = this.info?.products ?? [];
     if (!host || !ps.length) return;
     const o = this.opts;
-    const key = `${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.rayos}|${o.nowcast}|${this.alertsShown}`;
+    const key = `${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.rayos}|${o.nowcast}|${this.alertsShown}|${o.split}`;
     if (key === this.quickKey) return;
     this.quickKey = key;
     const prods = ps
@@ -814,7 +916,12 @@ export class RadarController {
       o.nowcast,
       'Seguimiento',
       'Movimiento de las tormentas (solo en reflectividad)',
-    )}${layer('alertas', this.alertsShown, 'Alertas', 'Alertas del SMN en el mapa')}<span class="qsep" aria-hidden="true"></span>${prods}`;
+    )}${layer('alertas', this.alertsShown, 'Alertas', 'Alertas del SMN en el mapa')}${layer(
+      'split',
+      o.split > 1,
+      o.split > 1 ? `Dividido · ${o.split}` : 'Dividir',
+      'Pantalla dividida: 1, 2 o 4 paneles con distintos productos de la misma tormenta',
+    )}<span class="qsep" aria-hidden="true"></span>${prods}`;
     host.scrollLeft = left;
     // Si cambió el producto (p. ej. desde el menú), que quede a la vista.
     if (this.quickProduct && this.quickProduct !== o.product) {
@@ -962,13 +1069,20 @@ export class RadarController {
             )}
       ${sw('lluviaTope', 'Tope de granizo', `Por encima de ${HAIL_CAP_DBZ} dBZ suele haber granizo: devuelve mucho más eco que el agua que trae y la lluvia saldría inflada. Encendido, se calcula como si fueran ${HAIL_CAP_DBZ} dBZ (~${fmtRate(rainRate(HAIL_CAP_DBZ, this.opts.lluviaZR, true))} mm/h), como hace el WSR-88D.`)}`
           : p?.derived?.kind === 'granizo'
-          ? `${sw('granizoPoh', 'Probabilidad por tormenta (POH)', 'Rayado sobre cada núcleo de tormenta con la probabilidad de granizo, y al tocarlo el tamaño aproximado (MESH). Se calcula con el núcleo y la altura del eco que publica el OHMC (procesa todas las elevaciones del radar) y la isoterma de 0 °C del modelo GFS. Es una estimación orientativa: el perfil de la tormenta se arma con dos puntos y puede quedarse corto. Desde 30 %.')}
+          ? `${sw('granizoPoh', 'Granizo por tormenta', 'Rayado sobre cada núcleo de tormenta con la probabilidad de granizo (POH) o el tamaño aproximado (MESH); al tocarlo, los dos. Se calcula con el núcleo y la altura del eco que publica el OHMC (procesa todas las elevaciones del radar) y las isotermas de 0 °C y −20 °C del modelo GFS. Es una estimación orientativa: el perfil de la tormenta se arma con dos puntos y puede quedarse corto. Probabilidad desde 30 %, tamaño desde 0,5 cm.')}
+      ${this.opts.granizoPoh ? optCol('r-gcol', 'Colorear por', `<p><strong>Probabilidad:</strong> qué tan probable es que caiga granizo (de cualquier tamaño).</p><p><strong>Tamaño:</strong> el diámetro máximo esperado, en cm: ${HAIL_SIZES.map((c, i) => `${c.label.replace(' cm', '')}${HAIL_SIZES[i + 1] ? `–${HAIL_SIZES[i + 1].label.replace(' cm', '')}` : ' o más'} cm ${c.name} (${c.ref})`).join(' · ')}.</p>`, seg('granizoColor', [['poh', 'Probabilidad'], ['mesh', 'Tamaño']])) : ''}
       ${sw('granizoFondo', 'Tormenta en gris debajo', 'La reflectividad del mismo barrido en gris, para ver dónde está la tormenta y en qué parte de ella está la señal. Apagado: solo la señal.')}
       ${sw('granizoEco', `Solo con eco fuerte (≥ ${HAIL_MIN_DBZ} dBZ)`, `El granizo casi siempre viene con reflectividad alta. Encendido, no se marca nada por debajo de ${HAIL_MIN_DBZ} dBZ: evita falsas señales en lluvia común cuando el ZDR del radar está un poco descalibrado (un error de 0,5 dB ya alcanza). Apagado: el índice HDR puro, más sensible y con más falsas alarmas.`)}`
           : ''
       }
       ${range}
       ${p && pal ? paletteSection(p, pal) : ''}
+      ${optCol(
+        'r-split',
+        'Pantalla dividida',
+        '<p>Ver la misma tormenta con distintos productos a la vez: 2 o 4 paneles, todos con el mismo lugar, zoom y hora. El producto de cada panel se elige en su etiqueta.</p><p class="muted">Cada panel es otro mapa: en celulares viejos puede andar más lento.</p>',
+        seg('split', [['1', 'Uno'], ['2', 'Dos'], ['4', 'Cuatro']]),
+      )}
       ${optCol('r-minutes', 'Animación', 'Cuánto para atrás se anima con ▶ en la barra de abajo.', seg('minutes', [['30', '30 min'], ['60', '1 h'], ['90', '1 h 30']]))}
       ${optCol('r-speed', 'Velocidad', '', seg('speed', [['lenta', 'Lenta'], ['normal', 'Normal'], ['rapida', 'Rápida']]))}
       <p class="muted small">El radar muestra lo que ya está pasando, no un pronóstico. Fuente: ${this.info ? esc(this.info.attribution) : 'WebMet · OHMC'}.</p>`;
@@ -1094,6 +1208,14 @@ function discardedText(why: string[]): string {
 }
 
 /** Ícono de la leyenda del seguimiento: recorrido gris, tormenta, y la zona o la línea hacia adelante. */
+/** Escala rayada (granizo por tormenta): una celda por clase, con el umbral debajo. */
+function hatchScale(title: string, list: HailClass[]): string {
+  const cols = `style="grid-template-columns:repeat(${list.length},1fr)"`;
+  return `<div class="rl-hs"><span>${title}</span><div class="rl-hs-bar" ${cols}>${list.map((c) => `<i style="--c:${c.color}"></i>`).join('')}</div><div class="rl-hs-lab" ${cols}>${list
+    .map((c) => `<span>${c.label}</span>`)
+    .join('')}</div></div>`;
+}
+
 function nowcastIcon(style: RadarOptions['nowcastStyle']) {
   const zone = '<path d="M14 2.2L39 0.5V9.5L14 7.8A2.9 2.9 0 0 1 14 2.2z" fill="currentColor" opacity="0.4"/>';
   const line = '<path d="M18 5h14" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.2"/>';
@@ -1165,7 +1287,7 @@ class RadarLegend {
         .map((w) => `<span style="left:${pos(w.at)}"${p.unit === 'dBZ' ? ` title="${dbzWords(w.at)}"` : ''}>${esc(w.text)}</span>`)
         .join('')}</div>${
         hail
-          ? `${o.granizoPoh ? `<div class="rl-hail rl-poh"><span>rayado: prob. por tormenta</span>${POH_CLASSES.map((c) => `<span><i style="background:repeating-linear-gradient(135deg,${c.color} 0 2px,transparent 2px 4px);border:1.5px solid ${c.color}"></i>${c.label}</span>`).join('')}</div>` : ''}${
+          ? `${o.granizoPoh ? (o.granizoColor === 'mesh' ? hatchScale('rayado: tamaño aprox. por tormenta', HAIL_SIZES) : hatchScale('rayado: probabilidad por tormenta', POH_CLASSES)) : ''}${
               o.granizoFondo ? '<div class="rl-hail"><span><i class="rl-gray"></i>gris: la tormenta (reflectividad)</span></div>' : ''
             }`
           : ''

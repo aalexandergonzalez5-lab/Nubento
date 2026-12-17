@@ -561,6 +561,56 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .rl-hail { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--muted); margin-top: 4px; }
 .rl-hail span { display: inline-flex; align-items: center; gap: 4px; }
 .rl-gray { width: 14px; height: 8px; border-radius: 2px; background: linear-gradient(90deg, rgba(175,175,183,.35), rgba(70,70,78,.7)); }
-.rl-poh { gap: 2px 7px; }
-.rl-poh > span:first-child { flex-basis: 100%; }
-.rl-poh i { width: 12px; height: 9px; border-radius: 2px; box-sizing: border-box; }
+.rl-hs { font-size: 11.5px; color: var(--muted); margin-top: 5px; }
+.rl-hs-bar, .rl-hs-lab { display: grid; gap: 2px; }
+.rl-hs-bar { margin-top: 3px; }
+.rl-hs-bar i { height: 9px; border-radius: 2px; box-sizing: border-box; border: 1.5px solid var(--c); background: repeating-linear-gradient(135deg, var(--c) 0 2px, transparent 2px 4px); }
+.rl-hs-lab span { font-size: 10.5px; white-space: nowrap; }
+
+/* ---------- radar dividido (2 o 4 paneles) ---------- */
+:root[data-split='2'], :root[data-split='4'] {
+  --sp-t: var(--rbar-b, 170px); --sp-b: var(--sheet-peek); --sp-l: 0px; --sp-r: 0px;
+  --sp-h: calc((100% - var(--sp-t) - var(--sp-b)) / 2); --sp-w: calc((100% - var(--sp-l) - var(--sp-r)) / 2);
+}
+:root[data-modo='compu'][data-split='2'], :root[data-modo='compu'][data-split='4'] { --sp-b: 12px; --sp-l: 12px; --sp-r: calc(min(380px, 44vw) + 24px); }
+.rpane { position: fixed; z-index: 1; background: var(--bg); }
+.rpane-map { position: absolute; inset: 0; }
+:root[data-split='2'] #map, :root[data-split='4'] #map { top: var(--sp-t); bottom: var(--sp-b); left: var(--sp-l); right: var(--sp-r); }
+/* Celu: uno arriba del otro. Compu: uno al lado del otro. */
+:root[data-split='2']:not([data-modo='compu']) #map { bottom: calc(var(--sp-b) + var(--sp-h)); }
+:root[data-split='2']:not([data-modo='compu']) .rpane[data-n='2'] { top: calc(var(--sp-t) + var(--sp-h)); bottom: var(--sp-b); left: var(--sp-l); right: var(--sp-r); border-top: 2px solid var(--bg); }
+:root[data-modo='compu'][data-split='2'] #map { right: calc(var(--sp-r) + var(--sp-w)); }
+:root[data-modo='compu'][data-split='2'] .rpane[data-n='2'] { top: var(--sp-t); bottom: var(--sp-b); left: calc(var(--sp-l) + var(--sp-w)); right: var(--sp-r); border-left: 2px solid var(--bg); }
+:root[data-split='4'] #map { bottom: calc(var(--sp-b) + var(--sp-h)); right: calc(var(--sp-r) + var(--sp-w)); }
+:root[data-split='4'] .rpane[data-n='2'] { top: var(--sp-t); bottom: calc(var(--sp-b) + var(--sp-h)); left: calc(var(--sp-l) + var(--sp-w)); right: var(--sp-r); border-left: 2px solid var(--bg); }
+:root[data-split='4'] .rpane[data-n='3'] { top: calc(var(--sp-t) + var(--sp-h)); bottom: var(--sp-b); left: var(--sp-l); right: calc(var(--sp-r) + var(--sp-w)); border-top: 2px solid var(--bg); }
+:root[data-split='4'] .rpane[data-n='4'] { top: calc(var(--sp-t) + var(--sp-h)); bottom: var(--sp-b); left: calc(var(--sp-l) + var(--sp-w)); right: var(--sp-r); border-top: 2px solid var(--bg); border-left: 2px solid var(--bg); }
+:root[data-modo='compu'][data-split='2'] #map, :root[data-modo='compu'][data-split='4'] #map,
+:root[data-modo='compu'] .rpane { border-radius: 10px; overflow: hidden; }
+/* En el celu los paneles son chicos: sin la leyenda grande ni los botones del mapa (cada panel tiene su escala). */
+:root[data-split='2']:not([data-modo='compu']) #map .maplibregl-ctrl-bottom-left,
+:root[data-split='2']:not([data-modo='compu']) #map .maplibregl-ctrl-bottom-right,
+:root[data-split='4']:not([data-modo='compu']) #map .maplibregl-ctrl-bottom-left,
+:root[data-split='4']:not([data-modo='compu']) #map .maplibregl-ctrl-bottom-right { display: none; }
+:root[data-modo='compu'][data-split='2'] .maplibregl-ctrl-bottom-right, :root[data-modo='compu'][data-split='4'] .maplibregl-ctrl-bottom-right { right: 0; }
+:root:not([data-split='2']):not([data-split='4']) .rpane-chip.main { display: none; }
+.rpane-chip {
+  position: absolute; z-index: 2; left: 6px; top: 6px; max-width: calc(100% - 12px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 1px 6px; padding: 2px 7px 3px;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); border-radius: 9px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  font-size: 10.5px; color: var(--muted);
+}
+.rpane-chip.main { position: fixed; z-index: 2; left: calc(var(--sp-l) + 6px); top: calc(var(--sp-t) + 6px); max-width: calc(var(--sp-w) - 12px); }
+.rpane-sel select {
+  font: inherit; font-weight: 700; font-size: 11.5px; color: var(--fg); background: transparent; border: 0; padding: 0 14px 0 0;
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 5px center, right 1px center; background-size: 4px 4px; background-repeat: no-repeat;
+}
+.rpane-scale { display: grid; grid-template-columns: auto auto; justify-content: space-between; width: 100%; min-width: 84px; font-size: 9.5px; line-height: 1.15; }
+.rpane-scale i { grid-column: 1 / -1; height: 4px; border-radius: 3px; margin: 2px 0 1px; }
+.rpane-cross { width: 18px; height: 18px; pointer-events: none;
+  background: linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat, linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat;
+  color: #111827; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #fff); }
+:root[data-theme='oscuro'] .rpane-cross { color: #f8fafc; filter: drop-shadow(0 0 1.5px #000); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
