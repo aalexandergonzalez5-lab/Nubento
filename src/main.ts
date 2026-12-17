@@ -10,7 +10,7 @@ import { loadBasemap, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
-import { acpRelations, activeAt, groupKey, groupWarnings, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { acpRelations, activeAt, groupKey, groupWarnings, notExpired, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { RadarController } from './radar/controller.ts';
@@ -26,6 +26,8 @@ const state = {
   error: null as string | null,
   theme: (localStorage.getItem(LS.theme) as Theme | null) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'oscuro' : 'claro'),
   time: null as number | null, // null = ahora
+  /** Alertas de todos los días juntas en el mapa (botón "Todos los días"). */
+  allDays: false,
   user: null as { lon: number; lat: number } | null,
   probe: null as { lon: number; lat: number } | null,
   selectedKey: null as string | null,
@@ -74,7 +76,14 @@ document.documentElement.classList.add('cargando');
 const isMobile = () => document.documentElement.dataset.modo === 'celu';
 const effectiveNow = () => state.time ?? Date.now();
 const allFeatures = (): WarningFeature[] => state.data?.data.features ?? [];
-const visibleFeatures = () => allFeatures().filter((f) => activeAt(f, effectiveNow()));
+/**
+ * Lo que se muestra: lo vigente en el momento elegido o, con "Todos los días", todas las alertas que siguen en pie
+ * (vigentes o por empezar). Los ACP son siempre de ahora.
+ */
+const visibleFeatures = () =>
+  state.allDays
+    ? allFeatures().filter((f) => (f.properties.kind === 'acp' ? activeAt(f, Date.now()) : notExpired(f, Date.now())))
+    : allFeatures().filter((f) => activeAt(f, effectiveNow()));
 
 document.documentElement.dataset.theme = state.theme;
 
@@ -363,6 +372,7 @@ document.addEventListener('keydown', (e) => {
 
 // ---------- UI ----------
 function momentLabel() {
+  if (state.allDays) return 'ningún día';
   return state.time === null ? 'ahora' : shortWhen(state.time, Date.now()).toLowerCase();
 }
 
@@ -392,6 +402,12 @@ function alertTimes() {
   const opts = timeOptions(alerts, now);
   if (state.time !== null && !opts.some((o) => o.t === state.time)) state.time = null;
   return opts.map((o) => ({ ...o, count: groupWarnings(alerts.filter((f) => activeAt(f, o.t ?? now))).length }));
+}
+
+/** Cuántas alertas distintas hay entre todos los días (para el botón "Todos los días"). */
+function allDaysCount() {
+  const now = Date.now();
+  return groupWarnings(allFeatures().filter((f) => f.properties.kind !== 'acp' && notExpired(f, now))).length;
 }
 
 function renderStatus() {
@@ -425,7 +441,10 @@ function render() {
   renderStatus();
   const tab = currentTab();
   // Los ACP son de ahora: en su pestaña no hay otro momento.
-  if (tab === 'acp') state.time = null;
+  if (tab === 'acp') {
+    state.time = null;
+    state.allDays = false;
+  }
   const prevChips = panelBody.querySelector('.times')?.scrollLeft ?? 0;
   const open = new Set(
     [...panelBody.querySelectorAll<HTMLElement>('[data-group]')].filter((c) => c.querySelector('details')?.open).map((c) => c.dataset.group),
@@ -449,6 +468,8 @@ function render() {
     acpNow: acpNow(),
     times: alertTimes(),
     time: state.time,
+    allDays: state.allDays,
+    allDaysCount: allDaysCount(),
     radarHtml: (() => {
       const p = state.probe ?? state.user;
       return p && radar ? radar.readingHtml(p.lon, p.lat) : '';
@@ -494,7 +515,8 @@ panelBody.addEventListener('change', (e) => {
 panelBody.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tchip');
   if (!b) return;
-  state.time = b.dataset.t ? Number(b.dataset.t) : null;
+  state.allDays = b.dataset.t === 'todos';
+  state.time = b.dataset.t && !state.allDays ? Number(b.dataset.t) : null;
   state.selectedKey = null;
   render();
 });
@@ -503,7 +525,10 @@ timesNav.addEventListener('click', (e) => {
   if (!b) return;
   state.tab = b.dataset.tab as PanelTab;
   state.selectedKey = null;
-  if (state.tab === 'acp') state.time = null;
+  if (state.tab === 'acp') {
+    state.time = null;
+    state.allDays = false;
+  }
   if (isMobile() && !state.expanded) setExpanded(true, false);
   panelBody.scrollTop = 0;
   render();

@@ -87,6 +87,8 @@ button { font: inherit; color: inherit; }
 }
 .tchip[aria-pressed='true'] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
 .tchip[aria-pressed='true'] .n { background: var(--bg); color: var(--fg); }
+.tchip.all { border-style: dashed; margin-right: 4px; }
+.tchip.all[aria-pressed='true'] { border-style: solid; }
 
 /* ---------- panel / bottom sheet (móvil) ---------- */
 .panel {

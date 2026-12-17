@@ -21,6 +21,11 @@ export function activeAt(f: WarningFeature, t: number): boolean {
   return on <= t && t < ex;
 }
 
+/** ¿Sigue en pie (vigente ahora o por empezar)? Para ver todos los días juntos. */
+export function notExpired(f: WarningFeature, now: number): boolean {
+  return ms(f.properties.expires, Infinity) > now;
+}
+
 export interface TimeOption {
   /** null = "ahora" (se reevalúa en cada actualización) */
   t: number | null;
