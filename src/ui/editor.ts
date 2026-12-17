@@ -80,7 +80,12 @@ let ctx: EditorCtx;
 let dlg: HTMLElement;
 let bar: HTMLElement;
 let token: string | null = sessionStorage.getItem(TOKEN_KEY);
-let vista: 'entrar' | 'inicio' | 'lista' | 'editar' = 'entrar';
+let vista: 'entrar' | 'inicio' | 'lista' | 'editar' | 'historial' = 'entrar';
+
+interface HistGrupo { nombre: string; emision: string; avisos: number; provincias: string[]; copiaDe?: string; respaldoDe?: string }
+let historial: { leida: string; grupos: HistGrupo[] }[] | null = null;
+/** "20261217093144" → "jue 17 09:31" */
+const fmtEmision = (ts: string) => (ts.length >= 12 ? fmt(`${ts.slice(0, 4)}-${ts.slice(4, 6)}-${ts.slice(6, 8)}T${ts.slice(8, 10)}:${ts.slice(10, 12)}:00-03:00`) : ts);
 let alertas: AlertaManual[] = [];
 let info = { persistente: true, guardado: '', error: null as string | null };
 let draft: AlertaManual | null = null;
@@ -169,12 +174,43 @@ function vistaInicio() {
         <strong>✎ Alertas a mano</strong>
         <span class="muted">Copiar del mapa del SMN las zonas que no publica en sus datos abiertos.${vigentes ? ` ${vigentes} cargada${vigentes > 1 ? 's' : ''} sin vencer.` : ''}</span>
       </button>
+      <button type="button" class="priv-tool" data-ed="ir-historial">
+        <strong>↺ Historial de emisiones del SMN</strong>
+        <span class="muted">Qué publicó el SMN en cada emisión y si algún grupo vino roto (copia de otro).</span>
+      </button>
       <button type="button" class="priv-tool" disabled>
         <strong>Reportes</strong>
         <span class="muted">Próximamente.</span>
       </button>
     </div>
     <button type="button" class="link" data-ed="salir">Salir de PRIV</button>`;
+}
+
+function vistaHistorial() {
+  if (!historial) return '<p class="muted">Cargando…</p>';
+  if (!historial.length)
+    return `<p class="empty-msg">Todavía no hay emisiones anotadas: se anotan desde que el servidor arranca.${info.persistente ? '' : ' Sin NUBENTO_GH_TOKEN se borran cuando Render duerme la web.'}</p>
+      <button type="button" class="link" data-ed="inicio">← Volver a PRIV</button>`;
+  const items = [...historial]
+    .reverse()
+    .map(
+      (h) => `<article class="card ed-card"><div class="ed-card-in">
+        <span class="muted small">Leída ${esc(fmt(h.leida))}</span>
+        ${h.grupos
+          .map(
+            (g) => `<div class="hist-g${g.copiaDe ? ' roto' : ''}"><strong>${esc(g.nombre.replace(/_/g, ' '))}</strong>
+              <span class="muted small">emisión ${esc(fmtEmision(g.emision))} · ${g.avisos} avisos</span>
+              ${g.copiaDe ? `<span class="ed-st off">copia de ${esc(g.copiaDe.replace(/_/g, ' '))}</span>` : ''}
+              ${g.respaldoDe ? `<span class="ed-st on">completado con ${esc(fmtEmision(g.respaldoDe))}</span>` : ''}
+              <span class="small">${esc(g.provincias.join(', ') || '—')}</span></div>`,
+          )
+          .join('')}
+      </div></article>`,
+    )
+    .join('');
+  return `<p class="muted small">Cada vez que el SMN publica, el servidor anota qué grupos de archivos vinieron, cuántos avisos y qué provincias tocan. «Copia de»: ese grupo vino con los datos de otro (error del SMN).</p>
+    <div class="ed-list">${items}</div>
+    <button type="button" class="link" data-ed="inicio">← Volver a PRIV</button>`;
 }
 
 function vistaLista() {
@@ -270,8 +306,9 @@ function vistaEditar() {
 function render() {
   if (!dlg) return;
   const titulo =
-    vista === 'editar' ? (editIdx === null ? 'Nueva alerta a mano' : 'Editar alerta') : vista === 'lista' ? 'Alertas a mano' : 'PRIV';
-  const body = vista === 'entrar' ? vistaEntrar() : vista === 'inicio' ? vistaInicio() : vista === 'lista' ? vistaLista() : vistaEditar();
+    vista === 'editar' ? (editIdx === null ? 'Nueva alerta a mano' : 'Editar alerta') : vista === 'lista' ? 'Alertas a mano' : vista === 'historial' ? 'Historial de emisiones' : 'PRIV';
+  const body =
+    vista === 'entrar' ? vistaEntrar() : vista === 'inicio' ? vistaInicio() : vista === 'lista' ? vistaLista() : vista === 'historial' ? vistaHistorial() : vistaEditar();
   const scroll = dlg.querySelector('.sheet')?.scrollTop ?? 0;
   dlg.innerHTML = `
     <div class="sheet ed-sheet" role="document">
@@ -396,6 +433,20 @@ function onClick(e: Event) {
   const i = Number(b.dataset.i);
   if (a === 'cerrar') return cerrar();
   if (a === 'salir') return salir();
+  if (a === 'ir-historial') {
+    vista = 'historial';
+    msg = '';
+    historial = null;
+    render();
+    void api('historial')
+      .then((j) => (historial = j.historial))
+      .catch((err) => {
+        historial = [];
+        if ((err as Error).message !== 'sesión') msg = (err as Error).message;
+      })
+      .finally(render);
+    return;
+  }
   if (a === 'inicio' || a === 'ir-alertas') {
     vista = a === 'inicio' ? 'inicio' : 'lista';
     msg = '';

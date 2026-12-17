@@ -23,6 +23,8 @@ import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, type GlmUpstream } from './providers/glm/index.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
 import { createEditor, storeFromEnv, type EditorStore } from './editor.ts';
+import { Respaldo } from './providers/smn/respaldo.ts';
+import type { TextFile } from './github-file.ts';
 
 export interface ApiOptions {
   fetcher?: Fetcher;
@@ -35,6 +37,8 @@ export interface ApiOptions {
   waitBudgetMs?: number;
   /** PRIV: clave de acceso (sin ella queda apagado) y dónde se guarda lo cargado. Por defecto, variables de entorno. */
   editor?: { clave?: string; store?: EditorStore };
+  /** Dónde guardar el respaldo de grupos del SMN publicados con error (ver respaldo.ts). Sin esto, no hay respaldo. */
+  respaldo?: TextFile | null;
 }
 
 export interface Api {
@@ -61,7 +65,8 @@ function json(body: unknown, status: number, headers: Record<string, string> = {
 
 export function createApi(opts: ApiOptions): Api {
   const fetcher = opts.fetcher ?? httpFetcher;
-  const feeds = SMN_FEEDS.map((c) => new SmnFeed(c, fetcher));
+  const respaldo = opts.respaldo ? new Respaldo(opts.respaldo) : null;
+  const feeds = SMN_FEEDS.map((c) => new SmnFeed(c, fetcher, c.kind === 'alerta' ? respaldo : null));
   const radar = new WebMet(opts.radarUpstream);
   const glm = new GlmFeed(opts.glmUpstream);
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
@@ -72,6 +77,7 @@ export function createApi(opts: ApiOptions): Api {
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
     store: opts.editor?.store ?? storeFromEnv(),
     onChange: () => rebuild(),
+    historial: () => respaldo?.historial ?? [],
   });
 
   function rebuild() {

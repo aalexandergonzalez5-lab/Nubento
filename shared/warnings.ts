@@ -50,6 +50,11 @@ export interface WarningProps {
    * oficial (smn.gob.ar/alertas), que a veces muestra zonas que el CAP no trae. La interfaz lo aclara siempre.
    */
   manual?: boolean;
+  /**
+   * Hora de envío (ISO) de la emisión anterior del SMN de donde se tomó esta zona: la última emisión publicó su grupo
+   * de archivos con el contenido de otro grupo (error del SMN). Ver server/providers/smn/respaldo.ts.
+   */
+  respaldo?: string;
   zones: ZoneRef[];
   severity: string;
   urgency: string;

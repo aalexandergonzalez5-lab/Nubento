@@ -17,6 +17,8 @@ export interface PointInfo {
 export type PanelTab = 'acp' | 'alertas';
 
 export interface PanelModel {
+  /** Completar con la emisión anterior del SMN cuando la última vino con un error (Ajustes). */
+  respaldoOn?: boolean;
   data: WarningsResponse | null;
   error: string | null;
   visible: WarningFeature[];
@@ -136,15 +138,26 @@ const ESTIMADO_NOTE =
 const MANUAL_NOTE =
   '<p class="manual-note small">✎ Zonas cargadas a mano por Nubento copiando el mapa oficial de <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>: el SMN las muestra ahí pero no las publica en sus datos abiertos. Se pueden ocultar en Ajustes.</p>';
 
-/** Departamentos de lo publicado por el SMN y, aparte y marcados con ✎, los cargados a mano. */
+/**
+ * Departamentos de lo publicado por el SMN y, aparte: con ↺ los de la emisión anterior (respaldo) y con ✎ los
+ * cargados a mano.
+ */
 function zoneList(fs: WarningFeature[]) {
-  const of = fs.filter((f) => !f.properties.manual);
+  const of = fs.filter((f) => !f.properties.manual && !f.properties.respaldo);
+  const resp = fs.filter((f) => f.properties.respaldo);
   const man = fs.filter((f) => f.properties.manual);
   const li = (z: string) => `<li>${esc(z)}</li>`;
-  return `<ul class="zones">${deptLines(of).map(li).join('')}${deptLines(man)
+  return `<ul class="zones">${deptLines(of).map(li).join('')}${deptLines(resp)
+    .map((z) => `<li class="manual">↺ ${esc(z)}</li>`)
+    .join('')}${deptLines(man)
     .map((z) => `<li class="manual">✎ ${esc(z)}</li>`)
     .join('')}</ul>`;
 }
+
+const respaldoNote = (fs: WarningFeature[], now: number) => {
+  const t = Math.min(...fs.map((f) => Date.parse(f.properties.respaldo ?? '')).filter(Number.isFinite));
+  return `<p class="manual-note small">↺ Zonas de la emisión anterior del SMN${Number.isFinite(t) ? ` (${esc(whenWord(t, now))})` : ''}: la última publicó ese grupo de alertas con los datos de otro (error del SMN). Pueden haber cambiado; ante la duda, mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>. Se puede apagar en Ajustes.</p>`;
+};
 
 const FIXED_NOTE =
   '<p class="muted small">Hora corregida por Nubento: el SMN publica la hora de los ACP en UTC aunque diga "-03:00".</p>';
@@ -195,11 +208,12 @@ function alertCard(g: WarningGroup, m: PanelModel) {
   const provs = provinceSummary(g.features);
   const estimated = g.features.some((f) => f.properties.areaNameSource === 'estimado');
   const manual = g.features.some((f) => f.properties.manual);
+  const resp = g.features.filter((f) => f.properties.respaldo);
   const sel = m.selectedKey === g.key;
   return `
   <article class="card lvl-${g.level}${sel ? ' selected' : ''}" data-group="${esc(g.key)}">
     <button class="card-main" type="button" data-action="focus" aria-pressed="${sel}">
-      <span class="card-top"><span class="tag tag-${g.level}">${esc(LEVEL_LABEL[g.level])}</span><strong>${esc(sentenceCase(g.event))}</strong>${manual ? '<span class="man-tag" title="Incluye zonas cargadas a mano">✎</span>' : ''}</span>
+      <span class="card-top"><span class="tag tag-${g.level}">${esc(LEVEL_LABEL[g.level])}</span><strong>${esc(sentenceCase(g.event))}</strong>${resp.length ? '<span class="man-tag" title="Incluye zonas de la emisión anterior del SMN">↺</span>' : ''}${manual ? '<span class="man-tag" title="Incluye zonas cargadas a mano">✎</span>' : ''}</span>
       ${provs ? `<span class="where">${esc(provs)}</span>` : ''}
       <span class="muted">${esc(multi ? `${timeText(g, m.now)} (varía según la zona)` : times[0])} · ${zoneCount(g.features)}</span>
     </button>
@@ -215,6 +229,7 @@ function alertCard(g: WarningGroup, m: PanelModel) {
             : zoneList(g.features)
       }
       ${names.length && estimated ? ESTIMADO_NOTE : ''}
+      ${resp.length ? respaldoNote(resp, m.now) : ''}
       ${manual ? MANUAL_NOTE : ''}
       ${descs.map((d) => `<p>${esc(d)}</p>`).join('')}
       ${g.instruction ? `<p class="instr"><strong>Qué hacer:</strong> ${esc(g.instruction)}</p>` : ''}
@@ -345,7 +360,9 @@ function alertTab(m: PanelModel) {
   ${m.allDays ? '<p class="muted small alldays-note">Todos los días juntos: donde se pisan, se ve el nivel más alto. Cada tarjeta dice el horario de cada zona.</p>' : ''}
   ${
     incompleto
-      ? `<p class="gap-note bad small"><strong>Hoy los datos abiertos del SMN vienen incompletos.</strong> Un grupo de alertas salió con los datos de otro (error del SMN, no de Nubento): pueden faltar zonas, sobre todo en Cuyo y la Patagonia. Mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>. <span class="muted">Detalle: ${esc(incompleto)}</span></p>`
+      ? /Se completó/.test(incompleto) && m.respaldoOn
+        ? `<p class="gap-note small"><strong>La última emisión del SMN vino con un error</strong> (un grupo de alertas salió con los datos de otro). Nubento completó esas zonas con la emisión anterior: aparecen con ↺. Mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a> ante la duda. <span class="muted">Detalle: ${esc(incompleto)}</span></p>`
+        : `<p class="gap-note bad small"><strong>Hoy los datos abiertos del SMN vienen incompletos.</strong> Un grupo de alertas salió con los datos de otro (error del SMN, no de Nubento): pueden faltar zonas, sobre todo en Cuyo y la Patagonia. Mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>. <span class="muted">Detalle: ${esc(incompleto)}</span></p>`
       : '<p class="gap-note small">Ojo: el mapa oficial del SMN a veces muestra zonas en alerta que no están en los datos abiertos que publica (tampoco publica alertas por viento). Ante la duda, mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>.</p>'
   }
   ${

@@ -6,6 +6,9 @@
 import type { SourceStatus, WarningFeature, WarningKind } from '../../../shared/warnings.ts';
 import { fixMislabeledUtc, isAcpLink, isCapLink, parseCap, parseFeedIndex, type ParsedCap } from './cap.ts';
 import { zoneLabel, zonesFor } from '../../geo/zonas.ts';
+import { capGroup, featureKey, groupsOf, Respaldo } from './respaldo.ts';
+
+export { capGroup };
 
 /** Completa nombre de zona y departamentos cubiertos (una vez por CAP: queda en caché). */
 function addZones(cap: ParsedCap, kind: WarningKind): ParsedCap {
@@ -114,9 +117,13 @@ export class SmnFeed {
   features: WarningFeature[] = [];
   status: SourceStatus;
 
-  constructor(cfg: SmnFeedConfig, fetcher: Fetcher = httpFetcher) {
+  /** Solo alertas: recuerda la última versión buena de cada grupo de archivos (ver respaldo.ts). */
+  private respaldo: Respaldo | null;
+
+  constructor(cfg: SmnFeedConfig, fetcher: Fetcher = httpFetcher, respaldo: Respaldo | null = null) {
     this.cfg = cfg;
     this.fetcher = fetcher;
+    this.respaldo = respaldo;
     this.status = {
       id: cfg.id,
       label: cfg.label,
@@ -165,12 +172,23 @@ export class SmnFeed {
       // Si no se pudo leer ninguno, es una falla de la fuente (no "no hay avisos"): se conserva lo último bueno.
       if (links.length && errors.length === links.length) throw new Error(`No se pudo leer ningún CAP (${errors.length}). Primero: ${errors[0]}`);
       const caps = parsed.filter((c): c is ParsedCap => !!c && c.status.toLowerCase() === 'actual');
-      this.status.incompleto = duplicatedGroups(links.map((link, i) => ({ link, features: parsed[i]?.features ?? [] })));
+      const porArchivo = links.map((link, i) => {
+        const c = parsed[i];
+        return { link, features: c && c.status.toLowerCase() === 'actual' ? c.features : [] };
+      });
+      let respaldo: WarningFeature[] = [];
+      if (this.respaldo) {
+        await this.respaldo.ready;
+        const r = this.respaldo.apply(groupsOf(porArchivo));
+        respaldo = r.extra;
+        this.status.incompleto = r.nota;
+      } else this.status.incompleto = duplicatedGroups(porArchivo);
       // Un mensaje que referencia a otro presente en el feed lo reemplaza.
       const superseded = new Set(caps.flatMap((c) => c.references));
-      this.features = dedupeFeatures(
-        caps.filter((c) => !superseded.has(c.identifier) && c.msgType.toLowerCase() !== 'cancel').flatMap((c) => c.features),
-      );
+      this.features = dedupeFeatures([
+        ...caps.filter((c) => !superseded.has(c.identifier) && c.msgType.toLowerCase() !== 'cancel').flatMap((c) => c.features),
+        ...respaldo,
+      ]);
 
       this.status.ok = errors.length === 0 || caps.length > 0;
       this.status.error = errors.length ? `${errors.length} CAP con error. Primero: ${errors[0]}` : null;
@@ -198,16 +216,6 @@ export function dedupeFeatures(features: WarningFeature[]): WarningFeature[] {
     return true;
   });
 }
-
-/** Nombre del grupo de un archivo del SMN: "CAP_20261217093144_Tormenta_Patagonia_alertas_alertas_31.xml" → "Tormenta_Patagonia". */
-export function capGroup(link: string): string | null {
-  return /CAP_\d+_(.+?)_alertas_/.exec(link)?.[1] ?? null;
-}
-
-const featureKey = (f: WarningFeature) => {
-  const p = f.properties;
-  return [p.kind, p.event, p.level, p.onset, p.expires, JSON.stringify(f.geometry)].join('|');
-};
 
 /**
  * Grupos que el SMN publicó con el contenido de otro grupo (todos sus avisos idénticos a los del otro). Es un error del

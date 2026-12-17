@@ -151,3 +151,13 @@ puede confirmar porque esos archivos no existen.
 Qué hace Nubento: `duplicatedGroups` lo detecta en cada lectura y lo informa en `SourceStatus.incompleto`; la
 pestaña de Alertas muestra un aviso en rojo ("Hoy los datos abiertos del SMN vienen incompletos…") con el detalle.
 Contacto que figura en los CAP: pronos@smn.gob.ar.
+
+### Respaldo con la emisión anterior
+
+Otras apps (TRP, Tormentas Argentinas) mostraban el este de San Luis con el mismo CAP: lo más probable es que
+conserven la emisión anterior. Nubento ahora hace eso de forma explícita (`server/providers/smn/respaldo.ts`):
+recuerda la última versión buena de cada grupo y, si un grupo llega como copia de otro, usa sus zonas de la emisión
+anterior que no vencieron, marcadas con `respaldo` (↺ en la interfaz; se apaga en Ajustes). Para decidir cuál de
+los dos grupos idénticos es el roto, compara cada uno con su propia versión anterior (el roto ya no se parece). Sin
+versión anterior no inventa nada. Se guarda en GitHub (`smn/respaldo.json`, rama `datos-priv`, con
+NUBENTO_GH_TOKEN), junto con un historial de emisiones que se ve en PRIV.

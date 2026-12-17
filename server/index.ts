@@ -15,6 +15,7 @@ import { httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { fixtureFetcher } from './test/fixture-fetcher.ts';
 import { httpUpstream } from './providers/webmet/index.ts';
 import { createApi } from './api.ts';
+import { textFileFromEnv } from './github-file.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
 const DIST = resolve(import.meta.dirname, '../dist');
@@ -29,7 +30,8 @@ const fetcher: Fetcher = fixtures ? fixtureFetcher(fixtures, httpFetcher) : http
 const radarSim = process.argv.includes('--radar-simulado') || process.env.NUBENTO_RADAR === 'simulacion';
 const radarUpstream = radarSim ? (await import('./providers/webmet/simulacion.ts')).simulatedUpstream() : httpUpstream();
 
-const api = createApi({ fetcher, radarUpstream, polling: true });
+// Respaldo de grupos del SMN publicados con error: en GitHub si hay NUBENTO_GH_TOKEN (sobrevive a que Render duerma).
+const api = createApi({ fetcher, radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json') });
 
 const brotli = (b: Uint8Array) => brotliCompressSync(b, { params: { [zc.BROTLI_PARAM_QUALITY]: 6 } });
 

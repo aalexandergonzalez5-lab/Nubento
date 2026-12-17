@@ -19,11 +19,11 @@
  * Lo cargado se publica marcado como manual (provider "Nubento", manual: true) y la interfaz lo aclara siempre.
  */
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WarningFeature, WarningLevel, ZoneRef } from '../shared/warnings.ts';
 import { deptoPorId, listaDeptos, type Depto } from './geo/zonas.ts';
+import { githubFile, localFile, textFileFromEnv, type GithubOpts, type TextFile } from './github-file.ts';
 
 export type NivelManual = Exclude<WarningLevel, 'desconocido'>;
 
@@ -154,101 +154,24 @@ export function deptosGeoJson(): string {
 
 // ---------- dónde se guarda ----------
 
-/** Archivo temporal: sirve para probar; en Render se pierde cuando el servicio se reinicia o se duerme. */
-export function fileStore(path = join(tmpdir(), 'nubento-editor-alertas.json')): EditorStore {
+/** La lista de alertas a mano sobre un archivo de texto (GitHub o temporal: ver github-file.ts). */
+export function storeOn(file: TextFile): EditorStore {
   return {
-    persistente: false,
-    donde: 'archivo temporal del servidor (se pierde si Render se reinicia o se duerme)',
+    persistente: file.persistente,
+    donde: file.donde,
     async load() {
-      try {
-        const v = validar(JSON.parse(await readFile(path, 'utf8')));
-        return v.ok ? v.alertas : [];
-      } catch {
-        return [];
-      }
+      const t = await file.read();
+      if (!t) return [];
+      const v = validar(JSON.parse(t));
+      return v.ok ? v.alertas : [];
     },
-    async save(list) {
-      await writeFile(path, JSON.stringify(list, null, 1));
-    },
+    save: (list, mensaje) => file.write(JSON.stringify(list, null, 1), mensaje),
   };
 }
 
-/** Un archivo JSON en una rama aparte del repositorio de GitHub (API de contenidos). */
-export function githubStore(opts: { token: string; repo: string; branch: string; path?: string; fetchImpl?: typeof fetch }): EditorStore {
-  const f = opts.fetchImpl ?? fetch;
-  const path = opts.path ?? 'editor/alertas-manuales.json';
-  const api = `https://api.github.com/repos/${opts.repo}`;
-  const headers = {
-    authorization: `Bearer ${opts.token}`,
-    accept: 'application/vnd.github+json',
-    'x-github-api-version': '2022-11-28',
-    'user-agent': 'Nubento',
-  };
-  let sha: string | undefined;
-  const call = (url: string, init: RequestInit = {}) =>
-    f(url, { ...init, headers: { ...headers, ...(init.body ? { 'content-type': 'application/json' } : {}) }, signal: AbortSignal.timeout(15_000) });
-
-  async function readSha(): Promise<{ list: AlertaManual[]; sha?: string }> {
-    const r = await call(`${api}/contents/${path}?ref=${encodeURIComponent(opts.branch)}`);
-    if (r.status === 404) return { list: [] };
-    if (!r.ok) throw new Error(`GitHub respondió ${r.status} al leer`);
-    const j = (await r.json()) as { content: string; sha: string };
-    const v = validar(JSON.parse(Buffer.from(j.content, 'base64').toString('utf8')));
-    return { list: v.ok ? v.alertas : [], sha: j.sha };
-  }
-
-  async function createBranch() {
-    const repo = await call(api);
-    if (!repo.ok) throw new Error(`GitHub respondió ${repo.status} al leer el repositorio`);
-    const def = ((await repo.json()) as { default_branch: string }).default_branch;
-    const ref = await call(`${api}/git/ref/heads/${encodeURIComponent(def)}`);
-    if (!ref.ok) throw new Error(`GitHub respondió ${ref.status} al leer la rama ${def}`);
-    const base = ((await ref.json()) as { object: { sha: string } }).object.sha;
-    const c = await call(`${api}/git/refs`, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${opts.branch}`, sha: base }) });
-    if (!c.ok && c.status !== 422) throw new Error(`GitHub respondió ${c.status} al crear la rama ${opts.branch}`);
-  }
-
-  return {
-    persistente: true,
-    donde: `GitHub, rama "${opts.branch}" del repositorio`,
-    async load() {
-      const r = await readSha();
-      sha = r.sha;
-      return r.list;
-    },
-    async save(list, mensaje) {
-      const put = () =>
-        call(`${api}/contents/${path}`, {
-          method: 'PUT',
-          body: JSON.stringify({
-            message: mensaje,
-            content: Buffer.from(JSON.stringify(list, null, 1)).toString('base64'),
-            branch: opts.branch,
-            ...(sha ? { sha } : {}),
-          }),
-        });
-      let r = await put();
-      if (r.status === 404 || r.status === 422) {
-        // 404/422: la rama no existe todavía (primera vez) o el sha quedó viejo.
-        const body = await r.text();
-        if (/branch/i.test(body)) await createBranch();
-        sha = (await readSha()).sha;
-        r = await put();
-      } else if (r.status === 409) {
-        sha = (await readSha()).sha;
-        r = await put();
-      }
-      if (!r.ok) throw new Error(`GitHub respondió ${r.status} al guardar`);
-      sha = ((await r.json()) as { content: { sha: string } }).content.sha;
-    },
-  };
-}
-
-export function storeFromEnv(env: Record<string, string | undefined> = process.env): EditorStore {
-  const token = env.NUBENTO_GH_TOKEN?.trim();
-  if (!token) return fileStore();
-  return githubStore({ token, repo: env.NUBENTO_GH_REPO?.trim() || 'aalexandergonzalez5-lab/Nubento', branch: env.NUBENTO_GH_RAMA?.trim() || 'datos-priv' });
-}
+export const fileStore = (path = join(tmpdir(), 'nubento-editor-alertas.json')) => storeOn(localFile(path));
+export const githubStore = (opts: Omit<GithubOpts, 'path'> & { path?: string }) => storeOn(githubFile({ ...opts, path: opts.path ?? 'editor/alertas-manuales.json' }));
+export const storeFromEnv = (env: Record<string, string | undefined> = process.env): EditorStore => storeOn(textFileFromEnv('editor/alertas-manuales.json', env));
 
 // ---------- acceso ----------
 
@@ -273,7 +196,7 @@ function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
   });
 }
 
-export function createEditor(opts: { clave?: string; store: EditorStore; onChange: () => void; now?: () => number }): Editor {
+export function createEditor(opts: { clave?: string; store: EditorStore; onChange: () => void; now?: () => number; historial?: () => unknown }): Editor {
   const now = opts.now ?? Date.now;
   // Sin espacios ni saltos de línea en los bordes: es fácil que se cuelen al pegarla en Render.
   const raw = (opts.clave ?? '').trim();
@@ -368,6 +291,7 @@ export function createEditor(opts: { clave?: string; store: EditorStore; onChang
         deptosCache ??= deptosGeoJson();
         return new Response(deptosCache, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, max-age=86400' } });
       }
+      if (path === '/api/priv/historial' && req.method === 'GET') return json({ historial: opts.historial?.() ?? [] });
       if (path === '/api/priv/alertas') {
         if (req.method === 'GET') {
           await ready;

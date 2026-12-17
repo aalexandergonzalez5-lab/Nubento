@@ -80,7 +80,7 @@ const effectiveNow = () => state.time ?? Date.now();
 /** Todo lo recibido; las zonas cargadas a mano (editor de alertas) solo si el usuario las quiere ver. */
 const allFeatures = (): WarningFeature[] => {
   const fs = state.data?.data.features ?? [];
-  return prefs.mostrarManuales ? fs : fs.filter((f) => !f.properties.manual);
+  return fs.filter((f) => (prefs.mostrarManuales || !f.properties.manual) && (prefs.usarRespaldo || !f.properties.respaldo));
 };
 /**
  * Lo que se muestra: lo vigente en el momento elegido o, con "Todos los días", todas las alertas que siguen en pie
@@ -379,7 +379,7 @@ ajustesDlg.addEventListener('click', (e) => {
 });
 ajustesDlg.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;
-  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin' | 'acpRelleno' | 'mostrarManuales';
+  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin' | 'acpRelleno' | 'mostrarManuales' | 'usarRespaldo';
   if (el.type === 'checkbox' && k) setPref(k, el.checked);
 });
 document.addEventListener('keydown', (e) => {
@@ -518,6 +518,7 @@ function render() {
     extraSources: [radar?.status, radar?.lightningStatus].filter((x): x is SourceStatus => !!x),
     showAcp: prefs.mostrarAcp,
     showAlerts: prefs.mostrarAlertas,
+    respaldoOn: prefs.usarRespaldo,
     acpRel: acpRelations(visible),
     tab,
     acpNow: acpNow(),
