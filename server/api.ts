@@ -131,7 +131,8 @@ export function createApi(opts: ApiOptions): Api {
           .filter((c) => /^[A-Z0-9]{1,10}$/.test(c));
         const producto = url.searchParams.get('producto') ?? undefined;
         const filtro = url.searchParams.get('filtro') !== '0';
-        return json(await radar.framesFor(codes, producto, filtro), 200, { 'cache-control': 'public, max-age=60', ...cdn(60, 60) });
+        const alcance = url.searchParams.get('alcance') === 'largo' ? 'largo' : 'normal';
+        return json(await radar.framesFor(codes, producto, filtro, alcance), 200, { 'cache-control': 'public, max-age=60', ...cdn(60, 60) });
       }
       const m = TILE_RE.exec(path);
       if (m) {

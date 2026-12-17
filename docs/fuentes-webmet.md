@@ -282,6 +282,19 @@ COLMAX sirve para **detectar y seguir núcleos** (incluidos los altos, típicos 
 de dBZ a mm/h necesita una relación Z-R y tiene error grande con granizo. Hay que mostrarlo como **reflectividad
 observada**, no como lluvia medida.
 
+### Largo alcance (modo "VIG" del visor, 17/12/2026)
+
+El visor de WebMet tiene dos modos de cobertura (`COVERAGE_MODES` en `js/v2/constants.js`): "C+D" (el normal: RMA
+0315 vol 01+02, AR 1000 vol 02+03) y "VIG" (vigilancia: RMA 0315 vol 04, AR 1000 vol 01). Comprobado con la API:
+- `/products?strategy=0315&vol_nr=04` y `?strategy=1000&vol_nr=01`: COLMAX, COLMAXo, DBZH, DBZHo (solo reflectividad).
+- `/cogs/latest` de RMA1 vol 04: `radar_coverage_m` 446340 (~446 km). Hay versión filtrada (COLMAX), aunque el
+  visor de WebMet en ese modo fuerza la cruda.
+- Esa noche RMA18 dejó de publicar el barrido normal a las 00:47 UTC pero siguió con el de vigilancia.
+
+Nubento lo ofrece como opción "Alcance: Normal / Largo" (`alcance=largo` en `/api/radar/cuadros`). Con velocidad o
+ZDR se usa siempre el normal (la respuesta dice qué alcance se usó en `range`). `parseCog` descarta los barridos de
+vigilancia en modo normal y los normales en modo largo. Menos detalle: los núcleos se ven más gruesos.
+
 ### Zoom bajo: WebMet promedia y esconde los núcleos (17/12/2026)
 
 Medido en un barrido de RMA18 (tormenta del sur de Mendoza, 00:47 UTC): el máximo de la tesela de zoom 7 era

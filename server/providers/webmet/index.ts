@@ -9,10 +9,10 @@
  * páginas las usen directo (CORS), y así cada tesela se baja una sola vez para todos los usuarios.
  * Ver docs/fuentes-webmet.md: desde IPs de datacenter WebMet responde 403.
  */
-import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarLegend, RadarProduct, RadarSite } from '../../../shared/radar.ts';
+import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarLegend, RadarProduct, RadarRange, RadarSite } from '../../../shared/radar.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { parseCogs, parseColormap, parseRadars, type CogStyle } from './parse.ts';
-import { DEFAULT_PRODUCT, PRODUCTS, productById, scansFor, webmetKey, type ProductDef } from './productos.ts';
+import { DEFAULT_PRODUCT, LONG_RANGE_KM, PRODUCTS, productById, scansFor, webmetKey, type ProductDef } from './productos.ts';
 
 export const WEBMET_API = 'https://webmet.ohmc.ar/api/v1';
 const UA = 'Nubento/0.1 (visor de radar; caché propia, pocos pedidos)';
@@ -183,6 +183,8 @@ export class WebMet {
       help: p.help,
       filterable: p.filteredKey !== null,
       rangeKm: p.rangeKm,
+      longRange: p.longRange,
+      longRangeKm: p.longRange ? LONG_RANGE_KM : null,
       legend: legends[i],
       encoding: encodings[i],
       ticks: p.ticks,
@@ -210,8 +212,8 @@ export class WebMet {
   }
 
   /** Barridos recientes de un radar para una clave de producto de WebMet (p. ej. "COLMAX" o "VRADo"). */
-  private framesOf(code: string, key: string): Promise<RadarFrame[]> {
-    const ck = `${code}|${key}`;
+  private framesOf(code: string, key: string, range: RadarRange = 'normal'): Promise<RadarFrame[]> {
+    const ck = `${code}|${key}|${range}`;
     const c = this.frames.get(ck);
     if (c && this.now() - c.at < TTL.frames) return Promise.resolve(c.value);
     let p = this.framesPending.get(ck);
@@ -219,7 +221,7 @@ export class WebMet {
       const end = new Date(this.now());
       const start = new Date(end.getTime() - WINDOW_MIN * 60_000);
       // Una consulta por estrategia de escaneo (los AR usan otra que los RMA), como el visor de WebMet.
-      const queries = scansFor(code).map((scan) => {
+      const queries = scansFor(code, range).map((scan) => {
         const q = new URLSearchParams({
           radar_code: code,
           product_key: key,
@@ -235,7 +237,7 @@ export class WebMet {
         .then((js) => {
           const seen = new Set<number>();
           const value = js
-            .flatMap((j) => parseCogs(j))
+            .flatMap((j) => parseCogs(j, range === 'largo'))
             .map((c) => c.frame)
             .filter((f) => f.radar === code && !seen.has(f.id) && seen.add(f.id))
             .sort((a, b) => a.time.localeCompare(b.time));
@@ -256,17 +258,20 @@ export class WebMet {
    * Barridos recientes de los radares pedidos, para un producto. Los códigos desconocidos se ignoran;
    * un producto desconocido usa el de por defecto. `filtered` se ignora si el producto no tiene versión filtrada.
    */
-  async framesFor(codes: string[], productId: string = DEFAULT_PRODUCT, filtered = true): Promise<RadarFramesResponse> {
+  async framesFor(codes: string[], productId: string = DEFAULT_PRODUCT, filtered = true, wantRange: RadarRange = 'normal'): Promise<RadarFramesResponse> {
     const p = productById(productId) ?? productById(DEFAULT_PRODUCT)!;
     const key = webmetKey(p, filtered);
+    // Largo alcance solo existe en reflectividad: para los demás productos, el normal.
+    const range: RadarRange = wantRange === 'largo' && p.longRange ? 'largo' : 'normal';
     const known = new Set((await this.radars().catch(() => [])).map((r) => r.code));
     const wanted = [...new Set(codes)].filter((c) => known.has(c)).slice(0, MAX_RADARS_PER_REQUEST);
-    const lists = await Promise.all(wanted.map((c) => this.framesOf(c, key).catch(() => [] as RadarFrame[])));
+    const lists = await Promise.all(wanted.map((c) => this.framesOf(c, key, range).catch(() => [] as RadarFrame[])));
     return {
       generatedAt: new Date(this.now()).toISOString(),
       simulation: this.simulation,
       product: p.id,
       filtered: key === p.filteredKey,
+      range,
       frames: lists.flat(),
       status: this.statusSnapshot(),
     };

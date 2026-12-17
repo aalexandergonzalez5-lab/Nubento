@@ -32,6 +32,8 @@ export interface ProductDef {
   words: { at: number; text: string }[];
   filteredFrom: number | null;
   note: string | null;
+  /** WebMet tiene barridos de largo alcance (vigilancia) de este producto: solo reflectividad. */
+  longRange: boolean;
 }
 
 const DBZ_WORDS = [
@@ -57,6 +59,7 @@ export const PRODUCTS: ProductDef[] = [
     words: DBZ_WORDS,
     filteredFrom: 10,
     note: null,
+    longRange: true,
   },
   {
     id: 'dbzh',
@@ -73,6 +76,7 @@ export const PRODUCTS: ProductDef[] = [
     words: DBZ_WORDS,
     filteredFrom: 10,
     note: null,
+    longRange: true,
   },
   {
     id: 'vrad',
@@ -94,6 +98,7 @@ export const PRODUCTS: ProductDef[] = [
     ],
     filteredFrom: null,
     note: 'WebMet la publica solo sin filtrar, y llega hasta unos 117 km del radar.',
+    longRange: false,
   },
   {
     id: 'zdr',
@@ -114,6 +119,7 @@ export const PRODUCTS: ProductDef[] = [
     ],
     filteredFrom: null,
     note: 'Solo los radares RMA (AR5 y AR7 no lo publican).',
+    longRange: false,
   },
 ];
 
@@ -127,16 +133,26 @@ export function webmetKey(p: ProductDef, filtered: boolean): string {
 }
 
 /**
- * Estrategias de escaneo y volúmenes, como los pide el visor de WebMet en su modo "C+D"
- * (js/v2/constants.js, 16/12/2026). El modo de vigilancia (RMA vol 04, AR vol 01, ~400 km) no se usa.
+ * Estrategias de escaneo y volúmenes, como los pide el visor de WebMet (COVERAGE_MODES en js/v2/constants.js,
+ * 16/12/2026): modo "C+D" (alcance normal, ~240 km) y modo "VIG" (vigilancia, largo alcance: RMA vol 04 y AR vol 01,
+ * radar_coverage_m ~446 km, solo reflectividad; comprobado 17/12/2026, también en versión filtrada).
  */
-const SCANS: { prefix: string; strategy: string; vols: string[] }[] = [
-  { prefix: 'RMA', strategy: '0315', vols: ['01', '02'] },
-  { prefix: 'AR', strategy: '1000', vols: ['02', '03'] },
-];
+const SCANS: Record<'normal' | 'largo', { prefix: string; strategy: string; vols: string[] }[]> = {
+  normal: [
+    { prefix: 'RMA', strategy: '0315', vols: ['01', '02'] },
+    { prefix: 'AR', strategy: '1000', vols: ['02', '03'] },
+  ],
+  largo: [
+    { prefix: 'RMA', strategy: '0315', vols: ['04'] },
+    { prefix: 'AR', strategy: '1000', vols: ['01'] },
+  ],
+};
+
+/** Alcance típico de los barridos de vigilancia (radar_coverage_m 446340 en RMA1, 17/12/2026). */
+export const LONG_RANGE_KM = 446;
 
 /** Combinaciones estrategia/volúmenes para un radar; si el prefijo no se conoce, todas (igual que el visor). */
-export function scansFor(code: string) {
-  const own = SCANS.filter((s) => code.toUpperCase().startsWith(s.prefix));
-  return own.length ? own : SCANS;
+export function scansFor(code: string, range: 'normal' | 'largo' = 'normal') {
+  const own = SCANS[range].filter((s) => code.toUpperCase().startsWith(s.prefix));
+  return own.length ? own : SCANS[range];
 }

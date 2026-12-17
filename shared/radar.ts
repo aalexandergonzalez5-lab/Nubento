@@ -34,7 +34,15 @@ export interface RadarFrame {
   max: number | null;
   /** Volumen / barrido dentro de la estrategia de escaneo ("01", "02"…). */
   vol: string | null;
+  /** Alcance de este barrido en km (radar_coverage_m), si el proveedor lo informa. */
+  rangeKm?: number | null;
 }
+
+/**
+ * Alcance de los barridos: 'normal' (~240 km, más detalle; el modo "C+D" del visor de WebMet) o 'largo'
+ * (~450 km, barrido de vigilancia con menos detalle, solo reflectividad; el modo "VIG").
+ */
+export type RadarRange = 'normal' | 'largo';
 
 /** Escala de colores de las teselas: `colors` se reparte en partes iguales entre vmin y vmax. */
 export interface RadarLegend {
@@ -77,6 +85,10 @@ export interface RadarProduct {
   note: string | null;
   /** Teselas servidas por Nubento: reemplazar {id}, {z}, {x}, {y}. */
   tileTemplate: string;
+  /** Hay barridos de largo alcance (vigilancia) para este producto. */
+  longRange: boolean;
+  /** Alcance típico de los barridos de largo alcance (km). */
+  longRangeKm: number | null;
 }
 
 /** GET /api/radar */
@@ -99,6 +111,8 @@ export interface RadarFramesResponse {
   product: RadarProductId;
   /** Si los barridos son la versión filtrada (false también cuando el producto no tiene filtro). */
   filtered: boolean;
+  /** Alcance de los barridos devueltos ('largo' solo si el producto lo tiene). */
+  range: RadarRange;
   frames: RadarFrame[];
   status: SourceStatus;
 }

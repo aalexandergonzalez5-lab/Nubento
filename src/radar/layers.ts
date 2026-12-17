@@ -66,7 +66,7 @@ export class RadarLayers {
     const features = this.info.radars.map((r) => ({
       type: 'Feature' as const,
       properties: { code: r.code, name: r.name },
-      geometry: { type: 'Polygon' as const, coordinates: [circle(r.lat, r.lon, km ? Math.min(km, r.rangeKm) : r.rangeKm)] },
+      geometry: { type: 'Polygon' as const, coordinates: [circle(r.lat, r.lon, km > 300 ? km : km ? Math.min(km, r.rangeKm) : r.rangeKm)] },
     }));
     return { type: 'FeatureCollection' as const, features };
   }

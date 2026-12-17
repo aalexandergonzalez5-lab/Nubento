@@ -49,6 +49,14 @@ test('se descartan barridos de vigilancia y registros incompletos', () => {
   assert.deepEqual(cs.map((c) => c.frame.id), [7521793]);
 });
 
+test('largo alcance: con long solo quedan los de vigilancia, con su alcance en km', () => {
+  const ok = fx('cogs-latest-RMA14-pegado.json');
+  const vig = { ...ok, id: 9, vol_nr: '04', radar_coverage_m: 446340 };
+  const cs = parseCogs([ok, vig], true);
+  assert.deepEqual(cs.map((c) => c.frame.id), [9]);
+  assert.equal(cs[0].frame.rangeKm, 446.3);
+});
+
 test('paleta real: colores válidos repartidos sobre la escala de las teselas', () => {
   const l = parseColormap(fx('colormap-info-DBZH-grc_th-pegado.json'), GRC_TH)!;
   assert.equal(l.colors.length, 253);

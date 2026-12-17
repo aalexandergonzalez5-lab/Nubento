@@ -6,7 +6,7 @@ import type { Map as MlMap } from 'maplibre-gl';
 import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarProduct } from '../../shared/radar.ts';
 import type { SourceStatus } from '../../shared/warnings.ts';
 import { esc } from '../ui/panel.ts';
-import { ago, buildSlots, capSlots, dbzWords, hhmm, radarsInView, spaced, type Slot } from './logic.ts';
+import { ago, around, buildSlots, capSlots, dbzWords, hhmm, radarsInView, spaced, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText } from './nowcast-layer.ts';
 import { loadOptions, saveOptions, SPEED_MS, type RadarOptions } from './options.ts';
@@ -60,6 +60,8 @@ export class RadarController {
   private palVersion = 0;
   private confKey = '';
   private nowcaster: Nowcaster | null = null;
+  /** Alcance de los barridos que se están mostrando (lo confirma el servidor). */
+  private range: 'normal' | 'largo' = 'normal';
   private nowTimer: number | undefined;
 
   /** `legendHost`: dónde va la escala del radar (la tarjeta de referencias del mapa). */
@@ -135,9 +137,12 @@ export class RadarController {
   async refresh(force = false) {
     const p = this.product;
     if (!this.info || !p || !this.opts.enabled) return;
-    const radars = radarsInView(this.info.radars, this.viewBounds(), MAX_RADARS).sort().join(',');
+    const long = this.opts.range === 'largo' && p.longRange;
+    // Con largo alcance cada radar llega más lejos: más radares tocan la vista.
+    const sites = long ? this.info.radars.map((r) => ({ ...r, extent: around(r.lat, r.lon, p.longRangeKm ?? 446) })) : this.info.radars;
+    const radars = radarsInView(sites, this.viewBounds(), MAX_RADARS).sort().join(',');
     // La consulta incluye producto y filtro: si cambian, los cuadros anteriores ya no sirven.
-    const codes = radars && `${radars}|${p.id}|${this.opts.filter ? 1 : 0}`;
+    const codes = radars && `${radars}|${p.id}|${this.opts.filter ? 1 : 0}|${long ? 'L' : 'N'}`;
     if (!force && codes === this.codes && Date.now() - this.lastFetch < REFRESH_MS) return;
     this.codes = codes;
     if (!codes) {
@@ -148,12 +153,13 @@ export class RadarController {
     this.loading = true;
     this.render();
     try {
-      const q = new URLSearchParams({ radares: radars, producto: p.id, filtro: this.opts.filter ? '1' : '0' });
+      const q = new URLSearchParams({ radares: radars, producto: p.id, filtro: this.opts.filter ? '1' : '0', alcance: long ? 'largo' : 'normal' });
       const r = await fetch(`/api/radar/cuadros?${q}`);
       if (!r.ok) throw new Error(`el servidor respondió ${r.status}`);
       const j = (await r.json()) as RadarFramesResponse;
       if (codes !== this.codes) return; // llegó tarde: el usuario ya se movió
       this.frames = j.frames;
+      this.range = j.range ?? 'normal';
       setFrames(j.frames, new Map(this.info.radars.map((r) => [r.code, r])));
       this.status = j.status;
       this.error = j.status.ok || j.frames.length ? null : (j.status.error ?? 'sin datos');
@@ -187,12 +193,17 @@ export class RadarController {
       this.confKey = variant;
     }
     this.layers.sync(keep, cur ? slotKey(cur) : null, this.opts, p, variant);
-    this.layers.setCoverage(this.opts.enabled && this.opts.coverage, p.rangeKm);
+    this.layers.setCoverage(this.opts.enabled && this.opts.coverage, this.rangeKm(p));
     this.applyNowcast();
     this.legend.update(this.info, p, pal, this.opts, this.nowcastState());
     this.render();
     // El valor del punto elegido cambia con el cuadro (durante la animación no, para no rehacer el panel a cada paso).
     if (!this.playing) this.onChange();
+  }
+
+  /** Alcance de lo que se muestra (km): el largo si el servidor devolvió barridos de vigilancia. */
+  private rangeKm(p: RadarProduct) {
+    return this.range === 'largo' ? (p.longRangeKm ?? 446) : p.rangeKm;
   }
 
   /** Las trayectorias estimadas se ven solo en reflectividad, en el último cuadro y sin animación corriendo. */
@@ -271,7 +282,7 @@ export class RadarController {
       return Math.hypot(dx, dy);
     };
     let best: { v: number | null; f: RadarFrame; d: number; blockKm: number | null } | null = null;
-    const near = cur.frames.filter((f) => km(f.radar) <= p.rangeKm);
+    const near = cur.frames.filter((f) => km(f.radar) <= (f.rangeKm ?? this.rangeKm(p)));
     const covered = near.length > 0;
     const samples = await Promise.all(near.map((f) => sampleAt(p.id, f.id, lng, lat, this.info!.nativeZoom)));
     for (const [i, f] of near.entries()) {
@@ -289,7 +300,7 @@ export class RadarController {
       // ¿Hay un radar que cubre el punto pero no tiene barrido reciente? (caído o atrasado): decirlo así.
       const silent = this.info.radars
         .map((r) => ({ r, d: km(r.code) }))
-        .filter((x) => x.d <= p.rangeKm)
+        .filter((x) => x.d <= this.rangeKm(p))
         .sort((a, b) => a.d - b.d)[0];
       if (silent) {
         const last = this.frames.filter((f) => f.radar === silent.r.code).map((f) => Date.parse(f.time)).sort((a, b) => b - a)[0];
@@ -379,7 +390,7 @@ export class RadarController {
       this.pause();
       this.animated = false;
     }
-    if (k === 'product' || k === 'filter') {
+    if (k === 'product' || k === 'filter' || k === 'range') {
       // Otros barridos: se descartan los cuadros actuales y se piden los del producto nuevo.
       this.pause();
       this.animated = false;
@@ -420,7 +431,7 @@ export class RadarController {
       if (pe === 'add' || pe === 'del') return this.editDraft(t, pe);
       const seg = t.closest<HTMLButtonElement>('[data-seg]');
       if (seg) {
-        const k = seg.dataset.seg as 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin';
+        const k = seg.dataset.seg as 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'range';
         if (String(this.opts[k]) !== seg.value) this.setOption(k, (k === 'minutes' || k === 'nowcastMin' ? Number(seg.value) : seg.value) as never);
       }
     });
@@ -606,7 +617,7 @@ export class RadarController {
       let hint = '';
       if (p.unit === 'dBZ' && Number.isFinite(max) && max >= 11) hint = ` · máx. ${Math.round(max)} dBZ`;
       if (p.unit === 'm/s' && Number.isFinite(max) && Number.isFinite(min)) hint = ` · hasta ${Math.round(Math.max(max, -min))} m/s`;
-      const raw = p.filterable && !this.opts.filter ? ' · sin filtrar' : '';
+      const raw = (p.filterable && !this.opts.filter ? ' · sin filtrar' : '') + (this.range === 'largo' ? ' · largo alcance' : '');
       text = `<strong>${esc(p.short)} ${hhmm(cur.time)}</strong><span class="muted"> · ${ago(cur.time, Date.now())}${hint}${raw}</span>`;
     }
     const warn = this.error && cur ? ` <span class="warn" title="${esc(this.error)}">⚠</span>` : '';
@@ -649,7 +660,19 @@ export class RadarController {
         <div class="seg seg4" role="group" aria-label="Producto de radar">${items}</div>
         <p class="phelp"><strong>${esc(p.name)}.</strong> ${esc(p.help)}${p.note ? ` <span class="muted">${esc(p.note)}</span>` : ''}</p></div>
       <label class="opt"><span><strong>Filtrar ruido</strong><br><span class="muted">${filterHelp}</span></span>
-      <input type="checkbox" class="switch" name="filter" ${this.opts.filter && p.filterable ? 'checked' : ''} ${p.filterable ? '' : 'disabled'}></label>`;
+      <input type="checkbox" class="switch" name="filter" ${this.opts.filter && p.filterable ? 'checked' : ''} ${p.filterable ? '' : 'disabled'}></label>
+      <div class="opt col"><strong>Alcance de los radares</strong>
+        <div class="seg" role="group" aria-label="Alcance">${[
+          ['normal', 'Normal · 240 km'],
+          ['largo', `Largo · ~${p.longRangeKm ?? 450} km`],
+        ]
+          .map(([v, l]) => `<button type="button" data-seg="range" value="${v}" aria-pressed="${this.opts.range === v}" ${!p.longRange && v === 'largo' ? 'disabled' : ''}>${l}</button>`)
+          .join('')}</div>
+        <span class="muted">${
+          p.longRange
+            ? 'Largo usa el barrido de vigilancia de los radares: ve casi el doble de lejos pero con menos detalle (los núcleos se ven más gruesos). Sirve para ver tormentas que todavía están lejos. Normal es el de siempre, con más detalle.'
+            : 'El largo alcance existe solo para reflectividad (Z máx y Z 0,5°): este producto usa el normal.'
+        }</span></div>`;
   }
 
   private renderDialog() {

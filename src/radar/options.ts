@@ -9,6 +9,11 @@ export interface RadarOptions {
   enabled: boolean;
   /** Qué variable mostrar: reflectividad máxima, a 0,5°, velocidad Doppler o ZDR. */
   product: RadarProductId;
+  /**
+   * Alcance: 'normal' (~240 km, más detalle) o 'largo' (~450 km, barrido de vigilancia con menos detalle).
+   * Largo solo existe en reflectividad; con velocidad o ZDR se usa el normal.
+   */
+  range: 'normal' | 'largo';
   /** Usar la versión filtrada por WebMet (sin ecos de terreno ni ruido). Apagado: dato crudo. */
   filter: boolean;
   /**
@@ -51,6 +56,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   enabled: true,
   product: 'colmax',
   filter: true,
+  range: 'normal',
   hiRes: true,
   merge: 'max',
   keepPeaks: true,
@@ -77,6 +83,7 @@ export function loadOptions(): RadarOptions {
     o.opacity = Math.min(1, Math.max(0.2, Number(o.opacity) || DEFAULT_OPTIONS.opacity));
     if (!PRODUCT_IDS.includes(o.product)) o.product = DEFAULT_OPTIONS.product;
     if (o.nowcastMin !== 30 && o.nowcastMin !== 60) o.nowcastMin = DEFAULT_OPTIONS.nowcastMin;
+    if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
     for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks'] as const) o[k] = Boolean(o[k]);

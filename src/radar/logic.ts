@@ -131,3 +131,10 @@ export function spaced<T>(items: T[], pos: (t: T) => number, len: (t: T) => numb
   }
   return out;
 }
+
+/** Caja [oeste, sur, este, norte] de `km` alrededor de un punto. */
+export function around(lat: number, lon: number, km: number): Bounds {
+  const dLat = km / 111.2;
+  const dLon = km / (111.2 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+  return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
+}

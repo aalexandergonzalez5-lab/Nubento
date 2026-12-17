@@ -67,8 +67,11 @@ export interface ParsedCog {
   style: CogStyle | null;
 }
 
-/** Un registro de /cogs o /cogs/latest → barrido normalizado. null si le falta algo indispensable. */
-export function parseCog(c: any): ParsedCog | null {
+/**
+ * Un registro de /cogs o /cogs/latest → barrido normalizado. null si le falta algo indispensable.
+ * `long`: se pidieron barridos de largo alcance (vigilancia); si no, los de más de MAX_COVERAGE_M se descartan.
+ */
+export function parseCog(c: any, long = false): ParsedCog | null {
   const id = num(c?.id);
   const radar = str(c?.radar_code);
   const t = Date.parse(str(c?.observation_time) ?? '');
@@ -76,7 +79,7 @@ export function parseCog(c: any): ParsedCog | null {
   const bbox = [num(b.min_lon), num(b.min_lat), num(b.max_lon), num(b.max_lat)];
   if (id === null || !radar || !Number.isFinite(t) || bbox.some((v) => v === null)) return null;
   const cov = num(c?.radar_coverage_m);
-  if (cov !== null && cov > MAX_COVERAGE_M) return null;
+  if (cov !== null && (long ? cov <= MAX_COVERAGE_M : cov > MAX_COVERAGE_M)) return null;
   const colormap = str(c?.cog_cmap);
   const vmin = num(c?.cog_vmin);
   const vmax = num(c?.cog_vmax);
@@ -89,15 +92,16 @@ export function parseCog(c: any): ParsedCog | null {
       min: num(c?.data_min),
       max: num(c?.data_max),
       vol: str(c?.vol_nr),
+      rangeKm: cov !== null ? Math.round(cov / 100) / 10 : null,
     },
     style: colormap && vmin !== null && vmax !== null && vmax > vmin ? { colormap, vmin, vmax } : null,
   };
 }
 
 /** GET /cogs?… (lista) o /cogs/latest (un objeto). */
-export function parseCogs(json: unknown): ParsedCog[] {
+export function parseCogs(json: unknown, long = false): ParsedCog[] {
   const list = json && !Array.isArray(json) && typeof json === 'object' && 'id' in json ? [json] : asList(json, 'cogs', 'frames');
-  return list.map(parseCog).filter((c): c is ParsedCog => c !== null);
+  return list.map((c) => parseCog(c, long)).filter((c): c is ParsedCog => c !== null);
 }
 
 /** GET /colormap/info/{producto}?colormap=… → tabla de colores. */
