@@ -282,6 +282,21 @@ COLMAX sirve para **detectar y seguir núcleos** (incluidos los altos, típicos 
 de dBZ a mm/h necesita una relación Z-R y tiene error grande con granizo. Hay que mostrarlo como **reflectividad
 observada**, no como lluvia medida.
 
+### Zoom bajo: WebMet promedia y esconde los núcleos (17/12/2026)
+
+Medido en un barrido de RMA18 (tormenta del sur de Mendoza, 00:47 UTC): el máximo de la tesela de zoom 7 era
+63,7 dBZ, pero las teselas de WebMet de zoom 6, 5 y 4 que contienen ese punto daban 58,2, 54,7 y 51,6 dBZ (ningún
+píxel ≥ 60). Las teselas de zoom bajo salen de vistas reducidas que promedian, así que al alejar el mapa una tormenta
+con granizo se veía como lluvia moderada (lo notó el usuario).
+
+Arreglo (`poolTile` en `protocolo.ts`, `poolChildren` en `recolor.ts`): con el mapa alejado, cada tesela se arma con
+sus hijas de más detalle (hasta 4 niveles más) quedándose con el valor más alto de cada bloque. Velocidad: el más
+lejos de 0 (el viento más fuerte, hacia o desde el radar). ZDR: sin cambios (el máximo de ZDR no significa nada).
+Opción "Conservar núcleos al alejar" (encendida por defecto). Costo medido en la vista de todo el país: 60 teselas
+(~105 KB) en vez de 10; un radar ocupa ~3×3 teselas de zoom 7 y el navegador las guarda un día. Contra: con el valor
+más alto, los ecos sueltos (ruido) también se ven un poco más grandes. Al tocar el mapa alejado, el panel aclara
+que es "lo más alto en ~N km a la redonda".
+
 ### Movimiento estimado (17/12/2026)
 
 Implementado en `src/radar/nowcast.ts` (lógica pura, con tests) y `src/radar/nowcast-layer.ts` (mapa). Método tipo

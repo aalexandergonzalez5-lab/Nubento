@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decodePixels, makeDecoder, mergeParts, paint, tileBbox, tileOf } from './recolor.ts';
+import { decodePixels, makeDecoder, mergeParts, paint, poolChildren, tileBbox, tileOf } from './recolor.ts';
 
 const fx = (f: string) => JSON.parse(readFileSync(join(import.meta.dirname, '../../server/test/fixtures/webmet', f), 'utf8'));
 
@@ -55,4 +55,16 @@ test('mergeParts: máximo y radar más cercano', () => {
   assert.deepEqual([...mergeParts([oeste, este], 2, 1, 0, 0, 0, 'nearest')], [10, 50]);
   const b = tileBbox(1, 1, 0);
   assert.deepEqual(b.map((v) => Math.round(v)), [0, 0, 180, 85]);
+});
+
+test('poolChildren: conserva el máximo (y la velocidad más fuerte) al alejarse', () => {
+  // 4 hijas de 4×4 → tesela de 4×4 (cada hija ocupa 2×2, bloques de 2×2).
+  const s = 4;
+  const kid = (vals: number[]) => Int16Array.from(vals);
+  const a = kid([1, 1, 1, 1, 1, 9, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]);
+  const out = poolChildren([a, null, null, kid(new Array(16).fill(-1))], 1, s, 'max');
+  assert.deepEqual([...out], [9, 1, -1, -1, 1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
+  // Velocidad: centro 10; en el bloque hay 12 (débil) y 3 (fuerte hacia el radar) → queda 3.
+  const v = kid([12, 3, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10]);
+  assert.equal(poolChildren([v, null, null, null], 1, s, 'absmax', 10)[0], 3);
 });

@@ -21,6 +21,11 @@ export interface RadarOptions {
    * 'nearest' el del radar más cercano. Velocidad y ZDR usan siempre el más cercano.
    */
   merge: 'max' | 'nearest';
+  /**
+   * Al alejar el mapa, armar cada tesela con las de detalle quedándose con lo más intenso de cada zona
+   * (WebMet promedia y esconde los núcleos). Apagado: las teselas de zoom bajo de WebMet, tal cual.
+   */
+  keepPeaks: boolean;
   /** Paleta elegida para cada familia de producto (reflectividad, velocidad, ZDR). */
   palettes: Partial<Record<Family, string>>;
   /** Suavizado: interpola entre píxeles en vez de mostrar cuadraditos. Es solo visual, no agrega información. */
@@ -48,6 +53,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   filter: true,
   hiRes: true,
   merge: 'max',
+  keepPeaks: true,
   palettes: {},
   smooth: true,
   opacity: 0.8,
@@ -73,7 +79,7 @@ export function loadOptions(): RadarOptions {
     if (o.nowcastMin !== 30 && o.nowcastMin !== 60) o.nowcastMin = DEFAULT_OPTIONS.nowcastMin;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast'] as const) o[k] = Boolean(o[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

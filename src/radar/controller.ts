@@ -180,10 +180,10 @@ export class RadarController {
     const cur = this.slots[this.index];
     const keep = !this.opts.enabled ? [] : this.animated ? this.slots : cur ? [cur] : [];
     const pal = this.palette;
-    const variant = `${p.id}|${pal?.id}|${this.opts.hiRes ? 1 : 0}|${this.opts.merge}|${this.palVersion}`;
+    const variant = `${p.id}|${pal?.id}|${this.opts.hiRes ? 1 : 0}|${this.opts.merge}|${this.opts.keepPeaks ? 1 : 0}|${this.palVersion}`;
     // La tabla de colores se arma solo cuando cambia algo (no en cada cuadro de la animación).
     if (pal && variant !== this.confKey) {
-      configure(p, pal, this.opts.hiRes, this.opts.merge);
+      configure(p, pal, this.opts.hiRes, this.opts.merge, this.opts.keepPeaks, this.info?.nativeZoom ?? 7);
       this.confKey = variant;
     }
     this.layers.sync(keep, cur ? slotKey(cur) : null, this.opts, p, variant);
@@ -248,18 +248,19 @@ export class RadarController {
       const dx = (lng - r.lon) * 111.2 * Math.cos((lat * Math.PI) / 180);
       return Math.hypot(dx, dy);
     };
-    let best: { v: number | null; f: RadarFrame; d: number } | null = null;
+    let best: { v: number | null; f: RadarFrame; d: number; blockKm: number | null } | null = null;
     let covered = false;
     for (const f of cur.frames) {
       const d = km(f.radar);
       if (d > p.rangeKm) continue;
       covered = true;
-      const v = sampleAt(p.id, f.id, lng, lat, this.info.nativeZoom);
-      if (v === undefined) continue;
+      const s = sampleAt(p.id, f.id, lng, lat, this.info.nativeZoom);
+      if (s === undefined) continue;
+      const v = s.v;
       const better =
         !best ||
         (fam === 'z' ? (v ?? -Infinity) > (best.v ?? -Infinity) : (v !== null && best.v === null) || ((v === null) === (best.v === null) && d < best.d));
-      if (better) best = { v, f, d };
+      if (better) best = { v, f, d, blockKm: s.blockKm };
     }
     const when = (f: RadarFrame) => `${esc(p.short)} observado ${hhmm(Date.parse(f.time))} · radar ${esc(site.get(f.radar)?.name ?? f.radar)} a ${Math.round(km(f.radar))} km`;
     if (!covered) return `<div class="rread"><span class="rr-k">Radar</span><span class="muted">Fuera del alcance de los radares para ${esc(p.short)}.</span></div>`;
@@ -275,7 +276,9 @@ export class RadarController {
     const move = t
       ? `<div class="rread"><span class="rr-k est">Estimado</span><span><strong>Movimiento:</strong> ${esc(trackText(t))}<br><span class="muted">Comparado con el barrido de las ${hhmm(t.prevTime)}.</span></span></div>`
       : '';
-    return `<div class="rread"><span class="rr-k">Radar</span><span>${main}<br><span class="muted">${when(best.f)}. Valor de la celda (~1 km).</span></span></div>${move}`;
+    return `<div class="rread"><span class="rr-k">Radar</span><span>${main}<br><span class="muted">${when(best.f)}. ${
+      best.blockKm ? `Lo más ${fam === 'v' ? 'fuerte' : 'alto'} en ~${Math.round(best.blockKm)} km a la redonda: acercá el mapa para ver el punto exacto.` : 'Valor de la celda (~1 km).'
+    }</span></span></div>${move}`;
   }
 
   // ---------- animación ----------
@@ -605,6 +608,7 @@ export class RadarController {
         ${p && pal ? paletteSection(p, pal) : ''}
         ${sw('hiRes', 'Hi-Res', 'Estima valores entre las celdas del radar y dibuja el doble de puntos: se ve más fino. No baja más datos. Ojo: WebMet publica una grilla de ~1,2 km, así que el detalle extra es interpolado, no medido.')}
         ${sw('smooth', 'Suavizado', 'Bordes redondeados en vez de cuadraditos. Es solo visual: no agrega información.')}
+        ${sw('keepPeaks', 'Conservar núcleos al alejar', 'Con el mapa alejado, cada punto muestra lo más intenso de su zona, armado con las imágenes de detalle. Así un núcleo de granizo no desaparece al ver todo el país (WebMet manda imágenes promediadas que lo esconden). Baja algo más de datos. En ZDR no se aplica.')}
         <div class="opt col"><strong>Donde se pisan dos radares</strong>${seg('merge', [['max', 'Valor más alto'], ['nearest', 'Radar más cercano']])}
           <span class="muted">Se combinan en una sola imagen. «Valor más alto» muestra lo más intenso que ve cualquiera de los dos
           (lo usual en mosaicos de reflectividad). «Radar más cercano» usa el que mira más de cerca y más bajo.

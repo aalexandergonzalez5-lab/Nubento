@@ -168,3 +168,42 @@ export function mergeParts(parts: Part[], w: number, h: number, z: number, x: nu
   }
   return out;
 }
+
+/**
+ * Arma una tesela de zoom bajo a partir de sus hijas de más detalle (2^k × 2^k, fila por fila; null = sin dato),
+ * quedándose con un valor por bloque en vez de promediar: así un núcleo de granizo no se diluye al alejarse.
+ *  - 'max': el escalón más alto (reflectividad: los escalones crecen con el valor).
+ *  - 'absmax': el más lejos del escalón `center` (velocidad: el viento más fuerte, sea acercándose o alejándose).
+ * Las hijas deben ser de `s` × `s`. Devuelve una tesela de `s` × `s`.
+ */
+export function poolChildren(children: (Int16Array | null)[], k: number, s: number, mode: 'max' | 'absmax', center = 0): Int16Array {
+  const n = 1 << k;
+  const f = n; // píxeles de la hija por píxel de salida (por lado)
+  const part = s / n; // lado de cada hija en la salida
+  const out = new Int16Array(s * s).fill(-1);
+  for (let cy = 0; cy < n; cy++)
+    for (let cx = 0; cx < n; cx++) {
+      const c = children[cy * n + cx];
+      if (!c) continue;
+      for (let oy = 0; oy < part; oy++)
+        for (let ox = 0; ox < part; ox++) {
+          let best = -1;
+          let bestD = -1;
+          for (let dy = 0; dy < f; dy++) {
+            const row = (oy * f + dy) * s + ox * f;
+            for (let dx = 0; dx < f; dx++) {
+              const v = c[row + dx];
+              if (v < 0) continue;
+              if (mode === 'max') {
+                if (v > best) best = v;
+              } else {
+                const d = Math.abs(v - center);
+                if (d > bestD) { bestD = d; best = v; }
+              }
+            }
+          }
+          out[(cy * part + oy) * s + cx * part + ox] = best;
+        }
+    }
+  return out;
+}

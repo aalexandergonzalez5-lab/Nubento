@@ -8,7 +8,7 @@
  */
 import type { RadarFrame, RadarProduct } from '../../shared/radar.ts';
 import { buildLut, type Palette } from './paletas.ts';
-import { decodePixels, makeDecoder, mergeParts, paint, tileBbox, tileOf, type Decoder, type Part } from './recolor.ts';
+import { decodePixels, makeDecoder, mergeParts, paint, poolChildren, tileBbox, tileOf, type Decoder, type Part } from './recolor.ts';
 
 export const SCHEME = 'nbradar';
 
@@ -40,14 +40,25 @@ export function setFrames(fs: RadarFrame[], sites: Map<string, { lat: number; lo
 /** Cómo se combinan radares superpuestos en reflectividad (velocidad y ZDR: siempre el más cercano). */
 let zMerge: 'max' | 'nearest' = 'max';
 
+/**
+ * Al alejar el mapa, armar cada tesela con las de más detalle quedándose con el valor más alto de cada zona
+ * (WebMet promedia en sus teselas de zoom bajo y un núcleo de 63 dBZ queda en ~52 a zoom 4: medido el 17/12/2026).
+ */
+let pool = true;
+let nativeZoom = 7;
+
 const conf = new Map<string, ProductConf>();
 let hiRes = false;
 let registered = false;
 
 /** Arma lo necesario para pintar un producto con una paleta. Devuelve false si el producto no trae paleta lectora. */
-export function configure(p: RadarProduct, palette: Palette, interp: boolean, merge: 'max' | 'nearest' = 'max'): boolean {
+export function configure(p: RadarProduct, palette: Palette, interp: boolean, merge: 'max' | 'nearest' = 'max', keepPeaks = true, native = 7): boolean {
   hiRes = interp;
   zMerge = merge;
+  // Las teselas de zoom bajo ya leídas se armaron de otra manera: no sirven si cambia esta opción.
+  if (keepPeaks !== pool || native !== nativeZoom) decoded.clear();
+  pool = keepPeaks;
+  nativeZoom = native;
   const enc = p.encoding;
   if (!enc) return false;
   const prev = conf.get(p.id);
@@ -66,14 +77,47 @@ function canvas2d(w: number, h: number) {
 
 const empty = () => createImageBitmap(new ImageData(1, 1));
 
+type Tile = { idx: Int16Array; w: number; h: number };
+
+/** ZDR no se arma así: el valor más alto de ZDR en una zona no dice nada útil; se usa la de WebMet. */
+const pooled = (product: string, z: number) => pool && z < nativeZoom && product !== 'zdr';
+
+/** Tesela de zoom bajo armada con sus hijas de más detalle (hasta 4 niveles más: 256 hijas como máximo). */
+async function poolTile(product: string, id: string, z: number, x: number, y: number, c: ProductConf): Promise<Tile | null> {
+  const k = Math.min(4, nativeZoom - z);
+  const n = 1 << k;
+  const fb = frames.get(Number(id))?.bbox;
+  const jobs: Promise<Tile | null>[] = [];
+  for (let cy = 0; cy < n; cy++)
+    for (let cx = 0; cx < n; cx++) {
+      const b = tileBbox(z + k, x * n + cx, y * n + cy);
+      // Solo las hijas que toca el barrido (un radar ocupa ~3×3 teselas de zoom 7).
+      const inside = !fb || (fb[0] < b[2] && b[0] < fb[2] && fb[1] < b[3] && b[1] < fb[3]);
+      jobs.push(inside ? frameTile(product, id, z + k, x * n + cx, y * n + cy, c, false) : Promise.resolve(null));
+    }
+  const kids = await Promise.all(jobs);
+  const s = kids.find((t) => t)?.w;
+  if (!s || s % n) return null;
+  const ok = kids.map((t) => (t && t.w === s && t.h === s ? t.idx : null));
+  const levels = c.decoder.colors.length;
+  const center = Math.round(((0 - c.vmin) / (c.vmax - c.vmin)) * (levels - 1));
+  return { idx: poolChildren(ok, k, s, product === 'vrad' ? 'absmax' : 'max', center), w: s, h: s };
+}
+
 /** Escalones de la tesela de un barrido (de la caché o bajándola). null: no hay tesela (fuera del barrido). */
-function frameTile(product: string, id: string, z: string, x: string, y: string, c: ProductConf, store = true) {
+function frameTile(product: string, id: string, z: number, x: number, y: number, c: ProductConf, store = true): Promise<Tile | null> {
   const key = `${product}/${id}/${z}/${x}/${y}`;
   const hit = decoded.get(key);
   if (hit) return Promise.resolve(hit);
   let p = inflight.get(key);
   if (!p) {
     p = (async () => {
+      if (pooled(product, z)) {
+        const t = await poolTile(product, id, z, x, y, c);
+        if (t && store) decoded.set(key, t);
+        if (decoded.size > MAX_DECODED) decoded.delete(decoded.keys().next().value!);
+        return t;
+      }
       // No se cancela con el abort de una tesela: otra (otro cuadro) puede estar esperando la misma.
       const r = await fetch(`/api/radar/teselas/${key}.png`);
       if (!r.ok) return null; // fuera del barrido o fuente caída: transparente
@@ -103,7 +147,7 @@ async function mosaicTile(product: string, ids: string[], z: number, x: number, 
     const f = frames.get(Number(id));
     return !f || (f.bbox[0] < tb[2] && tb[0] < f.bbox[2] && f.bbox[1] < tb[3] && tb[1] < f.bbox[3]);
   });
-  const got = await Promise.all(touching.map((id) => frameTile(product, id, String(z), String(x), String(y), c, store)));
+  const got = await Promise.all(touching.map((id) => frameTile(product, id, z, x, y, c, store)));
   const parts: (Part & { w: number; h: number })[] = [];
   got.forEach((g, i) => {
     const f = frames.get(Number(touching[i]));
@@ -142,9 +186,10 @@ export async function mosaicValues(product: string, ids: number[], z: number, x:
 
 /**
  * Valor del dato en un punto para un barrido, leído de la tesela ya cargada de mayor detalle.
- * undefined: no hay tesela cargada ahí (fuera de la vista o todavía bajando). null: sin eco en ese punto.
+ * undefined: no hay tesela cargada ahí (fuera de la vista o todavía bajando). v null: sin eco en ese punto.
+ * `blockKm`: si el mapa está alejado y la tesela se armó con el valor más alto de cada zona, el tamaño de esa zona.
  */
-export function sampleAt(product: string, frameId: number, lng: number, lat: number, maxZ: number): number | null | undefined {
+export function sampleAt(product: string, frameId: number, lng: number, lat: number, maxZ: number): { v: number | null; blockKm: number | null } | undefined {
   const c = conf.get(product);
   if (!c) return undefined;
   const n = c.decoder.colors.length;
@@ -153,7 +198,8 @@ export function sampleAt(product: string, frameId: number, lng: number, lat: num
     const d = decoded.get(`${product}/${frameId}/${z}/${t.x}/${t.y}`);
     if (!d) continue;
     const i = d.idx[Math.min(d.h - 1, Math.floor(t.fy * d.h)) * d.w + Math.min(d.w - 1, Math.floor(t.fx * d.w))];
-    return i < 0 ? null : c.vmin + (i / (n - 1)) * (c.vmax - c.vmin);
+    const blockKm = pooled(product, z) ? (40075 * Math.cos((lat * Math.PI) / 180)) / (d.w * 2 ** z) : null;
+    return { v: i < 0 ? null : c.vmin + (i / (n - 1)) * (c.vmax - c.vmin), blockKm };
   }
   return undefined;
 }
