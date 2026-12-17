@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixMislabeledUtc, headlineLevel, parseCap, parseCapCircle, parseCapPolygon, parseRss, parseFeedIndex, isAcpLink, isCapLink, severityToLevel } from '../providers/smn/cap.ts';
-import { SmnFeed, SMN_FEEDS } from '../providers/smn/index.ts';
+import { SmnFeed, SMN_FEEDS, sslFallback } from '../providers/smn/index.ts';
 import { fixtureFetcher } from './fixture-fetcher.ts';
 
 const fx = (f: string) => readFileSync(join(import.meta.dirname, 'fixtures', f), 'utf8');
@@ -74,6 +74,43 @@ test('feed caído conserva el último snapshot', async () => {
   await feed.refresh();
   assert.equal(feed.status.ok, false);
   assert.equal(feed.features.length, 1);
+});
+
+const capXml = (id: string) =>
+  `<alert xmlns="urn:oasis:names:tc:emergency:cap:1.2"><identifier>${id}</identifier><sent>2026-01-01T00:00:00-03:00</sent><status>Actual</status><msgType>Alert</msgType><info><language>es-AR</language><event>E</event><severity>Moderate</severity><area><areaDesc/><polygon>-34,-58 -35,-58 -35,-59 -34,-58</polygon></area></info></alert>`;
+
+test('CAP en otro servidor del SMN (www3, 17/12/2026): si no responde se usa ssl.smn.gob.ar', async () => {
+  let sslUp = true;
+  const feed = new SmnFeed({ ...SMN_FEEDS[1], url: 'rss' }, async (u) => {
+    if (u === 'rss') return `<rss><channel><item><link>https://www3.smn.gob.ar/x/a.xml</link></item></channel></rss>`;
+    if (u.startsWith('https://www3.')) throw new Error('fetch failed');
+    if (u === 'https://ssl.smn.gob.ar/x/a.xml' && sslUp) return capXml('A');
+    throw new Error('caído');
+  });
+  assert.equal(sslFallback('https://www3.smn.gob.ar/x/a.xml'), 'https://ssl.smn.gob.ar/x/a.xml');
+  assert.equal(sslFallback('https://ssl.smn.gob.ar/x/a.xml'), null);
+  assert.equal(sslFallback('https://example.com/x/a.xml'), null);
+  await feed.refresh();
+  assert.equal(feed.features.length, 1);
+  assert.equal(feed.status.ok, true);
+  // Mismo archivo: sale de la caché (por ruta) sin volver a bajarlo.
+  sslUp = false;
+  await feed.refresh();
+  assert.equal(feed.features.length, 1);
+});
+
+test('si no se puede leer ningún CAP, se conservan las alertas anteriores', async () => {
+  let n = 'a';
+  const feed = new SmnFeed({ ...SMN_FEEDS[1], url: 'rss' }, async (u) => {
+    if (u === 'rss') return `<rss><channel><item><link>https://ssl.smn.gob.ar/x/${n}.xml</link></item></channel></rss>`;
+    if (u.endsWith('/a.xml')) return capXml('A');
+    throw new Error('caído');
+  });
+  await feed.refresh();
+  n = 'b';
+  await feed.refresh();
+  assert.equal(feed.status.ok, false);
+  assert.deepEqual(feed.features.map((f) => f.properties.capId), ['A']);
 });
 
 test('Update que referencia a otro mensaje presente lo reemplaza; Cancel se descarta', async () => {

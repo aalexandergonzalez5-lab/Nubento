@@ -82,6 +82,31 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
   return out;
 }
 
+/**
+ * El mismo archivo CAP puede aparecer con otro servidor del SMN (el 17/12/2026 el índice pasó de ssl.smn.gob.ar a
+ * www3.smn.gob.ar con las mismas rutas): la caché se indexa por ruta, no por dirección completa.
+ */
+const capKey = (link: string) => {
+  try {
+    return new URL(link).pathname;
+  } catch {
+    return link;
+  }
+};
+
+/** Si el servidor del enlace no responde, el mismo archivo en ssl.smn.gob.ar (el servidor de siempre del SMN). */
+export function sslFallback(link: string): string | null {
+  try {
+    const u = new URL(link);
+    if (!/(^|\.)smn\.gob\.ar$/i.test(u.hostname) || u.hostname === 'ssl.smn.gob.ar') return null;
+    u.hostname = 'ssl.smn.gob.ar';
+    u.protocol = 'https:';
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
 export class SmnFeed {
   readonly cfg: SmnFeedConfig;
   private capCache = new Map<string, ParsedCap>();
@@ -105,7 +130,7 @@ export class SmnFeed {
     };
   }
 
-  /** Una pasada completa. Si falla, conserva el último snapshot bueno. */
+    /** Una pasada completa. Si falla, conserva el último snapshot bueno. */
   async refresh(): Promise<void> {
     this.status.lastAttempt = new Date().toISOString();
     try {
@@ -120,11 +145,13 @@ export class SmnFeed {
 
       const errors: string[] = [];
       const parsed = await mapLimit(links, CONCURRENCY, async (link) => {
-        const hit = this.capCache.get(link);
+        const hit = this.capCache.get(capKey(link));
         if (hit) return hit;
         try {
-          const cap = addZones(fixMislabeledUtc(parseCap(await this.fetcher(link), link, this.cfg.kind), ref), this.cfg.kind);
-          this.capCache.set(link, cap);
+          const alt = sslFallback(link);
+          const xml = await this.fetcher(link).catch((e) => (alt ? this.fetcher(alt) : Promise.reject(e)));
+          const cap = addZones(fixMislabeledUtc(parseCap(xml, link, this.cfg.kind), ref), this.cfg.kind);
+          this.capCache.set(capKey(link), cap);
           return cap;
         } catch (e) {
           errors.push(`${link}: ${(e as Error).message}`);
@@ -132,9 +159,11 @@ export class SmnFeed {
         }
       });
       // Evitar crecimiento indefinido de la caché.
-      const live = new Set(links);
+      const live = new Set(links.map(capKey));
       for (const k of this.capCache.keys()) if (!live.has(k)) this.capCache.delete(k);
 
+      // Si no se pudo leer ninguno, es una falla de la fuente (no "no hay avisos"): se conserva lo último bueno.
+      if (links.length && errors.length === links.length) throw new Error(`No se pudo leer ningún CAP (${errors.length}). Primero: ${errors[0]}`);
       const caps = parsed.filter((c): c is ParsedCap => !!c && c.status.toLowerCase() === 'actual');
       // Un mensaje que referencia a otro presente en el feed lo reemplaza.
       const superseded = new Set(caps.flatMap((c) => c.references));

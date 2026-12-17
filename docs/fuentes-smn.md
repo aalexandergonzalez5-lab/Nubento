@@ -73,3 +73,19 @@ El CAP trae solo el polígono. Nubento cruza cada polígono con los límites de 
   `severity`.
 - **ACP por tormentas severas: todavía no vimos uno real.** Se distinguen por el `event` ("TORMENTAS SEVERAS") y se
   dibujan en rojo, como los muestra el SMN; los de tormentas fuertes, en naranja. Revisar con el primero que aparezca.
+
+## Cambio de servidor de los CAP (17/12/2026)
+
+Desde la emisión de la noche del 16/12 (índice de las 01:21 UTC), `AR.php` enlaza los CAP de alertas en
+`https://www3.smn.gob.ar/feeds/CAP/xml_generados/…` en vez de `ssl.smn.gob.ar`, con las mismas rutas. Los mismos
+archivos siguen en `ssl.smn.gob.ar` (comprobado: 200). Los ACP siguen en `ssl`.
+
+Qué hace Nubento:
+- Si el servidor del enlace no responde, pide el mismo archivo en `ssl.smn.gob.ar` (`sslFallback`).
+- La caché de CAP se indexa por ruta, no por dirección completa: un cambio de servidor no obliga a bajar todo de nuevo.
+- Si no se puede leer **ningún** CAP del índice, es una falla de la fuente y se conservan las alertas anteriores
+  (antes se mostraba "no hay alertas vigentes", que es falso).
+
+El feed `https://ssl.smn.gob.ar/feeds/CAP/rss_alertaCAP_nuevo_2026.xml` (lo pasó el usuario) trae las mismas 123
+alertas que `AR.php`, sin los ACP; solo cambia la hoja de estilo (`estilo_cap_2026.xsl`).
+
