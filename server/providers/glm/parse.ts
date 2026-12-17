@@ -5,6 +5,9 @@
  * h5wasm no aplica scale_factor/add_offset ni _Unsigned: se hace acá, como indica la convención CF del archivo.
  */
 
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 export interface Flash {
   lon: number;
   lat: number;
@@ -71,7 +74,9 @@ let seq = 0;
 /** Rayos de buena calidad dentro de REGION. */
 export async function parseGlm(buf: Uint8Array): Promise<Flash[]> {
   const { File, FS } = await h5();
-  const path = `/glm-${process.pid}-${++seq}.nc`;
+  // El build de Node de h5wasm escribe en el disco real: va a la carpeta temporal del sistema, no a la raíz
+  // (en un hosting el proceso no corre como administrador y no puede escribir en "/").
+  const path = join(tmpdir(), `nubento-glm-${process.pid}-${++seq}.nc`);
   FS.writeFile(path, buf);
   const f = new File(path, 'r');
   try {

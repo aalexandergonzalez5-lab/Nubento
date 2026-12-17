@@ -258,7 +258,7 @@ export function formatAreaDesc(desc: string): string[] {
     });
 }
 
-/** Tipo de ACP según el fenómeno: el SMN emite ACP por tormentas fuertes y por tormentas severas. */
+/** Tipo de ACP según el fenómeno: severo ("tormentas severas") o el resto (tormentas fuertes, lluvias, etc.). */
 export const acpType = (event: string): 'severas' | 'fuertes' => (/sever/i.test(event) ? 'severas' : 'fuertes');
 
 /** Departamentos de un ACP ("SAN LUIS: JUAN M.  DE PUEYRREDON" → "San Luis|Juan M. de Pueyrredon"). */

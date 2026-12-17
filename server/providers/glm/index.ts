@@ -122,7 +122,7 @@ export class GlmFeed {
           const flashes = await this.parse(await this.up.bytes(`${GLM_BUCKET}/${k}`));
           this.files.set(k, { end: fileTimes(k)!.end, flashes });
         } catch (e) {
-          errors.push(`${k.split('/').pop()}: ${(e as Error).message}`);
+          errors.push(`${k.split('/').pop()}: ${errorText(e)}`);
         }
       });
       for (const [k, f] of this.files) if (f.end < from) this.files.delete(k);
@@ -134,7 +134,7 @@ export class GlmFeed {
       this.status.lastSuccess = new Date().toISOString();
     } catch (e) {
       this.status.ok = false;
-      this.status.error = (e as Error).message;
+      this.status.error = errorText(e);
     }
   }
 
@@ -157,4 +157,15 @@ export class GlmFeed {
       flashes,
     };
   }
+}
+
+/** Texto legible de cualquier error (los de WebAssembly/Emscripten no siempre traen `message`). */
+export function errorText(e: unknown): string {
+  if (e instanceof Error && e.message) return e.message;
+  if (e && typeof e === 'object') {
+    const o = e as { name?: unknown; errno?: unknown; code?: unknown };
+    const parts = [o.name, o.code, o.errno !== undefined ? `errno ${o.errno}` : undefined].filter((x) => x !== undefined && x !== '');
+    if (parts.length) return parts.join(' ');
+  }
+  return String(e);
 }

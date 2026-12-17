@@ -20,13 +20,15 @@ export interface Prefs {
   /** Dibujar en el mapa los ACP y las alertas (interruptores del panel; la lista siempre se ve). */
   mostrarAcp: boolean;
   mostrarAlertas: boolean;
+  /** ACP con relleno de color (apagado: solo el borde, para ver el radar debajo). */
+  acpRelleno: boolean;
 }
 
 const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, refMin: false, mostrarAcp: true, mostrarAlertas: true };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, refMin: false, mostrarAcp: true, mostrarAlertas: true, acpRelleno: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -36,6 +38,7 @@ export function loadPrefs(): Prefs {
       refMin: Boolean(v.refMin),
       mostrarAcp: v.mostrarAcp !== false,
       mostrarAlertas: v.mostrarAlertas !== false,
+      acpRelleno: v.acpRelleno === true,
     };
   } catch {
     return d;
@@ -106,6 +109,7 @@ export function ajustesView(p: Prefs, theme: Theme): string {
         <span class="muted small">Celular: mapa completo y panel deslizable. Computadora: panel al costado.</span></div>
       <div class="opt col"><strong>Tema</strong>${seg('tema', [['claro', 'Claro'], ['oscuro', 'Oscuro']], theme)}</div>
       ${sw('mapaResaltado', 'Resaltar provincias y ciudades', 'Límites de provincias más marcados y capitales en negrita. Apagado: el mapa base original.')}
+      ${sw('acpRelleno', 'Relleno en los ACP', 'Pinta el interior de los avisos a muy corto plazo. Apagado: solo el borde, para ver el radar debajo.')}
       ${sw('animaciones', 'Animaciones', 'Logo animado y transiciones. Apagalo si tu celular va lento o te molesta el movimiento.')}
       ${sw('refMin', 'Referencias minimizadas', 'Muestra solo la barra de colores del radar; tocándola se despliega.')}
       <button type="button" class="chipbtn" data-aj="bienvenida">Ver la pantalla de bienvenida</button>

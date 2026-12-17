@@ -9,7 +9,7 @@ import type { SourceStatus, WarningFeature, WarningsResponse } from '../shared/w
 import { loadBasemap, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
-import { addWarningLayers, setWarningData, LEVEL_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
+import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
 import { acpRelations, activeAt, groupKey, groupWarnings, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
@@ -123,7 +123,7 @@ async function initMap() {
   map.on('load', () => {
     // En pantallas chicas la atribución arranca plegada en el botón (i) para no tapar el mapa.
     if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-    addWarningLayers(map, beforeId, state.theme);
+    addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno);
     refreshMapData();
     radar = new RadarController(map, () => beforeId, render, legends.radarHost);
     void radar.init();
@@ -161,7 +161,7 @@ async function reloadStyle() {
   beforeId = prepared.beforeId;
   map.setStyle(prepared.style, { diff: false });
   map.once('style.load', () => {
-    addWarningLayers(map, beforeId, state.theme);
+    addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno);
     refreshMapData();
     radar?.reattach();
   });
@@ -276,8 +276,8 @@ class LegendControl implements IControl {
       <div class="lg-warn" role="group" aria-label="Referencias de avisos del SMN">
         <div class="lg-row" data-k="al"><span class="lg-k">Alertas</span>
           <span>${sw(LEVEL_COLORS.amarillo)}Amarilla</span><span>${sw(LEVEL_COLORS.naranja)}Naranja</span><span>${sw(LEVEL_COLORS.rojo)}Roja</span></div>
-        <div class="lg-row" data-k="acp"><span class="lg-k">ACP por tormentas</span>
-          <span>${sw(LEVEL_COLORS.naranja, ' class="acp"')}Fuertes</span><span>${sw(LEVEL_COLORS.rojo, ' class="acp"')}Severas</span></div>
+        <div class="lg-row" data-k="acp"><span class="lg-k">ACP (Avisos a Corto Plazo)</span>
+          <span><i class="acp" style="--c:${ACP_COLORS.fuertes}"></i>Fuerte</span><span><i class="acp" style="--c:${ACP_COLORS.severas}"></i>Severo</span></div>
       </div>`;
     this.radarHost.className = 'lg-radar';
     this.el.prepend(this.radarHost);
@@ -312,6 +312,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   savePrefs(prefs);
   applyPrefs(prefs);
   if (k === 'mapaResaltado') void reloadStyle();
+  if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
   if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas') legends.sync();
   if (k === 'modo') {
     setExpanded(false, false);
@@ -353,7 +354,7 @@ ajustesDlg.addEventListener('click', (e) => {
 });
 ajustesDlg.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;
-  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin';
+  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin' | 'acpRelleno';
   if (el.type === 'checkbox' && k) setPref(k, el.checked);
 });
 document.addEventListener('keydown', (e) => {

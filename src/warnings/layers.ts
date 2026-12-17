@@ -21,9 +21,17 @@ const byLevel = (k: 'fill' | 'line'): ExpressionSpecification => [
   LEVEL_COLORS.desconocido[k],
 ];
 
-const byAcp = (k: 'fill' | 'line'): ExpressionSpecification => [
-  'match', ['get', 'acpType'], 'severas', LEVEL_COLORS.rojo[k], LEVEL_COLORS.naranja[k],
-];
+/**
+ * ACP: colores propios, intensos y fuera de los de las alertas (amarillo/naranja/rojo apagado), para no confundirse
+ * con ellas ni con el radar. Severas: violeta intenso. El resto (tormentas fuertes, lluvias…): rojo intenso.
+ */
+export const ACP_COLORS = { severas: '#a21cff', fuertes: '#ff1f3d' } as const;
+
+const byAcp: ExpressionSpecification = ['match', ['get', 'acpType'], 'severas', ACP_COLORS.severas, ACP_COLORS.fuertes];
+
+/** Transparencia del relleno de los ACP (0 = solo borde; el relleno invisible igual sirve para tocarlos). */
+const acpFillOpacity = (relleno: boolean): ExpressionSpecification =>
+  ['case', ['==', ['get', 'older'], true], relleno ? 0.08 : 0, relleno ? 0.22 : 0];
 
 const sortKey: ExpressionSpecification = [
   'match', ['get', 'level'], 'rojo', LEVEL_ORDER.rojo, 'naranja', LEVEL_ORDER.naranja, 'amarillo', LEVEL_ORDER.amarillo, 0,
@@ -32,7 +40,7 @@ const sortKey: ExpressionSpecification = [
 export const WARNING_FILL_LAYERS = ['nb-alert-fill', 'nb-acp-fill'];
 
 /** Agrega fuente y capas. Se llama de nuevo tras cada cambio de estilo (tema). */
-export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme: Theme) {
+export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme: Theme, acpRelleno = false) {
   const dark = theme === 'oscuro';
   map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.5 });
 
@@ -65,8 +73,9 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
     },
     beforeId,
   );
-  // ACP: más opacos, con borde grueso y halo para que se distingan de las alertas. Color por tipo:
-  // tormentas fuertes naranja, tormentas severas rojo. Un ACP tapado por otro más nuevo va tenue y punteado.
+  // ACP: solo borde (el relleno es opcional), fino pero marcado: línea de color intenso con un contorno de contraste
+  // (oscuro en el tema claro, claro en el oscuro) que la despega del radar y de las alertas.
+  // Un ACP reemplazado por otro más nuevo va punteado y más fino.
   const older: ExpressionSpecification = ['==', ['get', 'older'], true];
   map.addLayer(
     {
@@ -75,7 +84,7 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
       source: SRC,
       filter: isAcp,
       layout: { 'fill-sort-key': ['case', older, 0, 1] },
-      paint: { 'fill-color': byAcp('fill'), 'fill-opacity': ['case', older, 0.14, 0.5] },
+      paint: { 'fill-color': byAcp, 'fill-opacity': acpFillOpacity(acpRelleno) },
     },
     beforeId,
   );
@@ -84,12 +93,12 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
       id: 'nb-acp-halo',
       type: 'line',
       source: SRC,
-      filter: isAcp,
+      filter: ['all', isAcp, ['!', older]],
       layout: { 'line-join': 'round' },
       paint: {
-        'line-color': dark ? '#0b1220' : '#ffffff',
-        'line-opacity': ['case', older, 0, 1],
-        'line-width': ['interpolate', ['linear'], ['zoom'], 3, 3.5, 9, 6.5],
+        'line-color': dark ? '#f8fafc' : '#111827',
+        'line-opacity': 0.85,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 3, 2.6, 9, 4.6],
       },
     },
     beforeId,
@@ -101,7 +110,7 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
       source: SRC,
       filter: ['all', isAcp, ['!', older]],
       layout: { 'line-join': 'round' },
-      paint: { 'line-color': byAcp('line'), 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.8, 9, 3.5] },
+      paint: { 'line-color': byAcp, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.4, 9, 2.6] },
     },
     beforeId,
   );
@@ -111,7 +120,7 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
       type: 'line',
       source: SRC,
       filter: ['all', isAcp, older],
-      paint: { 'line-color': byAcp('line'), 'line-width': 1.6, 'line-dasharray': [2, 2] },
+      paint: { 'line-color': byAcp, 'line-opacity': 0.8, 'line-width': 1.2, 'line-dasharray': [2, 2] },
     },
     beforeId,
   );
@@ -126,6 +135,11 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
     },
     beforeId,
   );
+}
+
+/** Prende o apaga el relleno de los ACP sin rehacer las capas. */
+export function setAcpRelleno(map: MlMap, relleno: boolean) {
+  if (map.getLayer('nb-acp-fill')) map.setPaintProperty('nb-acp-fill', 'fill-opacity', acpFillOpacity(relleno));
 }
 
 export function setWarningData(map: MlMap, features: WarningFeature[], selectedKeys: Set<string>, olderAcp = new Set<string>()) {
