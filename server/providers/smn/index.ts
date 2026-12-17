@@ -167,9 +167,9 @@ export class SmnFeed {
       const caps = parsed.filter((c): c is ParsedCap => !!c && c.status.toLowerCase() === 'actual');
       // Un mensaje que referencia a otro presente en el feed lo reemplaza.
       const superseded = new Set(caps.flatMap((c) => c.references));
-      this.features = caps
-        .filter((c) => !superseded.has(c.identifier) && c.msgType.toLowerCase() !== 'cancel')
-        .flatMap((c) => c.features);
+      this.features = dedupeFeatures(
+        caps.filter((c) => !superseded.has(c.identifier) && c.msgType.toLowerCase() !== 'cancel').flatMap((c) => c.features),
+      );
 
       this.status.ok = errors.length === 0 || caps.length > 0;
       this.status.error = errors.length ? `${errors.length} CAP con error. Primero: ${errors[0]}` : null;
@@ -182,6 +182,21 @@ export class SmnFeed {
       this.status.error = (e as Error).message;
     }
   }
+}
+
+/**
+ * El SMN a veces publica cada alerta dos veces, en grupos de archivos con distinto nombre e idéntico contenido
+ * (17/12/2026 09:31: 102 "Tormenta_Llanura" y 102 "Tormenta_Patagonia", mismo polígono, horario y nivel). Se deja una.
+ */
+export function dedupeFeatures(features: WarningFeature[]): WarningFeature[] {
+  const seen = new Set<string>();
+  return features.filter((f) => {
+    const p = f.properties;
+    const k = [p.kind, p.event, p.level, p.onset, p.expires, JSON.stringify(f.geometry)].join('|');
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
 }
 
 /** Sondea todos los feeds con su propio intervalo y notifica cambios. */

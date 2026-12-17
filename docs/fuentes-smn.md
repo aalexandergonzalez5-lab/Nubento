@@ -104,3 +104,20 @@ Qué hace Nubento:
 El feed `https://ssl.smn.gob.ar/feeds/CAP/rss_alertaCAP_nuevo_2026.xml` (lo pasó el usuario) trae las mismas 123
 alertas que `AR.php`, sin los ACP; solo cambia la hoja de estilo (`estilo_cap_2026.xsl`).
 
+
+## Zonas que el mapa oficial muestra y los feeds no (17/12/2026)
+
+- El mapa del SMN (visto en Meteorología Argentina, que lo replica) tenía amarilla en el este y sur de San Luis y el
+  este de Mendoza. **No está en los feeds abiertos**: se dibujaron los polígonos crudos de los CAP (sin código de
+  Nubento: Python + matplotlib directo sobre los XML) de las emisiones del 16/12 20:58 y del 17/12 09:31, y en San
+  Luis solo aparece la franja del faldeo de los Comechingones; el resto de la amarilla empieza en el límite con
+  Córdoba (−65°). `AR.php` y `rss_alertaCAP_nuevo_2026.xml` listan exactamente los mismos archivos.
+- Los feeds solo traen Tormentas, Lluvias y Nevadas: ninguna alerta por viento ni zonda.
+- www.smn.gob.ar/alertas responde 403 de Cloudflare a pedidos automáticos: no se intenta esquivar.
+- La pestaña de Alertas lo avisa y enlaza al mapa oficial.
+
+## Alertas repetidas
+
+La emisión del 17/12 09:31 trae cada alerta de tormenta dos veces ("Tormenta_Llanura" y "Tormenta_Patagonia",
+102 + 102, mismo polígono, horario y nivel; la del 16/12 09:18 también, 63 + 63). El servidor deja una
+(`dedupeFeatures`): 217 → 115.

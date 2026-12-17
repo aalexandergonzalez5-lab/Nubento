@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixMislabeledUtc, headlineLevel, parseCap, parseCapCircle, parseCapPolygon, parseRss, parseFeedIndex, isAcpLink, isCapLink, severityToLevel } from '../providers/smn/cap.ts';
-import { SmnFeed, SMN_FEEDS, sslFallback } from '../providers/smn/index.ts';
+import { SmnFeed, SMN_FEEDS, sslFallback, dedupeFeatures } from '../providers/smn/index.ts';
 import { fixtureFetcher } from './fixture-fetcher.ts';
 
 const fx = (f: string) => readFileSync(join(import.meta.dirname, 'fixtures', f), 'utf8');
@@ -212,4 +212,11 @@ test('headlineLevel: el color escrito por el SMN', () => {
   assert.equal(headlineLevel('AVISO NARANJA POR TORMENTAS FUERTES CON RAFAGAS'), 'naranja');
   assert.equal(headlineLevel('AVISO ROJO POR TORMENTAS SEVERAS'), 'rojo');
   assert.equal(headlineLevel('Tormentas'), null);
+});
+
+test('alertas repetidas por el SMN (mismo polígono, horario y nivel en dos archivos): queda una', () => {
+  const xml = readFileSync(new URL('./fixtures/real-alerta-cap.xml', import.meta.url), 'utf8');
+  const a = parseCap(xml, 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_1_Tormenta_Llanura_alertas_alertas_1.xml', 'alerta').features;
+  const b = parseCap(xml, 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_1_Tormenta_Patagonia_alertas_alertas_1.xml', 'alerta').features;
+  assert.equal(dedupeFeatures([...a, ...b]).length, a.length);
 });
