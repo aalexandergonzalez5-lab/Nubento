@@ -9,7 +9,7 @@ const memStore = (): EditorStore & { saved: AlertaManual[][] } => {
 };
 const req = (path: string, init: RequestInit & { ip?: string } = {}) =>
   new Request(`https://x${path}`, { ...init, headers: { 'x-forwarded-for': init.ip ?? '1.1.1.1', ...(init.headers as Record<string, string>) } });
-const post = (clave: string, ip?: string) => req('/api/editor/entrar', { method: 'POST', body: JSON.stringify({ clave }), ip });
+const post = (clave: string, ip?: string) => req('/api/priv/entrar', { method: 'POST', body: JSON.stringify({ clave }), ip });
 
 const sanLuis = listaDeptos().filter((d) => d.p === 'San Luis').slice(0, 3).map((d) => d.id);
 const alerta = (extra: Partial<AlertaManual> = {}) => ({
@@ -24,9 +24,9 @@ const alerta = (extra: Partial<AlertaManual> = {}) => ({
 
 test('editor: sin clave configurada queda apagado', async () => {
   const ed = createEditor({ clave: undefined, store: memStore(), onChange() {} });
-  assert.equal((await (await ed.handle(req('/api/editor/estado'))).json()).habilitado, false);
+  assert.equal((await (await ed.handle(req('/api/priv/estado'))).json()).habilitado, false);
   assert.equal((await ed.handle(post('loquesea'))).status, 503);
-  assert.equal((await ed.handle(req('/api/editor/alertas'))).status, 503);
+  assert.equal((await ed.handle(req('/api/priv/alertas'))).status, 503);
 });
 
 test('editor: clave, token, guardar y publicar como manual', async () => {
@@ -34,16 +34,16 @@ test('editor: clave, token, guardar y publicar como manual', async () => {
   let cambios = 0;
   const ed = createEditor({ clave: 'una-clave-larga', store, onChange: () => cambios++ });
   assert.equal((await ed.handle(post('mal'))).status, 401);
-  assert.equal((await ed.handle(req('/api/editor/alertas'))).status, 401, 'sin token no hay acceso');
+  assert.equal((await ed.handle(req('/api/priv/alertas'))).status, 401, 'sin token no hay acceso');
   const { token } = await (await ed.handle(post('una-clave-larga'))).json();
   const auth = { authorization: `Bearer ${token}` };
-  assert.equal((await ed.handle(req('/api/editor/alertas', { headers: auth }))).status, 200);
-  assert.equal((await ed.handle(req('/api/editor/alertas', { headers: { authorization: `Bearer ${token.slice(0, -2)}xx` } }))).status, 401);
+  assert.equal((await ed.handle(req('/api/priv/alertas', { headers: auth }))).status, 200);
+  assert.equal((await ed.handle(req('/api/priv/alertas', { headers: { authorization: `Bearer ${token.slice(0, -2)}xx` } }))).status, 401);
 
-  const bad = await ed.handle(req('/api/editor/alertas', { method: 'PUT', headers: auth, body: JSON.stringify({ alertas: [alerta({ deptos: ['nope'] })] }) }));
+  const bad = await ed.handle(req('/api/priv/alertas', { method: 'PUT', headers: auth, body: JSON.stringify({ alertas: [alerta({ deptos: ['nope'] })] }) }));
   assert.equal(bad.status, 400);
 
-  const ok = await ed.handle(req('/api/editor/alertas', { method: 'PUT', headers: auth, body: JSON.stringify({ alertas: [alerta()] }) }));
+  const ok = await ed.handle(req('/api/priv/alertas', { method: 'PUT', headers: auth, body: JSON.stringify({ alertas: [alerta()] }) }));
   assert.equal(ok.status, 200);
   assert.equal(store.saved.length, 1);
   assert.equal(cambios, 1);
@@ -54,7 +54,7 @@ test('editor: clave, token, guardar y publicar como manual', async () => {
   assert.equal(f.properties.zones.length, 3);
   assert.ok(f.properties.zones.every((z) => z.provincia === 'San Luis'));
 
-  const deptos = await (await ed.handle(req('/api/editor/deptos', { headers: auth }))).json();
+  const deptos = await (await ed.handle(req('/api/priv/deptos', { headers: auth }))).json();
   assert.equal(deptos.features.length, listaDeptos().length);
 });
 
@@ -84,7 +84,7 @@ test('editor: GitHub crea la rama la primera vez y guarda', async () => {
     calls.push(`${m} ${url.replace('https://api.github.com/repos/o/r', '')}`);
     const j = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status });
     if (m === 'GET' && url.includes('/contents/')) return j({ message: 'Not Found' }, 404);
-    if (m === 'PUT') return branchExists ? j({ content: { sha: 'abc' } }, 201) : j({ message: 'Branch datos-editor not found' }, 404);
+    if (m === 'PUT') return branchExists ? j({ content: { sha: 'abc' } }, 201) : j({ message: 'Branch datos-priv not found' }, 404);
     if (m === 'GET' && url.endsWith('/repos/o/r')) return j({ default_branch: 'main' });
     if (url.includes('/git/ref/heads/main')) return j({ object: { sha: 'base' } });
     if (m === 'POST' && url.endsWith('/git/refs')) {
@@ -93,7 +93,7 @@ test('editor: GitHub crea la rama la primera vez y guarda', async () => {
     }
     return j({}, 500);
   };
-  const s = githubStore({ token: 't', repo: 'o/r', branch: 'datos-editor', fetchImpl: fake });
+  const s = githubStore({ token: 't', repo: 'o/r', branch: 'datos-priv', fetchImpl: fake });
   assert.deepEqual(await s.load(), []);
   await s.save([], 'x');
   assert.ok(calls.includes('POST /git/refs'), calls.join('\n'));

@@ -1,5 +1,9 @@
 /**
- * Editor de alertas (se carga solo cuando alguien lo abre: no pesa para el resto de los visitantes).
+ * PRIV: la parte privada de Nubento (como la Intramet del SMN). Se entra con la clave configurada en el servidor
+ * (NUBENTO_PRIV_CLAVE) y adentro están las herramientas. Por ahora: alertas a mano; más adelante, reportes.
+ * Se carga solo cuando alguien lo abre: no pesa para el resto de los visitantes.
+ *
+ * Alertas a mano:
  *
  * Sirve para copiar a mano, mirando smn.gob.ar/alertas, las zonas que el mapa oficial muestra y que el SMN no
  * publica en sus datos abiertos (CAP). Se entra con la clave que está configurada en el servidor; lo que se
@@ -49,7 +53,7 @@ interface Depto {
   p: string;
 }
 
-const TOKEN_KEY = 'nb.editor';
+const TOKEN_KEY = 'nb.priv';
 const SRC = 'nb-ed-deptos';
 const L_LINE = 'nb-ed-line';
 const L_SEL = 'nb-ed-sel';
@@ -76,7 +80,7 @@ let ctx: EditorCtx;
 let dlg: HTMLElement;
 let bar: HTMLElement;
 let token: string | null = sessionStorage.getItem(TOKEN_KEY);
-let vista: 'entrar' | 'lista' | 'editar' = 'entrar';
+let vista: 'entrar' | 'inicio' | 'lista' | 'editar' = 'entrar';
 let alertas: AlertaManual[] = [];
 let info = { persistente: true, guardado: '', error: null as string | null };
 let draft: AlertaManual | null = null;
@@ -89,7 +93,7 @@ let deptosGeo: unknown = null;
 
 // ---------- red ----------
 async function api(path: string, init: RequestInit = {}) {
-  const r = await fetch(`/api/editor/${path}`, {
+  const r = await fetch(`/api/priv/${path}`, {
     ...init,
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(init.body ? { 'content-type': 'application/json' } : {}) },
   });
@@ -149,11 +153,28 @@ function estadoDe(a: AlertaManual) {
 
 function vistaEntrar() {
   return `
-    <p class="muted small">Para copiar a mano las zonas que el mapa del SMN muestra y no están en sus datos abiertos. Lo que guardes lo ve todo el mundo, marcado como «cargado a mano».</p>
+    <p class="muted small">Acceso privado de Nubento.</p>
     <form class="ed-form" data-ed="entrar">
-      <label class="ed-f"><span>Clave</span><input type="password" name="clave" autocomplete="current-password" required minlength="8"></label>
+      <label class="ed-f"><span>Clave</span><input type="password" name="clave" autocomplete="current-password" autocapitalize="off" spellcheck="false" required minlength="8"></label>
       <button class="primary" type="submit" ${busy ? 'disabled' : ''}>${busy ? 'Entrando…' : 'Entrar'}</button>
     </form>`;
+}
+
+/** Pantalla principal de PRIV: las herramientas. */
+function vistaInicio() {
+  const vigentes = alertas.filter((a) => Date.parse(a.hasta) > Date.now()).length;
+  return `
+    <div class="priv-tools">
+      <button type="button" class="priv-tool" data-ed="ir-alertas">
+        <strong>✎ Alertas a mano</strong>
+        <span class="muted">Copiar del mapa del SMN las zonas que no publica en sus datos abiertos.${vigentes ? ` ${vigentes} cargada${vigentes > 1 ? 's' : ''} sin vencer.` : ''}</span>
+      </button>
+      <button type="button" class="priv-tool" disabled>
+        <strong>Reportes</strong>
+        <span class="muted">Próximamente.</span>
+      </button>
+    </div>
+    <button type="button" class="link" data-ed="salir">Salir de PRIV</button>`;
 }
 
 function vistaLista() {
@@ -183,7 +204,7 @@ function vistaLista() {
     <div class="ed-list">${items || '<p class="empty-msg">Todavía no cargaste ninguna.</p>'}</div>
     ${vencidas ? `<button type="button" class="chipbtn" data-ed="limpiar">Borrar las ${vencidas} vencidas</button>` : ''}
     <p class="muted small">Se guarda en: ${esc(info.guardado)}.</p>
-    <button type="button" class="link" data-ed="salir">Salir del editor</button>`;
+    <button type="button" class="link" data-ed="inicio">← Volver a PRIV</button>`;
 }
 
 function vistaEditar() {
@@ -248,8 +269,9 @@ function vistaEditar() {
 
 function render() {
   if (!dlg) return;
-  const titulo = vista === 'editar' ? (editIdx === null ? 'Nueva alerta a mano' : 'Editar alerta') : 'Editor de alertas';
-  const body = vista === 'entrar' ? vistaEntrar() : vista === 'lista' ? vistaLista() : vistaEditar();
+  const titulo =
+    vista === 'editar' ? (editIdx === null ? 'Nueva alerta a mano' : 'Editar alerta') : vista === 'lista' ? 'Alertas a mano' : 'PRIV';
+  const body = vista === 'entrar' ? vistaEntrar() : vista === 'inicio' ? vistaInicio() : vista === 'lista' ? vistaLista() : vistaEditar();
   const scroll = dlg.querySelector('.sheet')?.scrollTop ?? 0;
   dlg.innerHTML = `
     <div class="sheet ed-sheet" role="document">
@@ -374,6 +396,11 @@ function onClick(e: Event) {
   const i = Number(b.dataset.i);
   if (a === 'cerrar') return cerrar();
   if (a === 'salir') return salir();
+  if (a === 'inicio' || a === 'ir-alertas') {
+    vista = a === 'inicio' ? 'inicio' : 'lista';
+    msg = '';
+    return render();
+  }
   if (a === 'nueva') return void abrirEditar(nuevaDraft(), null);
   if (a === 'editar') return void abrirEditar(alertas[i], i);
   if (a === 'duplicar') return void abrirEditar({ ...alertas[i], id: undefined }, null);
@@ -435,7 +462,7 @@ async function onSubmit(e: Event) {
       token = j.token as string;
       sessionStorage.setItem(TOKEN_KEY, token);
       await cargar();
-      vista = 'lista';
+      vista = 'inicio';
       void cargarDeptos().then(render).catch(() => {});
     } catch (err) {
       msg = (err as Error).message;
@@ -468,7 +495,7 @@ function cerrar() {
   bar.hidden = true;
 }
 
-/** Abre el editor (crea el diálogo la primera vez). */
+/** Abre PRIV (crea el diálogo la primera vez). */
 export async function openEditor(c: EditorCtx) {
   ctx = c;
   if (!dlg) {
@@ -476,7 +503,7 @@ export async function openEditor(c: EditorCtx) {
     dlg.className = 'ropts';
     dlg.setAttribute('role', 'dialog');
     dlg.setAttribute('aria-modal', 'true');
-    dlg.setAttribute('aria-label', 'Editor de alertas');
+    dlg.setAttribute('aria-label', 'PRIV');
     dlg.addEventListener('click', onClick);
     dlg.addEventListener('change', onChange);
     dlg.addEventListener('submit', (e) => void onSubmit(e));
@@ -499,7 +526,7 @@ export async function openEditor(c: EditorCtx) {
   if (token && vista === 'entrar') {
     try {
       await cargar();
-      vista = 'lista';
+      vista = 'inicio';
       void cargarDeptos().then(render).catch(() => {});
     } catch {
       /* salir() ya dejó la vista de entrar */
@@ -508,8 +535,8 @@ export async function openEditor(c: EditorCtx) {
   if (!token) {
     vista = 'entrar';
     try {
-      const st = await (await fetch('/api/editor/estado')).json();
-      if (!st.habilitado) msg = 'El editor no está configurado en el servidor (falta NUBENTO_EDITOR_CLAVE).';
+      const st = await (await fetch('/api/priv/estado')).json();
+      if (!st.habilitado) msg = 'PRIV todavía no está configurado en el servidor (falta NUBENTO_PRIV_CLAVE en Render).';
     } catch {
       /* sin conexión: el formulario lo dirá al enviar */
     }

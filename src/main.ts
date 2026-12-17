@@ -368,7 +368,7 @@ ajustesDlg.addEventListener('click', (e) => {
   if (a === 'close') openAjustes(false);
   if (a === 'modo' && b!.value !== document.documentElement.dataset.modo) setPref('modo', b!.value as 'celu' | 'compu');
   if (a === 'tema' && b!.value !== state.theme) void switchTheme(b!.value as Theme).then(renderAjustes);
-  if (a === 'editor') {
+  if (a === 'priv') {
     openAjustes(false);
     void abrirEditor();
   }
@@ -386,7 +386,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && !ajustesDlg.hidden) openAjustes(false);
 });
 
-// ---------- editor de alertas (se descarga solo si alguien lo abre) ----------
+// ---------- PRIV: acceso privado (se descarga solo si alguien lo abre) ----------
 let warningsPoll: { refresh: () => void } | null = null;
 async function abrirEditor() {
   const m = await import('./ui/editor.ts');
@@ -411,8 +411,8 @@ async function abrirEditor() {
     },
   });
 }
-// Entrada directa: nubento.onrender.com/#editor
-if (location.hash === '#editor') void abrirEditor();
+// Entrada directa: nubento.onrender.com/#priv
+if (location.hash === '#priv' || location.hash === '#editor') void abrirEditor();
 
 // ---------- UI ----------
 function momentLabel() {

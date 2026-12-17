@@ -410,7 +410,7 @@ a { color: var(--accent); }
 .manual-note { margin: 6px 0; padding: 7px 9px; border-radius: 9px; background: var(--bg-2); border: 1px dashed var(--muted); }
 .zones li.manual { font-style: italic; }
 .man-tag { margin-left: 6px; font-size: 13px; color: var(--muted); }
-.ed-entry { display: block; margin: 6px auto 0; opacity: 0.75; }
+
 .ed-sheet { max-height: 88vh; overflow: auto; }
 .ed-form { display: flex; flex-direction: column; gap: 12px; margin: 8px 0 14px; }
 .ed-f { display: flex; flex-direction: column; gap: 5px; font-size: 13.5px; font-weight: 600; }
@@ -440,3 +440,8 @@ a { color: var(--accent); }
 .ed-bar[hidden] { display: none; }
 .ed-bar .primary { width: auto; flex: none; }
 :root.ed-picking .legends, :root.ed-picking #panel, :root.ed-picking #radar-bar { display: none; }
+.priv-btn { margin-top: 8px; font-weight: 700; letter-spacing: 0.5px; }
+.priv-tools { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 14px; }
+.priv-tool { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-2); color: var(--fg); font: inherit; font-size: 14.5px; cursor: pointer; }
+.priv-tool:disabled { opacity: 0.55; cursor: default; }
+.priv-tool .muted { font-size: 12.5px; }

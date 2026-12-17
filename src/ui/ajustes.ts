@@ -22,7 +22,7 @@ export interface Prefs {
   mostrarAlertas: boolean;
   /** ACP con relleno de color (apagado: solo el borde, para ver el radar debajo). */
   acpRelleno: boolean;
-  /** Zonas que cargó a mano el editor de alertas copiando el mapa oficial del SMN (no están en sus datos abiertos). */
+  /** Zonas que se cargaron a mano en PRIV copiando el mapa oficial del SMN (no están en sus datos abiertos). */
   mostrarManuales: boolean;
 }
 
@@ -117,7 +117,8 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       ${sw('animaciones', 'Animaciones', 'Logo animado y transiciones. Apagalo si tu celular va lento o te molesta el movimiento.')}
       ${sw('refMin', 'Referencias minimizadas', 'Muestra solo la barra de colores del radar; tocándola se despliega.')}
       <button type="button" class="chipbtn" data-aj="bienvenida">Ver la pantalla de bienvenida</button>
+      <button type="button" class="chipbtn priv-btn" data-aj="priv">PRIV <span class="muted">· acceso privado</span></button>
       <p class="muted small">Todo se guarda solo en este navegador.</p>
-      <button type="button" class="link small ed-entry" data-aj="editor">Editor de alertas</button>
+
     </div>`;
 }

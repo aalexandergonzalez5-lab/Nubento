@@ -4,7 +4,7 @@
  * (netlify/functions/api.ts).
  *   GET /api/warnings  → WarningsResponse (ETag)
  *   GET /api/health
- *   /api/editor/*              → editor de alertas: zonas de alerta cargadas a mano (ver server/editor.ts)
+ *   /api/priv/*              → PRIV (acceso privado): por ahora, zonas de alerta cargadas a mano (ver server/editor.ts)
  *   GET /api/lugar?lat=&lon= → departamento/provincia del punto (límites IGN), sin registro
  *   GET /api/radar           → radares, leyenda y estado de la fuente (RadarInfoResponse)
  *   GET /api/radar/cuadros?radares=RMA1,RMA2&producto=colmax&filtro=1 → barridos recientes (RadarFramesResponse)
@@ -33,7 +33,7 @@ export interface ApiOptions {
   polling: boolean;
   /** Modo a pedido: cuánto esperar como mucho a los feeds antes de responder con lo que haya. */
   waitBudgetMs?: number;
-  /** editor de alertas: clave de acceso (sin ella queda apagado) y dónde se guarda lo cargado. Por defecto, variables de entorno. */
+  /** PRIV: clave de acceso (sin ella queda apagado) y dónde se guarda lo cargado. Por defecto, variables de entorno. */
   editor?: { clave?: string; store?: EditorStore };
 }
 
@@ -68,7 +68,7 @@ export function createApi(opts: ApiOptions): Api {
 
   let snap: { json: string; etag: string } | null = null;
   const editor = createEditor({
-    clave: opts.editor ? opts.editor.clave : process.env.NUBENTO_EDITOR_CLAVE,
+    clave: opts.editor ? opts.editor.clave : process.env.NUBENTO_PRIV_CLAVE,
     store: opts.editor?.store ?? storeFromEnv(),
     onChange: () => rebuild(),
   });
@@ -194,7 +194,7 @@ export function createApi(opts: ApiOptions): Api {
     async handle(req) {
       const url = new URL(req.url);
       const path = url.pathname;
-      if (path.startsWith('/api/editor/')) return editor.handle(req);
+      if (path.startsWith('/api/priv/')) return editor.handle(req);
       if (req.method !== 'GET' && req.method !== 'HEAD') return path.startsWith('/api/') ? new Response(null, { status: 405 }) : null;
       if (path === '/api/radar' || path.startsWith('/api/radar/')) return radarRoute(url);
       if (path === '/api/warnings') return warnings(req);

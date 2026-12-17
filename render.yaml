@@ -16,7 +16,7 @@ services:
       - key: NODE_VERSION
         value: "22"
       # Editor de alertas (ver README): Render las pide al crear el servicio; nunca van en el repositorio.
-      - key: NUBENTO_EDITOR_CLAVE
+      - key: NUBENTO_PRIV_CLAVE
         sync: false
       - key: NUBENTO_GH_TOKEN
         sync: false
