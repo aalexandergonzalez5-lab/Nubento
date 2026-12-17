@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findCells, headingWord, matchShift, trackCells, type Grid } from './nowcast.ts';
+import { findCells, headingWord, matchShift, trackCells, type Grid, angleDiff, conePolygon, uncertainty } from './nowcast.ts';
 
 /** Grilla con "tormentas" gaussianas: [cx, cy, pico dBZ, radio]. */
 function grid(w: number, h: number, storms: [number, number, number, number][]): Grid {
@@ -74,4 +74,23 @@ test('nearestCell y dropNear', async () => {
   assert.equal(nearestCell(cells, 13, 11, 5)?.cx, 14);
   assert.equal(nearestCell(cells, 25, 25, 5), null);
   assert.deepEqual(dropNear(cells, 8).map((k) => k.cx), [10, 40]);
+});
+
+test('incertidumbre: crece si lo medido no coincide con lo observado', () => {
+  const ok = uncertainty({ source: 'match', heading: 90, kmh: 40, pastHeading: 92, pastKmh: 41 });
+  const mal = uncertainty({ source: 'match', heading: 90, kmh: 40, pastHeading: 150, pastKmh: 20 });
+  assert.ok(ok.deg < 15 && ok.speed < 0.25);
+  assert.ok(mal.deg > 35 && mal.speed > 0.4);
+  assert.equal(uncertainty({ source: 'vecinas', heading: 0, kmh: 30 }).deg, 25);
+  assert.equal(angleDiff(350, 10), 20);
+});
+
+test('cono: cerrado, hacia donde va y hasta la distancia con margen', () => {
+  const p = conePolygon(0, 0, 1, 0, 60, { deg: 20, speed: 0.25 }, 3);
+  assert.deepEqual(p[0], p.at(-1));
+  const maxX = Math.max(...p.map((q) => q[0]));
+  assert.ok(Math.abs(maxX - 78) < 0.01); // 60 px × 1,25 + 3
+  assert.ok(Math.min(...p.map((q) => q[0])) >= -3.001); // atrás solo el radio de la tormenta
+  const ys = p.filter((q) => q[0] > 70).map((q) => Math.abs(q[1]));
+  assert.ok(Math.max(...ys) > 25); // se abre ±20°: a 78 px, ~26 px de ancho
 });

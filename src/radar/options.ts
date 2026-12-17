@@ -50,6 +50,8 @@ export interface RadarOptions {
   nowcastMin: 30 | 60;
   /** Qué núcleos seguir: 45 = tormentas fuertes (menos líneas), 35 = todas. */
   nowcastThr: 35 | 45;
+  /** Cómo dibujar hacia dónde iría: zona sombreada (por dónde podría pasar), línea punteada o las dos. */
+  nowcastStyle: 'zona' | 'linea' | 'ambas';
 }
 
 export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr'];
@@ -71,6 +73,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   nowcast: true,
   nowcastMin: 60,
   nowcastThr: 45,
+  nowcastStyle: 'zona',
 };
 
 export const SPEED_MS: Record<RadarOptions['speed'], number> = { lenta: 1000, normal: 600, rapida: 320 };
@@ -87,6 +90,7 @@ export function loadOptions(): RadarOptions {
     if (!PRODUCT_IDS.includes(o.product)) o.product = DEFAULT_OPTIONS.product;
     if (o.nowcastMin !== 30 && o.nowcastMin !== 60) o.nowcastMin = DEFAULT_OPTIONS.nowcastMin;
     if (o.nowcastThr !== 35 && o.nowcastThr !== 45) o.nowcastThr = DEFAULT_OPTIONS.nowcastThr;
+    if (!['zona', 'linea', 'ambas'].includes(o.nowcastStyle)) o.nowcastStyle = DEFAULT_OPTIONS.nowcastStyle;
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};

@@ -329,7 +329,13 @@ TREC, el clásico para extrapolar radar:
    tenues y el panel lo dice). Sin vecinas medidas: no se dibuja nada.
 6. Se dibuja una línea punteada hasta 30 o 60 min (opción) que termina en una flecha; las marcas cada 15 min solo
    aparecen con zoom (desde 6), para no ensuciar la vista de país. Las casi quietas (< 5 km/h) no se dibujan.
-7. **Recorrido observado** (gris, línea y puntos): dónde estaba la tormenta en los barridos de ~10 y ~20 min antes.
+7. **Zona posible** (opción "Cómo mostrar hacia dónde va": zona, por defecto; línea; o las dos): una cuña sombreada,
+   sin bordes, por donde podría pasar el núcleo. Se abre según cuánto difieren las medidas entre sí: 12° de base
+   (25° si la velocidad se tomó de las vecinas), más la mitad de la diferencia con el rumbo del recorrido observado y
+   un tercio de la dispersión de rumbos de las tormentas vecinas (tope 10–45°); el largo, ±20 % de velocidad más la
+   mitad de la diferencia con lo observado (tope 50 %). Dos capas superpuestas: hasta la mitad del horizonte queda más
+   oscura que el resto. No es una probabilidad calibrada: indica cuán consistente es la medida.
+8. **Recorrido observado** (gris, línea y puntos): dónde estaba la tormenta en los barridos de ~10 y ~20 min antes.
    No es estimado: es el núcleo más cercano en cada barrido anterior, dentro de una tolerancia de
    máx(8 km, 0,6 × lo que se movió). Si no se encuentra, no se dibuja ese tramo.
 

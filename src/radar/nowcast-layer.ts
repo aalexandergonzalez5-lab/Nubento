@@ -11,7 +11,7 @@
 import type { GeoJSONSource, Map as MlMap } from 'maplibre-gl';
 import type { RadarFrame, RadarSite } from '../../shared/radar.ts';
 import type { Bounds } from './logic.ts';
-import { dropNear, findCells, headingWord, nearestCell, trackCells, type Grid, type Track } from './nowcast.ts';
+import { conePolygon, dropNear, findCells, headingWord, nearestCell, trackCells, uncertainty, type Grid, type Track, type Uncertainty } from './nowcast.ts';
 import { mosaicValues } from './protocolo.ts';
 import { tileOf } from './recolor.ts';
 
@@ -24,7 +24,11 @@ const L_CELL = 'nb-nowcast-cell';
 const L_PAST = 'nb-nowcast-past';
 const L_ARROW = 'nb-nowcast-arrow';
 const L_PASTDOT = 'nb-nowcast-pastdot';
-const LAYERS = [L_PAST, L_PASTDOT, L_CASE, L_LINE, L_CELL, L_DOT, L_ARROW, L_TXT];
+const L_CONE = 'nb-nowcast-cone';
+const LAYERS = [L_CONE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_CELL, L_DOT, L_ARROW, L_TXT];
+
+/** Cómo se dibuja hacia dónde iría: zona sombreada (por dónde podría pasar), línea punteada, o las dos. */
+export type NowcastStyle = 'zona' | 'linea' | 'ambas';
 const ARROW_IMG = 'nb-nowcast-arrow';
 
 /** Umbrales de núcleo (dBZ): 45 = tormentas fuertes (por defecto), 35 = todas las tormentas. */
@@ -50,6 +54,11 @@ export interface NowcastTrack {
   box: Bounds;
   /** Posición cada 15 min hasta el horizonte. */
   path: [number, number][];
+  /** Cuánto se podría desviar (de lo medido). */
+  spread: Uncertainty;
+  /** Zona por donde podría pasar: hasta el horizonte y hasta la mitad (más segura). */
+  cone: [number, number][];
+  coneNear: [number, number][];
 }
 
 /** Píxel global (a zoom z, teselas de `ts` px) → lon/lat. */
@@ -94,6 +103,7 @@ export class Nowcaster {
   /** Por qué no hay trayectorias (para la leyenda), o null. */
   note: string | null = null;
   private visible = false;
+  style: NowcastStyle = 'zona';
 
   constructor(map: MlMap) {
     this.map = map;
@@ -110,6 +120,19 @@ export class Nowcaster {
     this.map.addImage(ARROW_IMG, arrowImage(ink, halo), { pixelRatio: 2 });
     const vis = { visibility: this.visible ? 'visible' : 'none' } as const;
     const isLine = ['==', ['get', 'k'], 'line'] as never;
+    // Zona por donde podría pasar: sombreada y sin borde. Dos capas superpuestas (hasta la mitad del horizonte y
+    // hasta el final): cerca queda más oscura, lejos más clara, porque lejos es menos seguro.
+    this.map.addLayer(
+      {
+        id: L_CONE,
+        type: 'fill',
+        source: SRC,
+        filter: ['==', ['get', 'k'], 'cone'] as never,
+        layout: vis,
+        paint: { 'fill-color': dark ? '#e2e8f0' : '#1e293b', 'fill-opacity': ['case', ['==', ['get', 'src'], 'vecinas'], 0.07, 0.11] as never, 'fill-antialias': true },
+      },
+      beforeId,
+    );
     // Recorrido observado: línea llena y gris, debajo de todo (es lo que ya pasó).
     this.map.addLayer(
       {
@@ -204,28 +227,43 @@ export class Nowcaster {
     });
   }
 
+  setStyle(style: NowcastStyle) {
+    if (style === this.style) return;
+    this.style = style;
+    (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
+  }
+
   setVisible(on: boolean) {
     this.visible = on;
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   }
 
   private geojson() {
-    type Feature = { type: 'Feature'; properties: Record<string, string>; geometry: { type: 'Point'; coordinates: [number, number] } | { type: 'LineString'; coordinates: [number, number][] } };
+    type Feature = {
+      type: 'Feature';
+      properties: Record<string, string>;
+      geometry: { type: 'Point'; coordinates: [number, number] } | { type: 'LineString'; coordinates: [number, number][] } | { type: 'Polygon'; coordinates: [number, number][][] };
+    };
     const features: Feature[] = [];
+    const zone = this.style !== 'linea';
+    const line = this.style !== 'zona';
     for (const t of this.tracks) {
       // Las casi quietas no se dibujan (un círculo suelto confunde); al tocarlas el panel dice "casi quieta".
       if (!t.path.length) continue;
+      if (zone) {
+        features.push({ type: 'Feature', properties: { k: 'cone', src: t.source }, geometry: { type: 'Polygon', coordinates: [t.cone] } });
+        features.push({ type: 'Feature', properties: { k: 'cone', src: t.source }, geometry: { type: 'Polygon', coordinates: [t.coneNear] } });
+      }
       if (t.past.length) features.push({ type: 'Feature', properties: { k: 'past' }, geometry: { type: 'LineString', coordinates: [...t.past, [t.lon, t.lat]] } });
       for (const p of t.past) features.push({ type: 'Feature', properties: { k: 'pastdot' }, geometry: { type: 'Point', coordinates: p } });
-      features.push({ type: 'Feature', properties: { k: 'line', src: t.source }, geometry: { type: 'LineString', coordinates: [[t.lon, t.lat], ...t.path] } });
+      if (line) features.push({ type: 'Feature', properties: { k: 'line', src: t.source }, geometry: { type: 'LineString', coordinates: [[t.lon, t.lat], ...t.path] } });
       features.push({ type: 'Feature', properties: { k: 'arrow', rot: String(Math.round(t.heading)) }, geometry: { type: 'Point', coordinates: t.path.at(-1)! } });
       features.push({ type: 'Feature', properties: { k: 'cell' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
-      // Solo la última marca lleva texto: con todas, el mapa se llena de números.
-      t.path.forEach((p, i) =>
-        i < t.path.length - 1 || !t.path.length
-          ? features.push({ type: 'Feature', properties: { k: 'tick', label: '' }, geometry: { type: 'Point', coordinates: p } })
-          : features.push({ type: 'Feature', properties: { k: 'end', label: `${(i + 1) * STEP_MIN}′` }, geometry: { type: 'Point', coordinates: p } }),
-      );
+      // Solo la última marca lleva texto: con todas, el mapa se llena de números. Las marcas intermedias, solo con la línea.
+      t.path.forEach((p, i) => {
+        if (i === t.path.length - 1) features.push({ type: 'Feature', properties: { k: 'end', label: `${(i + 1) * STEP_MIN}′` }, geometry: { type: 'Point', coordinates: p } });
+        else if (line) features.push({ type: 'Feature', properties: { k: 'tick', label: '' }, geometry: { type: 'Point', coordinates: p } });
+      });
     }
     return { type: 'FeatureCollection' as const, features };
   }
@@ -333,35 +371,56 @@ export class Nowcaster {
     // Recorrido observado: el núcleo más cercano a donde "debería" haber estado en cada barrido anterior.
     const prevCells = findCells(gp, thr, minPx);
     const prev2Cells = gp2 ? findCells(gp2, thr, minPx) : [];
-    const pastOf = (t: Track): [number, number][] => {
+    /** Posiciones observadas (px), de la más vieja a la más nueva, y minutos hasta el barrido anterior. */
+    const pastOf = (t: Track): { pts: [number, number][]; d1: number } => {
       const d1 = near(t.cx, t.cy).min;
-      const tol = (v: number, d: number) => Math.max(8 / kmPx, 0.6 * Math.hypot(t.vx, t.vy) * d + 2);
-      const p1 = nearestCell(prevCells, t.cx - t.vx * d1, t.cy - t.vy * d1, tol(t.vx, d1));
-      if (!p1) return [];
-      const out: [number, number][] = [toLL(p1.cx, p1.cy)];
-      const [lon1, lat1] = out[0];
+      const tol = (d: number) => Math.max(8 / kmPx, 0.6 * Math.hypot(t.vx, t.vy) * d + 2);
+      const p1 = nearestCell(prevCells, t.cx - t.vx * d1, t.cy - t.vy * d1, tol(d1));
+      if (!p1) return { pts: [], d1 };
+      const pts: [number, number][] = [[p1.cx, p1.cy]];
+      const [lon1, lat1] = toLL(p1.cx, p1.cy);
       const r = [...dt2.entries()].find(([code]) => sites.get(code) && Math.hypot(sites.get(code)!.lon - lon1, sites.get(code)!.lat - lat1) < 5);
       const d2 = r ? r[1].min : d1;
-      const p2 = nearestCell(prev2Cells, p1.cx - t.vx * d2, p1.cy - t.vy * d2, tol(t.vx, d2));
-      if (p2) out.unshift(toLL(p2.cx, p2.cy));
-      return out;
+      const p2 = nearestCell(prev2Cells, p1.cx - t.vx * d2, p1.cy - t.vy * d2, tol(d2));
+      if (p2) pts.unshift([p2.cx, p2.cy]);
+      return { pts, d1 };
     };
+    const headingOf = (vx: number, vy: number) => ((Math.atan2(vx, -vy) * 180) / Math.PI + 360) % 360;
+    const kmhOf = (vx: number, vy: number, lat: number) => Math.hypot(vx, vy) * ((40075 * Math.cos((lat * Math.PI) / 180)) / (ts * 2 ** z)) * 60;
     this.tracks = found.flatMap((t) => {
       const [lon, lat] = toLL(t.cx, t.cy);
-      const k = (40075 * Math.cos((lat * Math.PI) / 180)) / (ts * 2 ** z);
-      const kmh = Math.hypot(t.vx, t.vy) * k * 60;
+      const kmh = kmhOf(t.vx, t.vy, lat);
       if (kmh > MAX_KMH) return [];
+      const heading = headingOf(t.vx, t.vy);
       const path: [number, number][] = [];
       // Casi quieta: sin trayectoria.
       if (kmh >= 5) for (let m = STEP_MIN; m <= horizon; m += STEP_MIN) path.push(toLL(t.cx + t.vx * m, t.cy + t.vy * m));
       const [w, n] = toLL(t.box[0] - 0.5, t.box[1] - 0.5);
       const [e, s] = toLL(t.box[2] + 0.5, t.box[3] + 0.5);
+      // Cuánto se podría desviar: según si coincide con lo observado y con sus vecinas.
+      const past = pastOf(t);
+      const last = past.pts.at(-1);
+      const ov = last ? { vx: (t.cx - last[0]) / past.d1, vy: (t.cy - last[1]) / past.d1 } : null;
+      const neighbors = found.filter((o) => o !== t && Math.hypot(o.cx - t.cx, o.cy - t.cy) <= 150 / kmPx).map((o) => headingOf(o.vx, o.vy));
+      const spread = uncertainty({
+        source: t.source,
+        heading,
+        kmh,
+        pastHeading: ov ? headingOf(ov.vx, ov.vy) : undefined,
+        pastKmh: ov ? kmhOf(ov.vx, ov.vy, lat) : undefined,
+        neighborHeadings: neighbors,
+      });
+      // La punta redondeada tiene el tamaño del núcleo (al menos ~4 km).
+      const r0 = Math.max(4 / kmPx, Math.sqrt(t.area / Math.PI));
+      const ring = (m: number) => conePolygon(t.cx, t.cy, t.vx, t.vy, m, spread, r0).map(([x, y]) => toLL(x, y));
       return [{
-        lon, lat, kmh, max: t.max, source: t.source, path,
-        heading: ((Math.atan2(t.vx, -t.vy) * 180) / Math.PI + 360) % 360,
+        lon, lat, kmh, max: t.max, source: t.source, path, heading,
         prevTime: near(t.cx, t.cy).time,
-        past: pastOf(t),
+        past: past.pts.map(([x, y]) => toLL(x, y)),
         box: [w, s, e, n] as Bounds,
+        spread,
+        cone: kmh >= 5 ? ring(horizon) : [],
+        coneNear: kmh >= 5 ? ring(horizon / 2) : [],
       }];
     });
     this.key = key;
@@ -409,5 +468,6 @@ function arrowImage(ink: string, halo: string) {
 export function trackText(t: NowcastTrack): string {
   const v = t.kmh < 5 ? 'casi quieta' : `hacia ${headingWord(t.heading)} a ~${Math.round(t.kmh / 5) * 5} km/h`;
   const how = t.source === 'vecinas' ? 'tomado de tormentas vecinas (esta no se pudo seguir sola)' : 'comparando con el barrido anterior';
-  return `${v}. Estimado ${how}; supone que sigue igual, no si crece o se disipa.`;
+  const dev = t.kmh < 5 ? '' : ` Podría desviarse unos ${Math.round(t.spread.deg / 5) * 5}° hacia cada lado e ir un ${Math.round(t.spread.speed * 100)} % más rápido o más lento (la zona sombreada).`;
+  return `${v}. Estimado ${how}; supone que sigue igual, no si crece o se disipa.${dev}`;
 }
