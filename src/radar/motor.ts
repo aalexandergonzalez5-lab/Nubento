@@ -1,0 +1,198 @@
+/**
+ * Motor de teselas del radar: baja las teselas de cada barrido (pintadas con la paleta lectora), lee el valor de
+ * cada píxel, arma el mosaico de los radares, conserva los núcleos al alejar y pinta con la paleta elegida.
+ *
+ * Corre dentro de Web Workers (motor.worker.ts) para no trabar el hilo que dibuja la pantalla: decodificar una
+ * tesela son ~65 mil píxeles, y con el mapa alejado una tesela se arma con hasta 16 de detalle. Si el navegador no
+ * tiene workers con canvas, protocolo.ts lo usa directo en el hilo principal (como antes).
+ */
+import { decodePixels, makeDecoder, mergeParts, paint, poolChildren, tileBbox, tileOf, type Decoder, type Part } from './recolor.ts';
+
+export interface ProductSetup {
+  product: string;
+  /** Colores de la paleta lectora (uno por escalón). */
+  colors: string[];
+  vmin: number;
+  vmax: number;
+  /** Tabla de colores de la paleta elegida (buildLut, se arma en el hilo principal). */
+  lut: Uint8ClampedArray;
+}
+
+export interface EngineOptions {
+  hiRes: boolean;
+  merge: 'max' | 'nearest';
+  keepPeaks: boolean;
+  nativeZoom: number;
+}
+
+/** [id, bbox, lat del radar, lon del radar] */
+export type FrameInfo = [number, [number, number, number, number], number, number];
+
+export interface Sample {
+  v: number | null;
+  /** Con el mapa alejado y "conservar núcleos": tamaño (km) de la zona de la que este valor es el máximo. */
+  blockKm: number | null;
+  /** Zoom de la tesela de donde salió (gana la de más detalle). */
+  z: number;
+}
+
+interface ProductConf {
+  decoder: Decoder;
+  lut: Uint8ClampedArray;
+  vmin: number;
+  vmax: number;
+}
+
+type Tile = { idx: Int16Array; w: number; h: number };
+
+/** Tope de teselas leídas guardadas (para "tocá el mapa" sin volver a bajar). Cada una ocupa ~128 KB. */
+const MAX_DECODED = 48;
+
+function canvas2d(w: number, h: number) {
+  if (typeof OffscreenCanvas !== 'undefined') return new OffscreenCanvas(w, h).getContext('2d', { willReadFrequently: true });
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c.getContext('2d', { willReadFrequently: true });
+}
+
+export class Engine {
+  private conf = new Map<string, ProductConf>();
+  private frames = new Map<number, { bbox: [number, number, number, number]; lat: number; lon: number }>();
+  private decoded = new Map<string, Tile>();
+  private inflight = new Map<string, Promise<Tile | null>>();
+  private o: EngineOptions = { hiRes: false, merge: 'max', keepPeaks: true, nativeZoom: 7 };
+
+  configure(p: ProductSetup, o: EngineOptions) {
+    // Las teselas de zoom bajo ya leídas se armaron de otra manera: no sirven si cambia esta opción.
+    if (o.keepPeaks !== this.o.keepPeaks || o.nativeZoom !== this.o.nativeZoom) this.decoded.clear();
+    this.o = o;
+    const prev = this.conf.get(p.product);
+    this.conf.set(p.product, { decoder: prev?.decoder ?? makeDecoder(p.colors), lut: p.lut, vmin: p.vmin, vmax: p.vmax });
+  }
+
+  setFrames(list: FrameInfo[]) {
+    for (const [id, bbox, lat, lon] of list) this.frames.set(id, { bbox, lat, lon });
+  }
+
+  /** ZDR no se arma así: el valor más alto de ZDR en una zona no dice nada útil; se usa la de WebMet. */
+  private pooled(product: string, z: number) {
+    return this.o.keepPeaks && z < this.o.nativeZoom && product !== 'zdr';
+  }
+
+  private remember(key: string, t: Tile) {
+    this.decoded.set(key, t);
+    if (this.decoded.size > MAX_DECODED) this.decoded.delete(this.decoded.keys().next().value!);
+  }
+
+  /** Tesela de zoom bajo armada con sus hijas de más detalle (hasta 4 niveles más). */
+  private async poolTile(product: string, id: number, z: number, x: number, y: number, c: ProductConf): Promise<Tile | null> {
+    const k = Math.min(4, this.o.nativeZoom - z);
+    const n = 1 << k;
+    const fb = this.frames.get(id)?.bbox;
+    const jobs: Promise<Tile | null>[] = [];
+    for (let cy = 0; cy < n; cy++)
+      for (let cx = 0; cx < n; cx++) {
+        const b = tileBbox(z + k, x * n + cx, y * n + cy);
+        // Solo las hijas que toca el barrido (un radar ocupa ~3×3 teselas de zoom 7).
+        const inside = !fb || (fb[0] < b[2] && b[0] < fb[2] && fb[1] < b[3] && b[1] < fb[3]);
+        jobs.push(inside ? this.frameTile(product, id, z + k, x * n + cx, y * n + cy, c, false) : Promise.resolve(null));
+      }
+    const kids = await Promise.all(jobs);
+    const s = kids.find((t) => t)?.w;
+    if (!s || s % n) return null;
+    const ok = kids.map((t) => (t && t.w === s && t.h === s ? t.idx : null));
+    const center = Math.round(((0 - c.vmin) / (c.vmax - c.vmin)) * (c.decoder.colors.length - 1));
+    return { idx: poolChildren(ok, k, s, product === 'vrad' ? 'absmax' : 'max', center), w: s, h: s };
+  }
+
+  /** Escalones de la tesela de un barrido (de la caché o bajándola). null: no hay tesela (fuera del barrido). */
+  private frameTile(product: string, id: number, z: number, x: number, y: number, c: ProductConf, store = true): Promise<Tile | null> {
+    const key = `${product}/${id}/${z}/${x}/${y}`;
+    const hit = this.decoded.get(key);
+    if (hit) return Promise.resolve(hit);
+    let p = this.inflight.get(key);
+    if (!p) {
+      p = (async () => {
+        if (this.pooled(product, z)) {
+          const t = await this.poolTile(product, id, z, x, y, c);
+          if (t && store) this.remember(key, t);
+          return t;
+        }
+        // No se cancela con el abort de una tesela: otra (otro cuadro) puede estar esperando la misma.
+        const r = await fetch(`/api/radar/teselas/${key}.png`);
+        if (!r.ok) return null; // fuera del barrido o fuente caída: transparente
+        // Sin conversión de color ni premultiplicado: hace falta el color exacto para leer el valor.
+        const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+        const ctx = canvas2d(bmp.width, bmp.height);
+        if (!ctx) return null;
+        ctx.drawImage(bmp, 0, 0);
+        const out = { idx: decodePixels(ctx.getImageData(0, 0, bmp.width, bmp.height).data, c.decoder), w: bmp.width, h: bmp.height };
+        bmp.close();
+        if (store) this.remember(key, out);
+        return out;
+      })()
+        .catch(() => null)
+        .finally(() => this.inflight.delete(key));
+      this.inflight.set(key, p);
+    }
+    return p;
+  }
+
+  /** Mosaico (escalones) de los barridos `ids` en una tesela. null: ningún barrido tiene dato ahí. */
+  private async mosaicTile(product: string, ids: number[], z: number, x: number, y: number, c: ProductConf, mode: 'max' | 'nearest', store = true) {
+    const tb = tileBbox(z, x, y);
+    const touching = ids.filter((id) => {
+      const f = this.frames.get(id);
+      return !f || (f.bbox[0] < tb[2] && tb[0] < f.bbox[2] && f.bbox[1] < tb[3] && tb[1] < f.bbox[3]);
+    });
+    const got = await Promise.all(touching.map((id) => this.frameTile(product, id, z, x, y, c, store)));
+    const parts: (Part & { w: number; h: number })[] = [];
+    got.forEach((g, i) => {
+      const f = this.frames.get(touching[i]);
+      if (g && (parts.length === 0 || (g.w === parts[0].w && g.h === parts[0].h))) parts.push({ idx: g.idx, w: g.w, h: g.h, lat: f?.lat ?? 0, lon: f?.lon ?? 0 });
+    });
+    if (!parts.length) return null;
+    const { w, h } = parts[0];
+    return { idx: mergeParts(parts, w, h, z, x, y, mode), w, h };
+  }
+
+  /** Tesela pintada lista para el mapa. null: transparente. `canceled`: el mapa ya no la necesita. */
+  async render(product: string, ids: number[], z: number, x: number, y: number, canceled: () => boolean): Promise<ImageBitmap | null> {
+    const c = this.conf.get(product);
+    if (!c || canceled()) return null;
+    const mode = product === 'vrad' || product === 'zdr' ? 'nearest' : this.o.merge;
+    const t = await this.mosaicTile(product, ids, z, x, y, c, mode);
+    if (!t || canceled()) return null;
+    const out = paint(t.idx, t.w, t.h, c.lut, this.o.hiRes ? 2 : 1);
+    return createImageBitmap(new ImageData(out.data as Uint8ClampedArray<ArrayBuffer>, out.w, out.h));
+  }
+
+  /** Valores del mosaico (máximo) en la unidad del producto, NaN = sin eco. Para el nowcasting. */
+  async values(product: string, ids: number[], z: number, x: number, y: number) {
+    const c = this.conf.get(product);
+    if (!c) return null;
+    const t = await this.mosaicTile(product, ids, z, x, y, c, 'max', false);
+    if (!t) return null;
+    const n = c.decoder.colors.length;
+    const v = new Float32Array(t.idx.length);
+    for (let i = 0; i < v.length; i++) v[i] = t.idx[i] < 0 ? NaN : c.vmin + (t.idx[i] / (n - 1)) * (c.vmax - c.vmin);
+    return { v, w: t.w, h: t.h };
+  }
+
+  /** Valor en un punto, de la tesela ya leída de más detalle. undefined: no hay ninguna leída ahí. */
+  sample(product: string, frameId: number, lng: number, lat: number, maxZ: number): Sample | undefined {
+    const c = this.conf.get(product);
+    if (!c) return undefined;
+    const n = c.decoder.colors.length;
+    for (let z = maxZ; z >= 0; z--) {
+      const t = tileOf(lng, lat, z);
+      const d = this.decoded.get(`${product}/${frameId}/${z}/${t.x}/${t.y}`);
+      if (!d) continue;
+      const i = d.idx[Math.min(d.h - 1, Math.floor(t.fy * d.h)) * d.w + Math.min(d.w - 1, Math.floor(t.fx * d.w))];
+      const blockKm = this.pooled(product, z) ? (40075 * Math.cos((lat * Math.PI) / 180)) / (d.w * 2 ** z) : null;
+      return { v: i < 0 ? null : c.vmin + (i / (n - 1)) * (c.vmax - c.vmin), blockKm, z };
+    }
+    return undefined;
+  }
+}

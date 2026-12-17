@@ -239,6 +239,28 @@ export class RadarController {
     const p = this.product;
     const cur = this.slots[this.index];
     if (!this.info || !p || !this.opts.enabled || !cur?.frames.length) return '';
+    // Los valores los tienen los workers del motor: la respuesta llega un instante después. Mientras tanto se
+    // muestra la lectura anterior de ese mismo punto (si la hay) y al llegar se vuelve a dibujar el panel.
+    const key = `${lng},${lat},${p.id},${slotKey(cur)},${this.nowcaster?.tracks.length ?? 0},${this.nowcastOn}`;
+    const point = `${lng},${lat}`;
+    if (this.reading.key !== key && this.reading.asked !== key) {
+      this.reading.asked = key;
+      void this.computeReading(lng, lat, 0).then((html) => {
+        if (this.reading.asked !== key) return;
+        const changed = html !== this.reading.html;
+        this.reading = { key, asked: key, point, html };
+        if (changed) this.onChange();
+      });
+    }
+    return this.reading.point === point ? this.reading.html : '';
+  }
+
+  private reading = { key: '', asked: '', point: '', html: '' };
+
+  private async computeReading(lng: number, lat: number, tries: number): Promise<string> {
+    const p = this.product;
+    const cur = this.slots[this.index];
+    if (!this.info || !p || !this.opts.enabled || !cur?.frames.length) return '';
     const fam = familyOf(p.id);
     const site = new Map(this.info.radars.map((r) => [r.code, r]));
     const km = (code: string) => {
@@ -249,12 +271,12 @@ export class RadarController {
       return Math.hypot(dx, dy);
     };
     let best: { v: number | null; f: RadarFrame; d: number; blockKm: number | null } | null = null;
-    let covered = false;
-    for (const f of cur.frames) {
+    const near = cur.frames.filter((f) => km(f.radar) <= p.rangeKm);
+    const covered = near.length > 0;
+    const samples = await Promise.all(near.map((f) => sampleAt(p.id, f.id, lng, lat, this.info!.nativeZoom)));
+    for (const [i, f] of near.entries()) {
       const d = km(f.radar);
-      if (d > p.rangeKm) continue;
-      covered = true;
-      const s = sampleAt(p.id, f.id, lng, lat, this.info.nativeZoom);
+      const s = samples[i];
       if (s === undefined) continue;
       const v = s.v;
       const better =
@@ -263,8 +285,25 @@ export class RadarController {
       if (better) best = { v, f, d, blockKm: s.blockKm };
     }
     const when = (f: RadarFrame) => `${esc(p.short)} observado ${hhmm(Date.parse(f.time))} · radar ${esc(site.get(f.radar)?.name ?? f.radar)} a ${Math.round(km(f.radar))} km`;
-    if (!covered) return `<div class="rread"><span class="rr-k">Radar</span><span class="muted">Fuera del alcance de los radares para ${esc(p.short)}.</span></div>`;
-    if (!best) return ''; // todavía no se cargó la tesela de ese lugar
+    if (!covered) {
+      // ¿Hay un radar que cubre el punto pero no tiene barrido reciente? (caído o atrasado): decirlo así.
+      const silent = this.info.radars
+        .map((r) => ({ r, d: km(r.code) }))
+        .filter((x) => x.d <= p.rangeKm)
+        .sort((a, b) => a.d - b.d)[0];
+      if (silent) {
+        const last = this.frames.filter((f) => f.radar === silent.r.code).map((f) => Date.parse(f.time)).sort((a, b) => b - a)[0];
+        const since = last ? ` desde las ${hhmm(last)}` : '';
+        return `<div class="rread"><span class="rr-k">Radar</span><span><strong>Sin dato reciente</strong><br><span class="muted">El radar ${esc(silent.r.name)} cubre este punto pero no publica barridos${since}. No se muestra un dato viejo.</span></span></div>`;
+      }
+      return `<div class="rread"><span class="rr-k">Radar</span><span class="muted">Fuera del alcance de los radares para ${esc(p.short)}.</span></div>`;
+    }
+    if (!best) {
+      // Todavía no se cargó la tesela de ese lugar: se prueba de nuevo en un rato (pocas veces).
+      if (tries >= 3) return '';
+      await new Promise((r) => setTimeout(r, 1500));
+      return this.computeReading(lng, lat, tries + 1);
+    }
     if (best.v === null) return `<div class="rread"><span class="rr-k">Radar</span><span><strong>Sin eco</strong><br><span class="muted">${when(best.f)}</span></span></div>`;
     const v = best.v;
     let main: string;
@@ -289,22 +328,46 @@ export class RadarController {
     if (this.index >= this.slots.length - 1) this.index = 0;
     this.apply();
     let hold = 0;
+    let waited = 0;
     const tick = () => {
       if (!this.playing) return;
-      if (this.index >= this.slots.length - 1) {
-        // Pausa en el último cuadro (el más reciente) antes de volver a empezar.
-        if (++hold < 3) return void (this.timer = window.setTimeout(tick, SPEED_MS[this.opts.speed]));
-        hold = 0;
-        this.index = 0;
-      } else this.index++;
-      this.apply();
-      this.timer = window.setTimeout(tick, SPEED_MS[this.opts.speed]);
+      const step = SPEED_MS[this.opts.speed];
+      const last = this.index >= this.slots.length - 1;
+      // Pausa en el último cuadro (el más reciente) antes de volver a empezar.
+      if (last && ++hold < 3) return void (this.timer = window.setTimeout(tick, step));
+      const next = last ? 0 : this.index + 1;
+      const slot = this.slots[next];
+      // No se pasa a un cuadro que todavía se está cargando (se vería a medias): se espera un poco, con tope.
+      if (slot && this.layers && !this.layers.isLoaded(slotKey(slot)) && waited < 3000) {
+        waited += 150;
+        if (waited >= 600) this.setLoadingHint(true);
+        return void (this.timer = window.setTimeout(tick, 150));
+      }
+      waited = 0;
+      hold = 0;
+      this.setLoadingHint(false);
+      this.index = next;
+      this.showFrame();
+      this.timer = window.setTimeout(tick, step);
     };
     this.timer = window.setTimeout(tick, SPEED_MS[this.opts.speed]);
   }
 
+  /** Paso liviano de la animación: cambia dos capas y el texto de la barra; nada más. */
+  private showFrame() {
+    const cur = this.slots[this.index];
+    if (!cur || !this.layers) return this.apply();
+    this.layers.show(slotKey(cur), this.opts);
+    this.render();
+  }
+
+  private setLoadingHint(on: boolean) {
+    this.bar.classList.toggle('waiting', on);
+  }
+
   private pause() {
     this.playing = false;
+    this.setLoadingHint(false);
     clearTimeout(this.timer);
     this.render();
   }
@@ -547,15 +610,22 @@ export class RadarController {
       text = `<strong>${esc(p.short)} ${hhmm(cur.time)}</strong><span class="muted"> · ${ago(cur.time, Date.now())}${hint}${raw}</span>`;
     }
     const warn = this.error && cur ? ` <span class="warn" title="${esc(this.error)}">⚠</span>` : '';
-    this.bar.querySelector('.rtext')!.innerHTML = sim + text + warn;
+    const rtext = this.bar.querySelector('.rtext')!;
+    rtext.innerHTML = sim + text + warn;
+    // Durante la animación no se anuncia cada cuadro con el lector de pantalla.
+    rtext.setAttribute('aria-live', this.playing ? 'off' : 'polite');
 
     const n = this.slots.length;
     const play = this.bar.querySelector<HTMLButtonElement>('.play')!;
     play.disabled = n < 2;
     play.setAttribute('aria-label', this.playing ? 'Pausar animación' : 'Animar los últimos minutos');
-    play.innerHTML = this.playing
-      ? '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
-      : '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l12-7.5z"/></svg>';
+    // El ícono se reescribe solo si cambió (render() corre en cada paso de la animación).
+    if (play.dataset.state !== String(this.playing)) {
+      play.dataset.state = String(this.playing);
+      play.innerHTML = this.playing
+        ? '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l12-7.5z"/></svg>';
+    }
     const seek = this.bar.querySelector<HTMLInputElement>('[data-r="seek"]')!;
     seek.hidden = n < 2;
     seek.max = String(Math.max(0, n - 1));

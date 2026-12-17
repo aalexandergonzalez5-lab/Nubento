@@ -23,6 +23,10 @@ export class RadarLayers {
   private map: MlMap;
   private info: RadarInfoResponse;
   private shown = new Set<string>();
+  /** Cuadro a la vista (para la animación: cambiar solo dos capas por paso). */
+  private visibleKey: string | null = null;
+  private smooth: boolean | null = null;
+  private opacity = -1;
   private beforeId: string | undefined;
   private variant = '';
   private coverageKm = 0;
@@ -35,6 +39,8 @@ export class RadarLayers {
   /** Después de cargar o cambiar el estilo del mapa (las capas se pierden con setStyle). */
   attach(fallbackBeforeId: string | undefined) {
     this.shown.clear();
+    this.visibleKey = null;
+    this.smooth = null;
     this.beforeId = ABOVE.find((l) => this.map.getLayer(l)) ?? fallbackBeforeId;
     if (!this.map.getSource(COV_SRC)) this.map.addSource(COV_SRC, { type: 'geojson', data: this.coverageData(this.coverageKm) });
     if (!this.map.getLayer(COV_FILL))
@@ -106,6 +112,7 @@ export class RadarLayers {
   }
 
   private remove(key: string) {
+    if (key === this.visibleKey) this.visibleKey = null;
     if (this.map.getLayer(srcId(key))) this.map.removeLayer(srcId(key));
     if (this.map.getSource(srcId(key))) this.map.removeSource(srcId(key));
     this.shown.delete(key);
@@ -123,10 +130,29 @@ export class RadarLayers {
     const want = new Map(keep.filter((s) => s.frames.length).map((s) => [slotKey(s), s]));
     for (const k of [...this.shown]) if (!want.has(k)) this.remove(k);
     for (const [k, s] of want) if (!this.shown.has(k)) this.add(s, p, o);
+    // Solo se tocan las propiedades que cambiaron: cada cambio obliga a MapLibre a recalcular el estilo.
+    const all = o.smooth !== this.smooth || o.opacity !== this.opacity;
+    this.smooth = o.smooth;
+    this.opacity = o.opacity;
     for (const k of this.shown) {
-      this.map.setPaintProperty(srcId(k), 'raster-opacity', o.enabled && k === visible ? o.opacity : 0);
-      this.map.setPaintProperty(srcId(k), 'raster-resampling', o.smooth ? 'linear' : 'nearest');
+      if (all || k === visible || k === this.visibleKey || this.map.getPaintProperty(srcId(k), 'raster-opacity') !== 0)
+        this.map.setPaintProperty(srcId(k), 'raster-opacity', o.enabled && k === visible ? o.opacity : 0);
+      if (all) this.map.setPaintProperty(srcId(k), 'raster-resampling', o.smooth ? 'linear' : 'nearest');
     }
+    this.visibleKey = visible;
+  }
+
+  /** Paso de la animación: muestra un cuadro ya cargado tocando solo dos capas. */
+  show(key: string, o: RadarOptions) {
+    if (key === this.visibleKey) return;
+    if (this.visibleKey && this.shown.has(this.visibleKey)) this.map.setPaintProperty(srcId(this.visibleKey), 'raster-opacity', 0);
+    if (this.shown.has(key)) this.map.setPaintProperty(srcId(key), 'raster-opacity', o.enabled ? o.opacity : 0);
+    this.visibleKey = key;
+  }
+
+  /** Si todas las teselas a la vista de ese cuadro ya están (para no mostrar un cuadro a medio cargar). */
+  isLoaded(key: string) {
+    return !this.shown.has(key) || this.map.isSourceLoaded(srcId(key));
   }
 
   clear() {
