@@ -133,7 +133,7 @@ referencia de algoritmos y para probar con datos reales (NEXRAD Nivel II es abie
   - Ojo: NOAA [propuso retirar el RRQPE "legacy"](https://www.nesdis.noaa.gov/news/retirement-of-goes-r-rainfall-ratequantitative-precipitation-estimation-grrqpe)
     desde noviembre 2026 y reemplazarlo por el "Enterprise". Hay que verificar qué sigue publicado antes de usarlo.
 
-### Rainfall Accumulation (1 h, 3 h, 24 h) — 🟢 1 h y 3 h · 🟡 24 h
+### Rainfall Accumulation (1 h, 3 h, 24 h) — 🟢 1 h, 3 h y 24 h
 - **Qué es:** suma de la intensidad en el tiempo: cuánto llovió.
 - **Unidad:** mm. **Tipo:** derivado (estimado).
 - **Necesita:**
@@ -153,6 +153,16 @@ referencia de algoritmos y para probar con datos reales (NEXRAD Nivel II es abie
     servidor: se calcula una vez para todos. Con datos reales: ~0,5–1,5 s la primera vez por tesela.
   - Sin animación (cada cuadro sería otra suma entera). La barra y la lectura dicen cuántos barridos entran y avisan
     si faltan.
+  - **24 h (17/12/2026):** lista de un día por radar (hasta 4 páginas de `/cogs`), suma en teselas de zoom 6
+    (~2,5 km) y ampliada para más zoom. **Suma incremental:** el servidor guarda la suma de cada tesela y con un
+    volumen nuevo solo suma/resta los barridos cuyo peso cambió (3 o 4 pedidos, no 160). La primera vez, ~1 min.
+  - **Ecos falsos (opción «Sacar ecos falsos», encendida por defecto), `server/providers/webmet/ecos.ts`:**
+    - Eco fijo que **titila**: con el filtro de WebMet el terreno aparece y desaparece de un barrido al otro. Medido
+      en las sierras de Córdoba (6 h, 38 barridos): mediana 0,38 cambios por paso; donde llovió, 0,03. Regla:
+      presente ≥ 30 %, cambia en ≥ 20 % de los pasos, media ≤ 40 dBZ, con ≥ 12 barridos (historia de 3 h, o 24 h).
+    - Con 24 h también el eco **quieto y parejo** (≥ 85 % de los barridos, desvío ≤ 4 dB).
+    - Por barrido: **franjas** largas y finas que apuntan al radar (interferencia) y **puntitos** sueltos débiles.
+    - Es una estimación: puede dejar alguno o sacar algo de lluvia; apagado se suma todo.
   - **Falta:** interpolar el movimiento entre barridos. Hoy las tormentas rápidas quedan como «cuentas de collar»
     (está dicho en la (i)). Necesita el vector de movimiento por zona y las teselas vecinas: pesado para Render gratis.
 
@@ -329,7 +339,7 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
 | Echo tops | km | cualquiera | derivado | ✅ por tormenta (núcleos del OHMC) |
 | Intensidad de lluvia | mm/h | cualquiera | derivado | 🟢 estimado |
 | Acumulado 1 h / 3 h | mm | cualquiera | derivado | 🟢 estimado |
-| Acumulado 24 h | mm | cualquiera | derivado | 🟡 (costo y huecos) |
+| Acumulado 24 h | mm | cualquiera | derivado | 🟢 estimado (z6, incremental) |
 | MESH | mm | cualquiera + 0/−20 °C | derivado | ✅ aprox. por tormenta (núcleo + tope OHMC + GFS) |
 | POH | % | cualquiera + 0 °C | derivado | ✅ por tormenta (núcleo + tope OHMC + GFS) |
 | SHI | J m⁻¹ s⁻¹ | cualquiera | derivado | 🔴 |
@@ -386,6 +396,15 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
 - GOES-19 RRQPE: https://catalog.data.gov/dataset/noaa-goes-r-series-advanced-baseline-imager-abi-level-2-rainfall-rate-quantitative-precipi
 - RMA1 RELAMPAGO (NCAR EOL): https://data.eol.ucar.edu/dataset/553.022
 - Open-Meteo: https://open-meteo.com/en/docs
+
+## Velocidad relativa a la tormenta (SRV) — 🟢 estimado
+- **Qué es:** la velocidad Doppler menos el movimiento de las tormentas: muestra la circulación propia de la tormenta
+  (rotación, entradas y salidas de aire) sin el sesgo de que toda la tormenta se mueve.
+- **Cómo:** movimiento = mediana de los desplazamientos de los núcleos del OHMC (`/tops-cores`) entre volúmenes
+  seguidos, emparejados por vecino más cercano mutuo (`stormMotion` en `src/radar/nucleos.ts`). Luego
+  `srvField` resta la componente radial de ese vector en cada píxel. Si no hay tormentas para medir, se muestra la
+  velocidad común y la barra lo dice.
+- **Límites:** un solo vector para todo (las tormentas de otra zona pueden moverse distinto); velocidad sin filtrar.
 
 ## Divergencia (reventones y ráfagas) — 🟢 estimado
 - **Qué es:** cuánto cambia la velocidad Doppler a lo largo del haz (∂V/∂r). Si el aire pasa de acercarse a alejarse

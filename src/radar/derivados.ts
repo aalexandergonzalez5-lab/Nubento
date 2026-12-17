@@ -267,6 +267,33 @@ function max5(v: Float32Array, w: number, h: number): Float32Array {
   return out;
 }
 
+/** Escala de la velocidad relativa a la tormenta (m/s), la misma que la velocidad. */
+export const SRV_RANGE: [number, number] = [-30, 30];
+
+/**
+ * Velocidad relativa a la tormenta (SRV): a la velocidad Doppler se le resta lo que aporta el movimiento de las
+ * tormentas en la dirección del haz. `motion`: [hacia el este, hacia el norte] en m/s. Queda el viento de la tormenta
+ * «vista desde ella»: un giro aparece como un par se acerca / se aleja pegado, sin el sesgo del desplazamiento.
+ */
+export function srvField(v: Float32Array, w: number, h: number, g: TileGeo, motion: [number, number]): Float32Array {
+  const out = new Float32Array(v.length).fill(NaN);
+  const n = w * 2 ** g.z;
+  const cosR = Math.cos((g.lat * Math.PI) / 180);
+  for (let y = 0; y < h; y++) {
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (g.y * h + y + 0.5)) / n))) * 180) / Math.PI;
+    const north = (lat - g.lat) * 110.57;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (Number.isNaN(v[i])) continue;
+      const east = ((((g.x * w + x + 0.5) / n) * 360 - 180) - g.lon) * 111.32 * cosR;
+      const r = Math.hypot(east, north);
+      if (r < 0.5) continue;
+      out[i] = v[i] - (motion[0] * east + motion[1] * north) / r;
+    }
+  }
+  return out;
+}
+
 /** Palabras de la divergencia (10⁻³ s⁻¹, orientativas, barrido de 0,5° y grilla de ~1 km). */
 export function divWord(s: number): string {
   return s < 6 ? 'divergencia débil' : s < 10 ? 'divergencia moderada' : s < 15 ? 'divergencia fuerte: posibles ráfagas' : 'divergencia muy fuerte: posible reventón';

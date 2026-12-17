@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { convexHull, groupAt, groupCores, coresForFrames, type Core } from './nucleos.ts';
+import { convexHull, groupAt, groupCores, coresForFrames, stormMotion, type Core } from './nucleos.ts';
 
 const sq = (lon: number, lat: number, d: number): [number, number][] => [
   [lon - d, lat - d],
@@ -62,4 +62,27 @@ test('núcleos del cuadro: misma hora ±90 s o, en el último, el más reciente'
   assert.equal(coresForFrames(recs, [{ radar: 'RMA1', time: '2026-12-17T21:01:00Z' }]).length, 1);
   assert.equal(coresForFrames(recs, [{ radar: 'RMA1', time: '2026-12-17T21:05:00Z' }]).length, 0);
   assert.equal(coresForFrames(recs, [{ radar: 'RMA1', time: '2026-12-17T21:05:00Z' }], true).length, 1);
+});
+
+test('movimiento de las tormentas: la mediana de los desplazamientos de núcleos entre volúmenes', () => {
+  // Tres tormentas que van al este a ~40 km/h (≈ 6 km en 9 min), y una que aparece sola (no cuenta).
+  const at = (min: number) => new Date(Date.UTC(2026, 11, 17, 21, min)).toISOString();
+  const kx = 111.32 * Math.cos((32 * Math.PI) / 180);
+  const recs = [0, 9, 18].map((m) => ({
+    radar: 'RMA1',
+    time: at(m),
+    cores: [
+      [-64, -32],
+      [-63.5, -32.4],
+      [-63, -32.8],
+    ]
+      .map(([lon, lat]) => core(lon + ((40 * m) / 60) / kx, lat, 0.02, 0.3))
+      .concat(m === 18 ? [core(-62, -31, 0.02, 0.3)] : []),
+  }));
+  const mo = stormMotion(recs)!;
+  assert.ok(mo, 'hay movimiento');
+  assert.ok(Math.abs(mo.kmh - 40) < 3, `~40 km/h, dio ${mo.kmh}`);
+  assert.ok(Math.abs(mo.heading - 90) < 5, `hacia el este, dio ${mo.heading}`);
+  assert.equal(mo.n, 6);
+  assert.equal(stormMotion(recs.slice(0, 1)), null);
 });

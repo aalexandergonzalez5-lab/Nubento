@@ -115,8 +115,14 @@ function velAt(x: number, y: number, z: number): number {
 export function previewValue(p: RadarProduct, x: number, y: number): number {
   const z = dbzAt(x, y);
   switch (familyOf(p.id)) {
-    case 'v':
-      return velAt(x, y, z);
+    case 'v': {
+      const v = velAt(x, y, z);
+      if (p.id !== 'srv' || Number.isNaN(v)) return v;
+      // SRV: se resta el avance de la tormenta (hacia el este-noreste, ~12 m/s) en la dirección del haz.
+      const rx = (x - 0.42) * AX, ry = y - 1.2;
+      const rr = Math.hypot(rx, ry);
+      return Math.max(-30, Math.min(30, v - 12 * ((0.93 * rx) / rr - (0.36 * ry) / rr)));
+    }
     case 'zdr':
       return zdrAt(x, y, z);
     case 'rr':

@@ -39,7 +39,7 @@ export interface RadarFrame {
   /** Productos calculados de dos variables (granizo): id del barrido de la otra variable, de la misma hora. */
   pair?: number;
   /** Lluvia acumulada: cuántos barridos entran en la suma de 1 h y de 3 h hasta este, y qué parte de la ventana cubren (0–1). */
-  acc?: Record<'1' | '3', { n: number; coverage: number }>;
+  acc?: Partial<Record<'1' | '3' | '24', { n: number; coverage: number }>>;
 }
 
 /**
@@ -56,7 +56,7 @@ export interface RadarLegend {
   colors: string[];
 }
 
-export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr' | 'lluvia' | 'granizo' | 'acumulado' | 'rotacion' | 'divergencia';
+export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr' | 'lluvia' | 'granizo' | 'acumulado' | 'rotacion' | 'divergencia' | 'srv';
 
 /** Una variable que miden los radares (reflectividad, velocidad Doppler…), con su escala de colores. */
 export interface RadarProduct {
@@ -106,6 +106,7 @@ export interface RadarProduct {
  *  - granizo: HDR, de `source` (ZDR) y `pair` (Z 0,5°) del mismo barrido, píxel a píxel.
  *  - rotacion: AzShear de `source` (velocidad), solo donde `pair` (Z 0,5°) tiene eco, píxel a píxel.
  *  - divergencia: divergencia radial de `source` (velocidad), solo donde `pair` tiene eco (reventones, ráfagas).
+ *  - srv: la velocidad `source` menos el movimiento medio de las tormentas (núcleos del OHMC) en la dirección del haz.
  *  - acumulado: lluvia de 1 h o 3 h sumada en el servidor con los barridos de `source` (ver shared/acumulado.ts).
  */
 export type RadarDerived =
@@ -113,7 +114,8 @@ export type RadarDerived =
   | { kind: 'granizo'; source: RadarProductId; pair: RadarProductId }
   | { kind: 'acumulado'; source: RadarProductId }
   | { kind: 'rotacion'; source: RadarProductId; pair: RadarProductId }
-  | { kind: 'divergencia'; source: RadarProductId; pair: RadarProductId };
+  | { kind: 'divergencia'; source: RadarProductId; pair: RadarProductId }
+  | { kind: 'srv'; source: RadarProductId; pair: RadarProductId };
 
 /** GET /api/radar */
 export interface RadarInfoResponse {

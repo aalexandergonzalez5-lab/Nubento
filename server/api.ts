@@ -162,7 +162,8 @@ export function createApi(opts: ApiOptions): Api {
         const filtro = url.searchParams.get('filtro') !== '0';
         const alcance = url.searchParams.get('alcance') === 'largo' ? 'largo' : 'normal';
         const historia = Number(url.searchParams.get('min')) || undefined;
-        return json(await radar.framesFor(codes, producto, filtro, alcance, historia), 200, { 'cache-control': 'public, max-age=60', ...cdn(60, 60) });
+        const acum24 = url.searchParams.get('acum') === '24';
+        return json(await radar.framesFor(codes, producto, filtro, alcance, historia, acum24), 200, { 'cache-control': 'public, max-age=60', ...cdn(60, 60) });
       }
       if (path === '/api/radar/topes') {
         const codes = (url.searchParams.get('radares') ?? '')

@@ -195,6 +195,29 @@ export const PRODUCTS: ProductDef[] = [
     derived: { kind: 'rotacion', source: 'vrad', pair: 'dbzh' },
   },
   {
+    // Calculado en el navegador: la velocidad menos el movimiento de las tormentas (ver srvField y stormMotion).
+    id: 'srv',
+    name: 'Velocidad relativa a la tormenta (SRV)',
+    short: 'Vel. relativa',
+    unit: 'm/s',
+    help: 'La velocidad Doppler «vista desde la tormenta»: se le resta el movimiento medio de las tormentas, medido por Nubento con los núcleos del OHMC entre volúmenes. Así un giro (mesociclón) aparece como un par verde/rojo pegado, sin el sesgo de que la tormenta avanza hacia o desde el radar.',
+    filteredKey: null,
+    rawKey: 'VRADo',
+    style: { colormap: 'OHMC_VRAD', vmin: -30, vmax: 30 },
+    encode: { colormap: 'grc_vrad', vmin: -30, vmax: 30 },
+    rangeKm: 117,
+    ticks: [-30, -20, -10, 0, 10, 20, 30],
+    words: [
+      { at: -20, text: 'se acerca' },
+      { at: 0, text: 'quieto' },
+      { at: 20, text: 'se aleja' },
+    ],
+    filteredFrom: null,
+    note: 'Solo hasta ~117 km de cada radar. Un solo movimiento para todas las tormentas de la zona (la mediana): una que vaya distinto queda con algo de sesgo.',
+    longRange: false,
+    derived: { kind: 'srv', source: 'vrad', pair: 'dbzh' },
+  },
+  {
     // Calculado en el navegador como la rotación, pero a lo largo del haz: ver azShearField (mode 'div').
     id: 'divergencia',
     name: 'Divergencia (reventones y ráfagas, desde la velocidad)',

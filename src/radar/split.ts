@@ -185,6 +185,7 @@ export class SplitView {
         pane.codes = codes;
         try {
           const q = new URLSearchParams({ radares: radars, producto: p.id, filtro: o.filter ? '1' : '0', alcance: long ? 'largo' : 'normal', min: String(o.minutes) });
+          if (p.derived?.kind === 'acumulado' && o.acumHoras === 24) q.set('acum', '24');
           const r = await fetch(`/api/radar/cuadros?${q}`);
           if (!r.ok) throw new Error(String(r.status));
           const j = (await r.json()) as RadarFramesResponse;
@@ -346,7 +347,7 @@ export class SplitView {
 }
 
 /** Escala chiquita del panel: el degradé de la paleta con los extremos. */
-function miniScale(p: RadarProduct, pal: Palette, hours: 1 | 3): string {
+function miniScale(p: RadarProduct, pal: Palette, hours: 1 | 3 | 24): string {
   const [lo, hi] = productRange(p);
   // Lluvia y acumulado: escala logarítmica.
   const rain = p.derived?.kind === 'lluvia' || p.derived?.kind === 'acumulado';

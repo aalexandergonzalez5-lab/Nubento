@@ -155,3 +155,73 @@ export function coresForFrames(records: { radar: string; time: string; cores: St
   }
   return out;
 }
+
+export interface StormMotion {
+  /** Hacia el este y hacia el norte (km/h). */
+  u: number;
+  v: number;
+  kmh: number;
+  /** Rumbo hacia el que van (0° = norte). */
+  heading: number;
+  /** Cuántos desplazamientos de núcleos se usaron, y entre qué horas (ms). */
+  n: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * Movimiento medio de las tormentas medido con los núcleos del OHMC: cada tormenta (grupo de núcleos) del volumen se
+ * busca en el volumen anterior del mismo radar (la más cercana, y que la elección sea mutua), en los últimos
+ * `pairs` pares de volúmenes. Se toma la mediana de los desplazamientos (los cruces equivocados no la mueven).
+ * null: menos de `minN` desplazamientos.
+ */
+export function stormMotion(records: { radar: string; time: string; cores: StormCore[] }[], pairs = 3, maxKmh = 110, minN = 3): StormMotion | null {
+  const byRadar = new Map<string, typeof records>();
+  for (const r of records) byRadar.set(r.radar, [...(byRadar.get(r.radar) ?? []), r]);
+  const us: number[] = [];
+  const vs: number[] = [];
+  let from = Infinity;
+  let to = -Infinity;
+  for (const list of byRadar.values()) {
+    const recs = [...list].sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).slice(-(pairs + 1));
+    for (let k = 1; k < recs.length; k++) {
+      const t0 = Date.parse(recs[k - 1].time);
+      const t1 = Date.parse(recs[k].time);
+      const h = (t1 - t0) / 3_600_000;
+      if (h < 3 / 60 || h > 20 / 60) continue;
+      const g0 = groupCores(recs[k - 1].cores.map((c) => ({ ...c, radar: recs[k - 1].radar, time: recs[k - 1].time })));
+      const g1 = groupCores(recs[k].cores.map((c) => ({ ...c, radar: recs[k].radar, time: recs[k].time })));
+      const maxKm = maxKmh * h;
+      const nearest = (g: CoreGroup, list: CoreGroup[]) => {
+        let best = -1;
+        let bd = Infinity;
+        list.forEach((o, i) => {
+          const d = kmBetween(g.lon, g.lat, o.lon, o.lat);
+          if (d < bd) {
+            bd = d;
+            best = i;
+          }
+        });
+        return { i: best, d: bd };
+      };
+      g1.forEach((g, i) => {
+        const back = nearest(g, g0);
+        if (back.i < 0 || back.d > maxKm || nearest(g0[back.i], g1).i !== i) return;
+        const p = g0[back.i];
+        us.push(((g.lon - p.lon) * 111.32 * Math.cos((((g.lat + p.lat) / 2) * Math.PI) / 180)) / h);
+        vs.push(((g.lat - p.lat) * 110.57) / h);
+        from = Math.min(from, t0);
+        to = Math.max(to, t1);
+      });
+    }
+  }
+  if (us.length < minN) return null;
+  const med = (a: number[]) => {
+    const s = [...a].sort((x, y) => x - y);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+  const u = med(us);
+  const v = med(vs);
+  return { u, v, kmh: Math.hypot(u, v), heading: ((Math.atan2(u, v) * 180) / Math.PI + 360) % 360, n: us.length, from, to };
+}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtRate, hailWord, hdr, logPos, rainRate, rateWord, RR_MIN, HAIL_CAP_DBZ , azShearField, divWord } from './derivados.ts';
+import { fmtRate, hailWord, hdr, logPos, rainRate, rateWord, RR_MIN, HAIL_CAP_DBZ , azShearField, divWord, srvField } from './derivados.ts';
 
 test('rainRate: Z-R convectiva y Marshall-Palmer', () => {
   // 53 dBZ con Z = 300·R^1.4 ≈ 104 mm/h (el tope clásico del WSR-88D).
@@ -116,4 +116,24 @@ test('divergencia: un reventón (aire que sale del centro) da positivo; una conv
   // La misma salida de aire no es rotación.
   assert.ok(Math.abs(azShearField(field(1), null, w, h, radar)[32 * w + 32]) < 0.6);
   assert.notEqual(divWord(4), divWord(16));
+});
+
+test('SRV: si todo el aire va con la tormenta, la velocidad relativa es ~0', () => {
+  const g = { z: 9, x: 168, y: 304, lat: 0, lon: 0 };
+  const w = 32, h = 32;
+  const n = w * 2 ** g.z;
+  const lonOf = (px: number) => ((g.x * w + px + 0.5) / n) * 360 - 180;
+  const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (g.y * h + py + 0.5)) / n))) * 180) / Math.PI;
+  const radar = { ...g, lat: latOf(16) - 0.4, lon: lonOf(16) - 0.4 };
+  const kx = 111.32 * Math.cos((radar.lat * Math.PI) / 180);
+  const m: [number, number] = [10, 4];
+  const v = new Float32Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const e = (lonOf(x) - radar.lon) * kx, no = (latOf(y) - radar.lat) * 110.57;
+      v[y * w + x] = (m[0] * e + m[1] * no) / Math.hypot(e, no) + (x === 16 && y === 16 ? 7 : 0);
+    }
+  const s = srvField(v, w, h, radar, m);
+  assert.ok(Math.abs(s[3 * w + 3]) < 0.2, `~0, dio ${s[3 * w + 3]}`);
+  assert.ok(Math.abs(s[16 * w + 16] - 7) < 0.2, 'lo propio de la tormenta queda');
 });

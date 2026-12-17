@@ -15,7 +15,8 @@ import type { SourceStatus } from '../../../shared/warnings.ts';
 import { parseCogs, parseColormap, parseRadars, parseTopsFeatures, parseTopsList, type CogStyle } from './parse.ts';
 import { DEFAULT_PRODUCT, LONG_RANGE_KM, PRODUCTS, productById, scansFor, webmetKey, type ProductDef } from './productos.ts';
 import { decodePngRgba, encodePngRgba } from './png.ts';
-import { ACC_MAX, ACC_N, ACC_STEP, accColor, accColors, accWeights, parseAccSrc, type AccHours, type AccZR } from '../../../shared/acumulado.ts';
+import { clutterMask, countFlips, dropStreaks, presenceBits, type StreakOpts } from './ecos.ts';
+import { ACC24_ZOOM, ACC_MAX, ACC_N, ACC_STEP, accColor, accColors, accWeights, parseAccSrc, type AccHours, type AccZR } from '../../../shared/acumulado.ts';
 import { rainRate } from '../../../src/radar/derivados.ts';
 
 export const WEBMET_API = 'https://webmet.ohmc.ar/api/v1';
@@ -28,6 +29,8 @@ export const WINDOW_MIN = 100;
 const HISTORY_MARGIN_MIN = 15;
 /** Lluvia acumulada: 3 h más un barrido de margen (el primero de la ventana cuenta desde el anterior). */
 export const ACC_WINDOW_MIN = 200;
+/** Lluvia de 24 h: un día más 20 min de margen. */
+export const ACC24_WINDOW_MIN = 24 * 60 + 20;
 /** Lo mínimo que se suma (dBZ): menos es ruido o llovizna que no deja nada. */
 const ACC_MIN_DBZ = 10;
 /** Menos que esto (mm) queda transparente en la tesela de acumulado. */
@@ -37,7 +40,35 @@ export const NATIVE_ZOOM = 7;
 export const MAX_RADARS_PER_REQUEST = 8;
 
 const TTL = { radars: 6 * 3600_000, frames: 90_000, legend: 24 * 3600_000 };
+interface AccState {
+  sum: Float64Array;
+  /** Historia para reconocer ecos fijos: barridos con eco, suma y suma de cuadrados de dBZ, barridos mirados. */
+  cnt: Uint16Array;
+  s1: Float32Array;
+  s2: Float32Array;
+  nStat: number;
+  W: number;
+  H: number;
+  rate: Float32Array;
+  per: Map<number, { f: RadarFrame; w: number; s: boolean }>;
+  /** Presencia de eco de cada barrido de la historia (null: sin eco en la tesela). */
+  bits: Map<number, Uint8Array | null>;
+}
+
+/** Dónde queda el radar en la tesela (centro de la extensión del barrido) y cuántos km mide un píxel. */
+function tileGeom(f: RadarFrame, z: number, x: number, y: number, size: number): StreakOpts {
+  const [W, S, E, N] = f.bbox;
+  const lon = (W + E) / 2, lat = (S + N) / 2;
+  const world = size * 2 ** z;
+  const gx = ((lon + 180) / 360) * world;
+  const sin = Math.sin((lat * Math.PI) / 180);
+  const gy = (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * world;
+  return { rx: gx - x * size, ry: gy - y * size, kmPx: (40075 * Math.cos((lat * Math.PI) / 180)) / world };
+}
+
 const MAX_TILE_BYTES = 48 * 1024 * 1024;
+/** Sumas de acumulado guardadas para sumar de a poco (cada una ~1,2 MB). */
+const ACC_STATE_MAX = 24;
 const MAX_UPSTREAM = 6;
 
 /** De dónde salen los datos: WebMet real o la simulación de desarrollo. */
@@ -137,6 +168,9 @@ export class WebMet {
   private topsPending = new Map<number, Promise<StormCore[]>>();
   private tileBytes = 0;
   private tilesPending = new Map<string, Promise<{ status: number; body: Buffer | null }>>();
+  /** Acumulados: última suma de cada tesela (por producto, radar y tesela) y cola para no pisarse. */
+  private accState = new Map<string, AccState>();
+  private accRuns = new Map<string, Promise<void>>();
   private limit = limiter(MAX_UPSTREAM);
 
   private upstream: Upstream;
@@ -282,7 +316,7 @@ export class WebMet {
         // WebMet da hasta 100 por página: con mucha historia puede hacer falta una segunda (como mucho 3).
         return page(1).then(async (j: any) => {
           const out = [j];
-          for (let n = 2; n <= 3 && Number(j?.total) > (n - 1) * 100; n++) out.push(await page(n));
+          for (let n = 2; n <= (windowMin > 400 ? 4 : 3) && Number(j?.total) > (n - 1) * 100; n++) out.push(await page(n));
           return out;
         });
       });
@@ -312,7 +346,7 @@ export class WebMet {
    * Barridos recientes de los radares pedidos, para un producto. Los códigos desconocidos se ignoran;
    * un producto desconocido usa el de por defecto. `filtered` se ignora si el producto no tiene versión filtrada.
    */
-  async framesFor(codes: string[], productId: string = DEFAULT_PRODUCT, filtered = true, wantRange: RadarRange = 'normal', historyMin?: number): Promise<RadarFramesResponse> {
+  async framesFor(codes: string[], productId: string = DEFAULT_PRODUCT, filtered = true, wantRange: RadarRange = 'normal', historyMin?: number, acc24 = false): Promise<RadarFramesResponse> {
     const p = productById(productId) ?? productById(DEFAULT_PRODUCT)!;
     const key = webmetKey(p, filtered);
     // Largo alcance solo existe en reflectividad: para los demás productos, el normal.
@@ -325,12 +359,15 @@ export class WebMet {
     let lists = await Promise.all(wanted.map((c) => this.framesOf(c, key, range, win).catch(() => [] as RadarFrame[])));
     if (d?.kind === 'acumulado') {
       // No hay animación: alcanzan los últimos barridos de cada radar, con cuántos entran en cada suma.
-      lists = lists.map((l) =>
+      // 24 h: la lista de un día (solo si se la pide: son 3–4 consultas por radar).
+      const longs = acc24 ? await Promise.all(wanted.map((c) => this.framesOf(c, key, range, ACC24_WINDOW_MIN).catch(() => [] as RadarFrame[]))) : null;
+      lists = lists.map((l, i) =>
         l.slice(-3).map((f) => ({
           ...f,
           acc: {
             '1': this.accSummary(l, f.id, 1),
             '3': this.accSummary(l, f.id, 3),
+            ...(longs ? { '24': this.accSummary(longs[i], f.id, 24) } : {}),
           },
         })),
       );
@@ -343,7 +380,7 @@ export class WebMet {
       lists = lists.map((l, i) => {
         // Granizo: el mismo volumen (±1 s). Rotación: la velocidad sale de otro volumen (el 02, ~5 min corrido), así
         // que vale la Z más cercana hasta ±6 min: solo se usa para saber dónde hay eco (ver azShearField).
-        const tol = d.kind === 'rotacion' || d.kind === 'divergencia' ? 6 * 60_000 : 1000;
+        const tol = d.kind === 'rotacion' || d.kind === 'divergencia' || d.kind === 'srv' ? 6 * 60_000 : 1000;
         const zt = zs[i].map((f) => ({ t: Date.parse(f.time), id: f.id }));
         return l.flatMap((f) => {
           const t = Date.parse(f.time);
@@ -371,7 +408,7 @@ export class WebMet {
    */
   async tile(productId: string, id: number, z: number, x: number, y: number): Promise<{ status: number; body: Buffer | null }> {
     const acc = parseAccSrc(productId);
-    if (acc) return this.accTile(productId, acc.hours, acc.zr, acc.cap, id, z, x, y);
+    if (acc) return this.accTile(productId, acc.hours, acc.zr, acc.cap, acc.qc, id, z, x, y);
     const prod = productById(productId);
     if (!prod) return { status: 404, body: null };
     const key = `${prod.id}/${id}/${z}/${x}/${y}`;
@@ -438,11 +475,17 @@ export class WebMet {
     return { n: a.w.filter((x) => x > 0).length, coverage: Math.round(a.coverage * 100) / 100 };
   }
 
-  /** La lista de barridos de DBZH (filtrada o no) que tiene este id, de las que se pidieron para acumulados. */
-  private accList(id: number): RadarFrame[] | null {
+  /**
+   * La lista de barridos de DBZH (filtrada o no) que tiene este id, de las que se pidieron para acumulados. 24 h: la
+   * de un día del mismo radar y clave (se pide si no está).
+   */
+  private async accList(id: number, hours: AccHours): Promise<RadarFrame[] | null> {
     for (const [k, c] of this.frames) {
-      if (!k.endsWith(`|normal|${ACC_WINDOW_MIN}`)) continue;
-      if (c.value.some((f) => f.id === id)) return c.value;
+      if (!k.endsWith(`|normal|${ACC_WINDOW_MIN}`) && !k.endsWith(`|normal|${ACC24_WINDOW_MIN}`)) continue;
+      if (!c.value.some((f) => f.id === id)) continue;
+      if (hours !== 24 || k.endsWith(`|normal|${ACC24_WINDOW_MIN}`)) return c.value;
+      const [code, key] = k.split('|');
+      return this.framesOf(code, key, 'normal', ACC24_WINDOW_MIN).catch(() => null);
     }
     return null;
   }
@@ -452,58 +495,141 @@ export class WebMet {
    * por su intervalo, y la devuelve pintada con la paleta lectora de acumulado (ver shared/acumulado.ts). Se guarda:
    * los barridos de una ventana que ya pasó no cambian.
    */
-  private accTile(src: string, hours: AccHours, zr: AccZR, cap: boolean, id: number, z: number, x: number, y: number): Promise<{ status: number; body: Buffer | null }> {
+  private accTile(src: string, hours: AccHours, zr: AccZR, cap: boolean, qc: boolean, id: number, z: number, x: number, y: number): Promise<{ status: number; body: Buffer | null }> {
     const key = `${src}/${id}/${z}/${x}/${y}`;
     const hit = this.tiles.get(key);
     if (hit) return Promise.resolve({ status: 200, body: hit });
     let p = this.tilesPending.get(key);
     if (p) return p;
     p = (async () => {
-      const l = this.accList(id);
+      // 24 h con más detalle que ACC24_ZOOM: el cuarto que corresponde de la tesela de ACC24_ZOOM, ampliado.
+      if (hours === 24 && z > ACC24_ZOOM) {
+        const k = z - ACC24_ZOOM;
+        const parent = await this.accTile(src, hours, zr, cap, qc, id, ACC24_ZOOM, x >> k, y >> k);
+        if (parent.status !== 200 || !parent.body) return parent;
+        const img = decodePngRgba(parent.body);
+        if (!img) return { status: 502, body: null };
+        const n = 1 << k;
+        const W = img.width, H = img.height;
+        const ox = ((x % n) * W) / n, oy = ((y % n) * H) / n;
+        const out = new Uint8Array(W * H * 4);
+        let any = false;
+        for (let yy = 0; yy < H; yy++)
+          for (let xx = 0; xx < W; xx++) {
+            const si = (Math.floor(oy + yy / n) * W + Math.floor(ox + xx / n)) * 4;
+            const di = (yy * W + xx) * 4;
+            out[di] = img.rgba[si];
+            out[di + 1] = img.rgba[si + 1];
+            out[di + 2] = img.rgba[si + 2];
+            out[di + 3] = img.rgba[si + 3];
+            if (img.rgba[si + 3]) any = true;
+          }
+        if (!any) return { status: 404, body: null };
+        const body = encodePngRgba(W, H, out);
+        this.store(key, body);
+        return { status: 200, body };
+      }
+      const l = await this.accList(id, hours);
       if (!l) return { status: 404, body: null };
       const { frames, w } = this.accFrames(l, id, hours);
       const dbzh = productById('dbzh')!;
       const legend = await this.legend(dbzh, dbzh.encode);
       if (!legend) return { status: 502, body: null };
-      const use = frames.map((f, i) => ({ f, w: w[i] })).filter((u) => u.w > 0);
-      const got = await Promise.all(use.map((u) => this.tile('dbzh', u.f.id, z, x, y)));
-      if (got.some((g) => g.status !== 200 && g.status !== 404)) return { status: 502, body: null };
       const lookup = colorLookup(legend.colors);
       const n = legend.colors.length - 1;
+      const dbzOf = (i: number) => legend.vmin + (i / n) * (legend.vmax - legend.vmin);
       // Lluvia (mm/h) de cada escalón de la paleta lectora de WebMet: una sola vez por tesela.
-      const rate = new Float32Array(legend.colors.length).map((_, i) => {
-        const dbz = legend.vmin + (i / n) * (legend.vmax - legend.vmin);
-        return dbz < ACC_MIN_DBZ ? 0 : rainRate(dbz, zr, cap);
-      });
-      let sum: Float32Array | null = null;
-      let seen: Uint8Array | null = null;
-      let W = 0, H = 0;
-      got.forEach((g, k) => {
-        if (g.status !== 200 || !g.body) return;
-        const img = decodePngRgba(g.body);
-        if (!img) return;
-        if (!sum) {
-          W = img.width;
-          H = img.height;
-          sum = new Float32Array(W * H);
-          seen = new Uint8Array(W * H);
+      const rate = new Float32Array(legend.colors.length).map((_, i) => (dbzOf(i) < ACC_MIN_DBZ ? 0 : rainRate(dbzOf(i), zr, cap)));
+      // Cada barrido: su peso en la suma y si entra en la historia para reconocer ecos fijos (al menos 3 h).
+      const want = new Map<number, { f: RadarFrame; w: number; s: boolean }>();
+      frames.forEach((f, i) => w[i] > 0 && want.set(f.id, { f, w: w[i], s: false }));
+      if (qc) {
+        const st = this.accFrames(l, id, Math.max(hours, 3) as AccHours);
+        st.frames.forEach((f, i) => {
+          if (!(st.w[i] > 0)) return;
+          const u = want.get(f.id);
+          if (u) u.s = true;
+          else want.set(f.id, { f, w: 0, s: true });
+        });
+      }
+      const radar = frames.at(-1);
+      // Suma incremental: se guarda la suma de esta tesela y, para otro final, solo se suman o restan los barridos
+      // cuyo peso cambió (con un volumen nuevo, 3 o 4). Así 24 h no vuelve a pedir el día entero a WebMet.
+      const sk = `${src}|${radar?.radar ?? ''}|${z}/${x}/${y}`;
+      const run = (this.accRuns.get(sk) ?? Promise.resolve()).then(async () => {
+        const prev = this.accState.get(sk);
+        const old = prev && prev.rate.every((r, i) => r === rate[i]) ? prev : null;
+        const delta: { f: RadarFrame; d: number; ds: number }[] = [];
+        for (const [fid, u] of want) {
+          const o = old?.per.get(fid);
+          const d = u.w - (o?.w ?? 0);
+          const ds = (u.s ? 1 : 0) - (o?.s ? 1 : 0);
+          if (Math.abs(d) > 1e-9 || ds) delta.push({ f: u.f, d, ds });
         }
-        if (img.width !== W || img.height !== H) return;
-        const px = img.rgba;
-        for (let i = 0, j = 0; i < W * H; i++, j += 4) {
-          if (px[j + 3] < 128) continue;
-          const r = rate[lookup((px[j] << 16) | (px[j + 1] << 8) | px[j + 2])];
-          if (r > 0) {
-            sum![i] += r * use[k].w;
-            seen![i] = 1;
+        if (old) for (const [fid, o] of old.per) if (!want.has(fid)) delta.push({ f: o.f, d: -o.w, ds: o.s ? -1 : 0 });
+        const got = await Promise.all(delta.map((u) => this.tile('dbzh', u.f.id, z, x, y)));
+        if (got.some((g) => g.status !== 200 && g.status !== 404)) return null;
+        let W = old?.W ?? 0, H = old?.H ?? 0;
+        let acc = old ? { sum: new Float64Array(old.sum), cnt: new Uint16Array(old.cnt), s1: new Float32Array(old.s1), s2: new Float32Array(old.s2) } : null;
+        let nStat = old?.nStat ?? 0;
+        const bits = new Map(old?.bits ?? []);
+        got.forEach((g, k) => {
+          const u = delta[k];
+          nStat += u.ds;
+          if (u.ds > 0) bits.set(u.f.id, null);
+          if (u.ds < 0) bits.delete(u.f.id);
+          if (g.status !== 200 || !g.body) return;
+          const img = decodePngRgba(g.body);
+          if (!img) return;
+          if (!acc) {
+            W = img.width;
+            H = img.height;
+            acc = { sum: new Float64Array(W * H), cnt: new Uint16Array(W * H), s1: new Float32Array(W * H), s2: new Float32Array(W * H) };
           }
-        }
+          if (img.width !== W || img.height !== H) return;
+          const px = img.rgba;
+          const idx = new Int16Array(W * H).fill(-1);
+          const dbz = new Float32Array(W * H).fill(NaN);
+          for (let i = 0, j = 0; i < W * H; i++, j += 4) {
+            if (px[j + 3] < 128) continue;
+            const c = lookup((px[j] << 16) | (px[j + 1] << 8) | px[j + 2]);
+            if (rate[c] <= 0) continue;
+            idx[i] = c;
+            dbz[i] = dbzOf(c);
+          }
+          if (qc) dropStreaks(dbz, W, H, tileGeom(u.f, z, x, y, W));
+          if (u.ds > 0) bits.set(u.f.id, presenceBits(dbz));
+          const { sum, cnt, s1, s2 } = acc;
+          for (let i = 0; i < W * H; i++) {
+            const v = dbz[i];
+            if (Number.isNaN(v)) continue;
+            if (u.d) sum[i] += rate[idx[i]] * u.d;
+            if (u.ds) {
+              cnt[i] += u.ds;
+              s1[i] += v * u.ds;
+              s2[i] += v * v * u.ds;
+            }
+          }
+        });
+        if (!acc) return { acc: null, W, H, nStat, seq: [] };
+        this.accState.delete(sk);
+        this.accState.set(sk, { ...(acc as NonNullable<typeof acc>), W, H, rate, nStat, bits, per: new Map([...want].map(([fid, u]) => [fid, u])) });
+        while (this.accState.size > ACC_STATE_MAX) this.accState.delete(this.accState.keys().next().value!);
+        const seq = [...want.values()].filter((u) => u.s).sort((p, q) => p.f.time.localeCompare(q.f.time)).map((u) => bits.get(u.f.id) ?? null);
+        return { acc: acc as NonNullable<typeof acc>, W, H, nStat, seq };
       });
-      if (!sum) return { status: 404, body: null };
-      const s = sum as Float32Array;
+      const tail = run.then(() => undefined, () => undefined);
+      this.accRuns.set(sk, tail);
+      void tail.then(() => this.accRuns.get(sk) === tail && this.accRuns.delete(sk));
+      const r = await run;
+      if (!r) return { status: 502, body: null };
+      if (!r.acc) return { status: 404, body: null };
+      const { W, H } = r;
+      const s = r.acc.sum;
+      const fixed = qc ? clutterMask({ ...r.acc, flips: countFlips(r.seq, W * H), n: r.nStat, W, H, steady: hours === 24 }) : null;
       const out = new Uint8Array(W * H * 4);
       for (let i = 0; i < W * H; i++) {
-        if (!seen![i] || s[i] < ACC_MIN_MM) continue;
+        if (s[i] < ACC_MIN_MM || fixed?.[i]) continue;
         const c = accColor(Math.min(ACC_N - 1, Math.round(s[i] / ACC_STEP)));
         out[i * 4] = parseInt(c.slice(1, 3), 16);
         out[i * 4 + 1] = parseInt(c.slice(3, 5), 16);

@@ -1,12 +1,18 @@
 /**
- * Lluvia acumulada (1 h o 3 h), calculada por Nubento en el servidor sumando la lluvia estimada (Z‑R) de cada
+ * Lluvia acumulada (1 h, 3 h o 24 h), calculada por Nubento en el servidor sumando la lluvia estimada (Z‑R) de cada
  * barrido de Z a 0,5° de la ventana. Lo comparten el servidor (que la calcula) y el navegador (que la pinta).
  *
  * Cómo viaja: el servidor arma una tesela PNG por radar y barrido final, pintada con una paleta "lectora" propia
  * (un color distinto cada ACC_STEP mm, de 0 a ACC_MAX), igual que las de WebMet; el navegador lee el valor de cada
  * píxel y lo pinta con la paleta elegida.
  */
-export type AccHours = 1 | 3;
+export type AccHours = 1 | 3 | 24;
+
+/**
+ * 24 h: se suma en teselas de zoom ACC24_ZOOM (~2,5 km por píxel) y se amplía para los zooms de más detalle. Así
+ * son ~160 barridos por tesela una sola vez (quedan en la caché del servidor) y después uno nuevo cada ~10 min.
+ */
+export const ACC24_ZOOM = 6;
 export type AccZR = 'conv' | 'mp';
 
 /** Resolución y tope de la tesela (mm). */
@@ -33,13 +39,14 @@ export const accColors = (): string[] => Array.from({ length: ACC_N }, (_, i) =>
  * Nombre de la "fuente" de las teselas de acumulado: lleva la ventana y la relación Z‑R, así cada combinación
  * tiene su propia caché (servidor y navegador). Ej.: acum1hconvt = 1 h, convectiva, con tope de granizo.
  */
-export function accSrc(hours: AccHours, zr: AccZR, cap: boolean): string {
-  return `acum${hours}h${zr}${cap ? 't' : ''}`;
+/** Nombre de la fuente de teselas: horas, Z‑R, tope de granizo ('t') y filtro de ecos falsos ('f'). */
+export function accSrc(hours: AccHours, zr: AccZR, cap: boolean, qc = false): string {
+  return `acum${hours}h${zr}${cap ? 't' : ''}${qc ? 'f' : ''}`;
 }
 
-export function parseAccSrc(src: string): { hours: AccHours; zr: AccZR; cap: boolean } | null {
-  const m = /^acum([13])h(conv|mp)(t?)$/.exec(src);
-  return m ? { hours: Number(m[1]) as AccHours, zr: m[2] as AccZR, cap: m[3] === 't' } : null;
+export function parseAccSrc(src: string): { hours: AccHours; zr: AccZR; cap: boolean; qc: boolean } | null {
+  const m = /^acum(1|3|24)h(conv|mp)(t?)(f?)$/.exec(src);
+  return m ? { hours: Number(m[1]) as AccHours, zr: m[2] as AccZR, cap: m[3] === 't', qc: m[4] === 'f' } : null;
 }
 
 /**

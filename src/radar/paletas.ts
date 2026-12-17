@@ -283,4 +283,4 @@ export const NUBENTO_PALETTES: Palette[] = [
 
 /** Familia de cada producto: COLMAX y DBZH comparten paletas de reflectividad. */
 export const familyOf = (product: string): Family =>
-  product === 'vrad' ? 'v' : product === 'zdr' ? 'zdr' : product === 'lluvia' ? 'rr' : product === 'granizo' ? 'hdr' : product === 'acumulado' ? 'acc' : product === 'rotacion' || product === 'divergencia' ? 'rot' : 'z';
+  product === 'vrad' || product === 'srv' ? 'v' : product === 'zdr' ? 'zdr' : product === 'lluvia' ? 'rr' : product === 'granizo' ? 'hdr' : product === 'acumulado' ? 'acc' : product === 'rotacion' || product === 'divergencia' ? 'rot' : 'z';

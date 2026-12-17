@@ -12,7 +12,7 @@
  */
 import type { RadarFrame, RadarProduct } from '../../shared/radar.ts';
 import { buildLut, type Palette } from './paletas.ts';
-import { HDR_RANGE, HDR_STEPS, ROT_RANGE } from './derivados.ts';
+import { HDR_RANGE, HDR_STEPS, ROT_RANGE, SRV_RANGE } from './derivados.ts';
 import { Engine, type EngineOptions, type FrameInfo, type ProductSetup, type Sample } from './motor.ts';
 
 export const SCHEME = 'nbradar';
@@ -113,13 +113,15 @@ export function configure(
   srcOverride?: string,
   /** Rotación: las dos direcciones (valor absoluto) en vez de solo la ciclónica. */
   both = false,
+  /** SRV: movimiento de las tormentas [este, norte] en m/s. */
+  motion?: [number, number],
 ): boolean {
   const enc = p.encoding;
   if (!enc) return false;
   const pe = pairProduct?.encoding;
-  const kind = p.derived?.kind === 'rotacion' ? 'rot' : p.derived?.kind === 'divergencia' ? 'div' : 'hdr';
+  const kind = p.derived?.kind === 'rotacion' ? 'rot' : p.derived?.kind === 'divergencia' ? 'div' : p.derived?.kind === 'srv' ? 'srv' : 'hdr';
   if (p.derived && 'pair' in p.derived && !pe) return false;
-  const range: [number, number] = kind === 'hdr' ? HDR_RANGE : ROT_RANGE;
+  const range: [number, number] = kind === 'hdr' ? HDR_RANGE : kind === 'srv' ? SRV_RANGE : ROT_RANGE;
   const [lo, hi, n] = pe ? [range[0], range[1], HDR_STEPS] : [enc.vmin, enc.vmax, enc.colors.length];
   be().broadcast({
     t: 'configure',
@@ -130,7 +132,7 @@ export function configure(
       vmin: enc.vmin,
       vmax: enc.vmax,
       lut: pe ? contextLut(palette, range, context?.dark ?? false) : buildLut(palette, lo, hi, n, transform),
-      pair: pe && pairProduct ? { kind, range, both, src: pairProduct.id, colors: pe.colors, vmin: pe.vmin, vmax: pe.vmax, minZ: pairMinZ, context: Boolean(context) } : undefined,
+      pair: pe && pairProduct ? { kind, range, both, motion, src: pairProduct.id, colors: pe.colors, vmin: pe.vmin, vmax: pe.vmax, minZ: pairMinZ, context: Boolean(context) } : undefined,
     },
     o: { hiRes: interp, merge, keepPeaks, nativeZoom: native },
   });
