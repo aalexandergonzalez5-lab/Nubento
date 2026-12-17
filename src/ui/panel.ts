@@ -326,6 +326,7 @@ function alertTab(m: PanelModel) {
   ${secRow(`Pronóstico del SMN por zonas.${esc(issued)}`, 'mostrarAlertas', m.showAlerts)}
   ${dayLabel ? `<p class="muted small alldays-note">Todas las alertas de ${esc(dayLabel.toLowerCase())}, de 00:00 a 24:00: donde se pisan, se ve el nivel más alto. Cada tarjeta dice el horario de cada zona.</p>` : ''}
   ${m.allDays ? '<p class="muted small alldays-note">Todos los días juntos: donde se pisan, se ve el nivel más alto. Cada tarjeta dice el horario de cada zona.</p>' : ''}
+  <p class="gap-note small">Ojo: el mapa oficial del SMN a veces muestra zonas en alerta que no están en los datos abiertos que publica (lo vimos en Cuyo; tampoco publica alertas por viento). Ante la duda, mirá <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>.</p>
   ${
     alerts.length
       ? alerts.map((g) => alertCard(g, m)).join('')

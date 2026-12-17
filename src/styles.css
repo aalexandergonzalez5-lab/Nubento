@@ -125,6 +125,7 @@ a { color: var(--accent); }
 .locbtn:disabled { opacity: 0.7; }
 .point .sub { margin: 6px 2px 0; }
 .sec-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 8px; font-size: 12.5px; line-height: 1.35; }
+.gap-note { margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--amarillo) 14%, var(--bg)); border: 1px solid color-mix(in srgb, var(--amarillo) 45%, var(--border)); }
 .empty-msg { font-size: 13.5px; padding: 10px 12px; border-radius: 12px; background: var(--bg-2); margin: 0; }
 .point-head { display: flex; align-items: baseline; justify-content: space-between; }
 .point-head h2 { margin-top: 4px; }
