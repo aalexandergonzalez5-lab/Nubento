@@ -52,7 +52,15 @@ El CAP trae solo el polígono. Nubento cruza cada polígono con los límites de 
 (regenerar con `node scripts/build-departamentos.ts`).
 
 - Se muestrean puntos en grilla dentro del polígono (14×14 alertas, 24×24 ACP) y se cuenta el departamento de cada uno.
-- Se listan departamentos hasta cubrir el 85 % del área, ignorando franjas < 4 % (desbordes por simplificación).
+- ~~Se listan departamentos hasta cubrir el 85 % del área, ignorando franjas < 4 %~~ (hasta el 17/12/2026). **Estaba
+  mal**: en avisos grandes dejaba afuera departamentos enteros (Capital de Corrientes al 97 %, Lanús y Hurlingham al
+  100 %, …): 414 departamentos en las 123 alertas del 16/12 20:58, contra 468 con el método nuevo.
+- Ahora se mira también qué parte **del departamento** cae dentro del aviso (`cover`, con puntos de muestra dentro
+  de cada departamento). Se lista si: cubre ≥ 50 % del departamento, o el departamento tiene ≥ 12 % del aviso
+  (avisos más chicos que un departamento), o es un pedazo grande de un departamento partido (≥ 25 % de él y ≥ 4 %
+  del aviso: el SMN parte algunos, como Lácar, 67 % en una zona y 32 % en otra).
+- El panel lista todos los departamentos por provincia (antes mostraba como mucho 3 por zona y "y N más") y marca
+  «(parte)» los cubiertos menos de la mitad.
 - Las 15 comunas porteñas se nombran "Ciudad de Buenos Aires".
 - Las zonas del SMN resultaron ser **grupos de departamentos** (p. ej. "Bolívar, Pehuajó, Carlos Tejedor y 1 más").
 - La UI aclara que el nombre es estimado; si algún día el SMN completa `areaDesc`, se usa el oficial.

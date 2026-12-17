@@ -80,8 +80,38 @@ const CABA = 'Ciudad Autónoma de Buenos Aires';
 const listJoin = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}`);
 
 /** Nombres de zona sin repetir (el SMN publica a veces el mismo polígono en dos archivos). */
+/** Nombres de las zonas del SMN (uno por polígono; acortado: "A, B, C y 2 más, Provincia"). Para contarlas. */
 function zoneNames(fs: WarningFeature[]): string[] {
   return [...new Set(fs.map((f) => f.properties.areaName).filter(Boolean))];
+}
+
+/**
+ * Todos los departamentos en alerta, por provincia y sin "y N más": "Corrientes: Capital, Empedrado y Lavalle".
+ * "(parte)": el aviso cubre menos de la mitad del departamento (el SMN parte algunos, como los cordilleranos).
+ */
+function deptLines(fs: WarningFeature[]): string[] {
+  const byProv = new Map<string, Map<string, boolean>>();
+  const loose = new Set<string>();
+  for (const f of fs) {
+    const zones = f.properties.zones ?? [];
+    if (!zones.length) {
+      if (f.properties.areaName) loose.add(f.properties.areaName);
+      continue;
+    }
+    for (const z of zones) {
+      const m = byProv.get(z.provincia) ?? new Map<string, boolean>();
+      byProv.set(z.provincia, m);
+      const partial = (z.cover ?? 1) < 0.5;
+      m.set(z.nombre, m.has(z.nombre) ? m.get(z.nombre)! && partial : partial);
+    }
+  }
+  const lines = [...byProv.entries()]
+    .sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0], 'es'))
+    .map(([prov, m]) => {
+      const names = [...m.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es')).map(([n, part]) => (part ? `${n} (parte)` : n));
+      return prov === CABA ? listJoin(names) : `${prov}: ${listJoin(names)}`;
+    });
+  return [...lines, ...loose];
 }
 
 /** "Buenos Aires, La Pampa y Córdoba" (ordenadas por cantidad de departamentos). */
@@ -94,7 +124,7 @@ function provinceSummary(fs: WarningFeature[], max = 3): string {
 }
 
 const ESTIMADO_NOTE =
-  '<p class="muted small">El SMN publica solo el polígono de cada zona: los nombres los estima Nubento cruzándolo con los límites de departamentos del IGN.</p>';
+  '<p class="muted small">El SMN publica solo el polígono de cada zona: los departamentos los estima Nubento cruzándolo con los límites del IGN. «(parte)»: la zona cubre menos de la mitad del departamento.</p>';
 
 const FIXED_NOTE =
   '<p class="muted small">Hora corregida por Nubento: el SMN publica la hora de los ACP en UTC aunque diga "-03:00".</p>';
@@ -159,9 +189,9 @@ function alertCard(g: WarningGroup, m: PanelModel) {
           ? ''
           : multi
             ? g.periods
-                .map((p, i) => `<p class="per">${esc(times[i])} · ${zoneCount(p.features)}</p><ul class="zones">${zoneNames(p.features).map((z) => `<li>${esc(z)}</li>`).join('')}</ul>`)
+                .map((p, i) => `<p class="per">${esc(times[i])} · ${zoneCount(p.features)}</p><ul class="zones">${deptLines(p.features).map((z) => `<li>${esc(z)}</li>`).join('')}</ul>`)
                 .join('')
-            : `<ul class="zones">${names.map((z) => `<li>${esc(z)}</li>`).join('')}</ul>`
+            : `<ul class="zones">${deptLines(g.features).map((z) => `<li>${esc(z)}</li>`).join('')}</ul>`
       }
       ${names.length && estimated ? ESTIMADO_NOTE : ''}
       ${descs.map((d) => `<p>${esc(d)}</p>`).join('')}

@@ -29,3 +29,16 @@ test('etiquetas', () => {
   assert.equal(zoneLabel([a, b, c]), 'A (P), B (P) y C (Q)');
   assert.equal(zoneLabel([a, b, { ...a, id: '4', nombre: 'D' }, { ...a, id: '5', nombre: 'E' }]), 'A, B, D y 1 más, P');
 });
+
+test('aviso grande: lista los departamentos chicos que quedan enteros adentro', () => {
+  // Caja sobre el conurbano oeste/norte: Hurlingham es chico frente al aviso pero queda adentro entero.
+  const z = zonesFor([box(-58.9, -34.75, -58.45, -34.45)]);
+  const h = z.find((x) => x.nombre === 'Hurlingham');
+  assert.ok(h, `falta Hurlingham en ${z.map((x) => x.nombre).join(', ')}`);
+  assert.ok(h.share < 0.04 && h.cover! > 0.9);
+});
+
+test('departamento apenas rozado por el borde: no se lista', () => {
+  const z = zonesFor([box(-59.3, -37.45, -59.0, -37.2)]);
+  assert.deepEqual(z.map((x) => x.nombre), ['Tandil']);
+});

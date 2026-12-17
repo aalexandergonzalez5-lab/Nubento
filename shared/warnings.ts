@@ -24,6 +24,8 @@ export interface ZoneRef {
   provincia: string;
   /** Fracción del área del aviso que cae en este departamento (0–1). */
   share: number;
+  /** Fracción del departamento que queda dentro del aviso (0–1). */
+  cover?: number;
 }
 
 export interface WarningProps {
