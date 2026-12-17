@@ -9,8 +9,8 @@ import { esc } from '../ui/panel.ts';
 import { ago, around, buildSlots, capSlots, dbzWords, hhmm, radarsInView, spaced, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText } from './nowcast-layer.ts';
-import { AGE_CLASSES, boltSvg, LightningLayer } from './rayos.ts';
-import type { LightningResponse } from '../../shared/rayos.ts';
+import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
+import { infoBtn, infoText, installInfo, optCol, optRow } from '../ui/info.ts';
 import { loadOptions, saveOptions, SPEED_MS, type RadarOptions } from './options.ts';
 import { colorAt, familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
 import { deleteCustom, OFFICIAL_ID, saveCustom, selectedPalette } from './paletas-store.ts';
@@ -28,8 +28,10 @@ import {
 } from './paleta-ui.ts';
 
 const REFRESH_MS = 120_000;
-/** Rayos: el satélite publica cada 20 s; se pide cada 30 s mientras se ven. */
-const RAYOS_MS = 30_000;
+
+type SwFn = (name: keyof RadarOptions, label: string, help: string, disabled?: boolean) => string;
+type SegFn = (k: SegKey, items: [string, string, boolean?][], cls?: string) => string;
+type SegKey = 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'range' | 'nowcastThr' | 'nowcastStyle' | 'rayosMin' | 'rayosSimbolo' | 'rayosTam' | 'rayosTiempo' | 'rayosGuardar';
 /** Tope de capas raster (radares × cuadros): cuida la memoria de los celulares. */
 const MAX_LAYERS = 36;
 const MAX_RADARS = 8;
@@ -77,11 +79,13 @@ export class RadarController {
   /** Alcance de los barridos que se están mostrando (lo confirma el servidor). */
   private range: 'normal' | 'largo' = 'normal';
   private nowTimer: number | undefined;
-  private rayos: LightningLayer | null = null;
-  private rayosTimer: number | undefined;
-  private rayosKey = '';
+  private rayos: Lightning | null = null;
+  /** Pestaña del menú del radar. */
+  private tab: 'radar' | 'imagen' | 'tormentas' | 'rayos' = 'radar';
   /** Estado de la fuente de rayos (para la lista de fuentes). */
-  lightningStatus: SourceStatus | null = null;
+  get lightningStatus(): SourceStatus | null {
+    return this.rayos?.status ?? null;
+  }
 
   /** `legendHost`: dónde va la escala del radar (la tarjeta de referencias del mapa). */
   constructor(map: MlMap, getBeforeId: () => string | undefined, onChange: () => void, legendHost: HTMLElement) {
@@ -90,6 +94,7 @@ export class RadarController {
     this.onChange = onChange;
     this.bar = document.getElementById('radar-bar')!;
     this.dialog = document.getElementById('radar-opts')!;
+    installInfo();
     this.bindUi();
     this.legend = new RadarLegend(legendHost);
     this.render();
@@ -108,10 +113,11 @@ export class RadarController {
       this.layers.attach(this.getBeforeId());
       this.nowcaster = new Nowcaster(this.map);
       this.nowcaster.attach(this.getBeforeId());
-      this.rayos = new LightningLayer(this.map);
+      this.rayos = new Lightning(this.map, () => this.opts, () => this.lightningUpdated());
       this.rayos.attach(this.getBeforeId());
-      document.addEventListener('visibilitychange', () => this.applyRayos());
-      this.legend.update(this.info, this.product, this.palette, this.opts, null);
+      this.legend.update(this.info, this.product, this.palette, this.opts, null, null);
+      // Al mover el mapa cambian los rayos «en pantalla».
+      this.map.on('moveend', () => this.rayosOn && this.lightningUpdated());
     } catch (e) {
       this.error = `No se pudo cargar el radar (${(e as Error).message}).`;
       this.loading = false;
@@ -231,7 +237,7 @@ export class RadarController {
     this.layers.setCoverage(this.opts.enabled && this.opts.coverage, this.rangeKm(p));
     this.applyNowcast();
     this.applyRayos();
-    this.legend.update(this.info, p, pal, this.opts, this.nowcastState());
+    this.legend.update(this.info, p, pal, this.opts, this.nowcastState(), this.rayosStats());
     this.render();
     // El valor del punto elegido cambia con el cuadro (durante la animación no, para no rehacer el panel a cada paso).
     if (!this.playing) this.onChange();
@@ -257,33 +263,23 @@ export class RadarController {
     return Boolean(this.opts.enabled && this.opts.rayos && this.rayos);
   }
 
-  /** Muestra u oculta los rayos y los pide cada 30 s mientras se ven (con la pestaña oculta, no). */
+  /** Muestra u oculta los rayos (ellos se piden solos cada 30 s mientras se ven) y les pasa la hora del cuadro. */
   private applyRayos() {
     const r = this.rayos;
     if (!r) return;
-    const on = this.rayosOn;
-    r.set(on, this.opts.rayosSimbolo);
-    const key = on && !document.hidden ? String(this.opts.rayosMin) : '';
-    if (key === this.rayosKey) return;
-    this.rayosKey = key;
-    clearInterval(this.rayosTimer);
-    if (!key) return;
-    void this.fetchRayos();
-    this.rayosTimer = window.setInterval(() => void this.fetchRayos(), RAYOS_MS);
+    r.setActive(this.rayosOn);
+    const cur = this.slots[this.index];
+    r.setRadarTime(cur && this.index < this.slots.length - 1 ? cur.time : null);
   }
 
-  private async fetchRayos() {
-    const min = this.opts.rayosMin;
-    try {
-      const res = await fetch(`/api/rayos?min=${min}`);
-      const d = (await res.json()) as LightningResponse;
-      if (min !== this.opts.rayosMin || !this.rayosOn) return;
-      this.lightningStatus = d.source;
-      this.rayos?.setData(d.latest ? d : null);
-    } catch (e) {
-      this.lightningStatus = this.lightningStatus ? { ...this.lightningStatus, ok: false, error: (e as Error).message } : null;
-    }
-    this.legend.update(this.info, this.product, this.palette, this.opts, this.nowcastState());
+  private rayosStats(): LightningStats | null {
+    return this.rayosOn ? (this.rayos?.stats() ?? null) : null;
+  }
+
+  /** Llegaron rayos nuevos, se movió el mapa o cambió la hora: leyenda, menú y lectura del punto. */
+  private lightningUpdated() {
+    this.legend.update(this.info, this.product, this.palette, this.opts, this.nowcastState(), this.rayosStats());
+    if (!this.dialog.hidden && this.tab === 'rayos' && this.view === 'main') this.renderDialog();
     // La lista de fuentes y la lectura del punto ("rayos cerca") pueden cambiar.
     this.reading.key = this.reading.asked = '';
     if (!this.playing) this.onChange();
@@ -305,7 +301,7 @@ export class RadarController {
       try {
         const changed = await nc.update(p.id, cur.frames, this.frames, sites, this.viewBounds(), this.map.getZoom(), this.opts.nowcastMin, this.opts.nowcastThr, this.opts.nowcastQc);
         if (changed && this.product?.id === p.id) {
-          this.legend.update(this.info, p, this.palette, this.opts, this.nowcastState());
+          this.legend.update(this.info, p, this.palette, this.opts, this.nowcastState(), this.rayosStats());
           this.onChange();
         }
       } catch {
@@ -406,7 +402,7 @@ export class RadarController {
 
   /** Rayos cerca del punto tocado (observado por satélite). */
   private rayosHtml(lng: number, lat: number): string {
-    if (!this.rayosOn || !this.rayos?.data) return '';
+    if (!this.rayosOn || !this.rayos?.store.latest) return '';
     const { n, newestMin } = this.rayos.near(lng, lat, 10);
     const w = this.opts.rayosMin;
     const txt = n
@@ -453,6 +449,8 @@ export class RadarController {
     const cur = this.slots[this.index];
     if (!cur || !this.layers) return this.apply();
     this.layers.show(slotKey(cur), this.opts);
+    // Los rayos acompañan al cuadro (si se eligió «con el radar»).
+    this.rayos?.setRadarTime(this.index < this.slots.length - 1 ? cur.time : null);
     this.render();
   }
 
@@ -487,6 +485,8 @@ export class RadarController {
     else if (k === 'minutes') this.rebuild();
     else if (k === 'enabled' && v) void this.refresh(true).then(() => this.apply());
     else this.apply();
+    if (k === 'rayosMin' || k === 'rayosTiempo' || k === 'minutes') this.rayos?.kick();
+    if (k === 'rayosGuardar') this.rayos?.retentionChanged();
     // La opacidad mientras se arrastra no cambia nada del panel: no se lo rearma (sería 60 veces por segundo).
     if (!rerender) return;
     this.renderDialog();
@@ -516,10 +516,21 @@ export class RadarController {
       if (pal) return this.paletteAction(pal);
       const pe = t.closest<HTMLElement>('[data-pe]')?.dataset.pe;
       if (pe === 'add' || pe === 'del') return this.editDraft(t, pe);
+      const tab = t.closest<HTMLButtonElement>('[data-tab]')?.dataset.tab;
+      if (tab) {
+        this.tab = tab as typeof this.tab;
+        this.renderDialogHtml();
+        return;
+      }
+      if (t.closest('[data-r="ray-hist"]')) {
+        this.openDialog(false);
+        return this.rayos?.openHistory();
+      }
       const seg = t.closest<HTMLButtonElement>('[data-seg]');
       if (seg) {
-        const k = seg.dataset.seg as 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'range' | 'nowcastThr' | 'nowcastStyle' | 'rayosMin' | 'rayosSimbolo';
-        if (String(this.opts[k]) !== seg.value) this.setOption(k, (k === 'minutes' || k === 'nowcastMin' || k === 'nowcastThr' || k === 'rayosMin' ? Number(seg.value) : seg.value) as never);
+        const k = seg.dataset.seg as SegKey;
+        const num = k === 'minutes' || k === 'nowcastMin' || k === 'nowcastThr' || k === 'rayosMin' || k === 'rayosGuardar';
+        if (String(this.opts[k]) !== seg.value) this.setOption(k, (num ? Number(seg.value) : seg.value) as never);
       }
     });
     this.dialog.addEventListener('change', (e) => {
@@ -737,37 +748,6 @@ export class RadarController {
     seek.setAttribute('aria-valuetext', cur ? hhmm(cur.time) : '');
   }
 
-  /** Selector de producto, su explicación y el filtro de ruido. */
-  private productOptions(): string {
-    const ps = this.info?.products ?? [];
-    const p = this.product;
-    if (!ps.length || !p) return '';
-    const items = ps
-      .map((x) => `<button type="button" data-seg="product" value="${x.id}" aria-pressed="${x.id === p.id}" title="${esc(x.name)}">${esc(x.short)}</button>`)
-      .join('');
-    const filterHelp = p.filterable
-      ? 'Usa el filtro de WebMet: saca ecos de terreno, insectos y ruido. Apagado muestra el dato crudo, con todo eso.'
-      : 'WebMet publica este producto solo sin filtrar.';
-    return `
-      <div class="opt col"><strong>Qué mostrar</strong>
-        <div class="seg seg4" role="group" aria-label="Producto de radar">${items}</div>
-        <p class="phelp"><strong>${esc(p.name)}.</strong> ${esc(p.help)}${p.note ? ` <span class="muted">${esc(p.note)}</span>` : ''}</p></div>
-      <label class="opt"><span><strong>Filtrar ruido</strong><br><span class="muted">${filterHelp}</span></span>
-      <input type="checkbox" class="switch" name="filter" ${this.opts.filter && p.filterable ? 'checked' : ''} ${p.filterable ? '' : 'disabled'}></label>
-      <div class="opt col"><strong>Alcance de los radares</strong>
-        <div class="seg" role="group" aria-label="Alcance">${[
-          ['normal', 'Normal · 240 km'],
-          ['largo', `Largo · ~${p.longRangeKm ?? 450} km`],
-        ]
-          .map(([v, l]) => `<button type="button" data-seg="range" value="${v}" aria-pressed="${this.opts.range === v}" ${!p.longRange && v === 'largo' ? 'disabled' : ''}>${l}</button>`)
-          .join('')}</div>
-        <span class="muted">${
-          p.longRange
-            ? 'Largo usa el barrido de vigilancia de los radares: ve casi el doble de lejos pero con menos detalle (los núcleos se ven más gruesos). Sirve para ver tormentas que todavía están lejos. Normal es el de siempre, con más detalle.'
-            : 'El largo alcance existe solo para reflectividad (Z máx y Z 0,5°): este producto usa el normal.'
-        }</span></div>`;
-  }
-
   /** Rearma el diálogo sin perder dónde estaba: posición del scroll y control enfocado. */
   private renderDialog() {
     if (this.dialog.hidden) return;
@@ -786,48 +766,167 @@ export class RadarController {
     if (this.view === 'import' && p) return void (this.dialog.innerHTML = importView(p, this.palError));
     if (this.view === 'edit' && p && this.draft) return void (this.dialog.innerHTML = editorView(this.draft, productRange(p), p.unit, this.palError));
     const o = this.opts;
-    const pal = this.palette;
-    const sw = (name: keyof RadarOptions, label: string, help: string) => `
-      <label class="opt"><span><strong>${label}</strong><br><span class="muted">${help}</span></span>
-      <input type="checkbox" class="switch" name="${name}" ${o[name] ? 'checked' : ''}></label>`;
-    const seg = (k: 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'nowcastThr' | 'nowcastStyle' | 'rayosMin' | 'rayosSimbolo', items: [string, string][]) =>
-      `<div class="seg" role="group">${items
-        .map(([v, l]) => `<button type="button" data-seg="${k}" value="${v}" aria-pressed="${String(o[k]) === v}">${l}</button>`)
+    const sw = (name: keyof RadarOptions, label: string, help: string, disabled = false) =>
+      optRow(`r-${name}`, label, help, `<input type="checkbox" class="switch" name="${name}" ${o[name] && !disabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>`, 'label');
+    const seg = (k: SegKey, items: [string, string, boolean?][], cls = '') =>
+      `<div class="seg ${cls}" role="group">${items
+        .map(([v, l, off]) => `<button type="button" data-seg="${k}" value="${v}" aria-pressed="${String(o[k]) === v}" ${off ? 'disabled' : ''}>${l}</button>`)
         .join('')}</div>`;
     const sim = this.info?.simulation
       ? '<p class="simnote"><strong>Modo simulación:</strong> las tormentas son inventadas para probar la interfaz. No son datos reales.</p>'
       : '';
+    const tabs: [typeof this.tab, string][] = [['radar', 'Radar'], ['imagen', 'Imagen'], ['tormentas', 'Tormentas'], ['rayos', 'Rayos']];
+    const body =
+      this.tab === 'radar' ? this.tabRadar(sw, seg) : this.tab === 'imagen' ? this.tabImagen(sw, seg) : this.tab === 'tormentas' ? this.tabTormentas(sw, seg) : this.tabRayos(sw, seg);
     this.dialog.innerHTML = `
       <div class="sheet" role="document">
         <div class="sheet-head"><h2>Radar</h2><button type="button" class="link" data-r="close">Cerrar</button></div>
+        <div class="tabs t4" role="tablist">${tabs
+          .map(([id, l]) => `<button type="button" role="tab" class="tab" data-tab="${id}" aria-selected="${this.tab === id}">${l}${id === 'rayos' && o.rayos && o.enabled ? ' <i class="tab-dot"></i>' : ''}</button>`)
+          .join('')}</div>
         ${sim}
-        ${sw('enabled', 'Mostrar radar', 'Lo que observan los radares meteorológicos ahora.')}
-        ${this.productOptions()}
-        ${p && pal ? paletteSection(p, pal) : ''}
-        ${sw('hiRes', 'Hi-Res', 'Estima valores entre las celdas del radar y dibuja el doble de puntos: se ve más fino. No baja más datos. Ojo: WebMet publica una grilla de ~1,2 km, así que el detalle extra es interpolado, no medido.')}
-        ${sw('smooth', 'Suavizado', 'Bordes redondeados en vez de cuadraditos. Es solo visual: no agrega información.')}
-        ${sw('keepPeaks', 'Conservar núcleos al alejar', 'Con el mapa alejado, cada punto muestra lo más intenso de su zona, armado con las imágenes de detalle. Así un núcleo de granizo no desaparece al ver todo el país (WebMet manda imágenes promediadas que lo esconden). Baja algo más de datos. En ZDR no se aplica.')}
-        <div class="opt col"><strong>Donde se pisan dos radares</strong>${seg('merge', [['max', 'Valor más alto'], ['nearest', 'Radar más cercano']])}
-          <span class="muted">Se combinan en una sola imagen. «Valor más alto» muestra lo más intenso que ve cualquiera de los dos
-          (lo usual en mosaicos de reflectividad). «Radar más cercano» usa el que mira más de cerca y más bajo.
-          Velocidad y ZDR usan siempre el más cercano: mezclar dos radares ahí no tiene sentido físico.</span></div>
-        ${sw('nowcast', 'Seguimiento de tormentas', 'Para cada núcleo de tormenta: por dónde pasó en los últimos ~20 min (línea gris, observado en los barridos) y hacia dónde iría si sigue igual (zona sombreada o línea punteada). Lo de adelante es una estimación, no un dato observado ni un pronóstico del SMN: no sabe si la tormenta va a crecer, debilitarse o desaparecer. Solo en reflectividad y en el último cuadro.')}
-        ${o.nowcast ? `<div class="opt col"><strong>Qué tormentas seguir</strong>${seg('nowcastThr', [['45', `Fuertes (${NOWCAST_DBZ}+ dBZ)`], ['35', 'Todas (35+ dBZ)']])}</div>
-        <div class="opt col"><strong>Hasta dónde proyectar</strong>${seg('nowcastMin', [['30', '30 min'], ['60', '1 hora']])}</div>
-        <div class="opt col"><strong>Cómo mostrar hacia dónde va</strong>${seg('nowcastStyle', [['zona', 'Zona posible'], ['linea', 'Línea'], ['ambas', 'Las dos']])}
-          <span class="muted small">Zona: por dónde podría pasar, más ancha cuanto menos segura es la medida.</span></div>
-        ${sw('nowcastQc', 'Descartar ecos dudosos', 'No sigue lo que parece eco falso del radar: franjas finas (interferencia), manchas fuertes sin lluvia alrededor (terreno, aves, insectos), ecos quietos pegados al radar y núcleos que no estaban en el barrido anterior. Apagado: sigue todo lo que pase el umbral.')}` : ''}
-        ${sw('rayos', 'Rayos', 'Lo que detectó el satélite GOES-19 de NOAA (sensor GLM): rayos entre nubes y a tierra, ubicación aproximada (±10 km). El satélite no distingue rayos positivos de negativos: eso solo lo miden redes en tierra, que no publican sus datos abiertos.')}
-        ${o.rayos ? `<div class="opt col"><strong>Rayos de los últimos</strong>${seg('rayosMin', [['5', '5 min'], ['15', '15 min'], ['30', '30 min']])}</div>
-        <div class="opt col"><strong>Símbolo</strong>${seg('rayosSimbolo', [['rayo', `${boltSvg('#fde047', 12)} Rayo`], ['punto', '● Punto']])}</div>` : ''}
-        ${sw('coverage', 'Alcance de los radares', 'Dibuja hasta dónde ve cada radar. Fuera de esos círculos no hay dato de radar.')}
-        <label class="opt col"><strong>Opacidad <span class="muted">${Math.round(o.opacity * 100)} %</span></strong>
-          <input type="range" name="opacity" min="20" max="100" step="5" value="${Math.round(o.opacity * 100)}"></label>
-        <div class="opt col"><strong>Animación</strong>${seg('minutes', [['30', '30 min'], ['60', '1 hora'], ['90', '1 h 30']])}</div>
-        <div class="opt col"><strong>Velocidad</strong>${seg('speed', [['lenta', 'Lenta'], ['normal', 'Normal'], ['rapida', 'Rápida']])}</div>
-        <p class="muted small">El radar muestra lo que ya está pasando, no un pronóstico. Las palabras de la escala son
-        orientativas: el radar mide reflectividad, velocidad y forma de los ecos, no milímetros de lluvia.
-        Fuente: ${this.info ? this.info.attribution : 'WebMet · OHMC'}.</p>
+        ${body}
+      </div>`;
+  }
+
+  private tabRadar(sw: SwFn, seg: SegFn): string {
+    const p = this.product;
+    const pal = this.palette;
+    const ps = this.info?.products ?? [];
+    let prod = '';
+    if (p && ps.length) {
+      const items = ps.map((x) => `<button type="button" data-seg="product" value="${x.id}" aria-pressed="${x.id === p.id}" title="${esc(x.name)}">${esc(x.short)}</button>`).join('');
+      prod = optCol(
+        'r-product',
+        'Producto',
+        ps.map((x) => `<p><strong>${esc(x.short)} · ${esc(x.name)}.</strong> ${esc(x.help)}${x.note ? ` <span class="muted">${esc(x.note)}</span>` : ''}</p>`).join(''),
+        `<div class="seg seg4" role="group" aria-label="Producto de radar">${items}</div><span class="muted small">${esc(p.name)}</span>`,
+      );
+    }
+    const filterHelp = p?.filterable
+      ? 'Usa el filtro de WebMet: saca ecos de terreno, insectos y ruido. Apagado muestra el dato crudo, con todo eso.'
+      : 'WebMet publica este producto solo sin filtrar.';
+    const range = p
+      ? optCol(
+          'r-range',
+          'Alcance',
+          p.longRange
+            ? 'Largo usa el barrido de vigilancia de los radares: ve casi el doble de lejos pero con menos detalle (los núcleos se ven más gruesos). Sirve para ver tormentas que todavía están lejos. Normal es el de siempre, con más detalle.'
+            : 'El largo alcance existe solo para reflectividad (Z máx y Z 0,5°): este producto usa el normal.',
+          seg('range', [['normal', 'Normal · 240 km'], ['largo', `Largo · ~${p.longRangeKm ?? 450} km`, !p.longRange]]),
+        )
+      : '';
+    return `
+      ${sw('enabled', 'Mostrar radar', 'Lo que observan los radares meteorológicos ahora (WebMet · OHMC).')}
+      ${prod}
+      ${p ? sw('filter', 'Filtrar ruido', filterHelp, !p.filterable) : ''}
+      ${range}
+      ${p && pal ? paletteSection(p, pal) : ''}
+      ${optCol('r-minutes', 'Animación', 'Cuánto para atrás se anima con ▶ en la barra de abajo.', seg('minutes', [['30', '30 min'], ['60', '1 h'], ['90', '1 h 30']]))}
+      ${optCol('r-speed', 'Velocidad', '', seg('speed', [['lenta', 'Lenta'], ['normal', 'Normal'], ['rapida', 'Rápida']]))}
+      <p class="muted small">El radar muestra lo que ya está pasando, no un pronóstico. Fuente: ${this.info ? esc(this.info.attribution) : 'WebMet · OHMC'}.</p>`;
+  }
+
+  private tabImagen(sw: SwFn, seg: SegFn): string {
+    const o = this.opts;
+    return `
+      <label class="opt col"><span class="ot"><strong>Opacidad</strong> <span class="muted">${Math.round(o.opacity * 100)} %</span></span>
+        <input type="range" name="opacity" min="20" max="100" step="5" value="${Math.round(o.opacity * 100)}"></label>
+      ${sw('hiRes', 'Hi-Res', 'Estima valores entre las celdas del radar y dibuja el doble de puntos: se ve más fino. No baja más datos. Ojo: WebMet publica una grilla de ~1,2 km, así que el detalle extra es interpolado, no medido.')}
+      ${sw('smooth', 'Suavizado', 'Bordes redondeados en vez de cuadraditos. Es solo visual: no agrega información.')}
+      ${sw('keepPeaks', 'Conservar núcleos', 'Con el mapa alejado, cada punto muestra lo más intenso de su zona, armado con las imágenes de detalle. Así un núcleo de granizo no desaparece al ver todo el país (WebMet manda imágenes promediadas que lo esconden). Baja algo más de datos. En ZDR no se aplica.')}
+      ${optCol(
+        'r-merge',
+        'Superposición',
+        'Donde se pisan dos radares se combinan en una sola imagen. «Máximo» muestra lo más intenso que ve cualquiera de los dos (lo usual en mosaicos de reflectividad). «Más cercano» usa el que mira más de cerca y más bajo. Velocidad y ZDR usan siempre el más cercano: mezclar dos radares ahí no tiene sentido físico.',
+        seg('merge', [['max', 'Máximo'], ['nearest', 'Más cercano']]),
+      )}
+      ${sw('coverage', 'Cobertura', 'Dibuja hasta dónde ve cada radar. Fuera de esos círculos no hay dato de radar.')}
+      <p class="muted small">El mapa de fondo se cambia en Ajustes → Mapa.</p>`;
+  }
+
+  private tabTormentas(sw: SwFn, seg: SegFn): string {
+    const o = this.opts;
+    return `
+      ${sw('nowcast', 'Seguimiento', 'Para cada núcleo de tormenta: por dónde pasó en los últimos ~20 min (línea gris, observado en los barridos) y hacia dónde iría si sigue igual (zona sombreada o línea punteada). Lo de adelante es una estimación, no un dato observado ni un pronóstico del SMN: no sabe si la tormenta va a crecer, debilitarse o desaparecer. Solo en reflectividad y en el último cuadro.')}
+      ${
+        o.nowcast
+          ? `${optCol('r-nthr', 'Umbral', 'Qué núcleos seguir: solo las tormentas fuertes (menos líneas) o todo lo que pase 35 dBZ.', seg('nowcastThr', [['45', `Fuertes · ${NOWCAST_DBZ}+ dBZ`], ['35', 'Todas · 35+ dBZ']]))}
+      ${optCol('r-nmin', 'Proyección', 'Hasta cuántos minutos hacia adelante dibujar hacia dónde iría.', seg('nowcastMin', [['30', '30 min'], ['60', '1 h']]))}
+      ${optCol('r-nsty', 'Estilo', 'Zona: por dónde podría pasar, más ancha cuanto menos segura es la medida. Línea: el camino más probable.', seg('nowcastStyle', [['zona', 'Zona'], ['linea', 'Línea'], ['ambas', 'Las dos']]))}
+      ${sw('nowcastQc', 'Control de calidad', 'No sigue lo que parece eco falso del radar: franjas finas (interferencia), manchas fuertes sin lluvia alrededor (terreno, aves, insectos), ecos quietos pegados al radar y núcleos que no estaban en el barrido anterior. Apagado: sigue todo lo que pase el umbral.')}`
+          : ''
+      }`;
+  }
+
+  private tabRayos(sw: SwFn, seg: SegFn): string {
+    const o = this.opts;
+    const head = sw(
+      'rayos',
+      'Rayos',
+      'Lo que detectó el satélite GOES-19 de NOAA (sensor GLM): rayos entre nubes y a tierra, ubicación aproximada (±10 km). El satélite no distingue rayos positivos de negativos: eso solo lo miden redes en tierra, que no publican sus datos abiertos.',
+    );
+    if (!o.rayos) return head;
+    const st = this.rayosStats();
+    const r = this.rayos;
+    const oldest = r?.store.oldest() ?? null;
+    const canHist = Boolean(r && oldest !== null && r.store.latest - oldest > o.rayosMin * 60_000 + 60_000);
+    return `
+      ${head}
+      ${this.rayosSummary(st)}
+      ${optCol('k-min', 'Ventana', 'Cuántos minutos de rayos se muestran juntos, contados hacia atrás desde la hora que se mira.', seg('rayosMin', [['5', '5 min'], ['15', '15 min'], ['30', '30 min'], ['60', '1 h']]))}
+      ${optCol('k-sym', 'Símbolo', '', seg('rayosSimbolo', [['rayo', `${boltSvg('#fde047', 12)} Rayo`], ['punto', '● Punto']]))}
+      ${optCol('k-tam', 'Tamaño', '', seg('rayosTam', [['chico', 'S'], ['normal', 'M'], ['grande', 'L'], ['enorme', 'XL']], 'seg4'))}
+      ${sw('rayosDestello', 'Destello', 'Un anillo que se agranda sobre los rayos de menos de 1 minuto, para ver dónde está cayendo ahora. Si el celular va lento, apagalo (también se apaga con «Animaciones» en Ajustes).')}
+      ${optCol(
+        'k-tiempo',
+        'Hora',
+        '«Con el radar»: al animar el radar (▶), los rayos muestran la misma hora que cada cuadro; en el último, los de ahora. «Siempre ahora»: los últimos aunque el radar muestre otra hora. Para la animación hace falta tener los rayos de ese rato: al abrir se pide la última hora.',
+        seg('rayosTiempo', [['radar', 'Con el radar'], ['ahora', 'Siempre ahora']]),
+      )}
+      ${optCol(
+        'k-guardar',
+        'Historial',
+        'Los rayos se van guardando en este navegador para volver atrás y animarlos. Lo más viejo que lo elegido se borra solo. Solo se guarda mientras Nubento está abierto con los rayos prendidos: si no, ese tramo queda vacío y se avisa. «No» borra lo guardado.',
+        seg('rayosGuardar', [['0', 'No'], ['1', '1 h'], ['6', '6 h'], ['24', '24 h']], 'seg4'),
+      )}
+      <button type="button" class="chipbtn" data-r="ray-hist" ${canHist ? '' : 'disabled'}>${boltSvg('#fde047', 12)} Ver historial en el mapa</button>
+      ${oldest !== null ? `<p class="muted small">Guardado desde las ${hhmm(oldest)}.${o.rayosGuardar ? '' : ' Sin guardar en el navegador: se pierde al cerrar.'}</p>` : ''}`;
+  }
+
+  /** Resumen de los rayos: en pantalla, total, ritmo, antigüedad, por minuto y acumulado. */
+  private rayosSummary(st: LightningStats | null): string {
+    if (!st) return `<div class="ray-sum muted small">${this.rayos?.status?.error ? `Sin datos: ${esc(this.rayos.status.error)}` : 'Cargando rayos…'}</div>`;
+    const classes = ageClassesFor(st.windowMin);
+    const max = Math.max(1, ...st.perMin.map((x) => x ?? 0));
+    const bars = st.perMin
+      .map((x) => (x === null ? '<i class="gap" title="sin datos"></i>' : `<i style="height:${Math.max(x ? 8 : 0, Math.round((x / max) * 100))}%" title="${x}"></i>`))
+      .join('');
+    const step = st.windowMin > 30 ? 2 : 1;
+    return `
+      <div class="ray-sum">
+        <div class="rs-head"><span>${st.live ? '<span class="live">EN VIVO</span>' : `<strong>${hhmm(st.ref)}</strong>`} · últimos ${st.windowMin} min</span>${infoBtn('k-sum', 'el resumen')}</div>
+        ${infoText(
+          'k-sum',
+          `Se cuentan los rayos del satélite (observados, no estimados). <strong>En pantalla</strong>: dentro de lo que se ve del mapa. <strong>Ritmo</strong>: promedio por minuto en pantalla en los últimos 5 min. Las barras son rayos en pantalla cada ${step} min (gris rayado: tramo sin datos). <strong>Acumulado</strong>: todo lo guardado en pantalla.${this.rayos?.note ? ` ${esc(this.rayos.note)}` : ''}`,
+        )}
+        <div class="rs-grid">
+          <div><b>${fmt(st.inView)}</b><span>en pantalla</span></div>
+          <div><b>${st.rate.toLocaleString('es-AR')}</b><span>por minuto</span></div>
+          <div><b>${st.newestMin === null ? '—' : st.newestMin < 1 ? '< 1' : Math.round(st.newestMin)}</b><span>min del último</span></div>
+          <div><b>${fmt(st.total)}</b><span>en toda el área</span></div>
+        </div>
+        <div class="rs-bars" aria-label="Rayos por minuto">${bars}</div>
+        <div class="rs-age">${classes
+          .map((c, i) => `<span>${this.opts.rayosSimbolo === 'rayo' ? boltSvg(c.color, 12) : `<i style="background:${c.color}"></i>`}${c.label} <b>${fmt(st.byAge[i] ?? 0)}</b></span>`)
+          .join('')}</div>
+        ${
+          st.acum
+            ? `<div class="rs-acum">Acumulado desde las ${hhmm(st.acum.since)}: <b>${fmt(st.acum.n)}</b> en pantalla${
+                st.acum.gapMin ? ` <span class="muted">(faltan ${st.acum.gapMin} min sin guardar)</span>` : ''
+              }</div>`
+            : ''
+        }
       </div>`;
   }
 }
@@ -864,7 +963,14 @@ class RadarLegend {
     this.el.hidden = true;
     host.append(this.el);
   }
-  update(info: RadarInfoResponse | null, p: RadarProduct | null, pal: Palette | null, o: RadarOptions, now: { count: number; note: string | null; horizon: number; discarded: string } | null) {
+  update(
+    info: RadarInfoResponse | null,
+    p: RadarProduct | null,
+    pal: Palette | null,
+    o: RadarOptions,
+    now: { count: number; note: string | null; horizon: number; discarded: string } | null,
+    ray: LightningStats | null,
+  ) {
     const l = p?.legend;
     this.el.hidden = !o.enabled || !l || !pal;
     if (!l || !p || !pal || !o.enabled) return;
@@ -908,7 +1014,9 @@ class RadarLegend {
           : ''
       }${
         o.rayos
-          ? `<div class="rl-ray"><span class="lg-k">Rayos · ${o.rayosMin} min</span>${AGE_CLASSES.filter((c) => c.max <= o.rayosMin || c.max === 2 || (c.max === Infinity && o.rayosMin > 15))
+          ? `<div class="rl-ray"><span class="lg-k">Rayos · ${o.rayosMin} min${
+              ray ? ` · <b>${fmt(ray.inView)}</b> en pantalla${ray.live ? '' : ` · ${hhmm(ray.ref)}`}` : ''
+            }</span>${ageClassesFor(o.rayosMin)
               .map((c) => `<span>${o.rayosSimbolo === 'rayo' ? boltSvg(c.color, 13) : `<i style="background:${c.color}"></i>`}${c.label}</span>`)
               .join('')}<span class="muted">satélite, sin + / −</span></div>`
           : ''

@@ -191,7 +191,7 @@ export function createApi(opts: ApiOptions): Api {
   async function rayos(url: URL): Promise<Response> {
     const w = Number(url.searchParams.get('min') ?? 15);
     const windowMin = (LIGHTNING_WINDOWS as readonly number[]).includes(w) ? w : 15;
-    await Promise.race([glm.refresh(), new Promise((r) => setTimeout(r, waitBudgetMs))]);
+    await Promise.race([glm.refresh(Date.now(), windowMin), new Promise((r) => setTimeout(r, waitBudgetMs))]);
     const body = glm.snapshot(windowMin);
     if (!body.latest) return json(body, body.source.ok ? 200 : 502, { 'cache-control': 'no-store' });
     return json(body, 200, { 'cache-control': 'public, max-age=20', ...cdn(20, 40) });

@@ -5,7 +5,8 @@
  */
 import { esc } from './panel.ts';
 import { markSvg } from './marca.ts';
-import type { Theme } from '../map/basemaps.ts';
+import { BASEMAPS, resolveBase, type BaseId, type Theme } from '../map/basemaps.ts';
+import { optCol, optRow } from './info.ts';
 
 export type Modo = 'celu' | 'compu';
 
@@ -15,6 +16,8 @@ export interface Prefs {
   animaciones: boolean;
   /** Provincias, capitales y ciudades resaltadas en el mapa base. */
   mapaResaltado: boolean;
+  /** Mapa de fondo ('auto': claro u oscuro según el tema). */
+  mapaBase: BaseId;
   /** Referencias del mapa minimizadas (solo la barra de colores). */
   refMin: boolean;
   /** Dibujar en el mapa los ACP y las alertas (interruptores del panel; la lista siempre se ve). */
@@ -32,13 +35,14 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, refMin: false, mostrarAcp: true, mostrarAlertas: true, acpRelleno: false, mostrarManuales: true, usarRespaldo: true };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', refMin: false, mostrarAcp: true, mostrarAlertas: true, acpRelleno: false, mostrarManuales: true, usarRespaldo: true };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
       modo: v.modo === 'celu' || v.modo === 'compu' ? v.modo : null,
       animaciones: typeof v.animaciones === 'boolean' ? v.animaciones : d.animaciones,
       mapaResaltado: typeof v.mapaResaltado === 'boolean' ? v.mapaResaltado : true,
+      mapaBase: v.mapaBase === 'auto' || v.mapaBase in BASEMAPS ? v.mapaBase : 'auto',
       refMin: Boolean(v.refMin),
       mostrarAcp: v.mostrarAcp !== false,
       mostrarAlertas: v.mostrarAlertas !== false,
@@ -105,24 +109,37 @@ export function ajustesView(p: Prefs, theme: Theme): string {
     `<div class="seg" role="group">${items
       .map(([v, l]) => `<button type="button" data-aj="${name}" value="${v}" aria-pressed="${cur === v}">${esc(l)}</button>`)
       .join('')}</div>`;
-  const sw = (name: keyof Prefs, label: string, help: string) => `
-    <label class="opt"><span><strong>${label}</strong><br><span class="muted">${help}</span></span>
-    <input type="checkbox" class="switch" data-aj="${name}" ${p[name] ? 'checked' : ''}></label>`;
+  const sw = (name: keyof Prefs, label: string, help: string) =>
+    optRow(`a-${name}`, label, help, `<input type="checkbox" class="switch" data-aj="${name}" ${p[name] ? 'checked' : ''}>`, 'label');
+  const shown = resolveBase(theme, p.mapaBase);
+  const card = (id: BaseId, name: string, sw3: [string, string, string]) =>
+    `<button type="button" class="bmap" data-aj="mapaBase" value="${id}" aria-pressed="${p.mapaBase === id}">
+      <span class="bm-sw" style="background:linear-gradient(135deg,${sw3[0]} 0 55%,${sw3[1]} 55% 78%,${sw3[2]} 78%)"></span>${esc(name)}</button>`;
+  const autoSw = BASEMAPS[theme === 'oscuro' ? 'dark' : 'positron'].swatch;
+  const bases = [card('auto', 'Según el tema', autoSw), ...Object.entries(BASEMAPS).map(([id, b]) => card(id as BaseId, b.name, b.swatch))].join('');
+  const baseHelp = `<p><strong>Según el tema:</strong> Claro u Oscuro, el mismo que la app.</p>${Object.values(BASEMAPS)
+    .map((b) => `<p><strong>${esc(b.name)}:</strong> ${esc(b.help)}</p>`)
+    .join('')}<p class="muted">Todos son de OpenFreeMap, con datos de OpenStreetMap.</p>`;
   return `
     <div class="sheet" role="document">
       <div class="sheet-head"><h2>Ajustes</h2><button type="button" class="link" data-aj="close">Cerrar</button></div>
-      <div class="opt col"><strong>Pantalla</strong>${seg('modo', [['celu', 'Celular'], ['compu', 'Computadora']], modo)}
-        <span class="muted small">Celular: mapa completo y panel deslizable. Computadora: panel al costado.</span></div>
-      <div class="opt col"><strong>Tema</strong>${seg('tema', [['claro', 'Claro'], ['oscuro', 'Oscuro']], theme)}</div>
-      ${sw('mapaResaltado', 'Resaltar provincias y ciudades', 'Límites de provincias más marcados y capitales en negrita. Apagado: el mapa base original.')}
+      <h3 class="sec">Pantalla</h3>
+      ${optCol('a-modo', 'Diseño', 'Celular: mapa completo y panel deslizable. Computadora: panel al costado.', seg('modo', [['celu', 'Celular'], ['compu', 'Computadora']], modo))}
+      ${optCol('a-tema', 'Tema', '', seg('tema', [['claro', 'Claro'], ['oscuro', 'Oscuro']], theme))}
+      ${sw('animaciones', 'Animaciones', 'Logo animado, transiciones y el destello de los rayos nuevos. Apagalo si tu celular va lento o te molesta el movimiento.')}
+      ${sw('refMin', 'Referencias chicas', 'Muestra solo la barra de colores del radar; tocándola se despliega.')}
+      <h3 class="sec">Mapa</h3>
+      ${optCol('a-base', 'Fondo', baseHelp, `<div class="bmaps" role="group" aria-label="Mapa de fondo">${bases}</div><span class="muted small">Se ve: ${esc(BASEMAPS[shown].name)}</span>`)}
+      ${sw('mapaResaltado', 'Resaltar límites y ciudades', 'Límites de provincias más marcados y capitales en negrita. Apagado: el mapa de fondo original.')}
+      <h3 class="sec">Avisos del SMN</h3>
       ${sw('acpRelleno', 'Relleno en los ACP', 'Pinta el interior de los avisos a muy corto plazo. Apagado: solo el borde, para ver el radar debajo.')}
-      ${sw('mostrarManuales', 'Zonas cargadas a mano', 'El mapa oficial del SMN a veces muestra zonas que no publica en sus datos abiertos; Nubento las copia a mano y las marca con ✎. Apagado: solo lo que publica el SMN.')}
-      ${sw('usarRespaldo', 'Completar con la emisión anterior', 'A veces el SMN publica un grupo de alertas con los datos de otro y faltan zonas (pasó en Cuyo). Encendido: se completan con su emisión anterior y se marcan con ↺.')}
-      ${sw('animaciones', 'Animaciones', 'Logo animado y transiciones. Apagalo si tu celular va lento o te molesta el movimiento.')}
-      ${sw('refMin', 'Referencias minimizadas', 'Muestra solo la barra de colores del radar; tocándola se despliega.')}
-      <button type="button" class="chipbtn" data-aj="bienvenida">Ver la pantalla de bienvenida</button>
-      <button type="button" class="chipbtn priv-btn" data-aj="priv">PRIV <span class="muted">· acceso privado</span></button>
+      ${sw('mostrarManuales', 'Zonas cargadas a mano ✎', 'El mapa oficial del SMN a veces muestra zonas que no publica en sus datos abiertos; Nubento las copia a mano y las marca con ✎. Apagado: solo lo que publica el SMN.')}
+      ${sw('usarRespaldo', 'Completar con la anterior ↺', 'A veces el SMN publica un grupo de alertas con los datos de otro y faltan zonas (pasó en Cuyo). Encendido: se completan con su emisión anterior y se marcan con ↺.')}
+      <h3 class="sec">Más</h3>
+      <div class="aj-btns">
+        <button type="button" class="chipbtn" data-aj="bienvenida">Pantalla de bienvenida</button>
+        <button type="button" class="chipbtn priv-btn" data-aj="priv">PRIV <span class="muted">· acceso privado</span></button>
+      </div>
       <p class="muted small">Todo se guarda solo en este navegador.</p>
-
     </div>`;
 }

@@ -57,9 +57,17 @@ export interface RadarOptions {
   /** Rayos del satélite GOES-19 sobre el radar. */
   rayos: boolean;
   /** Cuántos minutos hacia atrás. */
-  rayosMin: 5 | 15 | 30;
+  rayosMin: 5 | 15 | 30 | 60;
   /** Símbolo: rayo chiquito o punto. */
   rayosSimbolo: 'rayo' | 'punto';
+  /** Tamaño de los símbolos. */
+  rayosTam: 'chico' | 'normal' | 'grande' | 'enorme';
+  /** Destello (anillo que se agranda) sobre los rayos de menos de 1 minuto. */
+  rayosDestello: boolean;
+  /** 'radar': al animar el radar, los rayos muestran la misma hora que el cuadro. 'ahora': siempre los últimos. */
+  rayosTiempo: 'radar' | 'ahora';
+  /** Horas de rayos que se guardan en este navegador para el historial (0 = no guardar; lo viejo se borra solo). */
+  rayosGuardar: 0 | 1 | 6 | 24;
 }
 
 export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr'];
@@ -86,6 +94,10 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   rayos: true,
   rayosMin: 15,
   rayosSimbolo: 'rayo',
+  rayosTam: 'normal',
+  rayosDestello: true,
+  rayosTiempo: 'radar',
+  rayosGuardar: 6,
 };
 
 export const SPEED_MS: Record<RadarOptions['speed'], number> = { lenta: 1000, normal: 600, rapida: 320 };
@@ -103,12 +115,15 @@ export function loadOptions(): RadarOptions {
     if (o.nowcastMin !== 30 && o.nowcastMin !== 60) o.nowcastMin = DEFAULT_OPTIONS.nowcastMin;
     if (o.nowcastThr !== 35 && o.nowcastThr !== 45) o.nowcastThr = DEFAULT_OPTIONS.nowcastThr;
     if (!['zona', 'linea', 'ambas'].includes(o.nowcastStyle)) o.nowcastStyle = DEFAULT_OPTIONS.nowcastStyle;
-    if (![5, 15, 30].includes(o.rayosMin)) o.rayosMin = DEFAULT_OPTIONS.rayosMin;
+    if (![5, 15, 30, 60].includes(o.rayosMin)) o.rayosMin = DEFAULT_OPTIONS.rayosMin;
     if (o.rayosSimbolo !== 'rayo' && o.rayosSimbolo !== 'punto') o.rayosSimbolo = DEFAULT_OPTIONS.rayosSimbolo;
+    if (!['chico', 'normal', 'grande', 'enorme'].includes(o.rayosTam)) o.rayosTam = DEFAULT_OPTIONS.rayosTam;
+    if (o.rayosTiempo !== 'radar' && o.rayosTiempo !== 'ahora') o.rayosTiempo = DEFAULT_OPTIONS.rayosTiempo;
+    if (![0, 1, 6, 24].includes(o.rayosGuardar)) o.rayosGuardar = DEFAULT_OPTIONS.rayosGuardar;
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc'] as const) o[k] = Boolean(o[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

@@ -6,7 +6,8 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import './styles.css';
 import type { SourceStatus, WarningFeature, WarningsResponse } from '../shared/warnings.ts';
-import { loadBasemap, type Theme } from './map/basemaps.ts';
+import { installInfo } from './ui/info.ts';
+import { loadBasemap, type BaseId, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
@@ -95,6 +96,7 @@ const visibleFeatures = () => {
 };
 
 document.documentElement.dataset.theme = state.theme;
+installInfo();
 
 // ---------- mapa ----------
 let map: MlMap;
@@ -109,7 +111,7 @@ let clickHook: ((e: MapMouseEvent) => boolean) | null = null;
 async function initMap() {
   const saved = readSavedLoc();
   // Motor del mapa y estilo base en paralelo.
-  const [mod, prepared] = await Promise.all([import('maplibre-gl'), loadBasemap(state.theme, prefs.mapaResaltado)]);
+  const [mod, prepared] = await Promise.all([import('maplibre-gl'), loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase)]);
   ml = mod;
   ml.setWorkerUrl(workerUrl);
   beforeId = prepared.beforeId;
@@ -178,7 +180,7 @@ async function switchTheme(to: Theme = state.theme === 'claro' ? 'oscuro' : 'cla
 /** Vuelve a cargar el mapa base (cambio de tema o de resaltado) y repone las capas propias. */
 async function reloadStyle() {
   if (!map) return;
-  const prepared = await loadBasemap(state.theme, prefs.mapaResaltado);
+  const prepared = await loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase);
   beforeId = prepared.beforeId;
   map.setStyle(prepared.style, { diff: false });
   map.once('style.load', () => {
@@ -332,7 +334,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   prefs[k] = v;
   savePrefs(prefs);
   applyPrefs(prefs);
-  if (k === 'mapaResaltado') void reloadStyle();
+  if (k === 'mapaResaltado' || k === 'mapaBase') void reloadStyle();
   if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
   if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas') legends.sync();
   if (k === 'modo') {
@@ -368,6 +370,7 @@ ajustesDlg.addEventListener('click', (e) => {
   if (a === 'close') openAjustes(false);
   if (a === 'modo' && b!.value !== document.documentElement.dataset.modo) setPref('modo', b!.value as 'celu' | 'compu');
   if (a === 'tema' && b!.value !== state.theme) void switchTheme(b!.value as Theme).then(renderAjustes);
+  if (a === 'mapaBase' && b!.value !== prefs.mapaBase) setPref('mapaBase', b!.value as BaseId);
   if (a === 'priv') {
     openAjustes(false);
     void abrirEditor();

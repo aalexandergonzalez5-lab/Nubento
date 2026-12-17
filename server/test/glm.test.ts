@@ -54,6 +54,8 @@ test('GlmFeed: baja solo lo nuevo y arma la ventana', async () => {
   assert.equal(r.latest, '2026-12-17T02:00:00.000Z');
   assert.ok(r.flashes.length >= 1 && r.flashes.every((f) => f[2] <= 15 * 60));
   assert.deepEqual(r.flashes[0], [-66, -33, 30, 30]);
+  // Los dos archivos están separados por media hora: lo cubierto sin huecos es solo el último.
+  assert.equal(r.coveredFrom, '2026-12-17T01:59:40.000Z');
   // Antes de 20 s no se vuelve a pedir nada.
   await feed.refresh(now + 5000);
   assert.equal(calls.filter((c) => c.endsWith('.nc')).length, 2);

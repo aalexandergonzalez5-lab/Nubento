@@ -7,14 +7,29 @@ import type { StyleSpecification, LayerSpecification } from 'maplibre-gl';
 
 export type Theme = 'claro' | 'oscuro';
 
+/** Mapas de fondo (todos de OpenFreeMap, datos de OpenStreetMap). 'auto' sigue al tema claro u oscuro. */
+export type BaseId = 'auto' | 'positron' | 'dark' | 'liberty' | 'bright' | 'fiord';
+
 interface Basemap {
+  name: string;
+  help: string;
   styleUrl: string;
+  /** Colores de las líneas y nombres propios que mejor se leen encima. */
+  tone: Theme;
+  /** Muestra para el selector (fondo, agua, ruta). */
+  swatch: [string, string, string];
 }
 
-const BASEMAPS: Record<Theme, Basemap> = {
-  claro: { styleUrl: 'https://tiles.openfreemap.org/styles/positron' },
-  oscuro: { styleUrl: 'https://tiles.openfreemap.org/styles/dark' },
+export const BASEMAPS: Record<Exclude<BaseId, 'auto'>, Basemap> = {
+  positron: { name: 'Claro', help: 'Gris claro, casi sin color: el radar y las alertas resaltan.', styleUrl: 'https://tiles.openfreemap.org/styles/positron', tone: 'claro', swatch: ['#f2f3f0', '#c9d5e0', '#ffffff'] },
+  dark: { name: 'Oscuro', help: 'Gris oscuro: cansa menos de noche y los colores del radar brillan.', styleUrl: 'https://tiles.openfreemap.org/styles/dark', tone: 'oscuro', swatch: ['#1f2227', '#121417', '#3a3f47'] },
+  liberty: { name: 'Calles', help: 'Rutas, ciudades, parques y relieve suave, a color. Para ubicarse en el terreno.', styleUrl: 'https://tiles.openfreemap.org/styles/liberty', tone: 'claro', swatch: ['#f8f4f0', '#a0c8f0', '#fcd34d'] },
+  bright: { name: 'Vivo', help: 'Como Calles pero con colores más fuertes y más nombres.', styleUrl: 'https://tiles.openfreemap.org/styles/bright', tone: 'claro', swatch: ['#f8f4f0', '#7fb2e6', '#f59e0b'] },
+  fiord: { name: 'Azul noche', help: 'Azul oscuro con rutas marcadas: de noche se ubica mejor que el Oscuro.', styleUrl: 'https://tiles.openfreemap.org/styles/fiord', tone: 'oscuro', swatch: ['#3a4a5c', '#2b3a4a', '#5f7a93'] },
 };
+
+/** Qué mapa usar: el elegido, o el claro/oscuro según el tema. */
+export const resolveBase = (theme: Theme, base: BaseId): Exclude<BaseId, 'auto'> => (base === 'auto' ? (theme === 'oscuro' ? 'dark' : 'positron') : base);
 
 export interface PreparedStyle {
   style: StyleSpecification;
@@ -22,27 +37,28 @@ export interface PreparedStyle {
   beforeId: string | undefined;
 }
 
-const cache = new Map<Theme, Promise<StyleSpecification>>();
+const cache = new Map<string, Promise<StyleSpecification>>();
 
 /**
  * `enhanced`: provincias y países con línea propia (visible desde zoom 3) y capitales y ciudades grandes
  * resaltadas. Apagado se ve el mapa base tal cual lo publica OpenFreeMap.
  */
-export async function loadBasemap(theme: Theme, enhanced = true): Promise<PreparedStyle> {
-  if (!cache.has(theme)) {
-    cache.set(
-      theme,
-      fetch(BASEMAPS[theme].styleUrl).then((r) => {
-        if (!r.ok) throw new Error(`No se pudo cargar el mapa base (${r.status})`);
-        return r.json();
-      }),
-    );
+export async function loadBasemap(theme: Theme, enhanced = true, base: BaseId = 'auto'): Promise<PreparedStyle> {
+  const id = resolveBase(theme, base);
+  const bm = BASEMAPS[id];
+  if (!cache.has(id)) {
+    const p = fetch(bm.styleUrl).then((r) => {
+      if (!r.ok) throw new Error(`No se pudo cargar el mapa base (${r.status})`);
+      return r.json();
+    });
+    p.catch(() => cache.delete(id));
+    cache.set(id, p);
   }
-  const style = structuredClone(await cache.get(theme)!) as StyleSpecification;
+  const style = structuredClone(await cache.get(id)!) as StyleSpecification;
   style.layers = style.layers.map(spanishLabels);
   // Los límites (provincias/países) y todas las etiquetas quedan arriba de los avisos.
   const before = style.layers.find((l) => l.id.startsWith('boundary') || l.type === 'symbol');
-  if (enhanced) enhance(style, theme);
+  if (enhanced) enhance(style, bm.tone);
   return { style, beforeId: before?.id };
 }
 

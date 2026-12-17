@@ -16,8 +16,13 @@ const TIMEOUT_MS = 10_000;
 const CONCURRENCY = 12;
 /** Un archivo cada 20 s: refrescar más seguido no trae nada nuevo. */
 const MIN_REFRESH_MS = 20_000;
-/** Lo que se guarda en memoria (la ventana más larga que se ofrece, con margen). */
+/** Lo que se guarda en memoria: media hora con margen; la hora entera solo mientras alguien la pide. */
 const KEEP_MS = 35 * 60_000;
+const KEEP_LONG_MS = 62 * 60_000;
+/** Cuánto dura el pedido de la hora entera (si nadie la vuelve a pedir, se vuelve a la media hora). */
+const LONG_FOR_MS = 15 * 60_000;
+/** Dos archivos seguidos están separados por 20 s; más que esto es un hueco. */
+const GAP_MS = 45_000;
 /** Tope de puntos por respuesta (los más nuevos): una tormenta enorme no debe trabar el celular. */
 const MAX_FLASHES = 25_000;
 
@@ -76,7 +81,9 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
 }
 
 export class GlmFeed {
-  private files = new Map<string, { end: number; flashes: Flash[] }>();
+  private files = new Map<string, { start: number; end: number; flashes: Flash[] }>();
+  /** Hasta cuándo guardar la hora entera (alguien pidió 60 min). */
+  private longUntil = 0;
   private up: GlmUpstream;
   private parse: (b: Uint8Array) => Promise<Flash[]>;
   private lastRefresh = 0;
@@ -98,8 +105,13 @@ export class GlmFeed {
     this.parse = parse;
   }
 
-  /** Baja los archivos nuevos de los últimos 35 min (como mucho cada 20 s; pedidos simultáneos esperan el mismo). */
-  refresh(now = Date.now()): Promise<void> {
+  /** Baja los archivos nuevos de los últimos 35 min (62 si se pidió la hora; como mucho cada 20 s; pedidos simultáneos esperan el mismo). */
+  refresh(now = Date.now(), windowMin = 15): Promise<void> {
+    if (windowMin > 30) {
+      // Si recién se pide la hora entera, hay que bajar lo que falta aunque se haya refrescado hace poco.
+      if (this.longUntil < now) this.lastRefresh = 0;
+      this.longUntil = now + LONG_FOR_MS;
+    }
     if (this.inflight) return this.inflight;
     if (now - this.lastRefresh < MIN_REFRESH_MS) return Promise.resolve();
     this.lastRefresh = now;
@@ -110,7 +122,7 @@ export class GlmFeed {
   private async doRefresh(now: number) {
     this.status.lastAttempt = new Date(now).toISOString();
     try {
-      const from = now - KEEP_MS;
+      const from = now - (this.longUntil > now ? KEEP_LONG_MS : KEEP_MS);
       const prefixes = [...new Set([hourPrefix(from), hourPrefix((from + now) / 2), hourPrefix(now)])];
       const lists = await Promise.all(prefixes.map((p) => this.up.text(`${GLM_BUCKET}/?list-type=2&prefix=${p}`)));
       const keys = lists.flatMap(listKeys).filter((k) => (fileTimes(k)?.end ?? 0) >= from);
@@ -120,7 +132,7 @@ export class GlmFeed {
       await mapLimit(todo, CONCURRENCY, async (k) => {
         try {
           const flashes = await this.parse(await this.up.bytes(`${GLM_BUCKET}/${k}`));
-          this.files.set(k, { end: fileTimes(k)!.end, flashes });
+          this.files.set(k, { ...fileTimes(k)!, flashes });
         } catch (e) {
           errors.push(`${k.split('/').pop()}: ${errorText(e)}`);
         }
@@ -143,6 +155,13 @@ export class GlmFeed {
     let latest = 0;
     for (const f of this.files.values()) latest = Math.max(latest, f.end);
     const from = latest - windowMin * 60_000;
+    // Hacia atrás desde el último archivo, mientras no haya huecos.
+    const chain = [...this.files.values()].sort((a, b) => b.end - a.end);
+    let covered = chain.length ? chain[0].start : 0;
+    for (let i = 1; i < chain.length && covered > from; i++) {
+      if (chain[i].end < covered - GAP_MS) break;
+      covered = Math.min(covered, chain[i].start);
+    }
     const all: Flash[] = [];
     for (const f of this.files.values()) if (f.end >= from) for (const x of f.flashes) if (x.t >= from) all.push(x);
     all.sort((a, b) => b.t - a.t);
@@ -153,6 +172,10 @@ export class GlmFeed {
       generatedAt: new Date().toISOString(),
       latest: latest ? new Date(latest).toISOString() : null,
       windowMin,
+      // Si hubo que recortar, lo cubierto empieza en el rayo más viejo que se manda.
+      coveredFrom: latest
+        ? new Date(Math.max(covered, from, all.length > MAX_FLASHES ? all[MAX_FLASHES - 1].t : 0)).toISOString()
+        : null,
       source: { ...this.status, note: all.length > MAX_FLASHES ? `Se muestran los ${MAX_FLASHES} más nuevos de ${all.length}.` : null },
       flashes,
     };
