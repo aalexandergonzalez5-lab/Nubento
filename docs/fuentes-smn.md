@@ -161,3 +161,12 @@ anterior que no vencieron, marcadas con `respaldo` (↺ en la interfaz; se apaga
 los dos grupos idénticos es el roto, compara cada uno con su propia versión anterior (el roto ya no se parece). Sin
 versión anterior no inventa nada. Se guarda en GitHub (`smn/respaldo.json`, rama `datos-priv`, con
 NUBENTO_GH_TOKEN), junto con un historial de emisiones que se ve en PRIV.
+
+### Corrección: el grupo Patagonia vino mal en las tres emisiones vistas
+
+Revisando la emisión del 16/12 20:59 (guardada durante la investigación): no traía `Tormenta_Llanura`, y los 104
+`Tormenta_Patagonia` cubrían Buenos Aires, Chaco, Misiones, Córdoba, Santa Fe… (la llanura), con San Luis solo en la
+franja de los Comechingones. O sea: en las tres emisiones vistas (16/12 09:18, 16/12 20:59, 17/12 09:31) el grupo
+Patagonia trajo el contenido de la llanura, y ninguna trajo el este de San Luis. El respaldo con la emisión anterior
+solo sirve si alguna emisión viene bien; el historial de PRIV lo va a mostrar. La de 20:59 no se habría detectado como
+copia (no había otro grupo igual): se ve en el historial porque "Tormenta Patagonia" lista provincias de la llanura.
