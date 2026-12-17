@@ -343,7 +343,7 @@ export class WebMet {
       lists = lists.map((l, i) => {
         // Granizo: el mismo volumen (±1 s). Rotación: la velocidad sale de otro volumen (el 02, ~5 min corrido), así
         // que vale la Z más cercana hasta ±6 min: solo se usa para saber dónde hay eco (ver azShearField).
-        const tol = d.kind === 'rotacion' ? 6 * 60_000 : 1000;
+        const tol = d.kind === 'rotacion' || d.kind === 'divergencia' ? 6 * 60_000 : 1000;
         const zt = zs[i].map((f) => ({ t: Date.parse(f.time), id: f.id }));
         return l.flatMap((f) => {
           const t = Date.parse(f.time);

@@ -330,17 +330,18 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
 | Intensidad de lluvia | mm/h | cualquiera | derivado | 🟢 estimado |
 | Acumulado 1 h / 3 h | mm | cualquiera | derivado | 🟢 estimado |
 | Acumulado 24 h | mm | cualquiera | derivado | 🟡 (costo y huecos) |
-| MESH | mm | cualquiera + 0/−20 °C | derivado | 🔴 sin volúmenes |
-| POH | % | cualquiera + 0 °C | derivado | 🔴 |
+| MESH | mm | cualquiera + 0/−20 °C | derivado | ✅ aprox. por tormenta (núcleo + tope OHMC + GFS) |
+| POH | % | cualquiera + 0 °C | derivado | ✅ por tormenta (núcleo + tope OHMC + GFS) |
 | SHI | J m⁻¹ s⁻¹ | cualquiera | derivado | 🔴 |
-| Granizo acumulado | mm | polarimétrico | derivado | 🔴 |
-| VIL / densidad de VIL | kg/m² · g/m³ | cualquiera | derivado | 🔴 |
+| Granizo acumulado | mm | polarimétrico | derivado | 🟢 como traza de la señal (HDR máx. 30–90 min), sin mm |
+| VIL / densidad de VIL | kg/m² · g/m³ | cualquiera | derivado | ✅ densidad de VIL por tormenta (aprox.) |
 | **HDR (señal de granizo)** | dB | polarimétrico | derivado | 🟢 estimado (RMA, cerca del radar) |
 | Movimiento y seguimiento | km/h | cualquiera | derivado | 🟢 ya está |
 | AzShear (Rotación) | 10⁻³ s⁻¹ | Doppler | derivado | 🟢 ya está (estimado) |
 | Traza de rotación | 10⁻³ s⁻¹ | Doppler | derivado | 🟢 ya está |
 | Mesociclones (MDA) | — | Doppler, varias elevaciones | derivado | 🟡 solo "rotación en baja altura" |
-| Ráfaga máxima | km/h | — | no se mide | 🟡 solo indicios |
+| Ráfaga máxima | km/h | — | no se mide | 🟡 solo indicios: Divergencia |
+| **Divergencia (reventones)** | 10⁻³ s⁻¹ | Doppler | derivado | 🟢 estimado, con traza |
 | **Salto de rayos** | rayos/min | satélite GLM | derivado | 🟢 ya está |
 
 ## Propuesta de orden
@@ -385,3 +386,17 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
 - GOES-19 RRQPE: https://catalog.data.gov/dataset/noaa-goes-r-series-advanced-baseline-imager-abi-level-2-rainfall-rate-quantitative-precipi
 - RMA1 RELAMPAGO (NCAR EOL): https://data.eol.ucar.edu/dataset/553.022
 - Open-Meteo: https://open-meteo.com/en/docs
+
+## Divergencia (reventones y ráfagas) — 🟢 estimado
+- **Qué es:** cuánto cambia la velocidad Doppler a lo largo del haz (∂V/∂r). Si el aire pasa de acercarse a alejarse
+  del radar en pocos km, se está abriendo: la firma de un reventón (downburst) o del frente de ráfagas.
+- **Cómo:** el mismo ajuste de plano LLSD 3×3 que la rotación (`azShearField`, modo `'div'`), proyectado en la
+  dirección radial en lugar de la azimutal. Solo se pinta lo positivo (divergencia). Máscara de eco y gris de fondo
+  compartidos con Rotación. Traza opcional de 30/60/90 min.
+- **Límites:** barrido de 0,5° (lejos pasa alto), solo la componente hacia el radar, reventones de pocos minutos
+  entre barridos de ~5–10 min, velocidad sin filtrar (saltos > 18 m/s descartados). No es viento medido.
+
+## Traza de granizo — 🟢
+- La señal de granizo (HDR) máxima de cada punto en 30/60/90 min: la franja por donde pasó («hail swath»). Con traza
+  no se dibuja el rayado POH por tormenta (es de un momento).
+

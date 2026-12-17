@@ -176,7 +176,12 @@ export interface TileGeo {
   lon: number;
 }
 
-export function azShearField(v: Float32Array, zdbz: Float32Array | null, w: number, h: number, g: TileGeo, minZ = -Infinity, both = false): Float32Array {
+/**
+ * `mode`: 'az' (AzShear, rotación) o 'div' (divergencia radial, ∂V/∂r: cuánto cambia la velocidad a lo largo del haz).
+ * Divergencia positiva = el aire se abre (sale de la tormenta hacia los dos lados del haz): la firma de un reventón o
+ * del frente de ráfagas cerca del suelo. Solo se guarda la divergencia (lo negativo, convergencia, no se pinta).
+ */
+export function azShearField(v: Float32Array, zdbz: Float32Array | null, w: number, h: number, g: TileGeo, minZ = -Infinity, both = false, mode: 'az' | 'div' = 'az'): Float32Array {
   const out = new Float32Array(v.length).fill(NaN);
   const n = w * 2 ** g.z;
   const lonOf = (px: number) => ((g.x * w + px + 0.5) / n) * 360 - 180;
@@ -220,6 +225,12 @@ export function azShearField(v: Float32Array, zdbz: Float32Array | null, w: numb
       const gx = (sxv * syy - syv * sxy) / det / pm; // ∂V/∂este (s⁻¹)
       const gy = -((syv * sxx - sxv * sxy) / det) / pm; // ∂V/∂norte (la fila crece hacia el sur)
       // Dirección en que crece el azimut (horario, visto desde arriba): (norte, −este)/r.
+      if (mode === 'div') {
+        // Dirección en que se aleja del radar: (este, norte)/r.
+        const dv = ((gx * east + gy * north) / r) * 1000;
+        if (dv > 0) out[i] = dv;
+        continue;
+      }
       const az = (gx * north - gy * east) / r;
       out[i] = (both ? Math.abs(az) : -az) * 1000;
     }
@@ -254,6 +265,11 @@ function max5(v: Float32Array, w: number, h: number): Float32Array {
       out[y * w + x] = m;
     }
   return out;
+}
+
+/** Palabras de la divergencia (10⁻³ s⁻¹, orientativas, barrido de 0,5° y grilla de ~1 km). */
+export function divWord(s: number): string {
+  return s < 6 ? 'divergencia débil' : s < 10 ? 'divergencia moderada' : s < 15 ? 'divergencia fuerte: posibles ráfagas' : 'divergencia muy fuerte: posible reventón';
 }
 
 /** Palabras de la rotación (10⁻³ s⁻¹, orientativas para barridos de 0,5° y grilla de ~1 km). */

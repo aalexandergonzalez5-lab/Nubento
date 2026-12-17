@@ -122,6 +122,14 @@ export function previewValue(p: RadarProduct, x: number, y: number): number {
     case 'rr':
       return Number.isNaN(z) ? NaN : rainRate(p.id === 'lluvia' ? z - 2 : z);
     case 'rot': {
+      if (p.id === 'divergencia') {
+        // Divergencia: un reventón debajo del núcleo de precipitación y el frente de ráfagas que sale de él, más débil.
+        if (Number.isNaN(z) || z < 15) return NaN;
+        const d2 = ((x - CORE[0]) * AX) ** 2 / 0.0022 + (y - CORE[1] - 0.04) ** 2 / 0.0016;
+        const n = fbm(x + 3, y + 11);
+        const v = 18 * Math.exp(-d2 * 0.7) + 5 * band(x, y, CORE[0], CORE[1] + 0.04, 95, 0.16, 0.025) + (n > 0.66 ? (n - 0.66) * 28 : 0);
+        return v < 2.5 ? NaN : v;
+      }
       // AzShear: fuerte en el giro, más débil a lo largo del gancho y un poco de ruido suelto.
       if (Number.isNaN(z) || z < 15) return NaN;
       const d2 = ((x - MESO[0]) * AX) ** 2 / 0.0016 + (y - MESO[1]) ** 2 / 0.0018;

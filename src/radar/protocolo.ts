@@ -117,9 +117,9 @@ export function configure(
   const enc = p.encoding;
   if (!enc) return false;
   const pe = pairProduct?.encoding;
-  const kind = p.derived?.kind === 'rotacion' ? 'rot' : 'hdr';
+  const kind = p.derived?.kind === 'rotacion' ? 'rot' : p.derived?.kind === 'divergencia' ? 'div' : 'hdr';
   if (p.derived && 'pair' in p.derived && !pe) return false;
-  const range: [number, number] = kind === 'rot' ? ROT_RANGE : HDR_RANGE;
+  const range: [number, number] = kind === 'hdr' ? HDR_RANGE : ROT_RANGE;
   const [lo, hi, n] = pe ? [range[0], range[1], HDR_STEPS] : [enc.vmin, enc.vmax, enc.colors.length];
   be().broadcast({
     t: 'configure',

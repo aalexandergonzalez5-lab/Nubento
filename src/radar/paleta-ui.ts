@@ -27,7 +27,7 @@ export function paletteGradient(p: Palette, lo: number, hi: number, steps = 48):
 
 /** Rango en que se muestra la escala del producto. */
 export const productRange = (p: RadarProduct): [number, number] =>
-  p.derived?.kind === 'lluvia' ? [RR_MIN, 150] : p.derived?.kind === 'granizo' ? HDR_RANGE : p.derived?.kind === 'acumulado' ? ACC_RANGE : p.derived?.kind === 'rotacion' ? ROT_RANGE : [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
+  p.derived?.kind === 'lluvia' ? [RR_MIN, 150] : p.derived?.kind === 'granizo' ? HDR_RANGE : p.derived?.kind === 'acumulado' ? ACC_RANGE : p.derived?.kind === 'rotacion' || p.derived?.kind === 'divergencia' ? ROT_RANGE : [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
 
 export function paletteSection(p: RadarProduct, current: Palette): string {
   const groups = palettesFor(p)

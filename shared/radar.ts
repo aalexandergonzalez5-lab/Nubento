@@ -56,7 +56,7 @@ export interface RadarLegend {
   colors: string[];
 }
 
-export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr' | 'lluvia' | 'granizo' | 'acumulado' | 'rotacion';
+export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr' | 'lluvia' | 'granizo' | 'acumulado' | 'rotacion' | 'divergencia';
 
 /** Una variable que miden los radares (reflectividad, velocidad Doppler…), con su escala de colores. */
 export interface RadarProduct {
@@ -105,13 +105,15 @@ export interface RadarProduct {
  *  - lluvia: cada valor de `source` (dBZ) pasa a mm/h.
  *  - granizo: HDR, de `source` (ZDR) y `pair` (Z 0,5°) del mismo barrido, píxel a píxel.
  *  - rotacion: AzShear de `source` (velocidad), solo donde `pair` (Z 0,5°) tiene eco, píxel a píxel.
+ *  - divergencia: divergencia radial de `source` (velocidad), solo donde `pair` tiene eco (reventones, ráfagas).
  *  - acumulado: lluvia de 1 h o 3 h sumada en el servidor con los barridos de `source` (ver shared/acumulado.ts).
  */
 export type RadarDerived =
   | { kind: 'lluvia'; source: RadarProductId }
   | { kind: 'granizo'; source: RadarProductId; pair: RadarProductId }
   | { kind: 'acumulado'; source: RadarProductId }
-  | { kind: 'rotacion'; source: RadarProductId; pair: RadarProductId };
+  | { kind: 'rotacion'; source: RadarProductId; pair: RadarProductId }
+  | { kind: 'divergencia'; source: RadarProductId; pair: RadarProductId };
 
 /** GET /api/radar */
 export interface RadarInfoResponse {

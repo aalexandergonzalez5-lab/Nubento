@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtRate, hailWord, hdr, logPos, rainRate, rateWord, RR_MIN, HAIL_CAP_DBZ , azShearField } from './derivados.ts';
+import { fmtRate, hailWord, hdr, logPos, rainRate, rateWord, RR_MIN, HAIL_CAP_DBZ , azShearField, divWord } from './derivados.ts';
 
 test('rainRate: Z-R convectiva y Marshall-Palmer', () => {
   // 53 dBZ con Z = 300·R^1.4 ≈ 104 mm/h (el tope clásico del WSR-88D).
@@ -84,4 +84,36 @@ test('rotación (AzShear): un vórtice horario (ciclónico en el sur) da positiv
   // Sin eco: no se calcula.
   const z = new Float32Array(w * h).fill(5);
   assert.ok(Number.isNaN(azShearField(field(1), z, w, h, radar, 15)[32 * w + 32]));
+});
+
+test('divergencia: un reventón (aire que sale del centro) da positivo; una convergencia no se pinta', () => {
+  const g = { z: 9, x: 168, y: 304, lat: 0, lon: 0 };
+  const w = 64, h = 64;
+  const n = w * 2 ** g.z;
+  const lonOf = (px: number) => ((g.x * w + px + 0.5) / n) * 360 - 180;
+  const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (g.y * h + py + 0.5)) / n))) * 180) / Math.PI;
+  const cLon = lonOf(32), cLat = latOf(32);
+  const kx = 111.32 * Math.cos((cLat * Math.PI) / 180);
+  const radar = { ...g, lat: cLat, lon: cLon - 50 / kx };
+  const field = (sign: 1 | -1) => {
+    const v = new Float32Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const ex = (lonOf(x) - cLon) * kx, ny = (latOf(y) - cLat) * 110.57;
+        const rr = Math.hypot(ex, ny);
+        // Salida radial desde el centro: crece hasta 3 km (5 m/s por km) y después cae.
+        const k = (rr < 3 ? 1 : 9 / (rr * rr)) * 5 * sign;
+        const ue = k * ex, vn = k * ny;
+        const rx = (lonOf(x) - radar.lon) * kx, ry = (latOf(y) - radar.lat) * 110.57;
+        const rd = Math.hypot(rx, ry);
+        v[y * w + x] = (ue * rx + vn * ry) / rd;
+      }
+    return v;
+  };
+  const out = azShearField(field(1), null, w, h, radar, -Infinity, false, 'div');
+  assert.ok(Math.abs(out[32 * w + 32] - 5) < 0.6, `divergencia ~5, dio ${out[32 * w + 32]}`);
+  assert.ok(Number.isNaN(azShearField(field(-1), null, w, h, radar, -Infinity, false, 'div')[32 * w + 32]));
+  // La misma salida de aire no es rotación.
+  assert.ok(Math.abs(azShearField(field(1), null, w, h, radar)[32 * w + 32]) < 0.6);
+  assert.notEqual(divWord(4), divWord(16));
 });

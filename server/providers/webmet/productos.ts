@@ -195,6 +195,30 @@ export const PRODUCTS: ProductDef[] = [
     derived: { kind: 'rotacion', source: 'vrad', pair: 'dbzh' },
   },
   {
+    // Calculado en el navegador como la rotación, pero a lo largo del haz: ver azShearField (mode 'div').
+    id: 'divergencia',
+    name: 'Divergencia (reventones y ráfagas, desde la velocidad)',
+    short: 'Divergencia',
+    unit: '10⁻³ s⁻¹',
+    help: 'Dónde el aire se abre cerca del suelo: la velocidad pasa de acercarse a alejarse del radar en poca distancia. Es la firma de un reventón (downburst) o del frente de ráfagas de una tormenta. Calculado por Nubento con la velocidad Doppler del barrido más bajo. Es una señal, no una medida del viento en superficie.',
+    filteredKey: null,
+    rawKey: 'VRADo',
+    style: { colormap: 'OHMC_VRAD', vmin: -30, vmax: 30 },
+    encode: { colormap: 'grc_vrad', vmin: -30, vmax: 30 },
+    rangeKm: 117,
+    ticks: [3, 6, 10, 15, 20],
+    words: [
+      { at: 3, text: 'débil' },
+      { at: 6, text: 'moderada' },
+      { at: 10, text: 'fuerte' },
+      { at: 15, text: 'reventón?' },
+    ],
+    filteredFrom: null,
+    note: 'Solo hasta ~117 km de cada radar. Estimado por Nubento. Mira el barrido de 0,5°: cerca del radar está a pocos cientos de metros del suelo, lejos pasa alto y se pierden los reventones chicos.',
+    longRange: false,
+    derived: { kind: 'divergencia', source: 'vrad', pair: 'dbzh' },
+  },
+  {
     // Sumado por Nubento en el servidor con todos los barridos de DBZH de la ventana: ver shared/acumulado.ts.
     id: 'acumulado',
     name: 'Lluvia acumulada (1 h o 3 h, desde Z a 0,5°)',

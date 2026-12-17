@@ -23,7 +23,7 @@ export interface ProductSetup {
    * Productos de dos variables: `src` es ZDR (granizo, HDR) o la velocidad (rotación, AzShear) y esta es la Z del
    * mismo barrido (ver FrameInfo[4]). `range`: escala de la señal; `both`: rotación en los dos sentidos.
    */
-  pair?: { kind: 'hdr' | 'rot'; range: [number, number]; both?: boolean; src: string; colors: string[]; vmin: number; vmax: number; minZ: number; context: boolean };
+  pair?: { kind: 'hdr' | 'rot' | 'div'; range: [number, number]; both?: boolean; src: string; colors: string[]; vmin: number; vmax: number; minZ: number; context: boolean };
 }
 
 export interface EngineOptions {
@@ -55,7 +55,7 @@ interface ProductConf {
   /** Escala de la tesela de `src` (distinta de la guardada en granizo). */
   srcMin: number;
   srcMax: number;
-  pair?: { kind: 'hdr' | 'rot'; both: boolean; src: string; decoder: Decoder; vmin: number; vmax: number; minZ: number; context: boolean };
+  pair?: { kind: 'hdr' | 'rot' | 'div'; both: boolean; src: string; decoder: Decoder; vmin: number; vmax: number; minZ: number; context: boolean };
 }
 
 type Tile = { idx: Int16Array; w: number; h: number };
@@ -142,8 +142,8 @@ export class Engine {
     }
     // HDR sobre Z y ZDR suavizados (ver hdrField): zonas continuas en vez de puntitos por el ruido de ZDR.
     const f =
-      c.pair.kind === 'rot'
-        ? azShearField(dv, zv, d.w, d.h, { z, x, y, lat: fr!.lat, lon: fr!.lon }, c.pair.minZ, c.pair.both)
+      c.pair.kind !== 'hdr'
+        ? azShearField(dv, zv, d.w, d.h, { z, x, y, lat: fr!.lat, lon: fr!.lon }, c.pair.minZ, c.pair.both, c.pair.kind === 'div' ? 'div' : 'az')
         : hdrField(zv, dv, d.w, d.h, c.pair.minZ);
     const out = new Int16Array(n);
     for (let i = 0; i < n; i++) {
@@ -151,7 +151,7 @@ export class Engine {
       const dbz = zv[i];
       if (h >= c.vmin) out[i] = HDR_STEPS + Math.round(((Math.min(h, c.vmax) - c.vmin) / (c.vmax - c.vmin)) * (HDR_STEPS - 1));
       // Rotación: el gris solo donde hay velocidad (no más allá de su alcance, donde no se puede calcular).
-      else if (c.pair.context && dbz >= CTX_DBZ[0] && (c.pair.kind !== 'rot' || !Number.isNaN(dv[i]))) out[i] = Math.round(((Math.min(dbz, CTX_DBZ[1]) - CTX_DBZ[0]) / (CTX_DBZ[1] - CTX_DBZ[0])) * (HDR_STEPS - 1));
+      else if (c.pair.context && dbz >= CTX_DBZ[0] && (c.pair.kind === 'hdr' || !Number.isNaN(dv[i]))) out[i] = Math.round(((Math.min(dbz, CTX_DBZ[1]) - CTX_DBZ[0]) / (CTX_DBZ[1] - CTX_DBZ[0])) * (HDR_STEPS - 1));
       else out[i] = -1;
     }
     return { idx: out, w: d.w, h: d.h };
@@ -163,7 +163,8 @@ export class Engine {
    */
   private pooled(product: string, z: number) {
     // La rotación se calcula siempre en las de detalle: en las promediadas de WebMet el par se borra.
-    const rot = this.conf.get(product)?.pair?.kind === 'rot';
+    const k = this.conf.get(product)?.pair?.kind;
+    const rot = k === 'rot' || k === 'div';
     return (this.o.keepPeaks || rot) && z < this.o.nativeZoom && product !== 'zdr';
   }
 

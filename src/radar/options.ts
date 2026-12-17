@@ -39,6 +39,9 @@ export interface RadarOptions {
   acumHoras: 1 | 3;
   /** Rotación: traza (lo más fuerte de los últimos N minutos, sin animación); 0 = el barrido. */
   rotacionTraza: 0 | 30 | 60 | 90;
+  /** Granizo y divergencia con traza: lo más fuerte de cada punto en esos minutos (0: sin traza). */
+  granizoTraza: 0 | 30 | 60 | 90;
+  divergenciaTraza: 0 | 30 | 60 | 90;
   /** Rotación: calcular solo donde hay eco (Z ≥ 15 dBZ): sin eco, la velocidad es ruido. */
   rotacionEco: boolean;
   /** Rotación: la reflectividad en gris debajo. */
@@ -101,7 +104,7 @@ export interface RadarOptions {
   rayosGuardar: 0 | 1 | 6 | 24;
 }
 
-export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia', 'granizo', 'rotacion', 'acumulado'];
+export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia', 'granizo', 'rotacion', 'divergencia', 'acumulado'];
 
 export const DEFAULT_OPTIONS: RadarOptions = {
   enabled: true,
@@ -116,6 +119,8 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   lluviaTope: true,
   acumHoras: 1,
   rotacionTraza: 0,
+  granizoTraza: 0,
+  divergenciaTraza: 0,
   rotacionEco: true,
   rotacionFondo: true,
   rotacionSentido: 'ciclonica',
@@ -170,7 +175,7 @@ export function loadOptions(): RadarOptions {
     if (![0, 1, 6, 24].includes(o.rayosGuardar)) o.rayosGuardar = DEFAULT_OPTIONS.rayosGuardar;
     if (o.lluviaZR !== 'conv' && o.lluviaZR !== 'mp') o.lluviaZR = DEFAULT_OPTIONS.lluviaZR;
     if (o.acumHoras !== 1 && o.acumHoras !== 3) o.acumHoras = DEFAULT_OPTIONS.acumHoras;
-    if (![0, 30, 60, 90].includes(o.rotacionTraza)) o.rotacionTraza = DEFAULT_OPTIONS.rotacionTraza;
+    for (const k of ['rotacionTraza', 'granizoTraza', 'divergenciaTraza'] as const) if (![0, 30, 60, 90].includes(o[k])) o[k] = DEFAULT_OPTIONS[k];
     if (o.rotacionSentido !== 'ciclonica' && o.rotacionSentido !== 'ambas') o.rotacionSentido = DEFAULT_OPTIONS.rotacionSentido;
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
@@ -183,6 +188,11 @@ export function loadOptions(): RadarOptions {
   } catch {
     return { ...DEFAULT_OPTIONS };
   }
+}
+
+/** Minutos de traza del producto (0: sin traza): rotación, granizo y divergencia se pueden ver como traza. */
+export function traceOf(kind: string | undefined, o: RadarOptions): number {
+  return kind === 'rotacion' ? o.rotacionTraza : kind === 'granizo' ? o.granizoTraza : kind === 'divergencia' ? o.divergenciaTraza : 0;
 }
 
 export function saveOptions(o: RadarOptions) {
