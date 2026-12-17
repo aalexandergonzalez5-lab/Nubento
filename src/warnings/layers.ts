@@ -1,7 +1,7 @@
 import type { Map as MlMap, ExpressionSpecification, GeoJSONSource } from 'maplibre-gl';
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { Theme } from '../map/basemaps.ts';
-import { LEVEL_ORDER } from './logic.ts';
+import { LEVEL_ORDER, acpType } from './logic.ts';
 
 const SRC = 'nb-warnings';
 
@@ -19,6 +19,10 @@ const byLevel = (k: 'fill' | 'line'): ExpressionSpecification => [
   'naranja', LEVEL_COLORS.naranja[k],
   'rojo', LEVEL_COLORS.rojo[k],
   LEVEL_COLORS.desconocido[k],
+];
+
+const byAcp = (k: 'fill' | 'line'): ExpressionSpecification => [
+  'match', ['get', 'acpType'], 'severas', LEVEL_COLORS.rojo[k], LEVEL_COLORS.naranja[k],
 ];
 
 const sortKey: ExpressionSpecification = [
@@ -61,9 +65,18 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
     },
     beforeId,
   );
-  // ACP: más opacos, con borde grueso y halo para que se distingan de las alertas.
+  // ACP: más opacos, con borde grueso y halo para que se distingan de las alertas. Color por tipo:
+  // tormentas fuertes naranja, tormentas severas rojo. Un ACP tapado por otro más nuevo va tenue y punteado.
+  const older: ExpressionSpecification = ['==', ['get', 'older'], true];
   map.addLayer(
-    { id: 'nb-acp-fill', type: 'fill', source: SRC, filter: isAcp, paint: { 'fill-color': byLevel('fill'), 'fill-opacity': 0.5 } },
+    {
+      id: 'nb-acp-fill',
+      type: 'fill',
+      source: SRC,
+      filter: isAcp,
+      layout: { 'fill-sort-key': ['case', older, 0, 1] },
+      paint: { 'fill-color': byAcp('fill'), 'fill-opacity': ['case', older, 0.14, 0.5] },
+    },
     beforeId,
   );
   map.addLayer(
@@ -73,7 +86,11 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
       source: SRC,
       filter: isAcp,
       layout: { 'line-join': 'round' },
-      paint: { 'line-color': dark ? '#0b1220' : '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 3.5, 9, 6.5] },
+      paint: {
+        'line-color': dark ? '#0b1220' : '#ffffff',
+        'line-opacity': ['case', older, 0, 1],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 3, 3.5, 9, 6.5],
+      },
     },
     beforeId,
   );
@@ -82,9 +99,19 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
       id: 'nb-acp-line',
       type: 'line',
       source: SRC,
-      filter: isAcp,
+      filter: ['all', isAcp, ['!', older]],
       layout: { 'line-join': 'round' },
-      paint: { 'line-color': byLevel('line'), 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.8, 9, 3.5] },
+      paint: { 'line-color': byAcp('line'), 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.8, 9, 3.5] },
+    },
+    beforeId,
+  );
+  map.addLayer(
+    {
+      id: 'nb-acp-older-line',
+      type: 'line',
+      source: SRC,
+      filter: ['all', isAcp, older],
+      paint: { 'line-color': byAcp('line'), 'line-width': 1.6, 'line-dasharray': [2, 2] },
     },
     beforeId,
   );
@@ -101,13 +128,21 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
   );
 }
 
-export function setWarningData(map: MlMap, features: WarningFeature[], selectedKeys: Set<string>) {
+export function setWarningData(map: MlMap, features: WarningFeature[], selectedKeys: Set<string>, olderAcp = new Set<string>()) {
   const src = map.getSource(SRC) as GeoJSONSource | undefined;
   if (!src) return;
   src.setData({
     type: 'FeatureCollection',
     features: features
       .filter((f) => f.geometry)
-      .map((f) => ({ ...f, properties: { ...f.properties, selected: selectedKeys.has(f.properties.id) } })) as never,
+      .map((f) => ({
+        ...f,
+        properties: {
+          ...f.properties,
+          selected: selectedKeys.has(f.properties.id),
+          older: olderAcp.has(f.properties.id),
+          acpType: f.properties.kind === 'acp' ? acpType(f.properties.event) : null,
+        },
+      })) as never,
   });
 }

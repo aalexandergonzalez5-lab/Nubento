@@ -178,3 +178,69 @@ export function maxLevel(features: WarningFeature[]): WarningLevel | null {
   for (const f of features) if (!best || LEVEL_ORDER[f.properties.level] > LEVEL_ORDER[best]) best = f.properties.level;
   return best;
 }
+
+// ---------------- textos de las tarjetas ----------------
+
+/** Fin de vigencia redondeado: el SMN usa "02:59:59" para decir "hasta las 03:00". */
+export function endMs(iso: string): number {
+  const t = Date.parse(iso);
+  return new Date(t).getUTCSeconds() === 59 ? t + 1000 : t;
+}
+
+/** "mañana 03:00" (sin mayúscula). */
+export function whenWord(t: number, now: number): string {
+  return `${dayWord(t, now)} ${fHour.format(t)}`;
+}
+
+/** "en 38 min", "en 1 h 20 min". */
+export function inText(t: number, now: number): string {
+  const m = Math.max(0, Math.round((t - now) / 60000));
+  if (m < 60) return `en ${m} min`;
+  const h = Math.floor(m / 60);
+  return `en ${h} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+
+const SMALL = new Set(['de', 'del', 'la', 'las', 'los', 'el', 'y', 'e']);
+const titleCase = (s: string) =>
+  s
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w, i) => (i > 0 && SMALL.has(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
+    .join(' ');
+
+/** "TORMENTAS FUERTES" → "Tormentas fuertes". */
+export const sentenceCase = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : s);
+
+/**
+ * Zona de un ACP tal como la escribe el SMN, legible:
+ * "MENDOZA: LA PAZ - SAN RAFAEL. SAN LUIS: JUAN M.  DE PUEYRREDON." →
+ * ["Mendoza: La Paz, San Rafael", "San Luis: Juan M. de Pueyrredon"].
+ */
+export function formatAreaDesc(desc: string): string[] {
+  return desc
+    .split(/\.\s+(?=[A-ZÁÉÍÓÚÑ ]+:)|\.\s*$/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const [prov, rest] = p.split(/:\s*/, 2);
+      if (rest === undefined) return titleCase(p);
+      return `${titleCase(prov)}: ${rest.split(/\s+-\s+/).map(titleCase).join(', ')}`;
+    });
+}
+
+/** Tipo de ACP según el fenómeno: el SMN emite ACP por tormentas fuertes y por tormentas severas. */
+export const acpType = (event: string): 'severas' | 'fuertes' => (/sever/i.test(event) ? 'severas' : 'fuertes');
+
+/**
+ * ACP que se superponen con otro más nuevo (el SMN emite uno nuevo cuando la tormenta avanza y el anterior
+ * sigue vigente hasta vencer). Devuelve los ids de los más viejos. Superposición por caja: es aproximada.
+ */
+export function olderAcpIds(features: WarningFeature[]): Set<string> {
+  const acp = features.filter((f) => f.properties.kind === 'acp').map((f) => ({ f, b: featureBbox(f), t: Date.parse(f.properties.sent) }));
+  const out = new Set<string>();
+  for (const a of acp)
+    for (const b of acp)
+      if (a !== b && a.b && b.b && b.t > a.t && a.b[0] < b.b[2] && b.b[0] < a.b[2] && a.b[1] < b.b[3] && b.b[1] < a.b[3]) out.add(a.f.properties.id);
+  return out;
+}

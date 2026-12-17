@@ -59,3 +59,17 @@ El CAP trae solo el polígono. Nubento cruza cada polígono con los límites de 
 ## Pendiente
 
 - Validar los nombres estimados contra el mapa de smn.gob.ar/alertas en algunos casos.
+
+## Hora de los ACP: UTC rotulada como -03:00 (verificado 16-17/12/2026)
+
+- El CAP `2026_12_16_2341_cap_es.xml` dice `sent 2026-12-16T23:41:00-03:00` y `expires 2026-12-17T00:41:00-03:00`,
+  pero el servidor del SMN lo modificó (`Last-Modified`) el 16/12 a las 23:42:30 **GMT** y se descargó a las 00:03
+  GMT del 17: con "-03:00" la emisión quedaría 2 h 38 min en el futuro. El índice `real-acp-rss-2026-12-16.xml`
+  (armado a las 22:00:01 GMT) lista el ACP "21:27-03:00", que sería posterior al índice. Conclusión: las horas de
+  los ACP están en UTC. Las alertas (AR.php) no tienen este problema.
+- Nubento (`fixMislabeledUtc`) toma esas horas como UTC solo si la emisión queda más de 20 min después del armado
+  del índice y restando 3 h cierra. Marca `timeFixed` y la tarjeta lo aclara. Si el SMN lo corrige, no se toca nada.
+- El color del ACP sale del `headline` ("AVISO NARANJA POR TORMENTAS FUERTES…"), que gana sobre la inferencia por
+  `severity`.
+- **ACP por tormentas severas: todavía no vimos uno real.** Se distinguen por el `event` ("TORMENTAS SEVERAS") y se
+  dibujan en rojo, como los muestra el SMN; los de tormentas fuertes, en naranja. Revisar con el primero que aparezca.

@@ -10,7 +10,7 @@ import { loadBasemap, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, LEVEL_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
-import { activeAt, groupWarnings, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { activeAt, groupWarnings, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, esc, type PointInfo } from './ui/panel.ts';
 import { RadarController } from './radar/controller.ts';
@@ -168,9 +168,11 @@ async function reloadStyle() {
 
 function refreshMapData() {
   if (!map?.isStyleLoaded() && !map?.getSource('nb-warnings')) return;
-  const vis = visibleFeatures();
+  const all = visibleFeatures();
+  // Los interruptores del panel deciden qué se dibuja; la lista del panel no cambia.
+  const vis = all.filter((f) => (f.properties.kind === 'acp' ? prefs.mostrarAcp : prefs.mostrarAlertas));
   const keys = new Set(vis.filter((f) => groupKeyOf(f.properties) === state.selectedKey).map((f) => f.properties.id));
-  setWarningData(map, vis, keys);
+  setWarningData(map, vis, keys, olderAcpIds(all));
 }
 
 function sheetPadding() {
@@ -270,11 +272,11 @@ class LegendControl implements IControl {
     const sw = (c: { fill: string; line: string }, extra = '') => `<i style="background:${c.fill};border-color:${c.line}"${extra}></i>`;
     this.el.innerHTML = `
       <button type="button" class="lg-toggle" data-lg="toggle"></button>
-      <div class="lg-warn" aria-label="Referencias: alerta amarilla, naranja, roja y Aviso a muy Corto Plazo">
-        <span>${sw(LEVEL_COLORS.amarillo)}Amarilla</span>
-        <span>${sw(LEVEL_COLORS.naranja)}Naranja</span>
-        <span>${sw(LEVEL_COLORS.rojo)}Roja</span>
-        <span>${sw(LEVEL_COLORS.naranja, ' class="acp"')}ACP</span>
+      <div class="lg-warn" role="group" aria-label="Referencias de avisos del SMN">
+        <div class="lg-row" data-k="al"><span class="lg-k">Alertas</span>
+          <span>${sw(LEVEL_COLORS.amarillo)}Amarilla</span><span>${sw(LEVEL_COLORS.naranja)}Naranja</span><span>${sw(LEVEL_COLORS.rojo)}Roja</span></div>
+        <div class="lg-row" data-k="acp"><span class="lg-k">ACP por tormentas</span>
+          <span>${sw(LEVEL_COLORS.naranja, ' class="acp"')}Fuertes</span><span>${sw(LEVEL_COLORS.rojo, ' class="acp"')}Severas</span></div>
       </div>`;
     this.radarHost.className = 'lg-radar';
     this.el.prepend(this.radarHost);
@@ -289,6 +291,9 @@ class LegendControl implements IControl {
     b.textContent = prefs.refMin ? '+' : '−';
     b.setAttribute('aria-label', prefs.refMin ? 'Mostrar referencias completas' : 'Minimizar referencias');
     b.setAttribute('aria-expanded', String(!prefs.refMin));
+    // Lo que está oculto en el mapa se ve tachado en las referencias.
+    for (const el of this.el.querySelectorAll<HTMLElement>('[data-k]'))
+      el.classList.toggle('off', el.dataset.k === 'acp' ? !prefs.mostrarAcp : !prefs.mostrarAlertas);
   }
   onAdd() {
     return this.el;
@@ -306,7 +311,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   savePrefs(prefs);
   applyPrefs(prefs);
   if (k === 'mapaResaltado') void reloadStyle();
-  if (k === 'refMin') legends.sync();
+  if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas') legends.sync();
   if (k === 'modo') {
     setExpanded(false, false);
     map?.resize();
@@ -430,6 +435,9 @@ function render() {
     locating: state.locating,
     now: Date.now(),
     extraSources: radar?.status ? [radar.status] : [],
+    showAcp: prefs.mostrarAcp,
+    showAlerts: prefs.mostrarAlertas,
+    olderAcp: olderAcpIds(visibleFeatures()),
     radarHtml: (() => {
       const p = state.probe ?? state.user;
       return p && radar ? radar.readingHtml(p.lon, p.lat) : '';
@@ -461,6 +469,11 @@ panelBody.addEventListener('click', (e) => {
     const key = t.closest<HTMLElement>('[data-group]')?.dataset.group;
     if (key) focusGroup(key);
   }
+});
+panelBody.addEventListener('change', (e) => {
+  const el = e.target as HTMLInputElement;
+  const k = el.dataset.pref as 'mostrarAcp' | 'mostrarAlertas' | undefined;
+  if (k) setPref(k, el.checked);
 });
 timesNav.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tchip');

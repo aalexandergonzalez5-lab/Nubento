@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { WarningFeature } from '../../shared/warnings.ts';
-import { activeAt, groupWarnings, maxLevel, rangeText, shortWhen, timeOptions, warningsAtPoint } from './logic.ts';
+import { acpType, activeAt, endMs, formatAreaDesc, groupWarnings, inText, olderAcpIds, maxLevel, rangeText, shortWhen, timeOptions, warningsAtPoint } from './logic.ts';
 
 const sq = (lon: number, lat: number, d = 1) => [[[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d], [lon, lat]]];
 const mk = (id: string, level: any, onset: string | null, expires: string | null, coords = sq(-60, -35), kind: any = 'alerta'): WarningFeature => ({
@@ -54,4 +54,30 @@ test('agrupado: ACP primero, luego por nivel; bbox combinado', () => {
   ]);
   assert.deepEqual(g.map((x) => [x.kind, x.level, x.features.length]), [['acp', 'naranja', 1], ['alerta', 'naranja', 1], ['alerta', 'amarillo', 2]]);
   assert.deepEqual(g[2].bbox, [-60, -35, -57, -32]);
+});
+
+test('formatAreaDesc: zona de ACP legible', () => {
+  assert.deepEqual(formatAreaDesc('MENDOZA: LA PAZ - SAN RAFAEL. SAN LUIS: JUAN M.  DE PUEYRREDON.'), [
+    'Mendoza: La Paz, San Rafael',
+    'San Luis: Juan M. de Pueyrredon',
+  ]);
+  assert.deepEqual(formatAreaDesc('MENDOZA: LA PAZ - SAN RAFAEL - SANTA ROSA.'), ['Mendoza: La Paz, San Rafael, Santa Rosa']);
+});
+
+test('endMs redondea 02:59:59 a 03:00 y textos relativos', () => {
+  assert.equal(new Date(endMs('2026-12-18T02:59:59-03:00')).toISOString(), '2026-12-18T06:00:00.000Z');
+  assert.equal(inText(Date.parse('2026-12-17T01:00:00Z'), Date.parse('2026-12-17T00:22:00Z')), 'en 38 min');
+  assert.equal(inText(Date.parse('2026-12-17T02:20:00Z'), Date.parse('2026-12-17T01:00:00Z')), 'en 1 h 20 min');
+  assert.equal(acpType('TORMENTAS SEVERAS'), 'severas');
+  assert.equal(acpType('TORMENTAS FUERTES'), 'fuertes');
+});
+
+test('olderAcpIds: el ACP más viejo superpuesto con uno nuevo', () => {
+  const a = mk('a', 'naranja', null, null, sq(-68, -34, 2), 'acp');
+  const b = mk('b', 'naranja', null, null, sq(-67, -34, 2), 'acp');
+  const c = mk('c', 'naranja', null, null, sq(-60, -30, 1), 'acp');
+  a.properties.sent = '2026-12-16T23:06:00Z';
+  b.properties.sent = '2026-12-16T23:41:00Z';
+  c.properties.sent = '2026-12-16T22:00:00Z';
+  assert.deepEqual([...olderAcpIds([a, b, c])], ['a']);
 });

@@ -4,7 +4,7 @@
  * llevan timestamp y no se reescriben) y mantiene un snapshot normalizado.
  */
 import type { SourceStatus, WarningFeature, WarningKind } from '../../../shared/warnings.ts';
-import { isAcpLink, isCapLink, parseCap, parseFeedIndex, type ParsedCap } from './cap.ts';
+import { fixMislabeledUtc, isAcpLink, isCapLink, parseCap, parseFeedIndex, type ParsedCap } from './cap.ts';
 import { zoneLabel, zonesFor } from '../../geo/zonas.ts';
 
 /** Completa nombre de zona y departamentos cubiertos (una vez por CAP: queda en caché). */
@@ -114,13 +114,16 @@ export class SmnFeed {
       const capItems = rss.items.filter((it) => isCapLink(it.link) && !(this.cfg.kind === 'alerta' && isAcpLink(it.link)));
       const links = [...new Set(capItems.map((it) => it.link))];
       const filler = rss.items.find((it) => !isCapLink(it.link));
+      // Referencia para detectar horas mal rotuladas: cuándo se armó el índice (o ahora, si no lo dice).
+      const built = Date.parse(rss.pubDate ?? '');
+      const ref = Number.isFinite(built) ? Math.min(built, Date.now()) : Date.now();
 
       const errors: string[] = [];
       const parsed = await mapLimit(links, CONCURRENCY, async (link) => {
         const hit = this.capCache.get(link);
         if (hit) return hit;
         try {
-          const cap = addZones(parseCap(await this.fetcher(link), link, this.cfg.kind), this.cfg.kind);
+          const cap = addZones(fixMislabeledUtc(parseCap(await this.fetcher(link), link, this.cfg.kind), ref), this.cfg.kind);
           this.capCache.set(link, cap);
           return cap;
         } catch (e) {

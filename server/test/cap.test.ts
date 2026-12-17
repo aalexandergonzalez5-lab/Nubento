@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseCap, parseCapCircle, parseCapPolygon, parseRss, parseFeedIndex, isAcpLink, isCapLink, severityToLevel } from '../providers/smn/cap.ts';
+import { fixMislabeledUtc, headlineLevel, parseCap, parseCapCircle, parseCapPolygon, parseRss, parseFeedIndex, isAcpLink, isCapLink, severityToLevel } from '../providers/smn/cap.ts';
 import { SmnFeed, SMN_FEEDS } from '../providers/smn/index.ts';
 import { fixtureFetcher } from './fixture-fetcher.ts';
 
@@ -146,4 +146,33 @@ test('el índice de alertas también lista los ACP: el feed de alertas no los du
   await feed.refresh();
   assert.equal(asked.some((u) => isAcpLink(u)), false, 'no pide los ACP');
   assert.equal(feed.features.some((f) => f.properties.kind === 'acp' || isAcpLink(f.properties.sourceUrl)), false);
+});
+
+test('ACP: horas en UTC rotuladas -03:00 → se corrigen con la hora del índice', () => {
+  // real-acp-rss-2026-12-16.xml se armó el 16/12 a las 22:00:01 GMT y lista el ACP "21:27-03:00" (= 00:27 UTC del 17,
+  // posterior al índice: imposible). Leído como UTC, 21:27 UTC = 18:27 en Argentina.
+  const ref = Date.parse('Wed, 16 Dec 2026 22:00:01 GMT');
+  const cap = fixMislabeledUtc(parseCap(fx('real-acp-cap-2026-12-16-2127.xml'), 'u', 'acp'), ref);
+  const p = cap.features[0].properties;
+  assert.equal(p.timeFixed, true);
+  assert.equal(p.sent, '2026-12-16T21:27:00.000Z');
+  assert.equal(p.expires, '2026-12-16T23:27:00.000Z');
+  assert.ok(Date.parse(p.sent) <= ref);
+});
+
+test('fixMislabeledUtc no toca horas que ya cierran (alertas, o si el SMN lo arregla)', () => {
+  const alerta = parseCap(fx('real-alerta-cap.xml'), 'u', 'alerta');
+  const sent = alerta.features[0].properties.sent;
+  const out = fixMislabeledUtc(alerta, Date.parse(sent) + 5 * 60_000);
+  assert.equal(out.features[0].properties.sent, sent);
+  assert.equal(out.features[0].properties.timeFixed, undefined);
+  // Una emisión 10 h en el futuro no es este error: no se corrige.
+  const raro = fixMislabeledUtc(parseCap(fx('real-acp-cap-2026-12-16-2127.xml'), 'u', 'acp'), Date.parse('2026-12-16T14:00:00Z'));
+  assert.equal(raro.features[0].properties.timeFixed, undefined);
+});
+
+test('headlineLevel: el color escrito por el SMN', () => {
+  assert.equal(headlineLevel('AVISO NARANJA POR TORMENTAS FUERTES CON RAFAGAS'), 'naranja');
+  assert.equal(headlineLevel('AVISO ROJO POR TORMENTAS SEVERAS'), 'rojo');
+  assert.equal(headlineLevel('Tormentas'), null);
 });

@@ -52,6 +52,11 @@ export interface WarningProps {
   sent: string;
   onset: string | null;
   expires: string | null;
+  /**
+   * true si Nubento corrigió las horas: el SMN publica las de los ACP en UTC aunque digan "-03:00"
+   * (ver fixMislabeledUtc). La interfaz lo aclara.
+   */
+  timeFixed?: boolean;
   web: string | null;
   sourceUrl: string;
 }

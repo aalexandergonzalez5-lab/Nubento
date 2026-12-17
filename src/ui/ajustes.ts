@@ -17,13 +17,16 @@ export interface Prefs {
   mapaResaltado: boolean;
   /** Referencias del mapa minimizadas (solo la barra de colores). */
   refMin: boolean;
+  /** Dibujar en el mapa los ACP y las alertas (interruptores del panel; la lista siempre se ve). */
+  mostrarAcp: boolean;
+  mostrarAlertas: boolean;
 }
 
 const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, refMin: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, refMin: false, mostrarAcp: true, mostrarAlertas: true };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -31,6 +34,8 @@ export function loadPrefs(): Prefs {
       animaciones: typeof v.animaciones === 'boolean' ? v.animaciones : d.animaciones,
       mapaResaltado: typeof v.mapaResaltado === 'boolean' ? v.mapaResaltado : true,
       refMin: Boolean(v.refMin),
+      mostrarAcp: v.mostrarAcp !== false,
+      mostrarAlertas: v.mostrarAlertas !== false,
     };
   } catch {
     return d;

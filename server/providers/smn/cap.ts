@@ -143,6 +143,8 @@ const round = (n: number) => Math.round(n * 1e5) / 1e5;
 
 export interface ParsedCap {
   identifier: string;
+  /** Hora de emisión tal cual el CAP (ISO). */
+  sent: string;
   references: string[];
   msgType: string;
   status: string;
@@ -171,7 +173,7 @@ export function parseCap(xml: string, sourceUrl: string, kind: WarningKind): Par
   const infos: any[] = a.info ?? [];
   const info = infos.find((i) => str(i.language).toLowerCase().startsWith('es')) ?? infos[0];
   const features: WarningFeature[] = [];
-  if (!info) return { identifier, references, msgType, status, features };
+  if (!info) return { identifier, sent: str(a.sent), references, msgType, status, features };
 
   const severity = str(info.severity);
   const base = {
@@ -185,7 +187,7 @@ export function parseCap(xml: string, sourceUrl: string, kind: WarningKind): Par
     severity,
     urgency: str(info.urgency),
     certainty: str(info.certainty),
-    level: severityToLevel(severity),
+    level: headlineLevel(str(info.headline)) ?? severityToLevel(severity),
     msgType,
     sent: str(a.sent),
     onset: str(info.onset) || str(info.effective) || null,
@@ -219,5 +221,41 @@ export function parseCap(xml: string, sourceUrl: string, kind: WarningKind): Par
     });
   });
 
-  return { identifier, references, msgType, status, features };
+  return { identifier, sent: str(a.sent), references, msgType, status, features };
+}
+
+/** "AVISO NARANJA POR TORMENTAS FUERTES…" → naranja. El color escrito por el SMN gana sobre la inferencia por severity. */
+export function headlineLevel(headline: string): WarningLevel | null {
+  const m = /\b(?:AVISO|ALERTA)\s+(AMARILL[OA]|NARANJA|ROJ[OA])\b/i.exec(headline);
+  if (!m) return null;
+  const c = m[1].toLowerCase();
+  return c.startsWith('amarill') ? 'amarillo' : c === 'naranja' ? 'naranja' : 'rojo';
+}
+
+const MARGIN_MS = 20 * 60_000;
+const ART_MS = 3 * 3600_000;
+
+/**
+ * Los CAP de ACP del SMN traen la hora en UTC rotulada como "-03:00" (verificado el 16/12/2026: el archivo
+ * 2026_12_16_2341 dice sent 23:41-03:00, pero el servidor lo modificó a las 23:42 UTC y el índice que lo listaba
+ * se armó a las 00:00 UTC). Si la emisión queda más de 20 min después de `refMs` (cuándo se armó el índice o
+ * cuándo se consultó) y restando 3 h cierra, se toman las horas como UTC y se marca `timeFixed`.
+ * Si algún día el SMN lo corrige, la emisión ya no queda "en el futuro" y no se toca nada.
+ */
+export function fixMislabeledUtc(cap: ParsedCap, refMs: number): ParsedCap {
+  const sent = Date.parse(cap.sent);
+  if (!Number.isFinite(sent) || sent - refMs <= MARGIN_MS || sent - ART_MS - refMs > MARGIN_MS) return cap;
+  const asUtc = (iso: string | null) => {
+    if (!iso) return iso;
+    const t = Date.parse(iso.replace(/(Z|[+-]\d\d:?\d\d)$/, 'Z'));
+    return Number.isFinite(t) ? new Date(t).toISOString() : iso;
+  };
+  for (const f of cap.features) {
+    const p = f.properties;
+    p.sent = asUtc(p.sent)!;
+    p.onset = asUtc(p.onset);
+    p.expires = asUtc(p.expires);
+    p.timeFixed = true;
+  }
+  return { ...cap, sent: asUtc(cap.sent)! };
 }
