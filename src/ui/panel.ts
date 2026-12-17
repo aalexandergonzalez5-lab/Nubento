@@ -269,9 +269,12 @@ function alertTab(m: PanelModel) {
           .join('')}</nav>`
       : '';
   const next = m.times.find((o) => o.t !== null && o.count > 0);
+  // Hora de la última emisión del SMN: sirve para comparar con su app o su web ("SAT actualizado a las…").
+  const sent = Math.max(...(m.data?.data.features ?? []).filter((f) => f.properties.kind !== 'acp').map((f) => Date.parse(f.properties.sent)).filter(Number.isFinite));
+  const issued = Number.isFinite(sent) ? ` Emitido ${whenWord(sent, m.now)}.` : '';
   return `
   ${chips}
-  ${secRow('Pronóstico del SMN por zonas.', 'mostrarAlertas', m.showAlerts)}
+  ${secRow(`Pronóstico del SMN por zonas.${esc(issued)}`, 'mostrarAlertas', m.showAlerts)}
   ${
     alerts.length
       ? alerts.map((g) => alertCard(g, m)).join('')

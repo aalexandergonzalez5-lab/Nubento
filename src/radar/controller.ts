@@ -30,6 +30,16 @@ const REFRESH_MS = 120_000;
 const MAX_LAYERS = 36;
 const MAX_RADARS = 8;
 
+/** Selector para volver a enfocar el mismo control después de rearmar el HTML. */
+function focusSelector(el: HTMLElement): string | null {
+  const q = (k: string, v: string | undefined | null) => (v ? `[${k}="${CSS.escape(v)}"]` : '');
+  if (el.dataset.seg) return `[data-seg="${CSS.escape(el.dataset.seg)}"]${q('value', (el as HTMLButtonElement).value)}`;
+  const n = el.getAttribute('name');
+  if (n) return `[name="${CSS.escape(n)}"]${el instanceof HTMLInputElement && el.type === 'radio' ? q('value', el.value) : ''}`;
+  for (const k of ['data-r', 'data-pal', 'data-pe']) if (el.getAttribute(k)) return q(k, el.getAttribute(k));
+  return null;
+}
+
 export class RadarController {
   private map: MlMap;
   private getBeforeId: () => string | undefined;
@@ -180,6 +190,17 @@ export class RadarController {
     this.apply();
   }
 
+  private lastVariant = '';
+
+  /** Solo la opacidad de las capas: sin rehacer leyenda, seguimiento ni panel (va mientras se arrastra). */
+  private applyOpacity() {
+    const p = this.product;
+    const cur = this.slots[this.index];
+    if (!this.layers || !p || !this.opts.enabled) return;
+    const keep = this.animated ? this.slots : cur ? [cur] : [];
+    this.layers.sync(keep, cur ? slotKey(cur) : null, this.opts, p, this.lastVariant);
+  }
+
   private apply() {
     const p = this.product;
     if (!this.layers || !p) return this.render();
@@ -192,6 +213,7 @@ export class RadarController {
       configure(p, pal, this.opts.hiRes, this.opts.merge, this.opts.keepPeaks, this.info?.nativeZoom ?? 7);
       this.confKey = variant;
     }
+    this.lastVariant = variant;
     this.layers.sync(keep, cur ? slotKey(cur) : null, this.opts, p, variant);
     this.layers.setCoverage(this.opts.enabled && this.opts.coverage, this.rangeKm(p));
     this.applyNowcast();
@@ -383,7 +405,7 @@ export class RadarController {
     this.render();
   }
 
-  private setOption<K extends keyof RadarOptions>(k: K, v: RadarOptions[K]) {
+  private setOption<K extends keyof RadarOptions>(k: K, v: RadarOptions[K], rerender = true) {
     this.opts = { ...this.opts, [k]: v };
     saveOptions(this.opts);
     if (k === 'enabled' && !v) {
@@ -399,9 +421,12 @@ export class RadarController {
       this.index = 0;
       this.apply();
       void this.refresh(true);
-    } else if (k === 'minutes') this.rebuild();
+    } else if (k === 'opacity' && !rerender) return this.applyOpacity();
+    else if (k === 'minutes') this.rebuild();
     else if (k === 'enabled' && v) void this.refresh(true).then(() => this.apply());
     else this.apply();
+    // La opacidad mientras se arrastra no cambia nada del panel: no se lo rearma (sería 60 veces por segundo).
+    if (!rerender) return;
     this.renderDialog();
     this.onChange();
   }
@@ -445,7 +470,13 @@ export class RadarController {
     });
     this.dialog.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
-      if (el.name === 'opacity') this.setOption('opacity', Number(el.value) / 100);
+      if (el.name === 'opacity') {
+        // Mientras se arrastra no se rearma el diálogo (perdía el scroll y el dedo): solo el número.
+        const v = Number(el.value);
+        const out = el.closest('label')?.querySelector('.muted');
+        if (out) out.textContent = `${v} %`;
+        this.setOption('opacity', v / 100, false);
+      }
       if (el.dataset.pe === 'v' || el.dataset.pe === 'c') this.editDraft(el, el.dataset.pe, false);
     });
     document.addEventListener('keydown', (e) => {
@@ -675,8 +706,20 @@ export class RadarController {
         }</span></div>`;
   }
 
+  /** Rearma el diálogo sin perder dónde estaba: posición del scroll y control enfocado. */
   private renderDialog() {
     if (this.dialog.hidden) return;
+    const sheet = this.dialog.querySelector<HTMLElement>('.sheet');
+    const top = sheet?.scrollTop ?? 0;
+    const a = document.activeElement as HTMLElement | null;
+    const sel = a && this.dialog.contains(a) ? focusSelector(a) : null;
+    this.renderDialogHtml();
+    const next = this.dialog.querySelector<HTMLElement>('.sheet');
+    if (next && sheet) next.scrollTop = top;
+    if (sel) this.dialog.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
+  }
+
+  private renderDialogHtml() {
     const p = this.product;
     if (this.view === 'import' && p) return void (this.dialog.innerHTML = importView(p, this.palError));
     if (this.view === 'edit' && p && this.draft) return void (this.dialog.innerHTML = editorView(this.draft, productRange(p), p.unit, this.palError));
