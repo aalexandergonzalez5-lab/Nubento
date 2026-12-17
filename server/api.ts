@@ -4,6 +4,7 @@
  * (netlify/functions/api.ts).
  *   GET /api/warnings  → WarningsResponse (ETag)
  *   GET /api/health
+ *   /api/priv/*              → modo priv: zonas de alerta cargadas a mano (ver server/priv.ts)
  *   GET /api/lugar?lat=&lon= → departamento/provincia del punto (límites IGN), sin registro
  *   GET /api/radar           → radares, leyenda y estado de la fuente (RadarInfoResponse)
  *   GET /api/radar/cuadros?radares=RMA1,RMA2&producto=colmax&filtro=1 → barridos recientes (RadarFramesResponse)
@@ -21,6 +22,7 @@ import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, type GlmUpstream } from './providers/glm/index.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
+import { createPriv, storeFromEnv, type PrivStore } from './priv.ts';
 
 export interface ApiOptions {
   fetcher?: Fetcher;
@@ -31,6 +33,8 @@ export interface ApiOptions {
   polling: boolean;
   /** Modo a pedido: cuánto esperar como mucho a los feeds antes de responder con lo que haya. */
   waitBudgetMs?: number;
+  /** Modo priv: clave de acceso (sin ella queda apagado) y dónde se guarda lo cargado. Por defecto, variables de entorno. */
+  priv?: { clave?: string; store?: PrivStore };
 }
 
 export interface Api {
@@ -63,12 +67,18 @@ export function createApi(opts: ApiOptions): Api {
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
   let snap: { json: string; etag: string } | null = null;
+  const priv = createPriv({
+    clave: opts.priv ? opts.priv.clave : process.env.NUBENTO_PRIV_CLAVE,
+    store: opts.priv?.store ?? storeFromEnv(),
+    onChange: () => rebuild(),
+  });
 
   function rebuild() {
     // No publicar un snapshot parcial: esperar a que cada feed haya terminado su primer intento.
     if (!feeds.every((f) => f.status.lastSuccess || f.status.error)) return;
     // ACP primero: son los más urgentes y se dibujan arriba.
-    const features = feeds.flatMap((f) => f.features).map((f, i) => ({ ...f, id: i }));
+    // Después, lo cargado a mano en el modo priv (marcado como manual).
+    const features = [...feeds.flatMap((f) => f.features), ...priv.features()].map((f, i) => ({ ...f, id: i }));
     const body: WarningsResponse = {
       generatedAt: new Date().toISOString(),
       license: 'Avisos: Servicio Meteorológico Nacional (SMN) de Argentina, CC BY 4.0',
@@ -184,6 +194,7 @@ export function createApi(opts: ApiOptions): Api {
     async handle(req) {
       const url = new URL(req.url);
       const path = url.pathname;
+      if (path.startsWith('/api/priv/')) return priv.handle(req);
       if (req.method !== 'GET' && req.method !== 'HEAD') return path.startsWith('/api/') ? new Response(null, { status: 405 }) : null;
       if (path === '/api/radar' || path.startsWith('/api/radar/')) return radarRoute(url);
       if (path === '/api/warnings') return warnings(req);

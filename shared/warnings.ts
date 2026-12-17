@@ -33,7 +33,8 @@ export interface WarningProps {
   id: string;
   /** Id del mensaje CAP (agrupa áreas del mismo aviso). */
   capId: string;
-  provider: 'SMN-AR';
+  /** 'Nubento': zona cargada a mano por el administrador copiando el mapa oficial del SMN (ver `manual`). */
+  provider: 'SMN-AR' | 'Nubento';
   kind: WarningKind;
   event: string;
   headline: string;
@@ -43,7 +44,12 @@ export interface WarningProps {
   /** Nombre legible de la zona: areaDesc del SMN si viene, si no el estimado con `zones`. */
   areaName: string;
   /** 'smn' si el nombre lo informó el SMN; 'estimado' si lo calculó Nubento con límites del IGN. */
-  areaNameSource: 'smn' | 'estimado' | 'ninguno';
+  areaNameSource: 'smn' | 'estimado' | 'manual' | 'ninguno';
+  /**
+   * true: no viene de los datos abiertos del SMN. La cargó a mano el administrador de Nubento copiando el mapa
+   * oficial (smn.gob.ar/alertas), que a veces muestra zonas que el CAP no trae. La interfaz lo aclara siempre.
+   */
+  manual?: boolean;
   zones: ZoneRef[];
   severity: string;
   urgency: string;

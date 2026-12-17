@@ -12,7 +12,7 @@ import type { ZoneRef } from '../../shared/warnings.ts';
 // Import directo (no readFile): así el empaquetador de Netlify lo incluye en la función.
 import deptosJson from '../data/departamentos.json' with { type: 'json' };
 
-interface Depto {
+export interface Depto {
   id: string;
   n: string;
   c: string;
@@ -23,6 +23,11 @@ interface Depto {
 
 const DEPTOS = (deptosJson as unknown as { departamentos: Depto[] }).departamentos;
 const deptos = (): Depto[] => DEPTOS;
+
+/** Todos los departamentos/partidos/comunas (límites del IGN). */
+export const listaDeptos = (): readonly Depto[] => DEPTOS;
+const BY_ID = new Map(DEPTOS.map((d) => [d.id, d]));
+export const deptoPorId = (id: string): Depto | undefined => BY_ID.get(id);
 
 const CABA = 'Ciudad Autónoma de Buenos Aires';
 
