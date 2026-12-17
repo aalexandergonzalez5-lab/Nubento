@@ -130,12 +130,17 @@ export function matchShift(prev: Grid, cur: Grid, box: Cell['box'], r: number, m
   return { dx: bdx + fx, dy: bdy + fy, score: best, edge: Math.abs(bdx) === r || Math.abs(bdy) === r };
 }
 
+/** Núcleo fuerte (dBZ): una tormenta así no es un eco falso suelto, aunque su movimiento sea difícil de medir. */
+export const STRONG_DBZ = 55;
+
 export interface Track extends Cell {
   /** Velocidad en px de la grilla por minuto. */
   vx: number;
   vy: number;
   /** 'match': medida en esta celda; 'vecinas': mediana de celdas cercanas (no tenía buena coincidencia). */
   source: 'match' | 'vecinas';
+  /** Por qué no sirvió su propia medida (si source es 'vecinas'): para revisar. */
+  why?: string;
 }
 
 export interface TrackOptions {
@@ -172,9 +177,15 @@ const median = (xs: number[]) => {
 export function trackCells(prev: Grid, cur: Grid, o: TrackOptions): Track[] {
   const cells = findCells(cur, o.thr, o.minPx).filter(o.keep ?? (() => true)).slice(0, o.maxCells ?? 40);
   const minScore = o.minScore ?? 0.5;
-  const measured = cells.map((c) => {
-    const m = matchShift(prev, cur, c.box, o.r);
+  const why: string[] = [];
+  const scores: number[] = [];
+  const measured = cells.map((c, i) => {
+    let m = matchShift(prev, cur, c.box, o.r);
+    // El mejor calce quedó en el borde de la búsqueda: puede ir más rápido o haber crecido de un lado. Se busca más lejos.
+    if (m.edge) m = matchShift(prev, cur, c.box, Math.min(o.r * 2, o.r + 8));
     const dt = o.dtAt(c.cx, c.cy);
+    scores[i] = m.score;
+    why[i] = m.edge ? 'tope de búsqueda' : m.score < minScore ? `parecido ${m.score.toFixed(2)}` : dt > 0 ? '' : 'sin barrido anterior';
     return m.score >= minScore && !m.edge && dt > 0 ? { vx: m.dx / dt, vy: m.dy / dt } : null;
   });
   let good = cells.flatMap((c, i) => (measured[i] ? [{ c, v: measured[i]!, i }] : []));
@@ -185,7 +196,13 @@ export function trackCells(prev: Grid, cur: Grid, o: TrackOptions): Track[] {
       const n = neighbors(g.c, g.i);
       if (n.length < 2) continue;
       const mx = median(n.map((k) => k.v.vx)), my = median(n.map((k) => k.v.vy));
-      if (Math.hypot(g.v.vx - mx, g.v.vy - my) > o.maxDev) bad.add(g.i);
+      // Una supercelda se desvía de sus vecinas (suele ir más a la izquierda en el hemisferio sur): si es fuerte y
+      // su medida es muy confiable, se le cree aunque vaya distinto.
+      if (g.c.max >= STRONG_DBZ && scores[g.i] >= 0.75) continue;
+      if (Math.hypot(g.v.vx - mx, g.v.vy - my) > o.maxDev) {
+        bad.add(g.i);
+        why[g.i] = 'distinta a sus vecinas';
+      }
     }
     for (const i of bad) measured[i] = null;
     good = good.filter((g) => !bad.has(g.i));
@@ -196,7 +213,7 @@ export function trackCells(prev: Grid, cur: Grid, o: TrackOptions): Track[] {
     if (v) return void out.push({ ...c, ...v, source: 'match' });
     const near = neighbors(c);
     if (!near.length) return;
-    out.push({ ...c, vx: median(near.map((g) => g.v.vx)), vy: median(near.map((g) => g.v.vy)), source: 'vecinas' });
+    out.push({ ...c, vx: median(near.map((g) => g.v.vx)), vy: median(near.map((g) => g.v.vy)), source: 'vecinas', why: why[i] });
   });
   return out;
 }

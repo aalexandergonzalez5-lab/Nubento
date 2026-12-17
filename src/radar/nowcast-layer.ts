@@ -11,7 +11,7 @@
 import type { GeoJSONSource, Map as MlMap } from 'maplibre-gl';
 import type { RadarFrame, RadarSite } from '../../shared/radar.ts';
 import type { Bounds } from './logic.ts';
-import { conePolygon, dropNear, findCells, frontBars, headingShort, headingWord, nearestCell, suspiciousCell, trackCells, trendOf, uncertainty, type Grid, type Track, type Uncertainty } from './nowcast.ts';
+import { STRONG_DBZ, conePolygon, dropNear, findCells, frontBars, headingShort, headingWord, nearestCell, suspiciousCell, trackCells, trendOf, uncertainty, type Grid, type Track, type Uncertainty } from './nowcast.ts';
 import { mosaicValues } from './protocolo.ts';
 import { badgeText, type CellLightning, type CellStorm } from './celdas.ts';
 import { tileOf } from './recolor.ts';
@@ -128,6 +128,8 @@ export class Nowcaster {
   note: string | null = null;
   /** Ecos descartados por el control de calidad en el último cálculo, con el motivo de cada uno. */
   discarded: string[] = [];
+  /** Qué pasó con cada núcleo del último cálculo (para revisar por qué no se sigue una tormenta). */
+  audit: { lon: number; lat: number; max: number; km2: number; what: string }[] = [];
   private visible = false;
   style: NowcastStyle = 'ambas';
   /** Datos junto a cada tormenta: dBZ máximo, rumbo y velocidad. */
@@ -510,12 +512,20 @@ export class Nowcaster {
     const minPx = Math.max(3, Math.round((thr >= 45 ? 15 : 40) / kmPx ** 2));
     // Control de calidad: lo que parece un eco falso no se sigue (ni presta su velocidad a otras).
     const discarded: string[] = [];
+    const audit: typeof this.audit = [];
+    const note = (c: { cx: number; cy: number; max: number; area: number }, what: string) => {
+      const [lon, lat] = toLL(c.cx, c.cy);
+      audit.push({ lon: +lon.toFixed(3), lat: +lat.toFixed(3), max: Math.round(c.max), km2: Math.round(c.area * kmPx * kmPx), what });
+    };
     const tracked = trackCells(gp, gc, {
       thr,
       minPx,
       keep: (c) => {
         const why = qc ? suspiciousCell(gc, c, kmPx) : null;
-        if (why) discarded.push(why);
+        if (why) {
+          discarded.push(why);
+          note(c, why);
+        }
         return !why;
       },
       dtAt: (x, y) => near(x, y).min,
@@ -527,6 +537,9 @@ export class Nowcaster {
     });
     // Un solo trazo por tormenta: los núcleos a menos de ~15 km de otro más intenso son la misma.
     const found = dropNear(tracked, 15 / kmPx);
+    for (const c of findCells(gc, thr, minPx))
+      if (!tracked.some((t) => t.cx === c.cx && t.cy === c.cy) && !audit.some((a) => a.max === Math.round(c.max) && a.km2 === Math.round(c.area * kmPx * kmPx))) note(c, 'sin velocidad');
+    for (const t of tracked) if (!found.includes(t)) note(t, 'junto a otra');
     // Recorrido observado: el núcleo más cercano a donde "debería" haber estado en cada barrido anterior.
     const prevCells = findCells(gp, thr, minPx);
     const prev2Cells = gp2 ? findCells(gp2, thr, minPx) : [];
@@ -564,8 +577,11 @@ export class Nowcaster {
       const p1 = past.pts.length ? nearestCell(prevCells, past.pts.at(-1)![0], past.pts.at(-1)![1], 0.5) : null;
       // Si coincidió con el barrido anterior (correlación), ya se sabe que estaba. Si no coincidió y tampoco hay un
       // núcleo donde debería haber estado, es nuevo o un eco suelto: no hay cómo saber hacia dónde va.
-      if (qc && t.source === 'vecinas' && !past.pts.length) {
+      // Un núcleo fuerte y grande no es un eco suelto: se sigue igual (con la velocidad de las vecinas, más incierta).
+      const strong = t.max >= STRONG_DBZ && t.area * kmPx * kmPx >= 60;
+      if (qc && t.source === 'vecinas' && !past.pts.length && !strong) {
         discarded.push('nuevo');
+        note(t, `nuevo (${t.why ?? ''})`);
         return [];
       }
       // Velocidad: la de la correlación (TREC) y la del centro observado se promedian si coinciden (más estable);
@@ -574,10 +590,14 @@ export class Nowcaster {
       const ov = last ? { vx: (t.cx - last[0]) / past.d1, vy: (t.cy - last[1]) / past.d1 } : null;
       if (ov && Math.hypot(ov.vx - t.vx, ov.vy - t.vy) * kmPx * 60 < 15) t = { ...t, vx: (t.vx + ov.vx) / 2, vy: (t.vy + ov.vy) / 2 };
       const kmh = kmhOf(t.vx, t.vy, lat);
-      if (kmh > MAX_KMH) return [];
+      if (kmh > MAX_KMH) {
+        note(t, 'muy rápida');
+        return [];
+      }
       // Eco quieto pegado al radar, en este barrido y en el anterior: terreno (clutter), no una tormenta.
       if (qc && kmh < 3 && (!ov || kmhOf(ov.vx, ov.vy, lat) < 3) && radarKm(t.cx, t.cy) < 60) {
         discarded.push('terreno');
+        note(t, 'terreno');
         return [];
       }
       const heading = headingOf(t.vx, t.vy);
@@ -618,6 +638,9 @@ export class Nowcaster {
         prevMax: p1 ? p1.max : null,
       }];
     });
+    for (const t of this.tracks) audit.push({ lon: +t.lon.toFixed(3), lat: +t.lat.toFixed(3), max: Math.round(t.max), km2: 0, what: `seguida (${t.source})` });
+    for (const t of found) if (t.source === 'vecinas') note(t, `velocidad de vecinas: ${t.why ?? ''}`);
+    this.audit = audit;
     this.key = key;
     this.discarded = discarded;
     this.note = this.tracks.length

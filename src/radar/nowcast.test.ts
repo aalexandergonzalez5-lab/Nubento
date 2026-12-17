@@ -139,3 +139,22 @@ test('rumbo abreviado en 16 puntos', () => {
   assert.equal(headingShort(250), 'OSO');
   assert.equal(headingShort(359), 'N');
 });
+
+test('trackCells: una supercelda fuerte que se desvía de sus vecinas se sigue con su propio movimiento', () => {
+  // Tres celdas comunes van 3 px a la derecha; la fuerte (65 dBZ) va hacia arriba y a la izquierda, bien medida.
+  const prev = grid(160, 80, [[20, 20, 50, 6], [40, 50, 50, 6], [70, 20, 50, 6], [110, 52, 65, 7]]);
+  const cur = grid(160, 80, [[23, 20, 50, 6], [43, 50, 50, 6], [73, 20, 50, 6], [108, 46, 65, 7]]);
+  const t = trackCells(prev, cur, { thr: 35, minPx: 4, dtAt: () => 10, r: 8, nearPx: 100, maxDev: 0.2 });
+  const sup = t.find((k) => k.max >= 60)!;
+  assert.equal(sup.source, 'match');
+  assert.ok(Math.abs(sup.vx + 0.2) < 0.05 && Math.abs(sup.vy + 0.6) < 0.05, JSON.stringify(sup));
+});
+
+test('trackCells: si el mejor calce queda en el borde, busca más lejos', () => {
+  // Se movió 9 px en 10 min con búsqueda de ±6: antes quedaba sin medir.
+  const prev = grid(120, 60, [[30, 30, 60, 6]]);
+  const cur = grid(120, 60, [[39, 30, 60, 6]]);
+  const t = trackCells(prev, cur, { thr: 35, minPx: 4, dtAt: () => 10, r: 6, nearPx: 40 });
+  assert.equal(t.length, 1);
+  assert.ok(Math.abs(t[0].vx - 0.9) < 0.05, JSON.stringify(t[0]));
+});

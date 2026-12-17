@@ -126,6 +126,8 @@ export class RadarController {
       this.cores = new HailCores(this.map);
       this.cores.attach(this.getBeforeId());
       this.nowcaster = new Nowcaster(this.map);
+      // Para revisar desde la consola por qué no se sigue una tormenta: localStorage nb.debug = 1 → nbNowcast.audit.
+      if (localStorage.getItem('nb.debug') === '1') (window as unknown as { nbNowcast: Nowcaster }).nbNowcast = this.nowcaster;
       this.nowcaster.attach(this.getBeforeId());
       this.rayos = new Lightning(this.map, () => this.opts, () => this.lightningUpdated());
       this.rayos.attach(this.getBeforeId());
@@ -737,10 +739,16 @@ export class RadarController {
         this.setOption('minutes', HISTORY_MIN[(i + 1) % HISTORY_MIN.length]);
       }
       const q = (e.target as HTMLElement).closest<HTMLElement>('[data-q]')?.dataset.q;
-      if (q?.startsWith('p:')) {
+      if (q === 'open:prod' || q === 'open:capas') this.toggleQuick(q.slice(5) as 'prod' | 'capas');
+      else if (q === 'opts') {
+        this.toggleQuick(null);
+        this.openDialog(true);
+      } else if (q?.startsWith('p:')) {
+        this.quickOpen = null;
         if (q.slice(2) !== this.opts.product) this.setOption('product', q.slice(2) as RadarProductId);
+        else this.renderQuick();
       } else if (q === 'rayos' || q === 'nowcast') this.setOption(q, !this.opts[q]);
-      else if (q === 'split') this.setOption('split', this.opts.split === 1 ? 2 : this.opts.split === 2 ? 4 : 1);
+      else if (q?.startsWith('split:')) this.setOption('split', Number(q.slice(6)) as RadarOptions['split']);
       else if (q === 'alertas') document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
     });
     // El selector de producto de un panel de la pantalla dividida.
@@ -751,6 +759,13 @@ export class RadarController {
       const list = [...this.opts.splitProducts];
       list[pane] = product;
       this.setOption('splitProducts', list);
+    });
+    // Tocar afuera o Escape cierra el menú desplegado.
+    document.addEventListener('pointerdown', (e) => {
+      if (this.quickOpen && !this.bar.contains(e.target as Node)) this.toggleQuick(null);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && this.quickOpen) this.toggleQuick(null);
     });
     this.bar.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
@@ -948,7 +963,7 @@ export class RadarController {
         ? `<button type="button" class="rchip" data-r="on">Radar apagado · <strong>Activar</strong></button>${gear}`
         : `<button type="button" class="rbtn play" data-r="play"></button>
            <div class="rmain"><div class="rtext" aria-live="polite"></div>
-           <div class="rseek"><button type="button" class="rstep" data-r="prev" aria-label="Cuadro anterior">‹</button><input type="range" data-r="seek" min="0" max="0" value="0" aria-label="Momento del radar"><button type="button" class="rstep" data-r="next" aria-label="Cuadro siguiente">›</button><button type="button" class="rmini" data-r="speed"></button><button type="button" class="rmini" data-r="hist"></button></div></div>${gear}
+           <div class="rseek"><button type="button" class="rstep" data-r="prev" aria-label="Cuadro anterior">‹</button><input type="range" data-r="seek" min="0" max="0" value="0" aria-label="Momento del radar"><button type="button" class="rstep" data-r="next" aria-label="Cuadro siguiente">›</button><button type="button" class="rmini" data-r="speed"></button><button type="button" class="rmini" data-r="hist"></button></div></div>
            <div class="rquick" role="toolbar" aria-label="Producto y capas"></div>`;
     this.quickKey = '';
     // Lo que va debajo de la barra (p. ej. el historial de rayos) se acomoda a su alto.
@@ -957,7 +972,6 @@ export class RadarController {
   }
 
   private quickKey = '';
-  private quickProduct = '';
   private barObs: ResizeObserver | null = null;
   /** Alertas del SMN dibujadas en el mapa (las maneja main.ts; acá solo el botón rápido). */
   private alertsShown = false;
@@ -971,44 +985,55 @@ export class RadarController {
    * Accesos rápidos debajo de la barra: cada producto con una miniatura de cómo se ve (ejemplo, con la paleta
    * elegida) y las capas que se suman con un toque. Se rearma solo si cambió algo.
    */
+  /** Qué menú de la barra está desplegado: productos, capas o ninguno. */
+  private quickOpen: 'prod' | 'capas' | null = null;
+
+  private toggleQuick(which: 'prod' | 'capas' | null) {
+    this.quickOpen = this.quickOpen === which ? null : which;
+    this.renderQuick();
+  }
+
+  /**
+   * Debajo de la barra, solo dos botones: el producto (con su miniatura) y las capas. Cada uno despliega su menú:
+   * así la pantalla queda limpia y lo demás está a un toque. Se rearma solo si cambió algo.
+   */
   private renderQuick() {
     const host = this.bar.querySelector<HTMLElement>('.rquick');
     const ps = this.info?.products ?? [];
     if (!host || !ps.length) return;
     const o = this.opts;
-    const key = `${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.rayos}|${o.nowcast}|${this.alertsShown}|${o.split}`;
+    const key = `${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.rayos}|${o.nowcast}|${this.alertsShown}|${o.split}|${this.quickOpen}`;
     if (key === this.quickKey) return;
     this.quickKey = key;
-    const prods = ps
-      .map((x) => {
-        const url = previewUrl(x, selectedPalette(x, o.palettes[familyOf(x.id)]), 36, 22);
-        return `<button type="button" class="qchip" data-q="p:${x.id}" aria-pressed="${x.id === o.product}" title="${esc(x.name)}"><img src="${url}" alt="" width="18" height="11">${esc(x.short)}</button>`;
-      })
-      .join('');
-    const layer = (k: string, on: boolean, label: string, title: string) =>
-      `<button type="button" class="qchip lay" data-q="${k}" aria-pressed="${on}" title="${esc(title)}"><i class="qdot"></i>${label}</button>`;
-    // Primero las capas (son pocas y se ven sin deslizar), después los productos.
-    const left = host.scrollLeft;
-    host.innerHTML = `${layer('rayos', o.rayos, 'Rayos', 'Rayos del satélite GOES-19')}${layer(
-      'nowcast',
-      o.nowcast,
-      'Seguimiento',
-      'Movimiento de las tormentas (solo en reflectividad)',
-    )}${layer('alertas', this.alertsShown, 'Alertas', 'Alertas del SMN en el mapa')}${layer(
-      'split',
-      o.split > 1,
-      o.split > 1 ? `Dividido · ${o.split}` : 'Dividir',
-      'Pantalla dividida: 1, 2 o 4 paneles con distintos productos de la misma tormenta',
-    )}<span class="qsep" aria-hidden="true"></span>${prods}`;
-    host.scrollLeft = left;
-    // Si cambió el producto (p. ej. desde el menú), que quede a la vista.
-    if (this.quickProduct && this.quickProduct !== o.product) {
-      const on = host.querySelector<HTMLElement>('[data-q^="p:"][aria-pressed="true"]');
-      const hb = host.getBoundingClientRect();
-      const ob = on?.getBoundingClientRect();
-      if (ob && (ob.left < hb.left || ob.right > hb.right - 24)) host.scrollLeft += ob.left - hb.left - hb.width / 2 + ob.width / 2;
+    const p = ps.find((x) => x.id === o.product) ?? ps[0];
+    const thumb = (x: RadarProduct, w: number, h: number) => previewUrl(x, selectedPalette(x, o.palettes[familyOf(x.id)]), w, h);
+    const caret = '<svg class="qcaret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
+    const nLayers = [o.rayos, o.nowcast, this.alertsShown, o.split > 1].filter(Boolean).length;
+    const layersIcon = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 3 2 8l10 5 10-5zm-7.6 8.6L2 13l10 5 10-5-2.4-1.4L12 15.4zm0 4L2 17l10 5 10-5-2.4-1.4L12 19.4z"/></svg>';
+    let panel = '';
+    if (this.quickOpen === 'prod')
+      panel = `<div class="qpanel" role="group" aria-label="Producto de radar"><div class="qprods">${ps
+        .map(
+          (x) => `<button type="button" class="pcard" data-q="p:${x.id}" aria-pressed="${x.id === o.product}" title="${esc(x.name)}"><img src="${thumb(x, 72, 44)}" alt="" width="72" height="44"><span class="pc-n">${esc(x.short)}${
+            x.derived ? '<i class="pc-est">calc.</i>' : ''
+          }</span></button>`,
+        )
+        .join('')}</div><p class="muted small">Miniaturas: una tormenta de ejemplo con tu paleta, no datos reales. «calc.»: calculado por Nubento.</p></div>`;
+    else if (this.quickOpen === 'capas') {
+      const row = (k: string, on: boolean, label: string, help: string) =>
+        `<button type="button" class="qrow" data-q="${k}" aria-pressed="${on}"><span><strong>${label}</strong><span class="muted">${help}</span></span><i class="qsw" aria-hidden="true"></i></button>`;
+      panel = `<div class="qpanel" role="group" aria-label="Capas">${row('rayos', o.rayos, 'Rayos', 'Satélite GOES-19, casi en vivo')}${row(
+        'nowcast',
+        o.nowcast,
+        'Seguimiento',
+        'Hacia dónde va cada tormenta (estimado)',
+      )}${row('alertas', this.alertsShown, 'Alertas del SMN', 'Amarilla, naranja y roja en el mapa')}<div class="qsplit"><span><strong>Pantalla dividida</strong><span class="muted">Varios productos a la vez</span></span><div class="seg" role="group">${[1, 2, 4]
+        .map((n) => `<button type="button" data-q="split:${n}" aria-pressed="${o.split === n}">${n === 1 ? 'No' : n}</button>`)
+        .join('')}</div></div><button type="button" class="qmore" data-q="opts">Todas las opciones del radar…</button></div>`;
     }
-    this.quickProduct = o.product;
+    host.innerHTML = `<button type="button" class="qbig" data-q="open:prod" aria-expanded="${this.quickOpen === 'prod'}"><img src="${thumb(p, 36, 22)}" alt="" width="30" height="18">${esc(
+      p.short,
+    )}${caret}</button><button type="button" class="qbig" data-q="open:capas" aria-expanded="${this.quickOpen === 'capas'}">${layersIcon}Capas${nLayers ? `<b class="qn">${nLayers}</b>` : ''}${caret}</button>${panel}`;
   }
 
   private render() {
