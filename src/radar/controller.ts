@@ -12,6 +12,7 @@ import { NOWCAST_DBZ, Nowcaster, trackText, type NowcastTrack } from './nowcast-
 import { headingShort } from './nowcast.ts';
 import { coresForFrames, groupAt, groupCores, stormMotion, type StormMotion } from './nucleos.ts';
 import { card, num, section, type Tile } from './lectura.ts';
+import { SatLayer, irWord, satLegendHtml } from './satelite-layer.ts';
 import { TOP_CLASSES, TopsLayer } from './topes-layer.ts';
 import { fmtKm, HAIL_SIZES, HailCores, meshText, POH_CLASSES, pohWord, type HailClass } from './poh-layer.ts';
 import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
@@ -99,6 +100,7 @@ export class RadarController {
   private cellData = new CellData();
   private cellKey = '';
   private rayos: Lightning | null = null;
+  private sat: SatLayer | null = null;
   /** Pestaña del menú del radar. */
   private tab: 'radar' | 'imagen' | 'tormentas' | 'rayos' = 'radar';
   /** Estado de la fuente de rayos (para la lista de fuentes). */
@@ -128,6 +130,9 @@ export class RadarController {
       this.info = (await r.json()) as RadarInfoResponse;
       this.status = this.info.status;
       await registerProtocol();
+      // El satélite primero: marca su lugar debajo del radar.
+      this.sat = new SatLayer(this.map, () => this.lightningUpdated());
+      this.sat.attach(this.getBeforeId());
       this.layers = new RadarLayers(this.map, this.info);
       this.layers.attach(this.getBeforeId());
       this.cores = new HailCores(this.map);
@@ -141,6 +146,7 @@ export class RadarController {
       this.rayos = new Lightning(this.map, () => this.opts, () => this.lightningUpdated());
       this.rayos.attach(this.getBeforeId());
       this.legend.srvNote = this.motionText();
+    this.legend.sat = this.satNote();
       this.legend.update(this.info, this.product, this.palette, this.opts, null, null);
       // Al mover el mapa cambian los rayos «en pantalla».
       this.map.on('moveend', () => this.rayosOn && this.lightningUpdated());
@@ -167,6 +173,7 @@ export class RadarController {
   /** Tras un cambio de estilo del mapa (tema claro/oscuro) las capas se pierden: se vuelven a poner. */
   reattach() {
     if (!this.layers) return;
+    this.sat?.attach(this.getBeforeId());
     this.layers.attach(this.getBeforeId());
     this.cores?.attach(this.getBeforeId());
     this.tops?.attach(this.getBeforeId());
@@ -272,6 +279,7 @@ export class RadarController {
     this.applyMotion();
     this.applySplit();
     this.legend.srvNote = this.motionText();
+    this.legend.sat = this.satNote();
     this.legend.update(this.info, p, pal, this.opts, this.nowcastState(), this.rayosStats());
     this.render();
     // El valor del punto elegido cambia con el cuadro (durante la animación no, para no rehacer el panel a cada paso).
@@ -383,6 +391,8 @@ export class RadarController {
 
   /** Muestra u oculta los rayos (ellos se piden solos cada 30 s mientras se ven) y les pasa la hora del cuadro. */
   private applyRayos() {
+    const cs = this.slots[this.index];
+    this.sat?.show(Boolean(this.opts.enabled && this.opts.satelite), cs && this.index < this.slots.length - 1 ? cs.time : null);
     const r = this.rayos;
     if (!r) return;
     r.setActive(this.rayosOn);
@@ -397,6 +407,7 @@ export class RadarController {
   /** Llegaron rayos nuevos, se movió el mapa o cambió la hora: leyenda, menú y lectura del punto. */
   private lightningUpdated() {
     this.legend.srvNote = this.motionText();
+    this.legend.sat = this.satNote();
     this.legend.update(this.info, this.product, this.palette, this.opts, this.nowcastState(), this.rayosStats());
     if (!this.dialog.hidden && this.tab === 'rayos' && this.view === 'main') this.renderDialog();
     // La lista de fuentes y la lectura del punto ("rayos cerca") pueden cambiar.
@@ -562,6 +573,7 @@ export class RadarController {
         }
         if (changed && this.product?.id === p.id) {
           this.legend.srvNote = this.motionText();
+    this.legend.sat = this.satNote();
           this.legend.update(this.info, p, this.palette, this.opts, this.nowcastState(), this.rayosStats());
           this.onChange();
         }
@@ -653,7 +665,7 @@ export class RadarController {
     const kick = (f: RadarFrame) =>
       fam === 'acc' ? `${esc(accWhen(f, this.opts.acumHoras))} · ${radarTxt(f)}` : `${esc(p.short)} · ${hhmm(Date.parse(f.time))}${p.derived ? ' (calculado)' : ''} · ${radarTxt(f)}`;
     const open = this.moreOpen;
-    const around = (): string => section('Alrededor', [this.rayosTile(lng, lat)].filter((x): x is Tile => !!x));
+    const around = (): string => section('Alrededor', [this.satTile(lng, lat), this.rayosTile(lng, lat)].filter((x): x is Tile => !!x));
     if (!covered) {
       // ¿Hay un radar que cubre el punto pero no tiene barrido reciente? (caído o atrasado): decirlo así.
       const silent = this.info.radars
@@ -754,6 +766,21 @@ export class RadarController {
   }
 
   /** Rayos cerca del punto tocado (observado por satélite). */
+  /** Nota de la leyenda de nubes (null: capa apagada). */
+  private satNote(): { when: string; vis: boolean } | null {
+    if (!this.sat || !this.opts.enabled || !this.opts.satelite) return null;
+    const f = this.sat.current();
+    return { when: f ? hhmm(Date.parse(f.time)) : this.sat.error ? 'sin datos' : 'cargando…', vis: !!f?.vis };
+  }
+
+  private satTile(lng: number, lat: number): Tile | null {
+    if (!this.sat || !this.opts.enabled || !this.opts.satelite) return null;
+    const v = this.sat.valueAt(lng, lat);
+    if (v === undefined) return { k: 'Tope de nube', v: '…', sub: 'satélite GOES-19' };
+    if (v === null) return null;
+    return { k: 'Tope de nube', v: `${Math.round(v)} °C`, sub: irWord(v), warn: v <= -65 };
+  }
+
   private rayosTile(lng: number, lat: number): Tile | null {
     if (!this.rayosOn || !this.rayos?.store.latest) return null;
     const { n, newestMin } = this.rayos.near(lng, lat, 10);
@@ -816,6 +843,7 @@ export class RadarController {
     if (this.split?.active) this.split.step(cur.time);
     // Los rayos acompañan al cuadro (si se eligió «con el radar»).
     this.rayos?.setRadarTime(this.index < this.slots.length - 1 ? cur.time : null);
+    this.sat?.show(Boolean(this.opts.enabled && this.opts.satelite), this.index < this.slots.length - 1 ? cur.time : null);
     this.render();
   }
 
@@ -881,7 +909,7 @@ export class RadarController {
         this.quickOpen = null;
         if (q.slice(2) !== this.opts.product) this.setOption('product', q.slice(2) as RadarProductId);
         else this.renderQuick();
-      } else if (q === 'rayos' || q === 'nowcast' || q === 'topes') this.setOption(q, !this.opts[q]);
+      } else if (q === 'rayos' || q === 'nowcast' || q === 'topes' || q === 'satelite') this.setOption(q, !this.opts[q]);
       else if (q?.startsWith('split:')) this.setOption('split', Number(q.slice(6)) as RadarOptions['split']);
       else if (q === 'alertas') document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
     });
@@ -1142,7 +1170,7 @@ export class RadarController {
     const p = ps.find((x) => x.id === o.product) ?? ps[0];
     const thumb = (x: RadarProduct, w: number, h: number) => previewUrl(x, selectedPalette(x, o.palettes[familyOf(x.id)]), w, h);
     const caret = '<svg class="qcaret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-    const nLayers = [o.rayos, o.nowcast, o.topes, this.alertsShown, o.split > 1].filter(Boolean).length;
+    const nLayers = [o.satelite, o.rayos, o.nowcast, o.topes, this.alertsShown, o.split > 1].filter(Boolean).length;
     const layersIcon = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 3 2 8l10 5 10-5zm-7.6 8.6L2 13l10 5 10-5-2.4-1.4L12 15.4zm0 4L2 17l10 5 10-5-2.4-1.4L12 19.4z"/></svg>';
     let panel = '';
     if (this.quickOpen === 'prod')
@@ -1156,7 +1184,7 @@ export class RadarController {
     else if (this.quickOpen === 'capas') {
       const row = (k: string, on: boolean, label: string, help: string) =>
         `<button type="button" class="qrow" data-q="${k}" aria-pressed="${on}"><span><strong>${label}</strong><span class="muted">${help}</span></span><i class="qsw" aria-hidden="true"></i></button>`;
-      panel = `<div class="qpanel" role="group" aria-label="Capas">${row('rayos', o.rayos, 'Rayos', 'Satélite GOES-19, casi en vivo')}${row(
+      panel = `<div class="qpanel" role="group" aria-label="Capas">${row('satelite', o.satelite, 'Nubes', 'Satélite GOES-19, cada 10 min')}${row('rayos', o.rayos, 'Rayos', 'Satélite GOES-19, casi en vivo')}${row(
         'nowcast',
         o.nowcast,
         'Seguimiento',
@@ -1536,6 +1564,8 @@ class RadarLegend {
   private el = document.createElement('div');
   /** SRV: qué movimiento se restó (lo pone el controlador antes de update). */
   srvNote = '';
+  /** Nubes del satélite: hora de la imagen y si es la foto visible (null: capa apagada). */
+  sat: { when: string; vis: boolean } | null = null;
   constructor(host: HTMLElement) {
     this.el.className = 'rlegend';
     this.el.hidden = true;
@@ -1655,6 +1685,7 @@ class RadarLegend {
             )}`
           : ''
       }`;
+    if (this.sat !== null) this.el.insertAdjacentHTML('beforeend', satLegendHtml(this.sat.when, this.sat.vis));
     this.el.setAttribute(
       'aria-label',
       `Escala de ${p.name} (paleta ${pal.name}), de ${lo} a ${hi} ${p.unit}: ${words.map((w) => `${w.text} cerca de ${w.at}`).join(', ')}`,

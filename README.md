@@ -107,6 +107,8 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
 - **Rayos del satélite GOES-19** (NOAA, datos abiertos): el servidor lee los archivos del GLM (uno cada 20 s) y manda
   solo los puntos; en el mapa, rayitos de ~7-11 px coloreados por antigüedad. El satélite no mide polaridad (+/−) y
   la web lo dice. Ver `docs/fuentes-glm.md`.
+- **Nubes del satélite GOES-19** (Capas → Nubes): de día la foto visible, de noche el infrarrojo, cada 10 min y
+  debajo del radar. Ver `docs/productos-radar.md`.
 - **Mosaico de radares**: donde se pisan dos radares se combinan píxel por píxel (valor más alto o radar más
   cercano, a elección; velocidad y ZDR siempre el más cercano) en vez de superponer capas.
 - **Movimiento estimado de las tormentas** (nowcasting): línea punteada hacia dónde iría cada tormenta si sigue

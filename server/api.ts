@@ -9,6 +9,8 @@
  *   GET /api/radar           → radares, leyenda y estado de la fuente (RadarInfoResponse)
  *   GET /api/radar/cuadros?radares=RMA1,RMA2&producto=colmax&filtro=1 → barridos recientes (RadarFramesResponse)
  *   GET /api/radar/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
+ *   GET /api/satelite/cuadros · /api/satelite/teselas/nubes/{id}/{z}/{x}/{y}.png?tema=claro|oscuro · /api/satelite/punto?id=&lon=&lat=
+ *       → nubes del satélite GOES-19 (canal 13)
  *   GET /api/radar/topes?radares=RMA1,RMA2 → núcleos y topes del OHMC (volumen completo) de los últimos minutos,
  *                                            con granizo estimado por núcleo (POH, MESH aprox.; isotermas del GFS)
  *
@@ -23,6 +25,7 @@ import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/i
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, type GlmUpstream } from './providers/glm/index.ts';
+import { GoesSat } from './providers/goes/index.ts';
 import { GfsIsotherms, type GfsUpstream } from './providers/gfs/index.ts';
 import { addHail } from './estimar-granizo.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
@@ -35,6 +38,8 @@ export interface ApiOptions {
   radarUpstream: Upstream;
   /** Rayos (GOES-19 GLM); por defecto, el bucket público de NOAA. */
   glmUpstream?: GlmUpstream;
+  /** Para pruebas: imágenes del satélite sin red. */
+  abi?: GoesSat;
   /** Isotermas del GFS (para estimar granizo por tormenta); por defecto, el bucket público de NOAA. */
   gfsUpstream?: GfsUpstream;
   /** true: sondeo continuo (proceso persistente). false: actualización a pedido (serverless). */
@@ -52,6 +57,7 @@ export interface Api {
   handle(req: Request): Promise<Response | null>;
 }
 
+const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 const TILE_RE = /^\/api\/radar\/teselas\/([a-z][a-z0-9]{1,15})\/(\d{1,12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 
 /**
@@ -75,6 +81,7 @@ export function createApi(opts: ApiOptions): Api {
   const feeds = SMN_FEEDS.map((c) => new SmnFeed(c, fetcher, c.kind === 'alerta' ? respaldo : null));
   const radar = new WebMet(opts.radarUpstream);
   const glm = new GlmFeed(opts.glmUpstream);
+  const sat = opts.abi ?? new GoesSat();
   const gfs = new GfsIsotherms(opts.gfsUpstream);
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
@@ -221,6 +228,31 @@ export function createApi(opts: ApiOptions): Api {
     return json(body, 200, { 'cache-control': 'public, max-age=20', ...cdn(20, 40) });
   }
 
+  /** Satélite (nubes, canal 13): lista de imágenes, teselas pintadas y valor de un punto. */
+  async function satelite(url: URL): Promise<Response> {
+    const path = url.pathname;
+    if (path === '/api/satelite/cuadros') {
+      await Promise.race([sat.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
+      const body = sat.frames();
+      return json(body, body.frames.length ? 200 : 502, body.frames.length ? { 'cache-control': 'public, max-age=60', ...cdn(60, 60) } : { 'cache-control': 'no-store' });
+    }
+    if (path === '/api/satelite/punto') {
+      const q = url.searchParams;
+      const v = sat.value(q.get('id') ?? '', Number(q.get('lon')), Number(q.get('lat')));
+      return json({ tC: v }, 200, { 'cache-control': 'public, max-age=600' });
+    }
+    const m = SAT_TILE_RE.exec(path);
+    if (m) {
+      const [z, x, y] = m.slice(3).map(Number);
+      if (z > 10 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
+      const t = sat.tile('nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
+      if (t.status === 204) return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
+      if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
+      return new Response(new Uint8Array(t.body), { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, immutable' } });
+    }
+    return new Response(null, { status: 404 });
+  }
+
   return {
     async handle(req) {
       const url = new URL(req.url);
@@ -231,7 +263,8 @@ export function createApi(opts: ApiOptions): Api {
       if (path === '/api/warnings') return warnings(req);
       if (path === '/api/lugar') return lugar(url);
       if (path === '/api/rayos') return rayos(url);
-      if (path === '/api/health') return json({ ok: true, sources: [...feeds.map((f) => f.status), radar.status, glm.status] }, 200, { 'cache-control': 'no-store' });
+      if (path.startsWith('/api/satelite/')) return satelite(url);
+      if (path === '/api/health') return json({ ok: true, sources: [...feeds.map((f) => f.status), radar.status, glm.status, sat.status] }, 200, { 'cache-control': 'no-store' });
       if (path.startsWith('/api/')) return json({ error: 'no existe' }, 404);
       return null;
     },

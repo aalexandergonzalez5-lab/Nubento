@@ -338,6 +338,9 @@ a { color: var(--accent); }
 .rl-now { display: flex; gap: 6px; align-items: flex-start; font-size: 10.5px; line-height: 1.3; margin-top: 2px; color: var(--muted); max-width: 270px; }
 .rl-now svg { flex: none; margin-top: 3px; color: var(--fg); }
 .ref-min .rl-now { display: none; }
+.rl-sat { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); }
+.rl-sat .rl-bar { background-color: #2f3640; }
+.ref-min .rl-sat { display: none; }
 .rr-k.est { color: var(--muted); font-style: italic; }
 /* ---------- tarjeta del punto tocado (lectura del radar y de la tormenta) ---------- */
 .rcard { margin-top: 10px; padding: 12px 14px 10px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--border); }
@@ -684,3 +687,4 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
   color: #111827; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1px #fff); }
 :root[data-theme='oscuro'] .rpane-cross { color: #f8fafc; filter: drop-shadow(0 0 1.5px #000); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.rl-words.rl-static { height: auto; font-size: 11px; opacity: .8; }

@@ -425,3 +425,19 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
 - La señal de granizo (HDR) máxima de cada punto en 30/60/90 min: la franja por donde pasó («hail swath»). Con traza
   no se dibuja el rayado POH por tormenta (es de un momento).
 
+
+## Nubes del satélite (GOES-19) — 🟢 observado
+
+- **Fuente**: NOAA, datos abiertos en AWS (`noaa-goes19`, producto ABI-L2-CMIPF, disco completo cada 10 min).
+  Canal 13 (infrarrojo 10,3 µm, ~24 MB) y canal 1 (visible azul 0,47 µm, ~74 MB). El canal 2 (rojo, 0,5 km)
+  pesa 370 MB por imagen: no se usa.
+- **Servidor**: baja cada archivo una vez, recorta Argentina y lo guarda en un byte por punto (infrarrojo cada
+  0,025°, visible cada 0,0125°). Navegación con las fórmulas de la guía de usuario del GOES-R (PUG). Visible solo
+  para la última hora y solo si es de día en alguna parte de la zona.
+- **Visible**: el archivo trae reflectancia × cos(ángulo del sol); se divide por el coseno (mínimo 0,25) para que
+  el atardecer no se vea oscuro.
+- **Teselas "nubes"**: de día el visible, de noche el infrarrojo; en el amanecer y el atardecer se mezclan según la
+  altura del sol (todo visible con el sol a más de ~10°). Tema oscuro: nubes blancas; claro: gris pizarra.
+- **Lluvia estimada por satélite**: pendiente. El producto de NOAA (RRQPE) se dejó de publicar en noviembre de 2026
+  y el reemplazo es por suscripción. Idea: calibrar infrarrojo → lluvia con nuestros radares en tiempo real
+  (emparejar distribuciones) y usarlo donde no llega el radar, marcado como estimado.
