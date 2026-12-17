@@ -529,3 +529,32 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 #panel .ihelp { font-size: 13px; }
 .seg.segp { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); }
 .est-tag { color: var(--accent); font-weight: 600; }
+
+/* ---------- accesos rápidos del radar y tarjetas de producto ---------- */
+.rbar { flex-wrap: wrap; row-gap: 4px; }
+.rquick { flex: 0 0 100%; display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 1px; margin: 0 -2px; }
+.rquick:empty { display: none; }
+.rquick::-webkit-scrollbar { display: none; }
+.qchip {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--border); background: var(--bg-2);
+  color: var(--fg); border-radius: 999px; padding: 3px 9px 3px 4px; font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap;
+}
+.qchip img { width: 18px; height: 11px; border-radius: 3px; display: block; }
+.qchip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+:root[data-theme='oscuro'] .qchip[aria-pressed='true'] { color: #0f172a; }
+.qchip.lay { padding-left: 8px; }
+.qdot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
+.qchip.lay[aria-pressed='true'] .qdot { background: currentColor; }
+.qsep { flex: none; width: 1px; margin: 3px 2px; background: var(--border); }
+.ray-chip { top: calc(var(--rbar-b, calc(var(--top-h) + env(safe-area-inset-top) + 50px)) + 6px); }
+.pcards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pcard {
+  display: flex; flex-direction: column; gap: 4px; padding: 5px; border-radius: 12px; border: 1.5px solid var(--border);
+  background: var(--bg); color: var(--fg); font: inherit; cursor: pointer; text-align: left;
+}
+.pcard img { width: 100%; height: auto; aspect-ratio: 72 / 44; border-radius: 8px; display: block; }
+.pcard .pc-n { font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 5px; padding: 0 2px; }
+.pc-est { font-style: normal; font-size: 10px; font-weight: 700; color: var(--accent); border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; }
+.pcard[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.rquick { -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); padding-right: 24px; }
+:root[data-modo='compu'] .rbar, :root[data-modo='compu'] .ray-chip { width: min(640px, calc(100% - 420px)); }

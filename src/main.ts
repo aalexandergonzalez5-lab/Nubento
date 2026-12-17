@@ -148,6 +148,7 @@ async function initMap() {
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno);
     refreshMapData();
     radar = new RadarController(map, () => beforeId, render, legends.radarHost);
+    radar.setAlertsShown(prefs.mostrarAlertas);
     void radar.init();
   });
 
@@ -339,6 +340,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   if (k === 'mapaResaltado' || k === 'mapaBase') void reloadStyle();
   if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
   if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas') legends.sync();
+  if (k === 'mostrarAlertas') radar?.setAlertsShown(prefs.mostrarAlertas);
   if (k === 'modo') {
     setExpanded(false, false);
     map?.resize();
@@ -346,6 +348,9 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   renderAjustes();
   render();
 }
+
+// Botón «Alertas» de los accesos rápidos del radar.
+document.addEventListener('nb-alertas', (e) => setPref('mostrarAlertas', Boolean((e as CustomEvent<boolean>).detail)));
 
 function openAjustes(open: boolean) {
   ajustesDlg.hidden = !open;
@@ -635,7 +640,7 @@ setInterval(() => {
 // ---------- arranque ----------
 renderThemeBtn();
 render();
-if (!prefs.modo) welcome();
+// Sin pantalla de bienvenida: se entra directo al mapa (celular o computadora se detecta solo y se cambia en Ajustes).
 initMap().catch((e) => {
   state.error = (e as Error).message;
   render();

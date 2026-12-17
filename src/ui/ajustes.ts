@@ -35,7 +35,7 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', refMin: false, mostrarAcp: true, mostrarAlertas: true, acpRelleno: false, mostrarManuales: true, usarRespaldo: true };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', refMin: false, mostrarAcp: true, mostrarAlertas: false, acpRelleno: false, mostrarManuales: true, usarRespaldo: true };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -45,7 +45,8 @@ export function loadPrefs(): Prefs {
       mapaBase: v.mapaBase === 'auto' || v.mapaBase in BASEMAPS ? v.mapaBase : 'auto',
       refMin: Boolean(v.refMin),
       mostrarAcp: v.mostrarAcp !== false,
-      mostrarAlertas: v.mostrarAlertas !== false,
+      // Arranca solo con los ACP (lo urgente); las alertas se suman con un toque.
+      mostrarAlertas: v.mostrarAlertas === true,
       acpRelleno: v.acpRelleno === true,
       mostrarManuales: v.mostrarManuales !== false,
       usarRespaldo: v.usarRespaldo !== false,
