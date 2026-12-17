@@ -11,7 +11,7 @@
 import type { GeoJSONSource, Map as MlMap } from 'maplibre-gl';
 import type { RadarFrame, RadarSite } from '../../shared/radar.ts';
 import type { Bounds } from './logic.ts';
-import { conePolygon, dropNear, findCells, headingWord, nearestCell, trackCells, uncertainty, type Grid, type Track, type Uncertainty } from './nowcast.ts';
+import { conePolygon, dropNear, findCells, headingWord, nearestCell, suspiciousCell, trackCells, trendOf, uncertainty, type Grid, type Track, type Uncertainty } from './nowcast.ts';
 import { mosaicValues } from './protocolo.ts';
 import { tileOf } from './recolor.ts';
 
@@ -25,7 +25,8 @@ const L_PAST = 'nb-nowcast-past';
 const L_ARROW = 'nb-nowcast-arrow';
 const L_PASTDOT = 'nb-nowcast-pastdot';
 const L_CONE = 'nb-nowcast-cone';
-const LAYERS = [L_CONE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_CELL, L_DOT, L_ARROW, L_TXT];
+const L_CONE_EDGE = 'nb-nowcast-cone-edge';
+const LAYERS = [L_CONE, L_CONE_EDGE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_CELL, L_DOT, L_ARROW, L_TXT];
 
 /** Cómo se dibuja hacia dónde iría: zona sombreada (por dónde podría pasar), línea punteada, o las dos. */
 export type NowcastStyle = 'zona' | 'linea' | 'ambas';
@@ -59,6 +60,10 @@ export interface NowcastTrack {
   /** Zona por donde podría pasar: hasta el horizonte y hasta la mitad (más segura). */
   cone: [number, number][];
   coneNear: [number, number][];
+  /** Tendencia observada contra el barrido anterior (null si no se encontró ahí). */
+  trend: 'crece' | 'igual' | 'debilita' | null;
+  /** Máximo del núcleo en el barrido anterior (dBZ), para contar la tendencia. */
+  prevMax: number | null;
 }
 
 /** Píxel global (a zoom z, teselas de `ts` px) → lon/lat. */
@@ -102,6 +107,8 @@ export class Nowcaster {
   tracks: NowcastTrack[] = [];
   /** Por qué no hay trayectorias (para la leyenda), o null. */
   note: string | null = null;
+  /** Ecos descartados por el control de calidad en el último cálculo, con el motivo de cada uno. */
+  discarded: string[] = [];
   private visible = false;
   style: NowcastStyle = 'zona';
 
@@ -129,7 +136,24 @@ export class Nowcaster {
         source: SRC,
         filter: ['==', ['get', 'k'], 'cone'] as never,
         layout: vis,
-        paint: { 'fill-color': dark ? '#e2e8f0' : '#1e293b', 'fill-opacity': ['case', ['==', ['get', 'src'], 'vecinas'], 0.07, 0.11] as never, 'fill-antialias': true },
+        // Bastante más marcada que antes (0,11 no se veía encima de los colores del radar), pero igual transparente.
+        paint: {
+          'fill-color': dark ? '#f1f5f9' : '#0f172a',
+          'fill-opacity': ['*', ['case', ['==', ['get', 'src'], 'vecinas'], 0.7, 1], ['case', ['==', ['get', 'part'], 'near'], dark ? 0.16 : 0.2, dark ? 0.2 : 0.26]] as never,
+          'fill-antialias': true,
+        },
+      },
+      beforeId,
+    );
+    // Borde difuminado del contorno exterior: no es una línea marcada, solo despega la zona del radar de abajo.
+    this.map.addLayer(
+      {
+        id: L_CONE_EDGE,
+        type: 'line',
+        source: SRC,
+        filter: ['all', ['==', ['get', 'k'], 'cone'], ['==', ['get', 'part'], 'far']] as never,
+        layout: { ...vis, 'line-join': 'round' },
+        paint: { 'line-color': dark ? '#f8fafc' : '#0f172a', 'line-width': 2.5, 'line-blur': 2.5, 'line-opacity': 0.55 },
       },
       beforeId,
     );
@@ -141,7 +165,7 @@ export class Nowcaster {
         source: SRC,
         filter: ['==', ['get', 'k'], 'past'] as never,
         layout: { ...vis, 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': dark ? '#cbd5e1' : '#334155', 'line-width': 3, 'line-opacity': 0.9 },
+        paint: { 'line-color': dark ? '#cbd5e1' : '#334155', 'line-width': 3.5, 'line-opacity': 0.95 },
       },
       beforeId,
     );
@@ -157,7 +181,7 @@ export class Nowcaster {
       },
       beforeId,
     );
-    this.map.addLayer({ id: L_CASE, type: 'line', source: SRC, filter: isLine, layout: { ...vis, 'line-cap': 'round' }, paint: { 'line-color': halo, 'line-width': 5, 'line-opacity': 0.85 } }, beforeId);
+    this.map.addLayer({ id: L_CASE, type: 'line', source: SRC, filter: isLine, layout: { ...vis, 'line-cap': 'round' }, paint: { 'line-color': halo, 'line-width': 6, 'line-opacity': 0.9 } }, beforeId);
     this.map.addLayer(
       {
         id: L_LINE,
@@ -166,7 +190,7 @@ export class Nowcaster {
         filter: isLine,
         layout: { ...vis, 'line-cap': 'butt' },
         // Punteada: es una estimación, no algo observado. Más tenue si la velocidad se tomó de tormentas vecinas.
-        paint: { 'line-color': ink, 'line-width': 2.2, 'line-dasharray': [2, 1.5], 'line-opacity': ['case', ['==', ['get', 'src'], 'vecinas'], 0.55, 0.95] as never },
+        paint: { 'line-color': ink, 'line-width': 2.8, 'line-dasharray': [2, 1.5], 'line-opacity': ['case', ['==', ['get', 'src'], 'vecinas'], 0.55, 0.95] as never },
       },
       beforeId,
     );
@@ -177,7 +201,7 @@ export class Nowcaster {
         source: SRC,
         filter: ['==', ['get', 'k'], 'cell'] as never,
         layout: vis,
-        paint: { 'circle-radius': 4.5, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ink, 'circle-stroke-width': 2 },
+        paint: { 'circle-radius': 5.5, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ink, 'circle-stroke-width': 2.4 },
       },
       beforeId,
     );
@@ -251,8 +275,8 @@ export class Nowcaster {
       // Las casi quietas no se dibujan (un círculo suelto confunde); al tocarlas el panel dice "casi quieta".
       if (!t.path.length) continue;
       if (zone) {
-        features.push({ type: 'Feature', properties: { k: 'cone', src: t.source }, geometry: { type: 'Polygon', coordinates: [t.cone] } });
-        features.push({ type: 'Feature', properties: { k: 'cone', src: t.source }, geometry: { type: 'Polygon', coordinates: [t.coneNear] } });
+        features.push({ type: 'Feature', properties: { k: 'cone', part: 'far', src: t.source }, geometry: { type: 'Polygon', coordinates: [t.cone] } });
+        features.push({ type: 'Feature', properties: { k: 'cone', part: 'near', src: t.source }, geometry: { type: 'Polygon', coordinates: [t.coneNear] } });
       }
       if (t.past.length) features.push({ type: 'Feature', properties: { k: 'past' }, geometry: { type: 'LineString', coordinates: [...t.past, [t.lon, t.lat]] } });
       for (const p of t.past) features.push({ type: 'Feature', properties: { k: 'pastdot' }, geometry: { type: 'Point', coordinates: p } });
@@ -271,6 +295,7 @@ export class Nowcaster {
   clear(note: string | null = null) {
     this.tracks = [];
     this.note = note;
+    this.discarded = [];
     this.key = '';
     (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
   }
@@ -279,7 +304,7 @@ export class Nowcaster {
    * Calcula las trayectorias para la vista. Devuelve true si cambió algo.
    * `cur`: barridos del último cuadro; `all`: todos los barridos bajados; `horizon`: minutos a extrapolar.
    */
-  async update(product: string, cur: RadarFrame[], all: RadarFrame[], sites: Map<string, RadarSite>, view: Bounds, mapZoom: number, horizon: number, thr = NOWCAST_DBZ): Promise<boolean> {
+  async update(product: string, cur: RadarFrame[], all: RadarFrame[], sites: Map<string, RadarSite>, view: Bounds, mapZoom: number, horizon: number, thr = NOWCAST_DBZ, qc = true): Promise<boolean> {
     const { prev, dt } = previousFrames(cur, all);
     // Uno más atrás, solo para dibujar el recorrido observado.
     const { prev: prev2, dt: dt2 } = previousFrames(prev, all);
@@ -307,7 +332,7 @@ export class Nowcaster {
       t0 = tileOf(area[0], area[3], z);
       t1 = tileOf(area[2], area[1], z);
     }
-    const key = `${product}|${withPrev.map((f) => f.id).join(',')}|${prev.map((f) => f.id).join(',')}|${prev2.map((f) => f.id).join(',')}|${z}|${t0.x},${t0.y},${t1.x},${t1.y}|${horizon}|${thr}`;
+    const key = `${product}|${withPrev.map((f) => f.id).join(',')}|${prev.map((f) => f.id).join(',')}|${prev2.map((f) => f.id).join(',')}|${z}|${t0.x},${t0.y},${t1.x},${t1.y}|${horizon}|${thr}|${qc}`;
     if (key === this.key) return false;
     const run = ++this.run;
     const nx = t1.x - t0.x + 1, ny = t1.y - t0.y + 1;
@@ -356,9 +381,16 @@ export class Nowcaster {
     const maxDt = Math.max(...[...dt.values()].map((d) => d.min));
     // Núcleos de al menos ~15 km² (45 dBZ) o ~40 km² (35 dBZ): lo más chico es ruido o chaparrones sueltos.
     const minPx = Math.max(3, Math.round((thr >= 45 ? 15 : 40) / kmPx ** 2));
+    // Control de calidad: lo que parece un eco falso no se sigue (ni presta su velocidad a otras).
+    const discarded: string[] = [];
     const tracked = trackCells(gp, gc, {
       thr,
       minPx,
+      keep: (c) => {
+        const why = qc ? suspiciousCell(gc, c, kmPx) : null;
+        if (why) discarded.push(why);
+        return !why;
+      },
       dtAt: (x, y) => near(x, y).min,
       r: Math.max(3, Math.min(12, Math.ceil((MAX_KMH * maxDt) / 60 / kmPx))),
       nearPx: 150 / kmPx,
@@ -387,10 +419,40 @@ export class Nowcaster {
     };
     const headingOf = (vx: number, vy: number) => ((Math.atan2(vx, -vy) * 180) / Math.PI + 360) % 360;
     const kmhOf = (vx: number, vy: number, lat: number) => Math.hypot(vx, vy) * ((40075 * Math.cos((lat * Math.PI) / 180)) / (ts * 2 ** z)) * 60;
-    this.tracks = found.flatMap((t) => {
+    /** Distancia (km) al radar más cercano: los ecos de terreno están casi siempre a menos de ~60 km. */
+    const radarKm = (x: number, y: number) => {
+      const [lon, lat] = toLL(x, y);
+      let best = Infinity;
+      for (const f of withPrev) {
+        const st = sites.get(f.radar);
+        if (st) best = Math.min(best, Math.hypot((st.lon - lon) * Math.cos((lat * Math.PI) / 180), st.lat - lat) * 111.2);
+      }
+      return best;
+    };
+    this.tracks = found.flatMap((t0) => {
+      let t = t0;
       const [lon, lat] = toLL(t.cx, t.cy);
+      // Recorrido observado: también sirve para confirmar que es una tormenta (estaba en el barrido anterior).
+      const past = pastOf(t);
+      const p1 = past.pts.length ? nearestCell(prevCells, past.pts.at(-1)![0], past.pts.at(-1)![1], 0.5) : null;
+      // Si coincidió con el barrido anterior (correlación), ya se sabe que estaba. Si no coincidió y tampoco hay un
+      // núcleo donde debería haber estado, es nuevo o un eco suelto: no hay cómo saber hacia dónde va.
+      if (qc && t.source === 'vecinas' && !past.pts.length) {
+        discarded.push('nuevo');
+        return [];
+      }
+      // Velocidad: la de la correlación (TREC) y la del centro observado se promedian si coinciden (más estable);
+      // si no coinciden, manda la correlación (el centro salta cuando la tormenta crece de un lado).
+      const last = past.pts.at(-1);
+      const ov = last ? { vx: (t.cx - last[0]) / past.d1, vy: (t.cy - last[1]) / past.d1 } : null;
+      if (ov && Math.hypot(ov.vx - t.vx, ov.vy - t.vy) * kmPx * 60 < 15) t = { ...t, vx: (t.vx + ov.vx) / 2, vy: (t.vy + ov.vy) / 2 };
       const kmh = kmhOf(t.vx, t.vy, lat);
       if (kmh > MAX_KMH) return [];
+      // Eco quieto pegado al radar, en este barrido y en el anterior: terreno (clutter), no una tormenta.
+      if (qc && kmh < 3 && (!ov || kmhOf(ov.vx, ov.vy, lat) < 3) && radarKm(t.cx, t.cy) < 60) {
+        discarded.push('terreno');
+        return [];
+      }
       const heading = headingOf(t.vx, t.vy);
       const path: [number, number][] = [];
       // Casi quieta: sin trayectoria.
@@ -398,9 +460,6 @@ export class Nowcaster {
       const [w, n] = toLL(t.box[0] - 0.5, t.box[1] - 0.5);
       const [e, s] = toLL(t.box[2] + 0.5, t.box[3] + 0.5);
       // Cuánto se podría desviar: según si coincide con lo observado y con sus vecinas.
-      const past = pastOf(t);
-      const last = past.pts.at(-1);
-      const ov = last ? { vx: (t.cx - last[0]) / past.d1, vy: (t.cy - last[1]) / past.d1 } : null;
       const neighbors = found.filter((o) => o !== t && Math.hypot(o.cx - t.cx, o.cy - t.cy) <= 150 / kmPx).map((o) => headingOf(o.vx, o.vy));
       const spread = uncertainty({
         source: t.source,
@@ -421,10 +480,15 @@ export class Nowcaster {
         spread,
         cone: kmh >= 5 ? ring(horizon) : [],
         coneNear: kmh >= 5 ? ring(horizon / 2) : [],
+        trend: p1 ? trendOf(t, p1) : null,
+        prevMax: p1 ? p1.max : null,
       }];
     });
     this.key = key;
-    this.note = this.tracks.length ? null : `No hay núcleos de más de ${thr} dBZ con movimiento medible en la zona.`;
+    this.discarded = discarded;
+    this.note = this.tracks.length
+      ? null
+      : `No hay núcleos de más de ${thr} dBZ con movimiento medible en la zona${discarded.length ? ` (se descartaron ${discarded.length} ecos dudosos)` : ''}.`;
     (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
     return true;
   }
@@ -469,5 +533,8 @@ export function trackText(t: NowcastTrack): string {
   const v = t.kmh < 5 ? 'casi quieta' : `hacia ${headingWord(t.heading)} a ~${Math.round(t.kmh / 5) * 5} km/h`;
   const how = t.source === 'vecinas' ? 'tomado de tormentas vecinas (esta no se pudo seguir sola)' : 'comparando con el barrido anterior';
   const dev = t.kmh < 5 ? '' : ` Podría desviarse unos ${Math.round(t.spread.deg / 5) * 5}° hacia cada lado e ir un ${Math.round(t.spread.speed * 100)} % más rápido o más lento (la zona sombreada).`;
-  return `${v}. Estimado ${how}; supone que sigue igual, no si crece o se disipa.${dev}`;
+  const pm = t.prevMax !== null ? ` (máx. ${Math.round(t.prevMax)} → ${Math.round(t.max)} dBZ)` : '';
+  const trend =
+    t.trend === 'crece' ? ` Observado: se está intensificando${pm}.` : t.trend === 'debilita' ? ` Observado: se está debilitando${pm}.` : t.trend === 'igual' ? ` Observado: se mantiene${pm}.` : '';
+  return `${v}. Estimado ${how}; supone que sigue igual, no si crece o se disipa.${dev}${trend}`;
 }

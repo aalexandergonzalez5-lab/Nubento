@@ -52,6 +52,8 @@ export interface RadarOptions {
   nowcastThr: 35 | 45;
   /** Cómo dibujar hacia dónde iría: zona sombreada (por dónde podría pasar), línea punteada o las dos. */
   nowcastStyle: 'zona' | 'linea' | 'ambas';
+  /** Control de calidad del seguimiento: no seguir ecos que parecen falsos (interferencia, terreno, recién aparecidos). */
+  nowcastQc: boolean;
   /** Rayos del satélite GOES-19 sobre el radar. */
   rayos: boolean;
   /** Cuántos minutos hacia atrás. */
@@ -80,6 +82,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   nowcastMin: 60,
   nowcastThr: 45,
   nowcastStyle: 'zona',
+  nowcastQc: true,
   rayos: true,
   rayosMin: 15,
   rayosSimbolo: 'rayo',
@@ -105,7 +108,7 @@ export function loadOptions(): RadarOptions {
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos'] as const) o[k] = Boolean(o[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

@@ -250,7 +250,7 @@ export class RadarController {
 
   private nowcastState() {
     if (!this.nowcastOn || !this.nowcaster) return null;
-    return { count: this.nowcaster.tracks.length, note: this.nowcaster.note, horizon: this.opts.nowcastMin };
+    return { count: this.nowcaster.tracks.length, note: this.nowcaster.note, horizon: this.opts.nowcastMin, discarded: discardedText(this.nowcaster.discarded) };
   }
 
   private get rayosOn() {
@@ -303,7 +303,7 @@ export class RadarController {
     const sites = new Map(this.info.radars.map((r) => [r.code, r]));
     this.nowTimer = window.setTimeout(async () => {
       try {
-        const changed = await nc.update(p.id, cur.frames, this.frames, sites, this.viewBounds(), this.map.getZoom(), this.opts.nowcastMin, this.opts.nowcastThr);
+        const changed = await nc.update(p.id, cur.frames, this.frames, sites, this.viewBounds(), this.map.getZoom(), this.opts.nowcastMin, this.opts.nowcastThr, this.opts.nowcastQc);
         if (changed && this.product?.id === p.id) {
           this.legend.update(this.info, p, this.palette, this.opts, this.nowcastState());
           this.onChange();
@@ -815,7 +815,8 @@ export class RadarController {
         ${o.nowcast ? `<div class="opt col"><strong>Qué tormentas seguir</strong>${seg('nowcastThr', [['45', `Fuertes (${NOWCAST_DBZ}+ dBZ)`], ['35', 'Todas (35+ dBZ)']])}</div>
         <div class="opt col"><strong>Hasta dónde proyectar</strong>${seg('nowcastMin', [['30', '30 min'], ['60', '1 hora']])}</div>
         <div class="opt col"><strong>Cómo mostrar hacia dónde va</strong>${seg('nowcastStyle', [['zona', 'Zona posible'], ['linea', 'Línea'], ['ambas', 'Las dos']])}
-          <span class="muted small">Zona: por dónde podría pasar, más ancha cuanto menos segura es la medida.</span></div>` : ''}
+          <span class="muted small">Zona: por dónde podría pasar, más ancha cuanto menos segura es la medida.</span></div>
+        ${sw('nowcastQc', 'Descartar ecos dudosos', 'No sigue lo que parece eco falso del radar: franjas finas (interferencia), manchas fuertes sin lluvia alrededor (terreno, aves, insectos), ecos quietos pegados al radar y núcleos que no estaban en el barrido anterior. Apagado: sigue todo lo que pase el umbral.')}` : ''}
         ${sw('rayos', 'Rayos', 'Lo que detectó el satélite GOES-19 de NOAA (sensor GLM): rayos entre nubes y a tierra, ubicación aproximada (±10 km). El satélite no distingue rayos positivos de negativos: eso solo lo miden redes en tierra, que no publican sus datos abiertos.')}
         ${o.rayos ? `<div class="opt col"><strong>Rayos de los últimos</strong>${seg('rayosMin', [['5', '5 min'], ['15', '15 min'], ['30', '30 min']])}</div>
         <div class="opt col"><strong>Símbolo</strong>${seg('rayosSimbolo', [['rayo', `${boltSvg('#fde047', 12)} Rayo`], ['punto', '● Punto']])}</div>` : ''}
@@ -831,9 +832,24 @@ export class RadarController {
   }
 }
 
+/** "Se descartaron 3 ecos dudosos: 2 no estaban en el barrido anterior, 1 franja fina (interferencia)". */
+function discardedText(why: string[]): string {
+  if (!why.length) return '';
+  const n = new Map<string, number>();
+  for (const w of why) n.set(w, (n.get(w) ?? 0) + 1);
+  const label: Record<string, [string, string]> = {
+    nuevo: ['recién aparecido, sin cómo medir su movimiento', 'recién aparecidos, sin cómo medir su movimiento'],
+    franja: ['franja fina (interferencia)', 'franjas finas (interferencia)'],
+    aislado: ['mancha sin lluvia alrededor (terreno, aves o insectos)', 'manchas sin lluvia alrededor (terreno, aves o insectos)'],
+    terreno: ['eco quieto junto al radar (terreno)', 'ecos quietos junto al radar (terreno)'],
+  };
+  const parts = [...n].sort((a, b) => b[1] - a[1]).map(([w, k]) => `${k} ${label[w]?.[k === 1 ? 0 : 1] ?? w}`);
+  return `Se descartaron ${why.length} ${why.length === 1 ? 'eco dudoso' : 'ecos dudosos'}: ${parts.join(', ')}`;
+}
+
 /** Ícono de la leyenda del seguimiento: recorrido gris, tormenta, y la zona o la línea hacia adelante. */
 function nowcastIcon(style: RadarOptions['nowcastStyle']) {
-  const zone = '<path d="M14 2.2L39 0.5V9.5L14 7.8A2.9 2.9 0 0 1 14 2.2z" fill="currentColor" opacity="0.22"/>';
+  const zone = '<path d="M14 2.2L39 0.5V9.5L14 7.8A2.9 2.9 0 0 1 14 2.2z" fill="currentColor" opacity="0.4"/>';
   const line = '<path d="M18 5h14" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.2"/>';
   return `<svg width="40" height="10" aria-hidden="true"><path d="M1 5h10" stroke="#64748b" stroke-width="2.2" stroke-linecap="round"/>${
     style !== 'linea' ? zone : ''
@@ -848,7 +864,7 @@ class RadarLegend {
     this.el.hidden = true;
     host.append(this.el);
   }
-  update(info: RadarInfoResponse | null, p: RadarProduct | null, pal: Palette | null, o: RadarOptions, now: { count: number; note: string | null; horizon: number } | null) {
+  update(info: RadarInfoResponse | null, p: RadarProduct | null, pal: Palette | null, o: RadarOptions, now: { count: number; note: string | null; horizon: number; discarded: string } | null) {
     const l = p?.legend;
     this.el.hidden = !o.enabled || !l || !pal;
     if (!l || !p || !pal || !o.enabled) return;
@@ -886,7 +902,7 @@ class RadarLegend {
               now.count
                 ? `<strong>Seguimiento:</strong> gris, por dónde pasó; ${
                     o.nowcastStyle === 'linea' ? 'punteado, hacia dónde iría' : o.nowcastStyle === 'zona' ? 'sombreado, por dónde podría pasar' : 'sombreado, por dónde podría pasar; punteado, lo más probable'
-                  } (<strong>estimado</strong>, hasta ${now.horizon} min)`
+                  } (<strong>estimado</strong>, hasta ${now.horizon} min)${now.discarded ? `. ${esc(now.discarded)}` : ''}`
                 : `<strong>Movimiento estimado:</strong> ${esc(now.note ?? 'calculando…')}`
             }</span></div>`
           : ''

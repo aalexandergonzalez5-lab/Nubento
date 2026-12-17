@@ -334,10 +334,27 @@ TREC, el clásico para extrapolar radar:
    (25° si la velocidad se tomó de las vecinas), más la mitad de la diferencia con el rumbo del recorrido observado y
    un tercio de la dispersión de rumbos de las tormentas vecinas (tope 10–45°); el largo, ±20 % de velocidad más la
    mitad de la diferencia con lo observado (tope 50 %). Dos capas superpuestas: hasta la mitad del horizonte queda más
-   oscura que el resto. No es una probabilidad calibrada: indica cuán consistente es la medida.
+   oscura que el resto, con un borde difuminado (sin línea marcada). Opacidad 0,26 / 0,2 en el tema claro: con 0,11
+   no se veía encima de los colores del radar. No es una probabilidad calibrada: indica cuán consistente es la medida.
 8. **Recorrido observado** (gris, línea y puntos): dónde estaba la tormenta en los barridos de ~10 y ~20 min antes.
    No es estimado: es el núcleo más cercano en cada barrido anterior, dentro de una tolerancia de
    máx(8 km, 0,6 × lo que se movió). Si no se encuentra, no se dibuja ese tramo.
+
+9. **Ecos dudosos** (opción "Descartar ecos dudosos", prendida por defecto). No se siguen, ni prestan su velocidad
+   a otras celdas: (a) **franjas finas**: ancho < 3 km (por momentos de segundo orden) y más de 2,5 veces más largas
+   que anchas, típico de interferencia o rayos del barrido; (b) **manchas sin lluvia alrededor**: hasta 10 km del
+   núcleo, los píxeles ≥ 20 dBZ tienen que ocupar al menos 1,5 veces el núcleo (una tormenta real siempre tiene lluvia
+   más débil alrededor; terreno, aves o insectos no); (c) **ecos quietos junto al radar**: < 3 km/h en este barrido y
+   en el anterior, a menos de 60 km de un radar (terreno, propagación anómala); (d) **recién aparecidos**: no
+   coincidieron con el barrido anterior y tampoco hay un núcleo donde deberían haber estado. Si coincidieron, eso ya
+   prueba que estaban (una primera versión pedía las dos cosas y descartaba tormentas reales: 8 de una línea en San
+   Luis, 17/12/2026 04:20 UTC). La leyenda dice cuántos se descartaron y por qué.
+10. **Velocidad combinada**: si el desplazamiento del centro observado coincide (±15 km/h) con el de la correlación,
+    se usa el promedio de los dos (más estable). Si no coinciden, manda la correlación: el centro salta cuando la
+    tormenta crece de un lado.
+11. **Tendencia observada** (panel del punto): comparando el núcleo con el del barrido anterior, "se está
+    intensificando" (máximo +3 dBZ, o área ×1,4), "se está debilitando" (−3 dBZ, o área ×0,7) o "se mantiene", con
+    los dos máximos. Es observado, no un pronóstico.
 
 Se muestra solo en reflectividad, en el último cuadro y con la animación quieta, y siempre rotulado **"Estimado"**
 (leyenda y panel del punto): supone que la tormenta mantiene velocidad y rumbo; no sabe si crece, se debilita o

@@ -211,7 +211,7 @@ a { color: var(--accent); }
 .lg-k { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: var(--muted); }
 .lg-radar:not(:has(> .rlegend[hidden])) ~ .lg-warn { border-top: 1px solid var(--border); padding-top: 6px; }
 .lg-radar:not(:has(> .rlegend[hidden])) ~ .lg-warn > .lg-row:first-child { padding-right: 0; }
-.lg-row > span:not(.lg-k) { display: inline-flex; align-items: center; gap: 5px; }
+.lg-row > span:not(.lg-k) { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .lg-warn i { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid; opacity: 0.9; }
 .lg-warn i.acp { background: transparent; border: 2px solid var(--c); box-shadow: 0 0 0 1px #111827; opacity: 1; }
 :root[data-theme='oscuro'] .lg-warn i.acp { box-shadow: 0 0 0 1px #f8fafc; }

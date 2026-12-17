@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findCells, headingWord, matchShift, trackCells, type Grid, angleDiff, conePolygon, uncertainty } from './nowcast.ts';
+import { findCells, headingWord, matchShift, trackCells, type Grid, angleDiff, conePolygon, uncertainty, suspiciousCell, trendOf } from './nowcast.ts';
 
 /** Grilla con "tormentas" gaussianas: [cx, cy, pico dBZ, radio]. */
 function grid(w: number, h: number, storms: [number, number, number, number][]): Grid {
@@ -69,7 +69,7 @@ test('headingWord', () => {
 
 test('nearestCell y dropNear', async () => {
   const { nearestCell, dropNear } = await import('./nowcast.ts');
-  const c = (cx: number, cy: number, max: number) => ({ cx, cy, max, area: 10, box: [0, 0, 0, 0] as [number, number, number, number] });
+  const c = (cx: number, cy: number, max: number) => ({ cx, cy, max, area: 10, width: 3, box: [0, 0, 0, 0] as [number, number, number, number] });
   const cells = [c(10, 10, 60), c(14, 10, 50), c(40, 40, 55)];
   assert.equal(nearestCell(cells, 13, 11, 5)?.cx, 14);
   assert.equal(nearestCell(cells, 25, 25, 5), null);
@@ -93,4 +93,30 @@ test('cono: cerrado, hacia donde va y hasta la distancia con margen', () => {
   assert.ok(Math.min(...p.map((q) => q[0])) >= -3.001); // atrás solo el radio de la tormenta
   const ys = p.filter((q) => q[0] > 70).map((q) => Math.abs(q[1]));
   assert.ok(Math.max(...ys) > 25); // se abre ±20°: a 78 px, ~26 px de ancho
+});
+
+test('suspiciousCell: una tormenta real pasa; una franja fina o un eco aislado no', () => {
+  // Tormenta: núcleo de 55 dBZ con lluvia más débil alrededor (la gaussiana baja hasta 10 dBZ).
+  const real = grid(80, 60, [[30, 30, 55, 10]]);
+  const c = findCells(real, 45, 4)[0];
+  assert.equal(suspiciousCell(real, c, 2), null);
+  // Franja de 1 px de ancho y 30 de largo a 50 dBZ: interferencia.
+  const ray = { v: new Float32Array(80 * 60).fill(NaN), w: 80, h: 60 };
+  for (let x = 10; x < 40; x++) ray.v[30 * 80 + x] = 50;
+  const r = findCells(ray, 45, 4)[0];
+  assert.ok(r.width < 1.5, `ancho ${r.width}`);
+  assert.match(suspiciousCell(ray, r, 2) ?? '', /^franja$/);
+  // Mancha de 50 dBZ de 5×5 px sin nada alrededor: eco de terreno, no una tormenta.
+  const blob = { v: new Float32Array(80 * 60).fill(NaN), w: 80, h: 60 };
+  for (let y = 20; y < 25; y++) for (let x = 20; x < 25; x++) blob.v[y * 80 + x] = 50;
+  const b = findCells(blob, 45, 4)[0];
+  assert.ok(Math.abs(b.width - 5) < 0.6, `ancho ${b.width}`);
+  assert.match(suspiciousCell(blob, b, 2) ?? '', /^aislado$/);
+});
+
+test('trendOf: crece, igual o se debilita', () => {
+  assert.equal(trendOf({ max: 58, area: 20 }, { max: 52, area: 20 }), 'crece');
+  assert.equal(trendOf({ max: 52, area: 30 }, { max: 52, area: 20 }), 'crece');
+  assert.equal(trendOf({ max: 52, area: 20 }, { max: 53, area: 21 }), 'igual');
+  assert.equal(trendOf({ max: 47, area: 20 }, { max: 52, area: 20 }), 'debilita');
 });

@@ -29,6 +29,8 @@ export interface Cell {
   area: number;
   /** Caja [x0, y0, x1, y1] inclusiva. */
   box: [number, number, number, number];
+  /** Ancho (px) en la dirección más angosta, por los momentos de segundo orden: una franja de ancho W da ≈ W. */
+  width: number;
 }
 
 /** Celdas: componentes conectadas (8 vecinos) con dBZ ≥ thr y al menos minPx píxeles. Ordenadas por máximo. */
@@ -42,12 +44,14 @@ export function findCells(g: Grid, thr: number, minPx: number): Cell[] {
     seen[i] = 1;
     stack.push(i);
     let sw = 0, sx = 0, sy = 0, max = -Infinity, area = 0;
+    let mx = 0, my = 0, mxx = 0, myy = 0, mxy = 0;
     let x0 = w, y0 = h, x1 = 0, y1 = 0;
     while (stack.length) {
       const j = stack.pop()!;
       const x = j % w, y = (j - x) / w;
       const wt = v[j] - thr + 1;
       sw += wt; sx += wt * x; sy += wt * y; area++;
+      mx += x; my += y; mxx += x * x; myy += y * y; mxy += x * y;
       if (v[j] > max) max = v[j];
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
       for (let dy = -1; dy <= 1; dy++)
@@ -58,7 +62,13 @@ export function findCells(g: Grid, thr: number, minPx: number): Cell[] {
           if (!seen[k] && v[k] >= thr) { seen[k] = 1; stack.push(k); }
         }
     }
-    if (area >= minPx) cells.push({ cx: sx / sw, cy: sy / sw, max, area, box: [x0, y0, x1, y1] });
+    if (area >= minPx) {
+      // Varianzas (+1/12: cada píxel es un cuadradito, no un punto) y el autovalor menor = dirección más angosta.
+      const ax = mx / area, ay = my / area;
+      const vxx = mxx / area - ax * ax + 1 / 12, vyy = myy / area - ay * ay + 1 / 12, vxy = mxy / area - ax * ay;
+      const lmin = (vxx + vyy) / 2 - Math.sqrt(((vxx - vyy) / 2) ** 2 + vxy * vxy);
+      cells.push({ cx: sx / sw, cy: sy / sw, max, area, box: [x0, y0, x1, y1], width: Math.sqrt(12 * Math.max(lmin, 1 / 12)) });
+    }
   }
   return cells.sort((a, b) => b.max - a.max);
 }
@@ -148,6 +158,8 @@ export interface TrackOptions {
    * medidas, se toma la de las vecinas. Sin definir: no se controla.
    */
   maxDev?: number;
+  /** Filtro de celdas (control de calidad): las que no pasan no se siguen ni prestan su velocidad a otras. */
+  keep?: (c: Cell) => boolean;
 }
 
 const median = (xs: number[]) => {
@@ -158,7 +170,7 @@ const median = (xs: number[]) => {
 
 /** Celdas del barrido actual con su velocidad estimada. Las que no se pueden estimar no se devuelven. */
 export function trackCells(prev: Grid, cur: Grid, o: TrackOptions): Track[] {
-  const cells = findCells(cur, o.thr, o.minPx).slice(0, o.maxCells ?? 40);
+  const cells = findCells(cur, o.thr, o.minPx).filter(o.keep ?? (() => true)).slice(0, o.maxCells ?? 40);
   const minScore = o.minScore ?? 0.5;
   const measured = cells.map((c) => {
     const m = matchShift(prev, cur, c.box, o.r);
@@ -187,6 +199,35 @@ export function trackCells(prev: Grid, cur: Grid, o: TrackOptions): Track[] {
     out.push({ ...c, vx: median(near.map((g) => g.v.vx)), vy: median(near.map((g) => g.v.vy)), source: 'vecinas' });
   });
   return out;
+}
+
+/**
+ * Control de calidad de una celda: por qué parece un eco falso, o null si parece una tormenta de verdad.
+ * Los ecos falsos típicos del radar son (1) rayos o franjas finas de interferencia y (2) ecos de terreno o
+ * insectos/aves: manchas fuertes sin la lluvia más débil que siempre rodea a un núcleo de tormenta real.
+ * (La persistencia entre barridos y los ecos quietos al lado del radar se controlan donde se conoce la historia.)
+ */
+export function suspiciousCell(g: Grid, c: Cell, kmPx: number): string | null {
+  // Una franja de menos de ~3 km de ancho y bastante más larga: interferencia o un rayo del barrido, no una tormenta.
+  const len = Math.max(c.box[2] - c.box[0], c.box[3] - c.box[1]) + 1;
+  if (c.width * kmPx < 3 && len > 2.5 * c.width) return 'franja';
+  // Alrededor (hasta ~10 km) tiene que haber lluvia más débil (≥ 20 dBZ) que ocupe más que el núcleo.
+  const m = Math.max(2, Math.round(10 / kmPx));
+  const x0 = Math.max(0, c.box[0] - m), y0 = Math.max(0, c.box[1] - m);
+  const x1 = Math.min(g.w - 1, c.box[2] + m), y1 = Math.min(g.h - 1, c.box[3] + m);
+  let env = 0;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (g.v[y * g.w + x] >= 20) env++;
+  if (env < 1.5 * c.area) return 'aislado';
+  return null;
+}
+
+/** Tendencia observada entre dos barridos: crece, se mantiene o se debilita (por máximo y por área). */
+export function trendOf(now: { max: number; area: number }, before: { max: number; area: number }): 'crece' | 'igual' | 'debilita' {
+  const dMax = now.max - before.max;
+  const rArea = now.area / Math.max(1, before.area);
+  if (dMax >= 3 || (dMax > -2 && rArea >= 1.4)) return 'crece';
+  if (dMax <= -3 || (dMax < 2 && rArea <= 0.7)) return 'debilita';
+  return 'igual';
 }
 
 /** Rumbo hacia el que va (0° = norte, sentido horario) en palabras: "el noreste". */
