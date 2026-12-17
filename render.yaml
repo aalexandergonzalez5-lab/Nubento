@@ -1,0 +1,17 @@
+# Despliegue en Render (https://render.com) con el plan gratis.
+# Un solo servicio: server/index.ts sirve la web (dist/) y la API (/api/*), con el sondeo de fuentes prendido.
+# En el panel de Render: New → Blueprint → elegir este repositorio. No hace falta configurar nada más.
+services:
+  - type: web
+    name: nubento
+    runtime: node
+    plan: free
+    region: ohio
+    branch: main
+    buildCommand: npm ci && npm run build
+    startCommand: node server/index.ts
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"

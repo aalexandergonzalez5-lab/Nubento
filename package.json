@@ -8,7 +8,7 @@
     "dev": "vite",
     "api": "node --watch server/index.ts",
     "api:sim": "NUBENTO_FIXTURES=acp node --watch server/index.ts",
-    "build": "tsc && vite build",
+    "build": "tsc && vite build && node scripts/precomprimir.ts",
     "start": "node server/index.ts",
     "start:simulado": "node server/index.ts --radar-simulado",
     "api:radar-sim": "node --watch server/index.ts --radar-simulado",

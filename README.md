@@ -22,6 +22,16 @@ Tests: `npm test`.
 > En el contenedor de Claude Code hace falta `NODE_USE_ENV_PROXY=1 NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt`
 > para que el servidor salga por el proxy. En un servidor normal no.
 
+## Publicar en Render (gratis)
+
+El repo trae `render.yaml`: en render.com → **New → Blueprint** → elegir este repositorio. Render arma la web
+(`npm run build`, que además deja los archivos ya comprimidos) y corre `node server/index.ts`, el servidor completo
+con sondeo de fondo. Publica lo que llega a `main`.
+
+Límites del plan gratis (diciembre 2026): 5 GB de tráfico de salida y 500 minutos de build por mes, 512 MB de
+RAM y 0,1 CPU. Se duerme tras 15 min sin visitas y tarda alrededor de 1 min en despertar. Sin tarjeta cargada,
+si se pasa de un límite Render suspende el servicio hasta el mes siguiente en vez de cobrar.
+
 ## Publicar en Netlify
 
 El repo trae `netlify.toml`: Netlify arma la web (`npm run build` → `dist/`) y publica la API como **función**

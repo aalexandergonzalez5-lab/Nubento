@@ -88,11 +88,22 @@ function compressed(file: string, mtimeMs: number) {
   const key = `${file}:${mtimeMs}`;
   let p = zcache.get(key);
   if (!p) {
-    // Asíncrono (pool de hilos de libuv): brotli 11 sobre MapLibre tarda segundos y no debe bloquear el event loop.
-    p = readFile(file).then(async (d) => {
+    p = (async () => {
+      // Lo normal: el build ya dejó .br y .gz al lado (scripts/precomprimir.ts). Solo sirven si son más nuevos que el original.
+      try {
+        const [sb, sg] = await Promise.all([stat(`${file}.br`), stat(`${file}.gz`)]);
+        if (sb.mtimeMs >= mtimeMs && sg.mtimeMs >= mtimeMs) {
+          const [br, gz] = await Promise.all([readFile(`${file}.br`), readFile(`${file}.gz`)]);
+          return { br, gz };
+        }
+      } catch {
+        /* no hay precomprimidos: se comprime acá */
+      }
+      // Asíncrono (pool de hilos de libuv): brotli 11 sobre MapLibre tarda segundos y no debe bloquear el event loop.
+      const d = await readFile(file);
       const [br, gz] = await Promise.all([brotliAsync(d, { params: { [zc.BROTLI_PARAM_QUALITY]: 11 } }), gzipAsync(d, { level: 9 })]);
       return { br, gz };
-    });
+    })();
     zcache.set(key, p);
   }
   return p;
