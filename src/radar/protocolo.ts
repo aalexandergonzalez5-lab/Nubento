@@ -12,7 +12,7 @@
  */
 import type { RadarFrame, RadarProduct } from '../../shared/radar.ts';
 import { buildLut, type Palette } from './paletas.ts';
-import { HDR_RANGE, HDR_STEPS } from './derivados.ts';
+import { HDR_RANGE, HDR_STEPS, ROT_RANGE } from './derivados.ts';
 import { Engine, type EngineOptions, type FrameInfo, type ProductSetup, type Sample } from './motor.ts';
 
 export const SCHEME = 'nbradar';
@@ -111,12 +111,16 @@ export function configure(
   context: { dark: boolean } | null = null,
   /** De dónde salen las teselas, si no es la fuente del producto (acumulado: la ventana y la fórmula, ver accSrc). */
   srcOverride?: string,
+  /** Rotación: las dos direcciones (valor absoluto) en vez de solo la ciclónica. */
+  both = false,
 ): boolean {
   const enc = p.encoding;
   if (!enc) return false;
   const pe = pairProduct?.encoding;
-  if (p.derived?.kind === 'granizo' && !pe) return false;
-  const [lo, hi, n] = pe ? [HDR_RANGE[0], HDR_RANGE[1], HDR_STEPS] : [enc.vmin, enc.vmax, enc.colors.length];
+  const kind = p.derived?.kind === 'rotacion' ? 'rot' : 'hdr';
+  if (p.derived && 'pair' in p.derived && !pe) return false;
+  const range: [number, number] = kind === 'rot' ? ROT_RANGE : HDR_RANGE;
+  const [lo, hi, n] = pe ? [range[0], range[1], HDR_STEPS] : [enc.vmin, enc.vmax, enc.colors.length];
   be().broadcast({
     t: 'configure',
     p: {
@@ -125,23 +129,23 @@ export function configure(
       colors: enc.colors,
       vmin: enc.vmin,
       vmax: enc.vmax,
-      lut: pe ? hailLut(palette, context?.dark ?? false) : buildLut(palette, lo, hi, n, transform),
-      pair: pe && pairProduct ? { src: pairProduct.id, colors: pe.colors, vmin: pe.vmin, vmax: pe.vmax, minZ: pairMinZ, context: Boolean(context) } : undefined,
+      lut: pe ? contextLut(palette, range, context?.dark ?? false) : buildLut(palette, lo, hi, n, transform),
+      pair: pe && pairProduct ? { kind, range, both, src: pairProduct.id, colors: pe.colors, vmin: pe.vmin, vmax: pe.vmax, minZ: pairMinZ, context: Boolean(context) } : undefined,
     },
     o: { hiRes: interp, merge, keepPeaks, nativeZoom: native },
   });
   return true;
 }
 
-/** Tabla del granizo: 256 grises (reflectividad de fondo, más opaco cuanto más fuerte) + 256 de la paleta (HDR). */
-function hailLut(palette: Palette, dark: boolean): Uint8ClampedArray {
+/** Tabla de granizo y rotación: 256 grises (reflectividad de fondo, más opaco cuanto más fuerte) + 256 de la paleta. */
+function contextLut(palette: Palette, range: [number, number], dark: boolean): Uint8ClampedArray {
   const lut = new Uint8ClampedArray(HDR_STEPS * 2 * 4);
   for (let i = 0; i < HDR_STEPS; i++) {
     const t = i / (HDR_STEPS - 1);
     const g = dark ? 140 + 100 * t : 160 - 110 * t;
     lut.set([g, g, Math.min(255, g + 10), Math.round(255 * (0.4 + 0.5 * t))], i * 4);
   }
-  lut.set(buildLut(palette, HDR_RANGE[0], HDR_RANGE[1], HDR_STEPS), HDR_STEPS * 4);
+  lut.set(buildLut(palette, range[0], range[1], HDR_STEPS), HDR_STEPS * 4);
   return lut;
 }
 

@@ -37,6 +37,16 @@ export interface RadarOptions {
   lluviaTope: boolean;
   /** Lluvia acumulada: ventana en horas (la fórmula Z‑R y el tope son los de la lluvia estimada). */
   acumHoras: 1 | 3;
+  /** Rotación: traza (lo más fuerte de los últimos N minutos, sin animación); 0 = el barrido. */
+  rotacionTraza: 0 | 30 | 60 | 90;
+  /** Rotación: calcular solo donde hay eco (Z ≥ 15 dBZ): sin eco, la velocidad es ruido. */
+  rotacionEco: boolean;
+  /** Rotación: la reflectividad en gris debajo. */
+  rotacionFondo: boolean;
+  /** Rotación: solo la ciclónica (horaria en el hemisferio sur) o las dos. */
+  rotacionSentido: 'ciclonica' | 'ambas';
+  /** Seguimiento: datos de cada tormenta (rayos por minuto, salto de rayos, tope y granizo del OHMC). */
+  nowcastCeldas: boolean;
   /** Granizo: marcar solo donde además hay eco fuerte (Z ≥ 45 dBZ). Evita falsas señales por calibración de ZDR. */
   granizoEco: boolean;
   /** Granizo: la reflectividad en gris debajo, para ver dónde está la tormenta. */
@@ -87,7 +97,7 @@ export interface RadarOptions {
   rayosGuardar: 0 | 1 | 6 | 24;
 }
 
-export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia', 'granizo', 'acumulado'];
+export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia', 'granizo', 'rotacion', 'acumulado'];
 
 export const DEFAULT_OPTIONS: RadarOptions = {
   enabled: true,
@@ -101,6 +111,11 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   lluviaZR: 'conv',
   lluviaTope: true,
   acumHoras: 1,
+  rotacionTraza: 0,
+  rotacionEco: true,
+  rotacionFondo: true,
+  rotacionSentido: 'ciclonica',
+  nowcastCeldas: true,
   granizoEco: true,
   granizoFondo: true,
   granizoPoh: true,
@@ -148,13 +163,15 @@ export function loadOptions(): RadarOptions {
     if (![0, 1, 6, 24].includes(o.rayosGuardar)) o.rayosGuardar = DEFAULT_OPTIONS.rayosGuardar;
     if (o.lluviaZR !== 'conv' && o.lluviaZR !== 'mp') o.lluviaZR = DEFAULT_OPTIONS.lluviaZR;
     if (o.acumHoras !== 1 && o.acumHoras !== 3) o.acumHoras = DEFAULT_OPTIONS.acumHoras;
+    if (![0, 30, 60, 90].includes(o.rotacionTraza)) o.rotacionTraza = DEFAULT_OPTIONS.rotacionTraza;
+    if (o.rotacionSentido !== 'ciclonica' && o.rotacionSentido !== 'ambas') o.rotacionSentido = DEFAULT_OPTIONS.rotacionSentido;
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     if (o.granizoColor !== 'poh' && o.granizoColor !== 'mesh') o.granizoColor = DEFAULT_OPTIONS.granizoColor;
     if (o.split !== 1 && o.split !== 2 && o.split !== 4) o.split = DEFAULT_OPTIONS.split;
     o.splitProducts = DEFAULT_OPTIONS.splitProducts.map((d, i) => (Array.isArray(o.splitProducts) && PRODUCT_IDS.includes(o.splitProducts[i]) ? o.splitProducts[i] : d));
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh'] as const) o[k] = Boolean(o[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

@@ -14,9 +14,9 @@
  */
 /**
  * z: reflectividad · v: velocidad · zdr · rr: lluvia estimada (mm/h) · hdr: señal de granizo (dB) · acc: lluvia
- * acumulada (mm); las tres últimas, calculadas por Nubento.
+ * acumulada (mm) · rot: rotación (AzShear, 10⁻³ s⁻¹); las cuatro últimas, calculadas por Nubento.
  */
-export type Family = 'z' | 'v' | 'zdr' | 'rr' | 'hdr' | 'acc';
+export type Family = 'z' | 'v' | 'zdr' | 'rr' | 'hdr' | 'acc' | 'rot';
 export type RGBA = [number, number, number, number];
 
 export interface Stop {
@@ -53,11 +53,12 @@ const FAMILY_BY_PRODUCT: Record<string, Family> = {
   RR: 'rr', PRECIP: 'rr',
   HDR: 'hdr',
   // Acumulados: OHA (1 h), THP/STP/DSP (de la tormenta), DAA/DTA (de GR2Analyst y RadarScope).
+  AZSHEAR: 'rot', AZS: 'rot', ROT: 'rot',
   ACC: 'acc', OHA: 'acc', THP: 'acc', STP: 'acc', DSP: 'acc', DAA: 'acc', DTA: 'acc',
 };
 // IN: acumulados en pulgadas (las paletas de EE. UU.): mm → in.
 const SCALE_BY_UNITS: Record<string, number> = { MPH: 2.23694, KTS: 1.94384, KT: 1.94384, KMH: 3.6, KPH: 3.6, 'KM/H': 3.6, IN: 1 / 25.4, INCHES: 1 / 25.4 };
-const UNIT_BY_FAMILY: Record<Family, string> = { z: 'dBZ', v: 'm/s', zdr: 'dB', rr: 'mm/h', hdr: 'dB', acc: 'mm' };
+const UNIT_BY_FAMILY: Record<Family, string> = { z: 'dBZ', v: 'm/s', zdr: 'dB', rr: 'mm/h', hdr: 'dB', acc: 'mm', rot: '10⁻³ s⁻¹' };
 
 const nums = (s: string) => s.trim().split(/[\s,]+/).filter(Boolean).map(Number);
 const clamp255 = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
@@ -157,11 +158,11 @@ export function hexRgb(h: string): [number, number, number] {
 
 export const rgbHex = (c: RGBA | [number, number, number]) => '#' + [c[0], c[1], c[2]].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-const PRODUCT_CODE: Record<Family, string> = { z: 'BR', v: 'BV', zdr: 'ZDR', rr: 'RR', hdr: 'HDR', acc: 'ACC' };
+const PRODUCT_CODE: Record<Family, string> = { z: 'BR', v: 'BV', zdr: 'ZDR', rr: 'RR', hdr: 'HDR', acc: 'ACC', rot: 'AZSHEAR' };
 
 /** Escribe una paleta como .pal (para exportar y compartir). */
 export function toPal(p: Palette): string {
-  const unit = p.family === 'z' ? 'DBZ' : p.family === 'v' ? (p.scale === 1 ? 'M/S' : p.units.toUpperCase()) : p.family === 'rr' ? 'MM/H' : p.family === 'acc' ? (p.scale === 1 ? 'MM' : p.units.toUpperCase()) : 'DB';
+  const unit = p.family === 'z' ? 'DBZ' : p.family === 'v' ? (p.scale === 1 ? 'M/S' : p.units.toUpperCase()) : p.family === 'rr' ? 'MM/H' : p.family === 'acc' ? (p.scale === 1 ? 'MM' : p.units.toUpperCase()) : p.family === 'rot' ? '1E-3/S' : 'DB';
   const lines = [`; ${p.name}${p.source ? ` — ${p.source}` : ''}`, '; Exportada desde Nubento', `Product: ${PRODUCT_CODE[p.family]}`, `Units: ${unit}`];
   if (p.scale !== 1) lines.push(`Scale: ${p.scale}`);
   lines.push('');
@@ -217,6 +218,7 @@ export const ACCESSIBLE: Palette[] = [
   generated('nb-viridis-rr', 'Daltonismo · Viridis', 'rr', at(RR_STEPS, VIRIDIS_9)),
   generated('nb-viridis-hdr', 'Daltonismo · Viridis', 'hdr', gradient(0, 40, VIRIDIS_9)),
   generated('nb-viridis-acc', 'Daltonismo · Viridis', 'acc', at(ACC_STEPS, VIRIDIS_9)),
+  generated('nb-viridis-rot', 'Daltonismo · Viridis', 'rot', gradient(3, 20, VIRIDIS_9)),
 ];
 
 /** Paletas propias de Nubento para los productos que calcula (no hay una oficial de WebMet). */
@@ -231,6 +233,15 @@ export const NUBENTO_PALETTES: Palette[] = [
       [0.1, 0.5, 1, 2.5, 5, 10, 20, 35, 50, 75, 100, 150],
       ['#c6e9f5', '#7cc5ec', '#3f8fd8', '#1f9e3f', '#4cc24a', '#f4e04d', '#f59e0b', '#ea4b25', '#c01d1d', '#c026d3', '#7e22ce', '#f5f5f5'],
     ),
+    'Nubento',
+  ),
+  // Rotación: como las «rotation tracks» de EE. UU.: celeste y verde lo débil, amarillo y naranja moderado, rojo
+  // fuerte, magenta y blanco muy fuerte. Va sobre la reflectividad en gris.
+  generated(
+    'nb-rotacion',
+    'Nubento · Rotación',
+    'rot',
+    at([3, 4.5, 6, 8, 10, 12.5, 15, 20], ['#67e8f9', '#4ade80', '#facc15', '#f97316', '#dc2626', '#9f1239', '#d946ef', '#ffffff']),
     'Nubento',
   ),
   // Acumulado: el orden de los mapas de precipitación acumulada (verdes poco, amarillos y naranjas bastante, rojos
@@ -272,4 +283,4 @@ export const NUBENTO_PALETTES: Palette[] = [
 
 /** Familia de cada producto: COLMAX y DBZH comparten paletas de reflectividad. */
 export const familyOf = (product: string): Family =>
-  product === 'vrad' ? 'v' : product === 'zdr' ? 'zdr' : product === 'lluvia' ? 'rr' : product === 'granizo' ? 'hdr' : product === 'acumulado' ? 'acc' : 'z';
+  product === 'vrad' ? 'v' : product === 'zdr' ? 'zdr' : product === 'lluvia' ? 'rr' : product === 'granizo' ? 'hdr' : product === 'acumulado' ? 'acc' : product === 'rotacion' ? 'rot' : 'z';

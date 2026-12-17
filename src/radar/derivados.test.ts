@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtRate, hailWord, hdr, logPos, rainRate, rateWord, RR_MIN, HAIL_CAP_DBZ } from './derivados.ts';
+import { fmtRate, hailWord, hdr, logPos, rainRate, rateWord, RR_MIN, HAIL_CAP_DBZ , azShearField } from './derivados.ts';
 
 test('rainRate: Z-R convectiva y Marshall-Palmer', () => {
   // 53 dBZ con Z = 300·R^1.4 ≈ 104 mm/h (el tope clásico del WSR-88D).
@@ -47,4 +47,41 @@ test('campo de HDR: un pico suelto de ZDR no da señal; un núcleo con ZDR bajo 
   let n = 0;
   for (let y = 3; y <= 5; y++) for (let x = 3; x <= 5; x++) if (f[y * w + x] > 10) n++;
   assert.equal(n, 9);
+});
+
+test('rotación (AzShear): un vórtice horario (ciclónico en el sur) da positivo; antihorario, nada; con «las dos», ambos', () => {
+  // Píxeles de ~1 km, como las teselas de zoom 7 de 256 px (acá 64 px a zoom 9).
+  const g = { z: 9, x: 168, y: 304, lat: 0, lon: 0 };
+  const w = 64, h = 64;
+  const n = w * 2 ** g.z;
+  const lonOf = (px: number) => ((g.x * w + px + 0.5) / n) * 360 - 180;
+  const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (g.y * h + py + 0.5)) / n))) * 180) / Math.PI;
+  // Radar 60 km al oeste del centro de la tesela.
+  const cLon = lonOf(32), cLat = latOf(32);
+  const radar = { ...g, lat: cLat, lon: cLon - 60 / (111.32 * Math.cos((cLat * Math.PI) / 180)) };
+  const field = (sign: 1 | -1) => {
+    const v = new Float32Array(w * h);
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const ex = (lonOf(x) - cLon) * 111.32 * Math.cos((cLat * Math.PI) / 180), ny = (latOf(y) - cLat) * 110.57;
+        const rr = Math.hypot(ex, ny);
+        // Rankine: sólido hasta 3 km, después cae como 1/r. Horario: viento (ny, −ex)·ω.
+        const k = (rr < 3 ? 1 : 9 / (rr * rr)) * 6 * sign; // ω ≈ 6 m/s por km
+        const ue = k * ny, vn = -k * ex;
+        const rx = (lonOf(x) - radar.lon) * 111.32 * Math.cos((cLat * Math.PI) / 180), ry = (latOf(y) - radar.lat) * 110.57;
+        const rd = Math.hypot(rx, ry);
+        v[y * w + x] = (ue * rx + vn * ry) / rd;
+      }
+    return v;
+  };
+  const center = (f: Float32Array) => f[32 * w + 32];
+  const cw = azShearField(field(1), null, w, h, radar);
+  // Núcleo sólido: AzShear = ω = 6 × 10⁻³ s⁻¹.
+  assert.ok(Math.abs(center(cw) - 6) < 0.5, `horario → ciclónica de ~6, dio ${center(cw)}`);
+  const ccw = azShearField(field(-1), null, w, h, radar);
+  assert.ok(center(ccw) < 0, 'antihorario → negativo (no se pinta como ciclónica)');
+  assert.ok(azShearField(field(-1), null, w, h, radar, -Infinity, true)[32 * w + 32] > 5);
+  // Sin eco: no se calcula.
+  const z = new Float32Array(w * h).fill(5);
+  assert.ok(Number.isNaN(azShearField(field(1), z, w, h, radar, 15)[32 * w + 32]));
 });

@@ -6,10 +6,10 @@ import type { RadarProduct } from '../../shared/radar.ts';
 import { esc } from '../ui/panel.ts';
 import { colorAt, familyOf, hexRgb, rgbHex, type Family, type Palette, type RGBA, type Stop } from './paletas.ts';
 import { palettesFor } from './paletas-store.ts';
-import { HDR_RANGE, RR_MIN } from './derivados.ts';
+import { HDR_RANGE, ROT_RANGE, RR_MIN } from './derivados.ts';
 import { ACC_RANGE } from '../../shared/acumulado.ts';
 
-export const FAMILY_NAME: Record<Family, string> = { z: 'reflectividad', v: 'velocidad', zdr: 'ZDR', rr: 'lluvia', hdr: 'granizo', acc: 'lluvia acumulada' };
+export const FAMILY_NAME: Record<Family, string> = { z: 'reflectividad', v: 'velocidad', zdr: 'ZDR', rr: 'lluvia', hdr: 'granizo', acc: 'lluvia acumulada', rot: 'rotación' };
 
 /** Degradé CSS de una paleta entre lo y hi (unidades del dato). Lo transparente se ve como el fondo. */
 export function paletteGradient(p: Palette, lo: number, hi: number, steps = 48): string {
@@ -27,7 +27,7 @@ export function paletteGradient(p: Palette, lo: number, hi: number, steps = 48):
 
 /** Rango en que se muestra la escala del producto. */
 export const productRange = (p: RadarProduct): [number, number] =>
-  p.derived?.kind === 'lluvia' ? [RR_MIN, 150] : p.derived?.kind === 'granizo' ? HDR_RANGE : p.derived?.kind === 'acumulado' ? ACC_RANGE : [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
+  p.derived?.kind === 'lluvia' ? [RR_MIN, 150] : p.derived?.kind === 'granizo' ? HDR_RANGE : p.derived?.kind === 'acumulado' ? ACC_RANGE : p.derived?.kind === 'rotacion' ? ROT_RANGE : [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
 
 export function paletteSection(p: RadarProduct, current: Palette): string {
   const groups = palettesFor(p)

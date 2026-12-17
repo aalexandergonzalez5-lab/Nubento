@@ -35,6 +35,13 @@ function valueAt(p: RadarProduct, x: number, y: number): number {
       return Number.isNaN(z) ? NaN : z > 55 ? 0.3 : 0.4 + (z / 55) * 3;
     case 'rr':
       return Number.isNaN(z) ? NaN : rainRate(p.id === 'lluvia' ? z - 2 : z);
+    case 'rot': {
+      // Rotación de ejemplo: una mancha chica en el núcleo y una cola débil detrás (el par de velocidades).
+      if (Number.isNaN(z) || z < 15) return NaN;
+      const d2 = (x - 0.6) ** 2 / 0.006 + (y - 0.47) ** 2 / 0.012;
+      const tail = Math.exp(-(((y - 0.5) / 0.05) ** 2)) * Math.max(0, Math.min(1, (0.6 - x) * 4));
+      return 22 * Math.exp(-d2) + 6 * tail;
+    }
     case 'acc': {
       // Acumulado de ejemplo: la tormenta pasando de izquierda a derecha deja una franja, más cargada en el medio.
       if (Number.isNaN(z)) return NaN;

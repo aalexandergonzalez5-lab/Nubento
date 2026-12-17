@@ -147,3 +147,116 @@ export function fmtMm(v: number): string {
 export function accWord(v: number): string {
   return v < 5 ? 'poco' : v < 20 ? 'moderado' : v < 50 ? 'mucho' : 'extremo';
 }
+
+/**
+ * Rotación (AzShear, cizalladura azimutal): cuánto cambia la velocidad Doppler de un costado al otro, mirado desde
+ * el radar, (1/r)·∂V/∂θ en s⁻¹. Un par «se acerca / se aleja» pegado es una rotación; esto lo convierte en un número.
+ * Método: plano de mínimos cuadrados (LLSD, como el WDSS‑II / MRMS de EE. UU.) en 3×3 píxeles (~3,5 km), y el
+ * gradiente proyectado sobre la dirección azimutal de cada punto.
+ *
+ * Hemisferio sur: la rotación ciclónica (la de los mesociclones) gira en sentido HORARIO, y da AzShear NEGATIVO.
+ * Se guarda en 10⁻³ s⁻¹ con el signo cambiado: positivo = ciclónica. Con `both`, el valor absoluto (las dos).
+ * Límites (van en la (i)): es el barrido más bajo (0,5°) y una grilla de ~1,2 km, más gruesa que la de un tornado;
+ * la velocidad viene sin filtrar y puede estar plegada (aliasing): los saltos de más de ROT_FOLD m/s entre vecinos se
+ * descartan y el resultado pasa por una mediana 3×3 para sacar puntos sueltos.
+ */
+export const ROT_RANGE: [number, number] = [3, 25];
+/** Diferencia con el píxel central (m/s) a partir de la cual el vecino se toma como plegado o ruido. */
+export const ROT_FOLD = 18;
+/** Cerca del radar la geometría es inestable (r chico): no se calcula. */
+const ROT_MIN_KM = 6;
+/** Con «solo con eco»: Z mínima (dBZ) para calcular (sin eco, la velocidad es ruido). */
+export const ROT_MIN_DBZ = 15;
+
+export interface TileGeo {
+  z: number;
+  x: number;
+  y: number;
+  lat: number;
+  lon: number;
+}
+
+export function azShearField(v: Float32Array, zdbz: Float32Array | null, w: number, h: number, g: TileGeo, minZ = -Infinity, both = false): Float32Array {
+  const out = new Float32Array(v.length).fill(NaN);
+  const n = w * 2 ** g.z;
+  const lonOf = (px: number) => ((g.x * w + px + 0.5) / n) * 360 - 180;
+  const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (g.y * h + py + 0.5)) / n))) * 180) / Math.PI;
+  const cosR = Math.cos((g.lat * Math.PI) / 180);
+  // La Z puede ser de unos minutos antes o después (otro volumen): se usa el máximo de 5×5 (~±2,5 km) como máscara.
+  const zm = zdbz ? max5(zdbz, w, h) : null;
+  for (let y = 0; y < h; y++) {
+    const lat = latOf(y);
+    const pm = (40075016 * Math.cos((lat * Math.PI) / 180)) / n; // metros por píxel
+    const north = (lat - g.lat) * 110.57;
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      const vc = v[i];
+      if (Number.isNaN(vc)) continue;
+      if (zm && !(zm[i] >= minZ)) continue;
+      const east = (lonOf(x) - g.lon) * 111.32 * cosR;
+      const r = Math.hypot(east, north);
+      if (r < ROT_MIN_KM) continue;
+      // Plano V = a + b·dx + c·dy con los vecinos válidos (centrados).
+      let k = 0, sx = 0, sy = 0, sv = 0;
+      const ox: number[] = [], oy: number[] = [], ov: number[] = [];
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const u = v[ny * w + nx];
+          if (Number.isNaN(u) || Math.abs(u - vc) > ROT_FOLD) continue;
+          ox.push(dx); oy.push(dy); ov.push(u);
+          sx += dx; sy += dy; sv += u; k++;
+        }
+      if (k < 6) continue;
+      const mx = sx / k, my = sy / k, mv = sv / k;
+      let sxx = 0, syy = 0, sxy = 0, sxv = 0, syv = 0;
+      for (let j = 0; j < k; j++) {
+        const a = ox[j] - mx, b = oy[j] - my, c = ov[j] - mv;
+        sxx += a * a; syy += b * b; sxy += a * b; sxv += a * c; syv += b * c;
+      }
+      const det = sxx * syy - sxy * sxy;
+      if (det < 1e-6) continue;
+      const gx = (sxv * syy - syv * sxy) / det / pm; // ∂V/∂este (s⁻¹)
+      const gy = -((syv * sxx - sxv * sxy) / det) / pm; // ∂V/∂norte (la fila crece hacia el sur)
+      // Dirección en que crece el azimut (horario, visto desde arriba): (norte, −este)/r.
+      const az = (gx * north - gy * east) / r;
+      out[i] = (both ? Math.abs(az) : -az) * 1000;
+    }
+  }
+  return median3(out, w, h);
+}
+
+/** Máximo de los vecinos 5×5 (NaN se ignora). */
+function max5(v: Float32Array, w: number, h: number): Float32Array {
+  const row = new Float32Array(v.length).fill(NaN);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let m = NaN;
+      for (let dx = -2; dx <= 2; dx++) {
+        const nx = x + dx;
+        if (nx < 0 || nx >= w) continue;
+        const u = v[y * w + nx];
+        if (!(u <= m)) m = Number.isNaN(u) ? m : u;
+      }
+      row[y * w + x] = m;
+    }
+  const out = new Float32Array(v.length).fill(NaN);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let m = NaN;
+      for (let dy = -2; dy <= 2; dy++) {
+        const ny = y + dy;
+        if (ny < 0 || ny >= h) continue;
+        const u = row[ny * w + x];
+        if (!(u <= m)) m = Number.isNaN(u) ? m : u;
+      }
+      out[y * w + x] = m;
+    }
+  return out;
+}
+
+/** Palabras de la rotación (10⁻³ s⁻¹, orientativas para barridos de 0,5° y grilla de ~1 km). */
+export function rotWord(s: number): string {
+  return s < 6 ? 'rotación débil' : s < 10 ? 'rotación moderada' : s < 15 ? 'rotación fuerte' : 'rotación muy fuerte';
+}

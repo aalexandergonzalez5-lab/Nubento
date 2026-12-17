@@ -138,3 +138,16 @@ export function around(lat: number, lon: number, km: number): Bounds {
   const dLon = km / (111.2 * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
   return [lon - dLon, lat - dLat, lon + dLon, lat + dLat];
 }
+
+/**
+ * Traza (rotación): un solo cuadro con TODOS los barridos de los últimos `minutes` de cada radar; el mosaico se
+ * queda con lo más fuerte de cada punto, así se ve el camino que dejó cada rotación.
+ */
+export function traceSlot(frames: RadarFrame[], minutes: number): Slot[] {
+  const [last] = buildSlots(frames, { minutes: 0 });
+  if (!last) return [];
+  const from = last.time - minutes * 60_000;
+  const radars = new Set(last.frames.map((f) => f.radar));
+  const picked = frames.filter((f) => radars.has(f.radar) && Date.parse(f.time) > from && Date.parse(f.time) <= last.time);
+  return [{ time: last.time, frames: picked }];
+}

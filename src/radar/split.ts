@@ -10,7 +10,7 @@
 import type { Map as MlMap, Marker, StyleSpecification } from 'maplibre-gl';
 import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarProduct, RadarProductId } from '../../shared/radar.ts';
 import { RadarLayers, slotKey } from './layers.ts';
-import { buildSlots, capSlots, hhmm, type Slot } from './logic.ts';
+import { buildSlots, capSlots, hhmm, traceSlot, type Slot } from './logic.ts';
 import type { RadarOptions } from './options.ts';
 import { productRange } from './paleta-ui.ts';
 import { colorAt, familyOf, type Palette } from './paletas.ts';
@@ -194,7 +194,8 @@ export class SplitView {
           pane.status = j.frames.length ? '' : 'sin datos';
           setFrames(j.frames, new Map(this.host.info.radars.map((x) => [x.code, x])));
           // Acumulado: sin animación, solo la última suma.
-          pane.slots = capSlots(buildSlots(j.frames, { minutes: p.derived?.kind === 'acumulado' ? 0 : o.minutes }), MAX_LAYERS);
+          const trace = p.derived?.kind === 'rotacion' ? o.rotacionTraza : 0;
+          pane.slots = trace ? traceSlot(j.frames, trace) : capSlots(buildSlots(j.frames, { minutes: p.derived?.kind === 'acumulado' ? 0 : o.minutes }), MAX_LAYERS);
         } catch {
           pane.status = 'no se pudo cargar';
         }

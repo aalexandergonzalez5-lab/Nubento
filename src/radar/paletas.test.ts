@@ -18,6 +18,17 @@ test('todas las paletas incluidas se leen y tienen familia', () => {
     'smn-scaledef.pal': 'z',
     'sparkradar-concept1.pal': 'z',
     'wdt-cu-zdr.pal': 'zdr',
+    'stony-brook-zdr.pal': 'zdr',
+    'nws-omaha-zdr.pal': 'zdr',
+    'casa-wdssii-zdr.pal': 'zdr',
+    'samzdr.pal': 'zdr',
+    'gr2analyst-bv.pal': 'v',
+    'srradarloops-srv.pal': 'v',
+    'experimental-bv.pal': 'v',
+    'vortex-velo.pal': 'v',
+    'vortex-srv-kts.pal': 'v',
+    'correct-ms-bv.pal': 'v',
+    'nws-velo.pal': 'v',
   });
 });
 
@@ -92,6 +103,6 @@ test('paletas para daltonismo: viridis va de violeta oscuro a amarillo y hay una
   const near = (a: number[], b: number[]) => a.every((x, i) => Math.abs(x - b[i]) <= 6);
   assert.ok(near(viridis(0), [0x44, 0x01, 0x54]), rgbHex(viridis(0)));
   assert.ok(near(viridis(1), [0xfd, 0xe7, 0x25]), rgbHex(viridis(1)));
-  assert.deepEqual([...new Set(ACCESSIBLE.map((p) => p.family))].sort(), ['acc', 'hdr', 'rr', 'v', 'z', 'zdr']);
+  assert.deepEqual([...new Set(ACCESSIBLE.map((p) => p.family))].sort(), ['acc', 'hdr', 'rot', 'rr', 'v', 'z', 'zdr']);
   for (const p of ACCESSIBLE) assert.deepEqual(parsePal(p.text!, { id: 'x' }).stops.length, p.stops.length);
 });

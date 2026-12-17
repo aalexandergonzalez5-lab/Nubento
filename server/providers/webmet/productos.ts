@@ -171,6 +171,30 @@ export const PRODUCTS: ProductDef[] = [
     derived: { kind: 'granizo', source: 'zdr', pair: 'dbzh' },
   },
   {
+    // Calculado en el navegador con la velocidad y la Z del mismo barrido: ver azShearField en src/radar/derivados.ts.
+    id: 'rotacion',
+    name: 'Rotación (AzShear, desde la velocidad)',
+    short: 'Rotación',
+    unit: '10⁻³ s⁻¹',
+    help: 'Dónde la velocidad Doppler cambia de golpe de un costado al otro: la marca de una tormenta que rota (mesociclón). Calculado por Nubento con la cizalladura azimutal (AzShear). Es una señal, no una detección de tornados.',
+    filteredKey: null,
+    rawKey: 'VRADo',
+    style: { colormap: 'OHMC_VRAD', vmin: -30, vmax: 30 },
+    encode: { colormap: 'grc_vrad', vmin: -30, vmax: 30 },
+    rangeKm: 117,
+    ticks: [3, 6, 10, 15, 20],
+    words: [
+      { at: 3, text: 'débil' },
+      { at: 6, text: 'moderada' },
+      { at: 10, text: 'fuerte' },
+      { at: 15, text: 'muy fuerte' },
+    ],
+    filteredFrom: null,
+    note: 'Solo hasta ~117 km de cada radar (lo que llega la velocidad). Estimado por Nubento: en el hemisferio sur los mesociclones giran en sentido horario.',
+    longRange: false,
+    derived: { kind: 'rotacion', source: 'vrad', pair: 'dbzh' },
+  },
+  {
     // Sumado por Nubento en el servidor con todos los barridos de DBZH de la ventana: ver shared/acumulado.ts.
     id: 'acumulado',
     name: 'Lluvia acumulada (1 h o 3 h, desde Z a 0,5°)',

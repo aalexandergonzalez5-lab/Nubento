@@ -321,16 +321,21 @@ export class WebMet {
         })),
       );
     }
-    if (d?.kind === 'granizo') {
-      // Cada barrido de ZDR con el de Z 0,5° de la misma hora y radar (WebMet los publica juntos, con otro id).
+    if (d && 'pair' in d) {
+      // Cada barrido de ZDR (granizo) o de velocidad (rotación) con el de Z 0,5° de la misma hora y radar (WebMet los
+      // publica juntos, con otro id).
       const zp = productById(d.pair)!;
       const zs = await Promise.all(wanted.map((c) => this.framesOf(c, webmetKey(zp, filtered), 'normal').catch(() => [] as RadarFrame[])));
       lists = lists.map((l, i) => {
-        const byTime = new Map(zs[i].map((f) => [Date.parse(f.time), f.id]));
+        // Granizo: el mismo volumen (±1 s). Rotación: la velocidad sale de otro volumen (el 02, ~5 min corrido), así
+        // que vale la Z más cercana hasta ±6 min: solo se usa para saber dónde hay eco (ver azShearField).
+        const tol = d.kind === 'rotacion' ? 6 * 60_000 : 1000;
+        const zt = zs[i].map((f) => ({ t: Date.parse(f.time), id: f.id }));
         return l.flatMap((f) => {
           const t = Date.parse(f.time);
-          const pair = byTime.get(t) ?? byTime.get(t - 1000) ?? byTime.get(t + 1000);
-          return pair === undefined ? [] : [{ ...f, pair }];
+          let best: { t: number; id: number } | null = null;
+          for (const c of zt) if (Math.abs(c.t - t) <= tol && (!best || Math.abs(c.t - t) < Math.abs(best.t - t))) best = c;
+          return best ? [{ ...f, pair: best.id }] : [];
         });
       });
     }

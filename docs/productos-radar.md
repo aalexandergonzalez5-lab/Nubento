@@ -252,10 +252,12 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
   - [pysteps](https://github.com/pySTEPS/pysteps): flujo óptico y nowcasting probabilístico
     ([paper GMD 2019](https://gmd.copernicus.org/articles/12/4185/2019/)).
   - TITAN, en [LROSE](https://github.com/NCAR/lrose-core).
-- **Mejora posible:** atributos por celda (Z máx, área, señal de granizo HDR, ritmo de rayos, tendencia), al estilo
-  de la tabla de celdas de GR2Analyst o RadarScope.
+- **Datos por tormenta (hecho):** cada celda seguida muestra en el mapa su ritmo de rayos GLM y si sube; al tocarla,
+  el ritmo de hace 10 min, el salto de rayos y, si el OHMC lo publica, el tope del eco y la señal de granizo de su
+  volumen. Se apaga con el interruptor "Datos de cada tormenta" en la pestaña Tormentas.
+- **Mejora posible:** Z máx, área y tendencia, al estilo de la tabla de celdas de GR2Analyst o RadarScope.
 
-### Azimuthal Shear (cizalladura azimutal) — 🟢 con límites
+### Azimuthal Shear (cizalladura azimutal) — 🟢 ya está (producto "Rotación")
 - **Qué es:** cuánto cambia la velocidad radial "de costado". Valores altos = rotación (mesociclón). El
   complemento, DivShear, marca divergencia (reventones, outflow).
 - **Unidad:** s⁻¹ (×10⁻³). **Tipo:** derivado.
@@ -271,16 +273,19 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
   - VRADo es el dato **sin filtrar** y con escala ±30 m/s: hay que corregir el aliasing.
   - Cuantización por la paleta.
   - Un píxel de ~1,2 km es grueso para mesociclones chicos.
-- Primero conviene probarlo con NEXRAD (abierto en [AWS](https://registry.opendata.aws/noaa-nexrad/)) y comparar
-  con MRMS.
+- **En Nubento:** LLSD 3×3 sobre `VRADo`, en 10⁻³ s⁻¹, con el signo dado vuelta para el hemisferio sur (giro
+  ciclónico = horario). Contra el aliasing descarta vecinos con saltos de más de 18 m/s y aplica una mediana 3×3. Solo
+  donde hay eco de ≥ 15 dBZ y a más de 6 km del radar. Opción "Sentido": solo ciclónica (por defecto) o ambas.
+  Probado con un vórtice de Rankine sintético; queda pendiente compararlo con NEXRAD/MRMS
+  (abierto en [AWS](https://registry.opendata.aws/noaa-nexrad/)).
 
-### Rotation Track (traza de rotación) — 🟢 si se hace AzShear
+### Rotation Track (traza de rotación) — 🟢 ya está
 - **Qué es:** el máximo de AzShear en cada punto durante 30, 60 o 120 min. Dibuja por dónde pasó la rotación y si
   se intensificó.
 - **Unidad:** s⁻¹. **Necesita:** AzShear de cada barrido. **Tipo:** derivado.
 - **Referencia:** [MRMS Rotation Tracks](https://vlab.noaa.gov/web/wdtd/-/rotation-tracks), que advierte huecos
   entre barridos.
-- **Viabilidad:** sale casi gratis una vez que existe AzShear, guardando máximos en el servidor.
+- **En Nubento:** opción "Traza" del producto Rotación: máximo de los barridos de los últimos 30, 60 o 90 min.
 
 ### Mesocyclone Detection (detección de mesociclones) — 🟡
 - **Qué es:** algoritmo que marca circulaciones que cumplen criterios de tamaño, intensidad y **continuidad
@@ -299,11 +304,13 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
 - MRMS y ProbSevere combinan radar, satélite y modelo para "probabilidad de viento dañino", pero solo para EE. UU.
 - **Viabilidad:** mostrar velocidades altas y divergencia como "indicio", nunca como "ráfaga de X km/h".
 
-### 🟢 Extra con lo que ya tenemos: salto de rayos (lightning jump)
+### 🟢 Salto de rayos (lightning jump) — ya está
 - **Qué es:** un aumento brusco del ritmo de rayos de una celda suele adelantar granizo o viento severo.
 - **Referencia:** Schultz, Petersen y Carey 2009, *J. Appl. Meteor. Climatol.*
-- **Viabilidad:** alta. Los rayos GLM ya se guardan minuto a minuto (historial de rayos) y el seguimiento ya
-  identifica celdas.
+- **En Nubento:** método 2σ con intervalos de 2 min durante 20 min. Hay salto si el último cambio de ritmo supera dos
+  desvíos de los 5 anteriores y la celda tiene al menos 5 rayos/min (umbral más bajo que con LMA porque el GLM ve
+  menos rayos). Cada rayo va a la celda más cercana, movida según su velocidad. El GLM ubica con ±10 km de error.
+  Si faltan minutos de rayos en esos 20 min, el salto no se evalúa y se avisa.
 
 ---
 
@@ -328,19 +335,19 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
 | VIL / densidad de VIL | kg/m² · g/m³ | cualquiera | derivado | 🔴 |
 | **HDR (señal de granizo)** | dB | polarimétrico | derivado | 🟢 estimado (RMA, cerca del radar) |
 | Movimiento y seguimiento | km/h | cualquiera | derivado | 🟢 ya está |
-| AzShear | s⁻¹ | Doppler | derivado | 🟢 con límites |
-| Traza de rotación | s⁻¹ | Doppler | derivado | 🟢 si hay AzShear |
+| AzShear (Rotación) | 10⁻³ s⁻¹ | Doppler | derivado | 🟢 ya está (estimado) |
+| Traza de rotación | 10⁻³ s⁻¹ | Doppler | derivado | 🟢 ya está |
 | Mesociclones (MDA) | — | Doppler, varias elevaciones | derivado | 🟡 solo "rotación en baja altura" |
 | Ráfaga máxima | km/h | — | no se mide | 🟡 solo indicios |
-| **Salto de rayos** | rayos/min | satélite GLM | derivado | 🟢 |
+| **Salto de rayos** | rayos/min | satélite GLM | derivado | 🟢 ya está |
 
 ## Propuesta de orden
 
 1. ✅ **Intensidad de lluvia + acumulado 1 h/3 h** (estimado, Z‑R con opción Marshall‑Palmer o convectiva). Fácil, útil
    para cualquiera.
 2. ✅ **Señal de granizo HDR** en los RMA, con el alcance donde tiene sentido dibujado en el mapa.
-3. **Atributos por celda** en el seguimiento: Z máx, HDR, ritmo de rayos y **salto de rayos**.
-4. **AzShear + traza de rotación**, probado primero contra NEXRAD/MRMS.
+3. ✅ **Datos por tormenta** en el seguimiento: ritmo de rayos, **salto de rayos**, tope y granizo del OHMC.
+4. ✅ **AzShear + traza de rotación** (falta compararlo con NEXRAD/MRMS).
 5. **Pedido al OHMC / SMN:** acceso a `RHOHV` y `KDP` (ya existen en WebMet) y, si se puede, a volúmenes. Con
    volúmenes se abren MESH, POH, VIL, densidad de VIL, topes y HCA.
    - Mientras tanto, probar esos algoritmos con los datos abiertos de RMA1 de

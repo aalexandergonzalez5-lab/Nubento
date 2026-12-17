@@ -6,7 +6,7 @@
  * tesela son ~65 mil píxeles, y con el mapa alejado una tesela se arma con hasta 16 de detalle. Si el navegador no
  * tiene workers con canvas, protocolo.ts lo usa directo en el hilo principal (como antes).
  */
-import { CTX_DBZ, HDR_RANGE, HDR_STEPS, hdrField } from './derivados.ts';
+import { azShearField, CTX_DBZ, HDR_STEPS, hdrField } from './derivados.ts';
 import { decodePixels, makeDecoder, mergeParts, paint, poolChildren, tileBbox, tileOf, type Decoder, type Part } from './recolor.ts';
 
 export interface ProductSetup {
@@ -19,8 +19,11 @@ export interface ProductSetup {
   vmax: number;
   /** Tabla de colores de la paleta elegida (buildLut, se arma en el hilo principal). */
   lut: Uint8ClampedArray;
-  /** Granizo (HDR): `src` es ZDR y esta es la Z del mismo barrido (ver FrameInfo[4]). */
-  pair?: { src: string; colors: string[]; vmin: number; vmax: number; minZ: number; context: boolean };
+  /**
+   * Productos de dos variables: `src` es ZDR (granizo, HDR) o la velocidad (rotación, AzShear) y esta es la Z del
+   * mismo barrido (ver FrameInfo[4]). `range`: escala de la señal; `both`: rotación en los dos sentidos.
+   */
+  pair?: { kind: 'hdr' | 'rot'; range: [number, number]; both?: boolean; src: string; colors: string[]; vmin: number; vmax: number; minZ: number; context: boolean };
 }
 
 export interface EngineOptions {
@@ -52,7 +55,7 @@ interface ProductConf {
   /** Escala de la tesela de `src` (distinta de la guardada en granizo). */
   srcMin: number;
   srcMax: number;
-  pair?: { src: string; decoder: Decoder; vmin: number; vmax: number; minZ: number; context: boolean };
+  pair?: { kind: 'hdr' | 'rot'; both: boolean; src: string; decoder: Decoder; vmin: number; vmax: number; minZ: number; context: boolean };
 }
 
 type Tile = { idx: Int16Array; w: number; h: number };
@@ -83,8 +86,17 @@ export class Engine {
     // Otra fuente de teselas (acumulado: otra ventana o fórmula): lo leído antes de este producto ya no vale.
     if (prev && prev.src !== p.src) for (const k of [...this.decoded.keys()]) if (k.startsWith(`${p.product}/`)) this.decoded.delete(k);
     const decoder = prev?.decoder ?? makeDecoder(p.colors);
-    const pair = p.pair && { src: p.pair.src, decoder: prev?.pair?.decoder ?? makeDecoder(p.pair.colors), vmin: p.pair.vmin, vmax: p.pair.vmax, minZ: p.pair.minZ, context: p.pair.context };
-    const [vmin, vmax] = pair ? HDR_RANGE : [p.vmin, p.vmax];
+    const pair = p.pair && {
+      kind: p.pair.kind,
+      both: Boolean(p.pair.both),
+      src: p.pair.src,
+      decoder: prev?.pair?.decoder ?? makeDecoder(p.pair.colors),
+      vmin: p.pair.vmin,
+      vmax: p.pair.vmax,
+      minZ: p.pair.minZ,
+      context: p.pair.context,
+    };
+    const [vmin, vmax] = p.pair ? p.pair.range : [p.vmin, p.vmax];
     this.conf.set(p.product, { src: p.src, decoder, lut: p.lut, n: pair ? HDR_STEPS * 2 : p.colors.length, vmin, vmax, srcMin: p.vmin, srcMax: p.vmax, pair });
   }
 
@@ -106,9 +118,13 @@ export class Engine {
     return out;
   }
 
-  /** Granizo: HDR de la tesela de ZDR y la de Z del mismo barrido, píxel a píxel (sin señal: −1). */
-  private async hdrTile(id: number, z: number, x: number, y: number, c: ProductConf): Promise<Tile | null> {
-    const pid = this.frames.get(id)?.pair;
+  /**
+   * Granizo (HDR, con ZDR) o rotación (AzShear, con la velocidad), con la Z del mismo barrido, píxel a píxel.
+   * Escalones: 0…255 la Z en gris de fondo, 256…511 la señal (sin nada: −1).
+   */
+  private async pairTile(id: number, z: number, x: number, y: number, c: ProductConf): Promise<Tile | null> {
+    const fr = this.frames.get(id);
+    const pid = fr?.pair;
     if (!c.pair || pid === undefined) return null;
     const [d, zt] = await Promise.all([
       this.fetchIdx(`/api/radar/teselas/${c.src}/${id}/${z}/${x}/${y}.png`, c.decoder),
@@ -125,13 +141,17 @@ export class Engine {
       if (d.idx[i] >= 0) dv[i] = c.srcMin + (d.idx[i] / dn) * (c.srcMax - c.srcMin);
     }
     // HDR sobre Z y ZDR suavizados (ver hdrField): zonas continuas en vez de puntitos por el ruido de ZDR.
-    const f = hdrField(zv, dv, d.w, d.h, c.pair.minZ);
+    const f =
+      c.pair.kind === 'rot'
+        ? azShearField(dv, zv, d.w, d.h, { z, x, y, lat: fr!.lat, lon: fr!.lon }, c.pair.minZ, c.pair.both)
+        : hdrField(zv, dv, d.w, d.h, c.pair.minZ);
     const out = new Int16Array(n);
     for (let i = 0; i < n; i++) {
       const h = f[i];
       const dbz = zv[i];
       if (h >= c.vmin) out[i] = HDR_STEPS + Math.round(((Math.min(h, c.vmax) - c.vmin) / (c.vmax - c.vmin)) * (HDR_STEPS - 1));
-      else if (c.pair.context && dbz >= CTX_DBZ[0]) out[i] = Math.round(((Math.min(dbz, CTX_DBZ[1]) - CTX_DBZ[0]) / (CTX_DBZ[1] - CTX_DBZ[0])) * (HDR_STEPS - 1));
+      // Rotación: el gris solo donde hay velocidad (no más allá de su alcance, donde no se puede calcular).
+      else if (c.pair.context && dbz >= CTX_DBZ[0] && (c.pair.kind !== 'rot' || !Number.isNaN(dv[i]))) out[i] = Math.round(((Math.min(dbz, CTX_DBZ[1]) - CTX_DBZ[0]) / (CTX_DBZ[1] - CTX_DBZ[0])) * (HDR_STEPS - 1));
       else out[i] = -1;
     }
     return { idx: out, w: d.w, h: d.h };
@@ -142,7 +162,9 @@ export class Engine {
    * sí: se calcula en las teselas de detalle (las de zoom bajo de WebMet promedian y la señal desaparece).
    */
   private pooled(product: string, z: number) {
-    return this.o.keepPeaks && z < this.o.nativeZoom && product !== 'zdr';
+    // La rotación se calcula siempre en las de detalle: en las promediadas de WebMet el par se borra.
+    const rot = this.conf.get(product)?.pair?.kind === 'rot';
+    return (this.o.keepPeaks || rot) && z < this.o.nativeZoom && product !== 'zdr';
   }
 
   /** Valor (unidad del producto) de un escalón. NaN: sin dato o, en granizo, solo el gris de fondo. */
@@ -193,7 +215,7 @@ export class Engine {
           return t;
         }
         // No se cancela con el abort de una tesela: otra (otro cuadro) puede estar esperando la misma.
-        const out = c.pair ? await this.hdrTile(id, z, x, y, c) : await this.fetchIdx(`/api/radar/teselas/${c.src}/${id}/${z}/${x}/${y}.png`, c.decoder);
+        const out = c.pair ? await this.pairTile(id, z, x, y, c) : await this.fetchIdx(`/api/radar/teselas/${c.src}/${id}/${z}/${x}/${y}.png`, c.decoder);
         if (out && store) this.remember(key, out);
         return out;
       })()

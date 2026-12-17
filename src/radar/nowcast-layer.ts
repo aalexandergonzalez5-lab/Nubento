@@ -13,6 +13,7 @@ import type { RadarFrame, RadarSite } from '../../shared/radar.ts';
 import type { Bounds } from './logic.ts';
 import { conePolygon, dropNear, findCells, headingWord, nearestCell, suspiciousCell, trackCells, trendOf, uncertainty, type Grid, type Track, type Uncertainty } from './nowcast.ts';
 import { mosaicValues } from './protocolo.ts';
+import { badgeText, type CellLightning, type CellStorm } from './celdas.ts';
 import { tileOf } from './recolor.ts';
 
 const SRC = 'nb-nowcast';
@@ -26,7 +27,8 @@ const L_ARROW = 'nb-nowcast-arrow';
 const L_PASTDOT = 'nb-nowcast-pastdot';
 const L_CONE = 'nb-nowcast-cone';
 const L_CONE_EDGE = 'nb-nowcast-cone-edge';
-const LAYERS = [L_CONE, L_CONE_EDGE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_CELL, L_DOT, L_ARROW, L_TXT];
+const L_BADGE = 'nb-nowcast-badge';
+const LAYERS = [L_CONE, L_CONE_EDGE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_CELL, L_DOT, L_ARROW, L_TXT, L_BADGE];
 
 /** Cómo se dibuja hacia dónde iría: zona sombreada (por dónde podría pasar), línea punteada, o las dos. */
 export type NowcastStyle = 'zona' | 'linea' | 'ambas';
@@ -64,6 +66,9 @@ export interface NowcastTrack {
   trend: 'crece' | 'igual' | 'debilita' | null;
   /** Máximo del núcleo en el barrido anterior (dBZ), para contar la tendencia. */
   prevMax: number | null;
+  /** Datos de la tormenta (ver celdas.ts): rayos y salto de rayos, tope y granizo del OHMC. */
+  lightning?: CellLightning | null;
+  storm?: CellStorm | null;
 }
 
 /** Píxel global (a zoom z, teselas de `ts` px) → lon/lat. */
@@ -249,6 +254,33 @@ export class Nowcaster {
       },
       paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.6 },
     });
+    // Rayos de cada tormenta, arriba del núcleo. El salto, en ámbar y más grande.
+    this.map.addLayer({
+      id: L_BADGE,
+      type: 'symbol',
+      source: SRC,
+      filter: ['==', ['get', 'k'], 'badge'] as never,
+      layout: {
+        ...vis,
+        'text-field': ['get', 'label'] as never,
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['case', ['==', ['get', 'j'], '1'], 13, 11] as never,
+        'text-offset': [0, -1.3],
+        'text-max-width': 20,
+        'text-allow-overlap': true,
+        'symbol-sort-key': ['case', ['==', ['get', 'j'], '1'], 0, 1] as never,
+      },
+      paint: { 'text-color': ['case', ['==', ['get', 'j'], '1'], dark ? '#fbbf24' : '#b45309', ink] as never, 'text-halo-color': halo, 'text-halo-width': 1.8 },
+    });
+  }
+
+  /** Agrega a cada tormenta sus datos (mismo orden que `tracks`) y redibuja las etiquetas. */
+  setCellInfo(info: { lightning: CellLightning | null; storm: CellStorm | null }[] | null) {
+    this.tracks.forEach((t, i) => {
+      t.lightning = info?.[i]?.lightning ?? null;
+      t.storm = info?.[i]?.storm ?? null;
+    });
+    (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
   }
 
   setStyle(style: NowcastStyle) {
@@ -272,6 +304,9 @@ export class Nowcaster {
     const zone = this.style !== 'linea';
     const line = this.style !== 'zona';
     for (const t of this.tracks) {
+      // Etiqueta de rayos (también en las casi quietas): "12 rayos/min, sube" o "SALTO DE RAYOS".
+      const badge = badgeText(t.lightning ?? null);
+      if (badge) features.push({ type: 'Feature', properties: { k: 'badge', label: badge, j: badge.includes('SALTO') ? '1' : '0' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
       // Las casi quietas no se dibujan (un círculo suelto confunde); al tocarlas el panel dice "casi quieta".
       if (!t.path.length) continue;
       if (zone) {
