@@ -90,6 +90,11 @@ export interface SourceStatus {
   note: string | null;
   /** Formato del índice recibido ('html' = el SMN sirvió la página en vez del RSS). */
   format?: 'rss' | 'html';
+  /**
+   * El SMN publicó un grupo de archivos con el contenido de otro (17/12/2026: los 102 "Tormenta_Patagonia" eran copia
+   * de los 102 "Tormenta_Llanura"): las zonas propias de ese grupo faltan en los datos abiertos. null = no se detectó.
+   */
+  incompleto?: string | null;
 }
 
 export interface WarningsResponse {

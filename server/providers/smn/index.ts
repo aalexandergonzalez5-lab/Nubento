@@ -165,6 +165,7 @@ export class SmnFeed {
       // Si no se pudo leer ninguno, es una falla de la fuente (no "no hay avisos"): se conserva lo último bueno.
       if (links.length && errors.length === links.length) throw new Error(`No se pudo leer ningún CAP (${errors.length}). Primero: ${errors[0]}`);
       const caps = parsed.filter((c): c is ParsedCap => !!c && c.status.toLowerCase() === 'actual');
+      this.status.incompleto = duplicatedGroups(links.map((link, i) => ({ link, features: parsed[i]?.features ?? [] })));
       // Un mensaje que referencia a otro presente en el feed lo reemplaza.
       const superseded = new Set(caps.flatMap((c) => c.references));
       this.features = dedupeFeatures(
@@ -191,12 +192,44 @@ export class SmnFeed {
 export function dedupeFeatures(features: WarningFeature[]): WarningFeature[] {
   const seen = new Set<string>();
   return features.filter((f) => {
-    const p = f.properties;
-    const k = [p.kind, p.event, p.level, p.onset, p.expires, JSON.stringify(f.geometry)].join('|');
+    const k = featureKey(f);
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
   });
+}
+
+/** Nombre del grupo de un archivo del SMN: "CAP_20261217093144_Tormenta_Patagonia_alertas_alertas_31.xml" → "Tormenta_Patagonia". */
+export function capGroup(link: string): string | null {
+  return /CAP_\d+_(.+?)_alertas_/.exec(link)?.[1] ?? null;
+}
+
+const featureKey = (f: WarningFeature) => {
+  const p = f.properties;
+  return [p.kind, p.event, p.level, p.onset, p.expires, JSON.stringify(f.geometry)].join('|');
+};
+
+/**
+ * Grupos que el SMN publicó con el contenido de otro grupo (todos sus avisos idénticos a los del otro). Es un error del
+ * generador del SMN: las zonas de ese grupo no llegan a los datos abiertos. Devuelve el texto para avisar, o null.
+ */
+export function duplicatedGroups(caps: { link: string; features: WarningFeature[] }[]): string | null {
+  const groups = new Map<string, Set<string>>();
+  for (const c of caps) {
+    const g = capGroup(c.link);
+    if (!g) continue;
+    const s = groups.get(g) ?? new Set<string>();
+    for (const f of c.features) s.add(featureKey(f));
+    groups.set(g, s);
+  }
+  const names = [...groups.keys()].sort();
+  const dups: string[] = [];
+  for (let i = 0; i < names.length; i++)
+    for (let j = i + 1; j < names.length; j++) {
+      const a = groups.get(names[i])!, b = groups.get(names[j])!;
+      if (a.size && a.size === b.size && [...a].every((k) => b.has(k))) dups.push(`"${names[j]}" vino con los mismos ${a.size} avisos que "${names[i]}"`);
+    }
+  return dups.length ? `${dups.join('; ')}: las zonas propias de ese grupo no están en los datos abiertos (error del SMN).` : null;
 }
 
 /** Sondea todos los feeds con su propio intervalo y notifica cambios. */

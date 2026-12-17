@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fixMislabeledUtc, headlineLevel, parseCap, parseCapCircle, parseCapPolygon, parseRss, parseFeedIndex, isAcpLink, isCapLink, severityToLevel } from '../providers/smn/cap.ts';
-import { SmnFeed, SMN_FEEDS, sslFallback, dedupeFeatures } from '../providers/smn/index.ts';
+import { SmnFeed, SMN_FEEDS, sslFallback, dedupeFeatures, duplicatedGroups, capGroup } from '../providers/smn/index.ts';
 import { fixtureFetcher } from './fixture-fetcher.ts';
 
 const fx = (f: string) => readFileSync(join(import.meta.dirname, 'fixtures', f), 'utf8');
@@ -219,4 +219,18 @@ test('alertas repetidas por el SMN (mismo polígono, horario y nivel en dos arch
   const a = parseCap(xml, 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_1_Tormenta_Llanura_alertas_alertas_1.xml', 'alerta').features;
   const b = parseCap(xml, 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_1_Tormenta_Patagonia_alertas_alertas_1.xml', 'alerta').features;
   assert.equal(dedupeFeatures([...a, ...b]).length, a.length);
+});
+
+test('detecta un grupo del SMN publicado con el contenido de otro (17/12/2026: Patagonia = Llanura)', () => {
+  const xml = readFileSync(new URL('./fixtures/real-alerta-cap.xml', import.meta.url), 'utf8');
+  const L = 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_20261217093143_Tormenta_Llanura_alertas_alertas_1.xml';
+  const P = 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_20261217093144_Tormenta_Patagonia_alertas_alertas_1.xml';
+  const N = 'https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_20261217093129_Nevada_Cordillera_alertas_alertas_1.xml';
+  assert.equal(capGroup(P), 'Tormenta_Patagonia');
+  const f = parseCap(xml, L, 'alerta').features;
+  const msg = duplicatedGroups([{ link: L, features: f }, { link: P, features: parseCap(xml, P, 'alerta').features }]);
+  assert.match(msg ?? '', /"Tormenta_Patagonia" vino con los mismos 1 avisos que "Tormenta_Llanura"/);
+  // Grupos con contenido distinto: nada que avisar.
+  const otro = parseCap(xml, N, 'alerta').features.map((x) => ({ ...x, properties: { ...x.properties, event: 'Nevadas' } }));
+  assert.equal(duplicatedGroups([{ link: L, features: f }, { link: N, features: otro }]), null);
 });

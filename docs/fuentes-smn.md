@@ -134,3 +134,20 @@ Nubento **no usa** esa API: el token es de la web del SMN, no está ofrecido a t
 cualquier momento. En su lugar está el **editor de alertas** (server/editor.ts): el administrador copia a mano,
 mirando el mapa oficial, las zonas que faltan. Se publican con `provider: 'Nubento'` y `manual: true`; la interfaz
 las marca con ✎, explica de dónde salen y se pueden ocultar en Ajustes.
+
+## Causa encontrada: un grupo publicado con los datos de otro (17/12/2026)
+
+Los archivos de cada emisión vienen por grupos (`Tormenta_Llanura`, `Tormenta_Patagonia`, `Lluvia_Patagonia`,
+`Nevada_Cordillera`). En la emisión del 17/12 09:31 los 102 `Tormenta_Patagonia` son **copia exacta** de los 102
+`Tormenta_Llanura`: mismo polígono, mismo `identifier`, mismos horarios, en el mismo número de archivo. Diferencias
+que delatan un error del generador del SMN: `senderName` repetido ("…(SMN) de Argentina (SMN) de Argentina") y
+`references` que apunta a otra emisión anterior. La del 16/12 09:18 tenía lo mismo (63 + 63). Numeración completa
+(1–102 en cada grupo): no falta ningún archivo, falta el **contenido** del grupo Patagonia.
+
+Comparado con el mapa oficial del mismo día (visto en Meteorología Argentina): faltaban el este y norte de San Luis,
+San Juan y La Rioja (tormentas). Lo más probable es que sean las zonas que debían ir en `Tormenta_Patagonia`; no se
+puede confirmar porque esos archivos no existen.
+
+Qué hace Nubento: `duplicatedGroups` lo detecta en cada lectura y lo informa en `SourceStatus.incompleto`; la
+pestaña de Alertas muestra un aviso en rojo ("Hoy los datos abiertos del SMN vienen incompletos…") con el detalle.
+Contacto que figura en los CAP: pronos@smn.gob.ar.
