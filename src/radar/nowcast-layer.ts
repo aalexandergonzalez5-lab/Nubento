@@ -11,7 +11,7 @@
 import type { GeoJSONSource, Map as MlMap } from 'maplibre-gl';
 import type { RadarFrame, RadarSite } from '../../shared/radar.ts';
 import type { Bounds } from './logic.ts';
-import { conePolygon, dropNear, findCells, headingWord, nearestCell, suspiciousCell, trackCells, trendOf, uncertainty, type Grid, type Track, type Uncertainty } from './nowcast.ts';
+import { conePolygon, dropNear, findCells, frontBars, headingShort, headingWord, nearestCell, suspiciousCell, trackCells, trendOf, uncertainty, type Grid, type Track, type Uncertainty } from './nowcast.ts';
 import { mosaicValues } from './protocolo.ts';
 import { badgeText, type CellLightning, type CellStorm } from './celdas.ts';
 import { tileOf } from './recolor.ts';
@@ -28,10 +28,16 @@ const L_PASTDOT = 'nb-nowcast-pastdot';
 const L_CONE = 'nb-nowcast-cone';
 const L_CONE_EDGE = 'nb-nowcast-cone-edge';
 const L_BADGE = 'nb-nowcast-badge';
-const LAYERS = [L_CONE, L_CONE_EDGE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_CELL, L_DOT, L_ARROW, L_TXT, L_BADGE];
+const L_BAR = 'nb-nowcast-bar';
+const L_BARTXT = 'nb-nowcast-bartxt';
+const L_INFO = 'nb-nowcast-info';
+const LAYERS = [L_CONE, L_CONE_EDGE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_BAR, L_CELL, L_DOT, L_ARROW, L_TXT, L_BARTXT, L_INFO, L_BADGE];
 
-/** Cómo se dibuja hacia dónde iría: zona sombreada (por dónde podría pasar), línea punteada, o las dos. */
-export type NowcastStyle = 'zona' | 'linea' | 'ambas';
+/**
+ * Cómo se dibuja hacia dónde iría: marcas a lo ancho cada 15 min (el frente de la tormenta, más ancho cuanto menos
+ * seguro), zona sombreada (por dónde podría pasar), línea punteada, o zona y línea.
+ */
+export type NowcastStyle = 'barras' | 'zona' | 'linea' | 'ambas';
 const ARROW_IMG = 'nb-nowcast-arrow';
 
 /** Umbrales de núcleo (dBZ): 45 = tormentas fuertes (por defecto), 35 = todas las tormentas. */
@@ -40,6 +46,12 @@ export const NOWCAST_DBZ = 45;
 const MAX_KMH = 120;
 const MAX_TILES = 16;
 const STEP_MIN = 15;
+/** Desde este zoom se ven las marcas a lo ancho y los datos de cada tormenta. */
+const BAR_ZOOM = 7.5;
+/** Desde este zoom, los textos chicos: minutos de cada marca y dBZ/rumbo/velocidad de cada tormenta. */
+const TEXT_ZOOM = 7.5;
+/** Tamaño que crece con el zoom: `a` alejado (zoom 5), `b` de cerca (zoom 9 o más). Así de lejos no tapa el radar. */
+const zs = (a: number, b: number) => ['interpolate', ['linear'], ['zoom'], 5, a, 9, b] as never;
 
 export interface NowcastTrack {
   lon: number;
@@ -59,6 +71,8 @@ export interface NowcastTrack {
   path: [number, number][];
   /** Cuánto se podría desviar (de lo medido). */
   spread: Uncertainty;
+  /** Marcas a lo ancho cada 15 min: minuto y sus dos puntas. */
+  bars: { m: number; a: [number, number]; b: [number, number] }[];
   /** Zona por donde podría pasar: hasta el horizonte y hasta la mitad (más segura). */
   cone: [number, number][];
   coneNear: [number, number][];
@@ -115,7 +129,9 @@ export class Nowcaster {
   /** Ecos descartados por el control de calidad en el último cálculo, con el motivo de cada uno. */
   discarded: string[] = [];
   private visible = false;
-  style: NowcastStyle = 'zona';
+  style: NowcastStyle = 'ambas';
+  /** Datos junto a cada tormenta: dBZ máximo, rumbo y velocidad. */
+  labels = true;
 
   constructor(map: MlMap) {
     this.map = map;
@@ -144,7 +160,11 @@ export class Nowcaster {
         // Bastante más marcada que antes (0,11 no se veía encima de los colores del radar), pero igual transparente.
         paint: {
           'fill-color': dark ? '#f1f5f9' : '#0f172a',
-          'fill-opacity': ['*', ['case', ['==', ['get', 'src'], 'vecinas'], 0.7, 1], ['case', ['==', ['get', 'part'], 'near'], dark ? 0.16 : 0.2, dark ? 0.2 : 0.26]] as never,
+          // De cerca la zona ocupa media pantalla: más transparente para que se siga viendo el radar.
+          'fill-opacity': ['interpolate', ['linear'], ['zoom'],
+            7, ['*', ['case', ['==', ['get', 'src'], 'vecinas'], 0.7, 1], ['case', ['==', ['get', 'part'], 'near'], dark ? 0.16 : 0.2, dark ? 0.2 : 0.26]],
+            10, ['*', ['case', ['==', ['get', 'src'], 'vecinas'], 0.7, 1], ['case', ['==', ['get', 'part'], 'near'], dark ? 0.07 : 0.09, dark ? 0.09 : 0.11]],
+          ] as never,
           'fill-antialias': true,
         },
       },
@@ -158,7 +178,7 @@ export class Nowcaster {
         source: SRC,
         filter: ['all', ['==', ['get', 'k'], 'cone'], ['==', ['get', 'part'], 'far']] as never,
         layout: { ...vis, 'line-join': 'round' },
-        paint: { 'line-color': dark ? '#f8fafc' : '#0f172a', 'line-width': 2.5, 'line-blur': 2.5, 'line-opacity': 0.55 },
+        paint: { 'line-color': dark ? '#f8fafc' : '#0f172a', 'line-width': zs(1.2, 2.5), 'line-blur': zs(1.2, 2.5), 'line-opacity': 0.55 },
       },
       beforeId,
     );
@@ -170,7 +190,7 @@ export class Nowcaster {
         source: SRC,
         filter: ['==', ['get', 'k'], 'past'] as never,
         layout: { ...vis, 'line-cap': 'round', 'line-join': 'round' },
-        paint: { 'line-color': dark ? '#cbd5e1' : '#334155', 'line-width': 3.5, 'line-opacity': 0.95 },
+        paint: { 'line-color': dark ? '#cbd5e1' : '#334155', 'line-width': zs(1.4, 3.2), 'line-opacity': 0.95 },
       },
       beforeId,
     );
@@ -182,11 +202,11 @@ export class Nowcaster {
         source: SRC,
         filter: ['==', ['get', 'k'], 'pastdot'] as never,
         layout: vis,
-        paint: { 'circle-radius': 3, 'circle-color': dark ? '#cbd5e1' : '#334155', 'circle-stroke-color': halo, 'circle-stroke-width': 1.2 },
+        paint: { 'circle-radius': zs(1.3, 3), 'circle-color': dark ? '#cbd5e1' : '#334155', 'circle-stroke-color': halo, 'circle-stroke-width': zs(0.6, 1.2) },
       },
       beforeId,
     );
-    this.map.addLayer({ id: L_CASE, type: 'line', source: SRC, filter: isLine, layout: { ...vis, 'line-cap': 'round' }, paint: { 'line-color': halo, 'line-width': 6, 'line-opacity': 0.9 } }, beforeId);
+    this.map.addLayer({ id: L_CASE, type: 'line', source: SRC, filter: ['in', ['get', 'k'], ['literal', ['line', 'bar']]] as never, layout: { ...vis, 'line-cap': 'round' }, paint: { 'line-color': halo, 'line-width': zs(3, 5.5), 'line-opacity': 0.85 } }, beforeId);
     this.map.addLayer(
       {
         id: L_LINE,
@@ -195,7 +215,21 @@ export class Nowcaster {
         filter: isLine,
         layout: { ...vis, 'line-cap': 'butt' },
         // Punteada: es una estimación, no algo observado. Más tenue si la velocidad se tomó de tormentas vecinas.
-        paint: { 'line-color': ink, 'line-width': 2.8, 'line-dasharray': [2, 1.5], 'line-opacity': ['case', ['==', ['get', 'src'], 'vecinas'], 0.55, 0.95] as never },
+        paint: { 'line-color': ink, 'line-width': zs(1.3, 2.6), 'line-dasharray': [2, 1.5], 'line-opacity': ['case', ['==', ['get', 'src'], 'vecinas'], 0.55, 0.95] as never },
+      },
+      beforeId,
+    );
+    // Marcas a lo ancho: llenas (marcan el frente), del mismo color que la línea.
+    this.map.addLayer(
+      {
+        id: L_BAR,
+        type: 'line',
+        source: SRC,
+        filter: ['==', ['get', 'k'], 'bar'] as never,
+        // De lejos se amontonan: solo de cerca (alejado queda la línea con la flecha y su «60′»).
+        minzoom: BAR_ZOOM,
+        layout: { ...vis, 'line-cap': 'round' },
+        paint: { 'line-color': ink, 'line-width': zs(1, 2), 'line-opacity': ['case', ['==', ['get', 'src'], 'vecinas'], 0.6, 0.95] as never },
       },
       beforeId,
     );
@@ -206,7 +240,7 @@ export class Nowcaster {
         source: SRC,
         filter: ['==', ['get', 'k'], 'cell'] as never,
         layout: vis,
-        paint: { 'circle-radius': 5.5, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ink, 'circle-stroke-width': 2.4 },
+        paint: { 'circle-radius': zs(3, 5.5), 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ink, 'circle-stroke-width': zs(1.4, 2.4) },
       },
       beforeId,
     );
@@ -219,7 +253,7 @@ export class Nowcaster {
         // Las marcas cada 15 min solo de cerca: alejado amontonan.
         minzoom: 6,
         layout: vis,
-        paint: { 'circle-radius': 3, 'circle-color': ink, 'circle-stroke-color': halo, 'circle-stroke-width': 1.5 },
+        paint: { 'circle-radius': zs(1.5, 3), 'circle-color': ink, 'circle-stroke-color': halo, 'circle-stroke-width': zs(0.8, 1.5) },
       },
       beforeId,
     );
@@ -235,7 +269,7 @@ export class Nowcaster {
         'icon-rotation-alignment': 'map',
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
-        'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.7, 8, 1] as never,
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.5, 9, 0.95] as never,
       },
     });
     this.map.addLayer({
@@ -244,15 +278,54 @@ export class Nowcaster {
       source: SRC,
       filter: ['==', ['get', 'k'], 'end'] as never,
       minzoom: 6,
+
       layout: {
         ...vis,
         'text-field': ['get', 'label'] as never,
         'text-font': ['Noto Sans Bold'],
-        'text-size': 11,
+        'text-size': zs(9, 11),
         'text-offset': [0, 1.2],
         'text-allow-overlap': false,
       },
       paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.6 },
+    });
+    // "+15 min" en la punta de cada marca (las que no entran se saltean solas).
+    this.map.addLayer({
+      id: L_BARTXT,
+      type: 'symbol',
+      source: SRC,
+      filter: ['==', ['get', 'k'], 'bartxt'] as never,
+      minzoom: TEXT_ZOOM,
+      layout: {
+        ...vis,
+        'text-field': ['get', 'label'] as never,
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], TEXT_ZOOM, 9.5, 10, 11.5] as never,
+        'text-anchor': 'left',
+        'text-offset': [0.4, 0],
+        'text-allow-overlap': false,
+        'symbol-sort-key': ['to-number', ['get', 'm']] as never,
+      },
+      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.8 },
+    });
+    // Datos de la tormenta debajo del núcleo: "62,9 dBZ" y "ENE a 50 km/h".
+    this.map.addLayer({
+      id: L_INFO,
+      type: 'symbol',
+      source: SRC,
+      filter: ['==', ['get', 'k'], 'info'] as never,
+      minzoom: TEXT_ZOOM,
+      layout: {
+        ...vis,
+        'text-field': ['get', 'label'] as never,
+        'text-font': ['Noto Sans Bold'],
+        'text-size': ['interpolate', ['linear'], ['zoom'], TEXT_ZOOM, 9.5, 10, 11.5] as never,
+        'text-anchor': 'top',
+        'text-offset': [0, 0.9],
+        'text-max-width': 30,
+        'text-allow-overlap': false,
+      },
+      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.8 },
     });
     // Rayos de cada tormenta, arriba del núcleo. El salto, en ámbar y más grande.
     this.map.addLayer({
@@ -264,7 +337,7 @@ export class Nowcaster {
         ...vis,
         'text-field': ['get', 'label'] as never,
         'text-font': ['Noto Sans Bold'],
-        'text-size': ['case', ['==', ['get', 'j'], '1'], 13, 11] as never,
+        'text-size': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'j'], '1'], 10.5, 9] as never, 9, ['case', ['==', ['get', 'j'], '1'], 13, 11] as never] as never,
         'text-offset': [0, -1.3],
         'text-max-width': 20,
         'text-allow-overlap': true,
@@ -283,9 +356,10 @@ export class Nowcaster {
     (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
   }
 
-  setStyle(style: NowcastStyle) {
-    if (style === this.style) return;
+  setStyle(style: NowcastStyle, labels = this.labels) {
+    if (style === this.style && labels === this.labels) return;
     this.style = style;
+    this.labels = labels;
     (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
   }
 
@@ -301,12 +375,18 @@ export class Nowcaster {
       geometry: { type: 'Point'; coordinates: [number, number] } | { type: 'LineString'; coordinates: [number, number][] } | { type: 'Polygon'; coordinates: [number, number][][] };
     };
     const features: Feature[] = [];
-    const zone = this.style !== 'linea';
+    const bars = this.style === 'barras';
+    const zone = this.style === 'zona' || this.style === 'ambas';
     const line = this.style !== 'zona';
     for (const t of this.tracks) {
       // Etiqueta de rayos (también en las casi quietas): "12 rayos/min, sube" o "SALTO DE RAYOS".
       const badge = badgeText(t.lightning ?? null);
       if (badge) features.push({ type: 'Feature', properties: { k: 'badge', label: badge, j: badge.includes('SALTO') ? '1' : '0' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
+      if (this.labels) {
+        const dbz = `${Math.round(t.max)} dBZ`;
+        const label = t.path.length ? `${dbz} · ${headingShort(t.heading)} ${Math.round(t.kmh)} km/h` : `${dbz} · casi quieta`;
+        features.push({ type: 'Feature', properties: { k: 'info', label }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
+      }
       // Las casi quietas no se dibujan (un círculo suelto confunde); al tocarlas el panel dice "casi quieta".
       if (!t.path.length) continue;
       if (zone) {
@@ -318,10 +398,22 @@ export class Nowcaster {
       if (line) features.push({ type: 'Feature', properties: { k: 'line', src: t.source }, geometry: { type: 'LineString', coordinates: [[t.lon, t.lat], ...t.path] } });
       features.push({ type: 'Feature', properties: { k: 'arrow', rot: String(Math.round(t.heading)) }, geometry: { type: 'Point', coordinates: t.path.at(-1)! } });
       features.push({ type: 'Feature', properties: { k: 'cell' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
+      if (bars) {
+        features.push({ type: 'Feature', properties: { k: 'end', label: `${t.path.length * STEP_MIN}′` }, geometry: { type: 'Point', coordinates: t.path.at(-1)! } });
+        for (const b of t.bars) {
+          features.push({ type: 'Feature', properties: { k: 'bar', src: t.source }, geometry: { type: 'LineString', coordinates: [b.a, b.b] } });
+          if (b.m < t.path.length * STEP_MIN) features.push({ type: 'Feature', properties: { k: 'bartxt', label: `${b.m}′`, m: String(b.m) }, geometry: { type: 'Point', coordinates: b.b } });
+        }
+        continue;
+      }
       // Solo la última marca lleva texto: con todas, el mapa se llena de números. Las marcas intermedias, solo con la línea.
       t.path.forEach((p, i) => {
         if (i === t.path.length - 1) features.push({ type: 'Feature', properties: { k: 'end', label: `${(i + 1) * STEP_MIN}′` }, geometry: { type: 'Point', coordinates: p } });
-        else if (line) features.push({ type: 'Feature', properties: { k: 'tick', label: '' }, geometry: { type: 'Point', coordinates: p } });
+        else if (line) {
+          features.push({ type: 'Feature', properties: { k: 'tick', label: '' }, geometry: { type: 'Point', coordinates: p } });
+          // De cerca, cada marca con sus minutos (chico, al costado).
+          features.push({ type: 'Feature', properties: { k: 'bartxt', label: `${(i + 1) * STEP_MIN}′`, m: String((i + 1) * STEP_MIN) }, geometry: { type: 'Point', coordinates: p } });
+        }
       });
     }
     return { type: 'FeatureCollection' as const, features };
@@ -507,12 +599,19 @@ export class Nowcaster {
       // La punta redondeada tiene el tamaño del núcleo (al menos ~4 km).
       const r0 = Math.max(4 / kmPx, Math.sqrt(t.area / Math.PI));
       const ring = (m: number) => conePolygon(t.cx, t.cy, t.vx, t.vy, m, spread, r0).map(([x, y]) => toLL(x, y));
+      // Ancho de la tormenta a lo ancho del movimiento (de su caja), al menos el del núcleo.
+      const v = Math.hypot(t.vx, t.vy) || 1;
+      const halfW = Math.max(r0, (Math.abs(t.vy / v) * (t.box[2] - t.box[0] + 1) + Math.abs(t.vx / v) * (t.box[3] - t.box[1] + 1)) / 2);
+      const steps: number[] = [];
+      for (let m = STEP_MIN; m <= horizon; m += STEP_MIN) steps.push(m);
+      const bars = kmh >= 5 ? frontBars(t.cx, t.cy, t.vx, t.vy, halfW, spread.deg, steps).map((b) => ({ m: b.m, a: toLL(...b.a), b: toLL(...b.b) })) : [];
       return [{
         lon, lat, kmh, max: t.max, source: t.source, path, heading,
         prevTime: near(t.cx, t.cy).time,
         past: past.pts.map(([x, y]) => toLL(x, y)),
         box: [w, s, e, n] as Bounds,
         spread,
+        bars,
         cone: kmh >= 5 ? ring(horizon) : [],
         coneNear: kmh >= 5 ? ring(horizon / 2) : [],
         trend: p1 ? trendOf(t, p1) : null,

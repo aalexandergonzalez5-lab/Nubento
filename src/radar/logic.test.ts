@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RadarFrame, RadarSite } from '../../shared/radar.ts';
-import { buildSlots, capSlots, circle, dbzWords, hhmm, radarsInView, spaced } from './logic.ts';
+import { buildSlots, slotWindow, circle, dbzWords, hhmm, radarsInView, spaced } from './logic.ts';
 
 const site = (code: string, lat: number, lon: number): RadarSite => ({
   code, name: code, lat, lon, rangeKm: 240, extent: [lon - 2.7, lat - 2.2, lon + 2.7, lat + 2.2],
@@ -35,11 +35,17 @@ test('cuadros: con dos volúmenes a la misma hora se prefiere el 01', () => {
   assert.equal(s[0].frames[0].id, 1);
 });
 
-test('límite de capas: se conservan los cuadros más nuevos', () => {
-  const s = buildSlots([frame('A', '21:00'), frame('A', '21:10'), frame('A', '21:20'), frame('B', '21:20')], { minutes: 20 });
-  const c = capSlots(s, 4);
-  assert.equal(c.length, 2);
-  assert.equal(c.at(-1)!.time, s.at(-1)!.time);
+test('ventana de capas: alrededor del actual, o hacia adelante dando la vuelta al reproducir', () => {
+  const fs = ['21:00', '21:10', '21:20', '21:30', '21:40', '21:50'].flatMap((t) => [frame('A', t), frame('B', t)]);
+  const s = buildSlots(fs, { minutes: 50 });
+  assert.equal(s.length, 6);
+  const hh = (w: ReturnType<typeof slotWindow>) => w.map((x) => hhmm(x.time)).join(' ');
+  // 2 radares, 6 capas: 3 cuadros.
+  assert.equal(hh(slotWindow(s, 0, 6, false)), hh(s.slice(0, 3)));
+  assert.equal(hh(slotWindow(s, 3, 6, false)), hh(s.slice(2, 5)));
+  assert.equal(hh(slotWindow(s, 5, 6, false)), hh(s.slice(3, 6)));
+  assert.equal(hh(slotWindow(s, 4, 6, true)), hh([s[4], s[5], s[0]]));
+  assert.equal(slotWindow(s, 2, 100, true).length, 6);
 });
 
 test('palabras para dBZ y círculo de alcance', () => {

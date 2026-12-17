@@ -5,7 +5,7 @@
  */
 import { esc } from './panel.ts';
 import { markSvg } from './marca.ts';
-import { BASEMAPS, resolveBase, type BaseId, type Theme } from '../map/basemaps.ts';
+import { BASEMAPS, resolveBase, type BaseId, type Pueblos, type Theme } from '../map/basemaps.ts';
 import { optCol, optRow } from './info.ts';
 
 export type Modo = 'celu' | 'compu';
@@ -18,6 +18,8 @@ export interface Prefs {
   mapaResaltado: boolean;
   /** Mapa de fondo ('auto': claro u oscuro según el tema). */
   mapaBase: BaseId;
+  /** Cuántas localidades se nombran en el mapa. */
+  mapaPueblos: Pueblos;
   /** Referencias del mapa minimizadas (solo la barra de colores). */
   refMin: boolean;
   /** Dibujar en el mapa los ACP y las alertas (interruptores del panel; la lista siempre se ve). */
@@ -35,7 +37,7 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', refMin: false, mostrarAcp: true, mostrarAlertas: false, acpRelleno: false, mostrarManuales: true, usarRespaldo: true };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, acpRelleno: false, mostrarManuales: true, usarRespaldo: true };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -43,6 +45,7 @@ export function loadPrefs(): Prefs {
       animaciones: typeof v.animaciones === 'boolean' ? v.animaciones : d.animaciones,
       mapaResaltado: typeof v.mapaResaltado === 'boolean' ? v.mapaResaltado : true,
       mapaBase: v.mapaBase === 'auto' || v.mapaBase in BASEMAPS ? v.mapaBase : 'auto',
+      mapaPueblos: v.mapaPueblos === 'pocos' || v.mapaPueblos === 'muchos' ? v.mapaPueblos : 'normal',
       refMin: Boolean(v.refMin),
       mostrarAcp: v.mostrarAcp !== false,
       // Arranca solo con los ACP (lo urgente); las alertas se suman con un toque.
@@ -131,7 +134,8 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       ${sw('refMin', 'Referencias chicas', 'Muestra solo la barra de colores del radar; tocándola se despliega.')}
       <h3 class="sec">Mapa</h3>
       ${optCol('a-base', 'Fondo', baseHelp, `<div class="bmaps" role="group" aria-label="Mapa de fondo">${bases}</div><span class="muted small">Se ve: ${esc(BASEMAPS[shown].name)}</span>`)}
-      ${sw('mapaResaltado', 'Resaltar límites y ciudades', 'Límites de provincias más marcados y capitales en negrita. Apagado: el mapa de fondo original.')}
+      ${sw('mapaResaltado', 'Resaltar límites y ciudades', 'Límites de provincias y departamentos más marcados, ciudades en negrita y pueblos con su punto. Apagado: el mapa de fondo original.')}
+      ${p.mapaResaltado ? optCol('a-pueblos', 'Localidades', 'Pocas: solo ciudades (y pueblos de muy cerca). Normal: también los pueblos. Muchas: hasta los parajes chicos, al acercarse.', seg('mapaPueblos', [['pocos', 'Pocas'], ['normal', 'Normal'], ['muchos', 'Muchas']], p.mapaPueblos)) : ''}
       <h3 class="sec">Avisos del SMN</h3>
       ${sw('acpRelleno', 'Relleno en los ACP', 'Pinta el interior de los avisos a muy corto plazo. Apagado: solo el borde, para ver el radar debajo.')}
       ${sw('mostrarManuales', 'Zonas cargadas a mano ✎', 'El mapa oficial del SMN a veces muestra zonas que no publica en sus datos abiertos; Nubento las copia a mano y las marca con ✎. Apagado: solo lo que publica el SMN.')}

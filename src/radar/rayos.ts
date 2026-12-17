@@ -62,6 +62,8 @@ export interface LightningStats {
   perMin: (number | null)[];
   /** Acumulado en pantalla desde lo más viejo guardado. */
   acum: { since: number; n: number; gapMin: number } | null;
+  /** Para esa hora no hay rayos leídos (el satélite da la última hora; lo de antes solo si quedó guardado). */
+  noData: boolean;
 }
 
 export class Lightning {
@@ -353,6 +355,7 @@ export class Lightning {
       ref, live, windowMin: win, total, inView,
       newestMin: Number.isFinite(newest) ? Math.max(0, newest) : null,
       byAge, rate: Math.round((recent / 5) * 10) / 10, perMin, acum,
+      noData: !live && perMin.every((v) => v === null),
     };
     this.statsCache = { key, s: st };
     return st;

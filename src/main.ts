@@ -15,7 +15,7 @@ import { acpRelations, activeAt, dayOptions, groupKey, groupWarnings, notExpired
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { RadarController } from './radar/controller.ts';
-import { ajustesView, applyPrefs, loadPrefs, savePrefs, showWelcome } from './ui/ajustes.ts';
+import { ajustesView, applyPrefs, loadPrefs, savePrefs, showWelcome, type Prefs } from './ui/ajustes.ts';
 import { markSvg } from './ui/marca.ts';
 
 // ---------- estado ----------
@@ -111,7 +111,7 @@ let clickHook: ((e: MapMouseEvent) => boolean) | null = null;
 async function initMap() {
   const saved = readSavedLoc();
   // Motor del mapa y estilo base en paralelo.
-  const [mod, prepared] = await Promise.all([import('maplibre-gl'), loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase)]);
+  const [mod, prepared] = await Promise.all([import('maplibre-gl'), loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos)]);
   ml = mod;
   ml.setWorkerUrl(workerUrl);
   beforeId = prepared.beforeId;
@@ -150,7 +150,7 @@ async function initMap() {
     radar = new RadarController(map, () => beforeId, render, legends.radarHost);
     radar.setAlertsShown(prefs.mostrarAlertas);
     radar.setSplitHooks({
-      basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase),
+      basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos),
       pick: (lng, lat) => pickAt(new ml.LngLat(lng, lat)),
     });
     void radar.init();
@@ -179,7 +179,7 @@ async function switchTheme(to: Theme = state.theme === 'claro' ? 'oscuro' : 'cla
 /** Vuelve a cargar el mapa base (cambio de tema o de resaltado) y repone las capas propias. */
 async function reloadStyle() {
   if (!map) return;
-  const prepared = await loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase);
+  const prepared = await loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos);
   beforeId = prepared.beforeId;
   map.setStyle(prepared.style, { diff: false });
   map.once('style.load', () => {
@@ -348,7 +348,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   prefs[k] = v;
   savePrefs(prefs);
   applyPrefs(prefs);
-  if (k === 'mapaResaltado' || k === 'mapaBase') void reloadStyle();
+  if (k === 'mapaResaltado' || k === 'mapaBase' || k === 'mapaPueblos') void reloadStyle();
   if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
   if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas') legends.sync();
   if (k === 'mostrarAlertas') radar?.setAlertsShown(prefs.mostrarAlertas);
@@ -389,6 +389,7 @@ ajustesDlg.addEventListener('click', (e) => {
   if (a === 'modo' && b!.value !== document.documentElement.dataset.modo) setPref('modo', b!.value as 'celu' | 'compu');
   if (a === 'tema' && b!.value !== state.theme) void switchTheme(b!.value as Theme).then(renderAjustes);
   if (a === 'mapaBase' && b!.value !== prefs.mapaBase) setPref('mapaBase', b!.value as BaseId);
+  if (a === 'mapaPueblos' && b!.value !== prefs.mapaPueblos) setPref('mapaPueblos', b!.value as Prefs['mapaPueblos']);
   if (a === 'priv') {
     openAjustes(false);
     void abrirEditor();

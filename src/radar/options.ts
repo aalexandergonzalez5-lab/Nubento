@@ -2,7 +2,7 @@
  * Opciones del radar elegidas por el usuario. Cada cosa que se transforma o se oculta tiene su opción;
  * se guardan solo en este navegador.
  */
-import type { RadarProductId } from '../../shared/radar.ts';
+import { HISTORY_MIN, type HistoryMin, type RadarProductId } from '../../shared/radar.ts';
 import type { Family } from './paletas.ts';
 
 export interface RadarOptions {
@@ -63,8 +63,8 @@ export interface RadarOptions {
   /** Suavizado: interpola entre píxeles en vez de mostrar cuadraditos. Es solo visual, no agrega información. */
   smooth: boolean;
   opacity: number;
-  /** Minutos de animación hacia atrás. */
-  minutes: 30 | 60 | 90;
+  /** Minutos hacia atrás de la barra de tiempo (animación y arrastre). */
+  minutes: HistoryMin;
   speed: 'lenta' | 'normal' | 'rapida';
   /** Dibujar el alcance de cada radar (dónde hay y dónde no hay cobertura). */
   coverage: boolean;
@@ -78,7 +78,9 @@ export interface RadarOptions {
   /** Qué núcleos seguir: 45 = tormentas fuertes (menos líneas), 35 = todas. */
   nowcastThr: 35 | 45;
   /** Cómo dibujar hacia dónde iría: zona sombreada (por dónde podría pasar), línea punteada o las dos. */
-  nowcastStyle: 'zona' | 'linea' | 'ambas';
+  nowcastStyle: 'barras' | 'zona' | 'linea' | 'ambas';
+  /** Datos junto a cada tormenta seguida: dBZ máximo, rumbo y velocidad. */
+  nowcastEtiqueta: boolean;
   /** Control de calidad del seguimiento: no seguir ecos que parecen falsos (interferencia, terreno, recién aparecidos). */
   nowcastQc: boolean;
   /** Rayos del satélite GOES-19 sobre el radar. */
@@ -130,7 +132,8 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   nowcast: false,
   nowcastMin: 60,
   nowcastThr: 45,
-  nowcastStyle: 'zona',
+  nowcastStyle: 'ambas',
+  nowcastEtiqueta: true,
   nowcastQc: true,
   rayos: false,
   rayosMin: 15,
@@ -149,13 +152,14 @@ export function loadOptions(): RadarOptions {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const o = { ...DEFAULT_OPTIONS, ...v } as RadarOptions;
-    if (![30, 60, 90].includes(o.minutes)) o.minutes = DEFAULT_OPTIONS.minutes;
+    if ((o.minutes as number) === 90) o.minutes = 120; // opción vieja
+    if (!(HISTORY_MIN as readonly number[]).includes(o.minutes)) o.minutes = DEFAULT_OPTIONS.minutes;
     if (!(o.speed in SPEED_MS)) o.speed = DEFAULT_OPTIONS.speed;
     o.opacity = Math.min(1, Math.max(0.2, Number(o.opacity) || DEFAULT_OPTIONS.opacity));
     if (!PRODUCT_IDS.includes(o.product)) o.product = DEFAULT_OPTIONS.product;
     if (o.nowcastMin !== 30 && o.nowcastMin !== 60) o.nowcastMin = DEFAULT_OPTIONS.nowcastMin;
     if (o.nowcastThr !== 35 && o.nowcastThr !== 45) o.nowcastThr = DEFAULT_OPTIONS.nowcastThr;
-    if (!['zona', 'linea', 'ambas'].includes(o.nowcastStyle)) o.nowcastStyle = DEFAULT_OPTIONS.nowcastStyle;
+    if (!['barras', 'zona', 'linea', 'ambas'].includes(o.nowcastStyle)) o.nowcastStyle = DEFAULT_OPTIONS.nowcastStyle;
     if (![5, 15, 30, 60].includes(o.rayosMin)) o.rayosMin = DEFAULT_OPTIONS.rayosMin;
     if (o.rayosSimbolo !== 'rayo' && o.rayosSimbolo !== 'punto') o.rayosSimbolo = DEFAULT_OPTIONS.rayosSimbolo;
     if (!['chico', 'normal', 'grande', 'enorme'].includes(o.rayosTam)) o.rayosTam = DEFAULT_OPTIONS.rayosTam;

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findCells, headingWord, matchShift, trackCells, type Grid, angleDiff, conePolygon, uncertainty, suspiciousCell, trendOf } from './nowcast.ts';
+import { findCells, headingWord, matchShift, trackCells, type Grid, angleDiff, conePolygon, uncertainty, suspiciousCell, trendOf, frontBars, headingShort } from './nowcast.ts';
 
 /** Grilla con "tormentas" gaussianas: [cx, cy, pico dBZ, radio]. */
 function grid(w: number, h: number, storms: [number, number, number, number][]): Grid {
@@ -119,4 +119,23 @@ test('trendOf: crece, igual o se debilita', () => {
   assert.equal(trendOf({ max: 52, area: 30 }, { max: 52, area: 20 }), 'crece');
   assert.equal(trendOf({ max: 52, area: 20 }, { max: 53, area: 21 }), 'igual');
   assert.equal(trendOf({ max: 47, area: 20 }, { max: 52, area: 20 }), 'debilita');
+});
+
+test('marcas a lo ancho: perpendiculares al movimiento y más anchas lejos', () => {
+  // Va hacia el este (x crece) a 1 px/min; ancho 4 px de cada lado; desvío posible 45°.
+  const b = frontBars(10, 10, 1, 0, 4, 45, [15, 30]);
+  assert.equal(b.length, 2);
+  assert.deepEqual(b[0].a.map((v) => Math.round(v)), [25, 6 - 15]);
+  assert.deepEqual(b[0].b.map((v) => Math.round(v)), [25, 14 + 15]);
+  // A 30 min: medio ancho 4 + 30·tan 45° = 34.
+  assert.equal(Math.round(b[1].b[1] - b[1].a[1]), 68);
+  assert.deepEqual(frontBars(0, 0, 0, 0, 4, 10, [15]), []);
+});
+
+test('rumbo abreviado en 16 puntos', () => {
+  assert.equal(headingShort(0), 'N');
+  assert.equal(headingShort(67), 'ENE');
+  assert.equal(headingShort(112), 'ESE');
+  assert.equal(headingShort(250), 'OSO');
+  assert.equal(headingShort(359), 'N');
 });

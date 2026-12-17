@@ -3,10 +3,10 @@
  * barra de control, panel de opciones y leyenda.
  */
 import type { Map as MlMap } from 'maplibre-gl';
-import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarProduct, RadarProductId } from '../../shared/radar.ts';
+import { HISTORY_MIN, type RadarFrame, type RadarFramesResponse, type RadarInfoResponse, type RadarProduct, type RadarProductId } from '../../shared/radar.ts';
 import type { SourceStatus } from '../../shared/warnings.ts';
 import { esc } from '../ui/panel.ts';
-import { ago, around, buildSlots, capSlots, dbzWords, hhmm, radarsInView, spaced, traceSlot, type Slot } from './logic.ts';
+import { ago, around, buildSlots, slotWindow, dbzWords, hhmm, radarsInView, spaced, traceSlot, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText } from './nowcast-layer.ts';
 import { fmtKm, HAIL_SIZES, HailCores, meshText, POH_CLASSES, pohWord, type HailClass } from './poh-layer.ts';
@@ -187,7 +187,7 @@ export class RadarController {
     const sites = long ? this.info.radars.map((r) => ({ ...r, extent: around(r.lat, r.lon, p.longRangeKm ?? 446) })) : this.info.radars;
     const radars = radarsInView(sites, this.viewBounds(), MAX_RADARS).sort().join(',');
     // La consulta incluye producto y filtro: si cambian, los cuadros anteriores ya no sirven.
-    const codes = radars && `${radars}|${p.id}|${this.opts.filter ? 1 : 0}|${long ? 'L' : 'N'}`;
+    const codes = radars && `${radars}|${p.id}|${this.opts.filter ? 1 : 0}|${long ? 'L' : 'N'}|${this.opts.minutes}`;
     if (!force && codes === this.codes && Date.now() - this.lastFetch < REFRESH_MS) return;
     this.codes = codes;
     if (!codes) {
@@ -198,7 +198,7 @@ export class RadarController {
     this.loading = true;
     this.render();
     try {
-      const q = new URLSearchParams({ radares: radars, producto: p.id, filtro: this.opts.filter ? '1' : '0', alcance: long ? 'largo' : 'normal' });
+      const q = new URLSearchParams({ radares: radars, producto: p.id, filtro: this.opts.filter ? '1' : '0', alcance: long ? 'largo' : 'normal', min: String(this.opts.minutes) });
       const r = await fetch(`/api/radar/cuadros?${q}`);
       if (!r.ok) throw new Error(`el servidor respondió ${r.status}`);
       const j = (await r.json()) as RadarFramesResponse;
@@ -223,7 +223,7 @@ export class RadarController {
     const wasLast = this.index >= this.slots.length - 1;
     // Acumulado: sin animación (cada cuadro sería otra suma entera), solo el último.
     const minutes = this.product?.derived?.kind === 'acumulado' ? 0 : this.opts.minutes;
-    this.slots = this.traceMin ? traceSlot(this.frames, this.traceMin) : capSlots(buildSlots(this.frames, { minutes }), MAX_LAYERS);
+    this.slots = this.traceMin ? traceSlot(this.frames, this.traceMin) : buildSlots(this.frames, { minutes });
     if (wasLast || this.index >= this.slots.length) this.index = Math.max(0, this.slots.length - 1);
     this.apply();
   }
@@ -235,7 +235,7 @@ export class RadarController {
     const p = this.product;
     const cur = this.slots[this.index];
     if (!this.layers || !p || !this.opts.enabled) return;
-    const keep = this.animated ? this.slots : cur ? [cur] : [];
+    const keep = this.animated ? this.loadedSlots() : cur ? [cur] : [];
     this.layers.sync(keep, cur ? slotKey(cur) : null, this.opts, p, this.lastVariant);
   }
 
@@ -243,7 +243,7 @@ export class RadarController {
     const p = this.product;
     if (!this.layers || !p) return this.render();
     const cur = this.slots[this.index];
-    const keep = !this.opts.enabled ? [] : this.animated ? this.slots : cur ? [cur] : [];
+    const keep = !this.opts.enabled ? [] : this.animated ? this.loadedSlots() : cur ? [cur] : [];
     const pal = this.palette;
     const variant = this.variantFor(p, pal);
     this.ensureConfigured(p);
@@ -258,6 +258,11 @@ export class RadarController {
     this.render();
     // El valor del punto elegido cambia con el cuadro (durante la animación no, para no rehacer el panel a cada paso).
     if (!this.playing) this.onChange();
+  }
+
+  /** Cuadros que quedan cargados en el mapa: una ventana alrededor del actual (hacia adelante si se reproduce). */
+  private loadedSlots(): Slot[] {
+    return slotWindow(this.slots, this.index, MAX_LAYERS, this.playing);
   }
 
   /** Rotación con traza: minutos que junta el único cuadro (0: sin traza). */
@@ -415,7 +420,7 @@ export class RadarController {
     const nc = this.nowcaster;
     if (!nc) return;
     const on = this.nowcastOn;
-    nc.setStyle(this.opts.nowcastStyle);
+    nc.setStyle(this.opts.nowcastStyle, this.opts.nowcastEtiqueta);
     nc.setVisible(on);
     clearTimeout(this.nowTimer);
     if (!on || !this.info) return;
@@ -622,6 +627,16 @@ export class RadarController {
   }
 
   // ---------- animación ----------
+  /** Ir a un cuadro (arrastrando la barra o con ‹ ›): se mueve todo, radar, rayos, seguimiento y paneles. */
+  private stepTo(i: number) {
+    const n = this.slots.length;
+    if (n < 2) return;
+    this.pause();
+    this.animated = true;
+    this.index = Math.min(n - 1, Math.max(0, i));
+    this.apply();
+  }
+
   private play() {
     if (this.slots.length < 2) return;
     this.playing = true;
@@ -657,8 +672,9 @@ export class RadarController {
   /** Paso liviano de la animación: cambia dos capas y el texto de la barra; nada más. */
   private showFrame() {
     const cur = this.slots[this.index];
-    if (!cur || !this.layers) return this.apply();
-    this.layers.show(slotKey(cur), this.opts);
+    if (!cur || !this.layers || !this.product) return this.apply();
+    // La ventana de cuadros cargados avanza con la animación: se suma el que viene y se suelta el que pasó.
+    this.layers.sync(this.loadedSlots(), slotKey(cur), this.opts, this.product, this.lastVariant);
     if (this.coresOn) this.cores?.show(cur.frames);
     if (this.split?.active) this.split.step(cur.time);
     // Los rayos acompañan al cuadro (si se eligió «con el radar»).
@@ -695,7 +711,8 @@ export class RadarController {
       this.apply();
       void this.refresh(true);
     } else if (k === 'opacity' && !rerender) return this.applyOpacity();
-    else if (k === 'minutes' || k === 'rotacionTraza') this.rebuild();
+    else if (k === 'minutes') void this.refresh(true);
+    else if (k === 'rotacionTraza') this.rebuild();
     else if (k === 'enabled' && v) void this.refresh(true).then(() => this.apply());
     else this.apply();
     if (k === 'rayosMin' || k === 'rayosTiempo' || k === 'minutes') this.rayos?.kick();
@@ -713,6 +730,12 @@ export class RadarController {
       if (a === 'play') this.playing ? this.pause() : this.play();
       if (a === 'opts') this.openDialog(true);
       if (a === 'on') this.setOption('enabled', true);
+      if (a === 'prev' || a === 'next') this.stepTo(this.index + (a === 'next' ? 1 : -1));
+      if (a === 'speed') this.setOption('speed', this.opts.speed === 'lenta' ? 'normal' : this.opts.speed === 'normal' ? 'rapida' : 'lenta');
+      if (a === 'hist') {
+        const i = HISTORY_MIN.indexOf(this.opts.minutes);
+        this.setOption('minutes', HISTORY_MIN[(i + 1) % HISTORY_MIN.length]);
+      }
       const q = (e.target as HTMLElement).closest<HTMLElement>('[data-q]')?.dataset.q;
       if (q?.startsWith('p:')) {
         if (q.slice(2) !== this.opts.product) this.setOption('product', q.slice(2) as RadarProductId);
@@ -731,11 +754,7 @@ export class RadarController {
     });
     this.bar.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
-      if (el.dataset.r !== 'seek') return;
-      this.pause();
-      this.animated = true;
-      this.index = Number(el.value);
-      this.apply();
+      if (el.dataset.r === 'seek') this.stepTo(Number(el.value));
     });
     this.dialog.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
@@ -929,7 +948,7 @@ export class RadarController {
         ? `<button type="button" class="rchip" data-r="on">Radar apagado · <strong>Activar</strong></button>${gear}`
         : `<button type="button" class="rbtn play" data-r="play"></button>
            <div class="rmain"><div class="rtext" aria-live="polite"></div>
-           <input type="range" data-r="seek" min="0" max="0" value="0" aria-label="Momento del radar"></div>${gear}
+           <div class="rseek"><button type="button" class="rstep" data-r="prev" aria-label="Cuadro anterior">‹</button><input type="range" data-r="seek" min="0" max="0" value="0" aria-label="Momento del radar"><button type="button" class="rstep" data-r="next" aria-label="Cuadro siguiente">›</button><button type="button" class="rmini" data-r="speed"></button><button type="button" class="rmini" data-r="hist"></button></div></div>${gear}
            <div class="rquick" role="toolbar" aria-label="Producto y capas"></div>`;
     this.quickKey = '';
     // Lo que va debajo de la barra (p. ej. el historial de rayos) se acomoda a su alto.
@@ -1041,7 +1060,24 @@ export class RadarController {
         : '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M7 4.5v15l12-7.5z"/></svg>';
     }
     const seek = this.bar.querySelector<HTMLInputElement>('[data-r="seek"]')!;
-    seek.hidden = n < 2;
+    const row = this.bar.querySelector<HTMLElement>('.rseek')!;
+    row.hidden = n < 2 && !this.loading;
+    for (const b of row.querySelectorAll<HTMLButtonElement>('.rstep')) b.disabled = n < 2 || (b.dataset.r === 'prev' ? this.index <= 0 : this.index >= n - 1);
+    const sp = row.querySelector<HTMLButtonElement>('[data-r="speed"]')!;
+    const spTxt = { lenta: '0,5x', normal: '1x', rapida: '2x' }[this.opts.speed];
+    if (sp.textContent !== spTxt) {
+      sp.textContent = spTxt;
+      sp.title = sp.ariaLabel = `Velocidad de la animación: ${spTxt}. Tocá para cambiar.`;
+    }
+    const hb = row.querySelector<HTMLButtonElement>('[data-r="hist"]')!;
+    const m = this.opts.minutes;
+    const hTxt = m < 60 ? `${m} min` : `${m / 60} h`;
+    if (hb.textContent !== hTxt) {
+      hb.textContent = hTxt;
+      hb.title = hb.ariaLabel = `La barra llega ${hTxt} para atrás. Tocá para cambiar (hasta 6 h).`;
+    }
+    // Acumulado y traza de rotación son un solo cuadro: no hay para dónde ir.
+    hb.hidden = this.product?.derived?.kind === 'acumulado' || this.traceMin > 0;
     seek.max = String(Math.max(0, n - 1));
     if (document.activeElement !== seek || this.playing) seek.value = String(this.index);
     seek.setAttribute('aria-valuetext', cur ? hhmm(cur.time) : '');
@@ -1178,7 +1214,7 @@ export class RadarController {
         '<p>Ver la misma tormenta con distintos productos a la vez: 2 o 4 paneles, todos con el mismo lugar, zoom y hora. El producto de cada panel se elige en su etiqueta.</p><p class="muted">Cada panel es otro mapa: en celulares viejos puede andar más lento.</p>',
         seg('split', [['1', 'Uno'], ['2', 'Dos'], ['4', 'Cuatro']]),
       )}
-      ${optCol('r-minutes', 'Animación', 'Cuánto para atrás se anima con ▶ en la barra de abajo.', seg('minutes', [['30', '30 min'], ['60', '1 h'], ['90', '1 h 30']]))}
+      ${optCol('r-minutes', 'Animación', 'Hasta cuándo para atrás llega la barra de tiempo (▶ y arrastrar). Más horas: tarda un poco más en cargar.', seg('minutes', [['30', '30 min'], ['60', '1 h'], ['120', '2 h'], ['180', '3 h'], ['360', '6 h']]))}
       ${optCol('r-speed', 'Velocidad', '', seg('speed', [['lenta', 'Lenta'], ['normal', 'Normal'], ['rapida', 'Rápida']]))}
       <p class="muted small">El radar muestra lo que ya está pasando, no un pronóstico. Fuente: ${this.info ? esc(this.info.attribution) : 'WebMet · OHMC'}.</p>`;
   }
@@ -1209,7 +1245,8 @@ export class RadarController {
         o.nowcast
           ? `${optCol('r-nthr', 'Umbral', 'Qué núcleos seguir: solo las tormentas fuertes (menos líneas) o todo lo que pase 35 dBZ.', seg('nowcastThr', [['45', `Fuertes · ${NOWCAST_DBZ}+ dBZ`], ['35', 'Todas · 35+ dBZ']]))}
       ${optCol('r-nmin', 'Proyección', 'Hasta cuántos minutos hacia adelante dibujar hacia dónde iría.', seg('nowcastMin', [['30', '30 min'], ['60', '1 h']]))}
-      ${optCol('r-nsty', 'Estilo', 'Zona: por dónde podría pasar, más ancha cuanto menos segura es la medida. Línea: el camino más probable.', seg('nowcastStyle', [['zona', 'Zona'], ['linea', 'Línea'], ['ambas', 'Las dos']]))}
+      ${optCol('r-nsty', 'Estilo', 'Zona: por dónde podría pasar, más ancha cuanto menos segura es la medida. Línea: el camino más probable, con marcas cada 15 min. Frente: el ancho de la tormenta cada 15 min. Todo se achica al alejar el mapa.', seg('nowcastStyle', [['ambas', 'Zona y línea'], ['zona', 'Zona'], ['linea', 'Línea'], ['barras', 'Frente']]))}
+      ${sw('nowcastEtiqueta', 'dBZ, rumbo y velocidad', 'Debajo de cada tormenta: su reflectividad máxima y hacia dónde va y a qué velocidad («ENE a 50 km/h»: hacia el este-noreste). Medido con los últimos barridos: es una estimación.')}
       ${sw('nowcastCeldas', 'Datos de cada tormenta', `<p>Arriba de cada tormenta seguida, sus rayos por minuto (satélite GOES-19) y si viene subiendo o bajando. Al tocarla, además el tope del eco y el granizo estimado (núcleos del OHMC).</p><p><strong>Salto de rayos:</strong> cuando el ritmo de rayos sube de golpe (más de 2 veces lo que variaba en los 10 min anteriores, método «2σ» de Schultz y otros, 2009, y al menos ${JUMP_MIN_RATE} rayos/min). Suele adelantarse 10–30 min a granizo, viento fuerte o un tornado. Es un aviso de intensificación, no una garantía.</p><p class="muted">Necesita 20 min de rayos sin huecos. El satélite ve algo menos rayos que las redes en tierra y ubica cada uno con ±10 km de error.</p>`)}
       ${sw('nowcastQc', 'Control de calidad', 'No sigue lo que parece eco falso del radar: franjas finas (interferencia), manchas fuertes sin lluvia alrededor (terreno, aves, insectos), ecos quietos pegados al radar y núcleos que no estaban en el barrido anterior. Apagado: sigue todo lo que pase el umbral.')}`
           : ''
@@ -1315,6 +1352,8 @@ function hatchScale(title: string, list: HailClass[]): string {
 function nowcastIcon(style: RadarOptions['nowcastStyle']) {
   const zone = '<path d="M14 2.2L39 0.5V9.5L14 7.8A2.9 2.9 0 0 1 14 2.2z" fill="currentColor" opacity="0.4"/>';
   const line = '<path d="M18 5h14" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.2"/>';
+  if (style === 'barras')
+    return '<svg width="40" height="12" aria-hidden="true"><path d="M1 6h10" stroke="#64748b" stroke-width="2.2" stroke-linecap="round"/><circle cx="14" cy="6" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M18 6h18" stroke="currentColor" stroke-width="1.6" stroke-dasharray="3 2"/><path d="M24 3.5v5M31 2v8M38 0.5v11" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
   return `<svg width="40" height="10" aria-hidden="true"><path d="M1 5h10" stroke="#64748b" stroke-width="2.2" stroke-linecap="round"/>${
     style !== 'linea' ? zone : ''
   }<circle cx="14" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/>${style !== 'zona' ? line : ''}<path d="M33 1l6 4-6 4z" fill="currentColor"/></svg>`;
@@ -1412,14 +1451,16 @@ class RadarLegend {
             }</span>${infoBtn('l-now', 'el seguimiento')}</div>${infoText(
               'l-now',
               `Gris: por dónde pasó cada tormenta (observado). ${
-                o.nowcastStyle === 'linea' ? 'Punteado: hacia dónde iría' : o.nowcastStyle === 'zona' ? 'Sombreado: por dónde podría pasar' : 'Sombreado: por dónde podría pasar; punteado: lo más probable'
+                o.nowcastStyle === 'barras' ? 'Marcas: dónde estaría el frente de la tormenta cada 15 min, más anchas cuanto menos seguro' : o.nowcastStyle === 'linea' ? 'Punteado: hacia dónde iría' : o.nowcastStyle === 'zona' ? 'Sombreado: por dónde podría pasar' : 'Sombreado: por dónde podría pasar; punteado: lo más probable'
               } si sigue igual, hasta ${now.horizon} min. Es una <strong>estimación</strong>, no un pronóstico del SMN.${now.discarded ? ` ${esc(now.discarded)}.` : ''}`,
             )}`
           : ''
       }${
         o.rayos
           ? `<div class="rl-ray"><span class="lg-k">Rayos · ${o.rayosMin} min${
-              ray ? ` · <b>${fmt(ray.inView)}</b> en pantalla${ray.live ? '' : ` · ${hhmm(ray.ref)}`}` : ''
+              ray?.noData
+                ? ` · <span class="muted">sin datos a las ${hhmm(ray.ref)} (solo la última hora, o lo guardado)</span>`
+                : ray ? ` · <b>${fmt(ray.inView)}</b> en pantalla${ray.live ? '' : ` · ${hhmm(ray.ref)}`}` : ''
             }</span>${ageClassesFor(o.rayosMin)
               .map((c) => `<span>${o.rayosSimbolo === 'rayo' ? boltSvg(c.color, 13) : `<i style="background:${c.color}"></i>`}${c.label}</span>`)
               .join('')}${infoBtn('l-ray', 'los rayos')}</div>${infoText(

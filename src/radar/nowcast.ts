@@ -309,3 +309,28 @@ export function conePolygon(cx: number, cy: number, vx: number, vy: number, minu
   pts.push(pts[0]);
   return pts;
 }
+
+/**
+ * Marcas "a lo ancho" del recorrido estimado (en píxeles de la grilla): en cada minuto de `minutes`, una barra
+ * perpendicular al movimiento, centrada donde estaría el núcleo. Mide el ancho de la tormenta (`halfW` de cada lado)
+ * más lo que se podría desviar hacia los costados a esa distancia (±deg): lejos es más ancha porque es menos segura.
+ */
+export function frontBars(cx: number, cy: number, vx: number, vy: number, halfW: number, deg: number, minutes: number[]): { m: number; a: [number, number]; b: [number, number] }[] {
+  const v = Math.hypot(vx, vy);
+  if (!v) return [];
+  const ux = -vy / v;
+  const uy = vx / v;
+  const tan = Math.tan((deg * Math.PI) / 180);
+  return minutes.map((m) => {
+    const x = cx + vx * m;
+    const y = cy + vy * m;
+    const h = halfW + v * m * tan;
+    return { m, a: [x - ux * h, y - uy * h], b: [x + ux * h, y + uy * h] };
+  });
+}
+
+/** Rumbo en 16 puntos, abreviado en castellano: N, NNE, NE, ENE, E… (O = oeste). */
+export function headingShort(deg: number): string {
+  const names = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+  return names[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+}

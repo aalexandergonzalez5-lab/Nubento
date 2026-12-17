@@ -127,6 +127,10 @@ export interface RadarInfoResponse {
 }
 
 /** GET /api/radar/cuadros?radares=A,B&producto=colmax&filtro=1 */
+/** Cuánto para atrás se puede pedir (min): la barra de tiempo llega hasta acá. WebMet guarda varios días. */
+export const HISTORY_MIN = [30, 60, 120, 180, 360] as const;
+export type HistoryMin = (typeof HISTORY_MIN)[number];
+
 export interface RadarFramesResponse {
   generatedAt: string;
   simulation: boolean;

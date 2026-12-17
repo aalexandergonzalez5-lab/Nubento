@@ -10,6 +10,15 @@ export type Theme = 'claro' | 'oscuro';
 /** Mapas de fondo (todos de OpenFreeMap, datos de OpenStreetMap). 'auto' sigue al tema claro u oscuro. */
 export type BaseId = 'auto' | 'positron' | 'dark' | 'liberty' | 'bright' | 'fiord';
 
+/** Cuántas localidades se nombran: pocas (solo ciudades), normal (también pueblos) o muchas (también parajes chicos). */
+export type Pueblos = 'pocos' | 'normal' | 'muchos';
+/** Desde qué zoom aparece cada clase de localidad según `Pueblos` (99 = nunca). */
+const PLACE_ZOOM: Record<Pueblos, { city: number; town: number; village: number }> = {
+  pocos: { city: 5, town: 8, village: 99 },
+  normal: { city: 4.5, town: 6.5, village: 9 },
+  muchos: { city: 4.5, town: 6, village: 7.5 },
+};
+
 interface Basemap {
   name: string;
   help: string;
@@ -43,7 +52,7 @@ const cache = new Map<string, Promise<StyleSpecification>>();
  * `enhanced`: provincias y países con línea propia (visible desde zoom 3) y capitales y ciudades grandes
  * resaltadas. Apagado se ve el mapa base tal cual lo publica OpenFreeMap.
  */
-export async function loadBasemap(theme: Theme, enhanced = true, base: BaseId = 'auto'): Promise<PreparedStyle> {
+export async function loadBasemap(theme: Theme, enhanced = true, base: BaseId = 'auto', pueblos: Pueblos = 'normal'): Promise<PreparedStyle> {
   const id = resolveBase(theme, base);
   const bm = BASEMAPS[id];
   if (!cache.has(id)) {
@@ -58,7 +67,7 @@ export async function loadBasemap(theme: Theme, enhanced = true, base: BaseId = 
   style.layers = style.layers.map(spanishLabels);
   // Los límites (provincias/países) y todas las etiquetas quedan arriba de los avisos.
   const before = style.layers.find((l) => l.id.startsWith('boundary') || l.type === 'symbol');
-  if (enhanced) enhance(style, bm.tone);
+  if (enhanced) enhance(style, bm.tone, pueblos);
   return { style, beforeId: before?.id };
 }
 
@@ -71,9 +80,9 @@ const REPLACED = [
   'place_town', 'place_city', 'place_city_large', 'place_state',
 ];
 
-const COLORS: Record<Theme, { prov: string; country: string; depto: string; halo: string; text: string; city: string; state: string; dot: string }> = {
-  claro: { prov: '#8a94a6', country: '#4b5563', depto: '#c4cad4', halo: 'rgba(255,255,255,0.85)', text: '#111827', city: '#374151', state: '#6b7280', dot: '#111827' },
-  oscuro: { prov: '#7b8aa3', country: '#b6c2d4', depto: '#3b4658', halo: 'rgba(2,6,23,0.85)', text: '#f1f5f9', city: '#cbd5e1', state: '#8796ad', dot: '#f8fafc' },
+const COLORS: Record<Theme, { prov: string; country: string; depto: string; halo: string; text: string; city: string; town: string; state: string; dot: string }> = {
+  claro: { prov: '#8a94a6', country: '#4b5563', depto: '#aab2bf', halo: 'rgba(255,255,255,0.9)', text: '#111827', city: '#1f2937', town: '#374151', state: '#6b7280', dot: '#111827' },
+  oscuro: { prov: '#7b8aa3', country: '#b6c2d4', depto: '#4a566a', halo: 'rgba(2,6,23,0.9)', text: '#f8fafc', city: '#e2e8f0', town: '#cbd5e1', state: '#8796ad', dot: '#f8fafc' },
 };
 
 const SRC = 'openmaptiles';
@@ -81,15 +90,22 @@ const isCapital = ['match', ['get', 'capital'], [2, 4], true, false];
 /** Prioridad al chocar etiquetas: capital del país, capitales de provincia, después por tamaño (rank). */
 const SORT = ['case', ['==', ['get', 'capital'], 2], 0, ['==', ['get', 'capital'], 4], 1, ['+', 2, ['coalesce', ['get', 'rank'], 10]]];
 
-function enhance(style: StyleSpecification, theme: Theme) {
+function enhance(style: StyleSpecification, theme: Theme, pueblos: Pueblos) {
   const c = COLORS[theme];
+  const pz = PLACE_ZOOM[pueblos];
   for (const l of style.layers) if (REPLACED.includes(l.id)) l.layout = { ...l.layout, visibility: 'none' };
   const land = ['!=', ['get', 'maritime'], 1];
   const lines: LayerSpecification[] = [
     {
-      id: 'nb-depto', type: 'line', source: SRC, 'source-layer': 'boundary', minzoom: 8,
+      // Departamentos/partidos: ayudan a ubicarse (y los avisos del SMN van por departamento).
+      id: 'nb-depto', type: 'line', source: SRC, 'source-layer': 'boundary', minzoom: 6.5,
       filter: ['all', ['match', ['get', 'admin_level'], [5, 6], true, false], land] as never,
-      paint: { 'line-color': c.depto, 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.6, 12, 1.4] as never, 'line-dasharray': [3, 2] },
+      paint: {
+        'line-color': c.depto,
+        'line-width': ['interpolate', ['linear'], ['zoom'], 6.5, 0.5, 9, 0.9, 12, 1.4] as never,
+        'line-opacity': ['interpolate', ['linear'], ['zoom'], 6.5, 0.5, 8, 0.9] as never,
+        'line-dasharray': [3, 2],
+      },
     },
     {
       // Halo debajo de la línea de provincia: se distingue también encima del radar y de los avisos.
@@ -126,10 +142,12 @@ function enhance(style: StyleSpecification, theme: Theme) {
   const paint = (color: string, w = 1.4) => ({ 'text-color': color, 'text-halo-color': c.halo, 'text-halo-width': w, 'text-halo-blur': 0.5 });
   const point = ['match', ['geometry-type'], ['Point', 'MultiPoint'], true, false];
   const near = { 'text-variable-anchor': ['left', 'right', 'top', 'bottom'] as ('left' | 'right' | 'top' | 'bottom')[], 'text-radial-offset': 0.55, 'text-justify': 'auto' as const };
-  const dot = (id: string, minzoom: number, filter: unknown, r: number[]): LayerSpecification => ({
-    id, type: 'circle', source: SRC, 'source-layer': 'place', minzoom, maxzoom: 10, filter: filter as never,
-    paint: { 'circle-color': c.dot, 'circle-radius': ['interpolate', ['linear'], ['zoom'], ...r] as never, 'circle-stroke-color': c.halo, 'circle-stroke-width': 1.4 },
+  const dot = (id: string, minzoom: number, filter: unknown, r: number[], color = c.dot): LayerSpecification => ({
+    id, type: 'circle', source: SRC, 'source-layer': 'place', minzoom, maxzoom: 11, filter: filter as never,
+    paint: { 'circle-color': color, 'circle-radius': ['interpolate', ['linear'], ['zoom'], ...r] as never, 'circle-stroke-color': c.halo, 'circle-stroke-width': 1.2 },
   });
+  const isTown = ['==', ['get', 'class'], 'town'];
+  const isVillage = ['==', ['get', 'class'], 'village'];
   style.layers.push(
     {
       id: 'nb-state', type: 'symbol', source: SRC, 'source-layer': 'place', minzoom: 4, maxzoom: 8,
@@ -137,19 +155,33 @@ function enhance(style: StyleSpecification, theme: Theme) {
       layout: { ...text(['interpolate', ['linear'], ['zoom'], 4, 10, 7, 13], 'Noto Sans Italic'), 'text-transform': 'uppercase', 'text-letter-spacing': 0.18 },
       paint: { ...paint(c.state), 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 7.5, 0.55] as never },
     },
+    // Parajes y pueblos chicos: los más tenues, solo si se pidieron.
+    ...(pz.village < 99
+      ? [
+          dot('nb-village-dot', pz.village, ['all', point, isVillage], [pz.village, 1.2, 11, 2.4], c.town),
+          {
+            id: 'nb-village', type: 'symbol', source: SRC, 'source-layer': 'place', minzoom: pz.village,
+            filter: ['all', point, isVillage] as never,
+            layout: { ...text(['interpolate', ['linear'], ['zoom'], pz.village, 9.5, 12, 12.5], 'Noto Sans Regular'), ...near },
+            paint: paint(c.town, 1.5),
+          } as LayerSpecification,
+        ]
+      : []),
+    // Pueblos con punto y nombre: lo que más ayuda a ubicar una tormenta.
+    dot('nb-town-dot', pz.town, ['all', point, isTown], [pz.town, 1.6, 10, 3]),
     {
-      id: 'nb-town', type: 'symbol', source: SRC, 'source-layer': 'place', minzoom: 8,
-      filter: ['all', point, ['==', ['get', 'class'], 'town']] as never,
-      layout: text(['interpolate', ['linear'], ['zoom'], 8, 11, 12, 14], 'Noto Sans Regular'),
-      paint: paint(c.city),
+      id: 'nb-town', type: 'symbol', source: SRC, 'source-layer': 'place', minzoom: pz.town,
+      filter: ['all', point, isTown] as never,
+      layout: { ...text(['interpolate', ['linear'], ['zoom'], pz.town, 10.5, 9, 13, 12, 15.5], 'Noto Sans Bold'), ...near },
+      paint: paint(c.city, 2),
     },
     {
-      id: 'nb-city', type: 'symbol', source: SRC, 'source-layer': 'place', minzoom: 5,
+      id: 'nb-city', type: 'symbol', source: SRC, 'source-layer': 'place', minzoom: pz.city,
       filter: ['all', point, ['==', ['get', 'class'], 'city'], ['!', isCapital]] as never,
-      layout: { ...text(['interpolate', ['linear'], ['zoom'], 5, 11, 10, 15], 'Noto Sans Regular'), ...near },
-      paint: paint(c.city),
+      layout: { ...text(['interpolate', ['linear'], ['zoom'], 5, 11.5, 10, 16], 'Noto Sans Bold'), ...near },
+      paint: paint(c.city, 2.1),
     },
-    dot('nb-city-dot', 5, ['all', point, ['==', ['get', 'class'], 'city'], ['!', isCapital]], [5, 1.8, 9, 3]),
+    dot('nb-city-dot', pz.city, ['all', point, ['==', ['get', 'class'], 'city'], ['!', isCapital]], [5, 2, 9, 3.4]),
     // Las capitales tienen punto desde zoom 3; el resto de las ciudades desde el 5 (si no, el país se llena de puntos).
     dot('nb-capital-dot', 3, ['all', point, isCapital], [3, 2.6, 9, 4.2]),
     {

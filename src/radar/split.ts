@@ -10,7 +10,7 @@
 import type { Map as MlMap, Marker, StyleSpecification } from 'maplibre-gl';
 import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarProduct, RadarProductId } from '../../shared/radar.ts';
 import { RadarLayers, slotKey } from './layers.ts';
-import { buildSlots, capSlots, hhmm, traceSlot, type Slot } from './logic.ts';
+import { buildSlots, slotWindow, hhmm, traceSlot, type Slot } from './logic.ts';
 import type { RadarOptions } from './options.ts';
 import { productRange } from './paleta-ui.ts';
 import { colorAt, familyOf, type Palette } from './paletas.ts';
@@ -180,11 +180,11 @@ export class SplitView {
         const p = this.host.info.products.find((x) => x.id === pane.product);
         if (!p) return;
         const long = o.range === 'largo' && p.longRange;
-        const codes = radars && `${radars}|${p.id}|${o.filter ? 1 : 0}|${long ? 'L' : 'N'}`;
+        const codes = radars && `${radars}|${p.id}|${o.filter ? 1 : 0}|${long ? 'L' : 'N'}|${o.minutes}`;
         if (!codes || (!force && codes === pane.codes && Date.now() - pane.fetchedAt < REFRESH_MS)) return;
         pane.codes = codes;
         try {
-          const q = new URLSearchParams({ radares: radars, producto: p.id, filtro: o.filter ? '1' : '0', alcance: long ? 'largo' : 'normal' });
+          const q = new URLSearchParams({ radares: radars, producto: p.id, filtro: o.filter ? '1' : '0', alcance: long ? 'largo' : 'normal', min: String(o.minutes) });
           const r = await fetch(`/api/radar/cuadros?${q}`);
           if (!r.ok) throw new Error(String(r.status));
           const j = (await r.json()) as RadarFramesResponse;
@@ -195,7 +195,7 @@ export class SplitView {
           setFrames(j.frames, new Map(this.host.info.radars.map((x) => [x.code, x])));
           // Acumulado: sin animación, solo la última suma.
           const trace = p.derived?.kind === 'rotacion' ? o.rotacionTraza : 0;
-          pane.slots = trace ? traceSlot(j.frames, trace) : capSlots(buildSlots(j.frames, { minutes: p.derived?.kind === 'acumulado' ? 0 : o.minutes }), MAX_LAYERS);
+          pane.slots = trace ? traceSlot(j.frames, trace) : buildSlots(j.frames, { minutes: p.derived?.kind === 'acumulado' ? 0 : o.minutes });
         } catch {
           pane.status = 'no se pudo cargar';
         }
@@ -213,20 +213,11 @@ export class SplitView {
     for (const pane of this.panes) this.showPane(pane);
   }
 
-  /** Paso liviano de la animación: cambia la capa visible sin rehacer nada. */
+  /** Paso de la animación: cambia la capa visible y corre la ventana de cuadros cargados (solo lo que cambió). */
   step(t: number) {
     this.time = t;
     this.renderMainChip();
-    const o = this.host.opts();
-    for (const pane of this.panes) {
-      const s = this.nearest(pane);
-      if (s && pane.layers && pane.current && pane.layers.isLoaded(slotKey(s))) {
-        pane.current = s;
-        pane.layers.show(slotKey(s), o);
-        if (pane.product === 'granizo') pane.hail?.show(s.frames);
-        this.renderChip(pane);
-      } else this.showPane(pane);
-    }
+    for (const pane of this.panes) this.showPane(pane);
   }
 
   private nearest(pane: Pane): Slot | null {
@@ -246,7 +237,7 @@ export class SplitView {
     if (!p || variant === null) {
       pane.layers.clear();
     } else {
-      const keep = this.keepAll ? pane.slots.filter((x) => this.time === null || Math.abs(x.time - this.time) < 3 * 3600_000) : s ? [s] : [];
+      const keep = this.keepAll ? slotWindow(pane.slots, s ? pane.slots.indexOf(s) : pane.slots.length - 1, MAX_LAYERS, true) : s ? [s] : [];
       pane.layers.sync(keep, s ? slotKey(s) : null, o, p, variant);
     }
     const hailOn = Boolean(o.enabled && o.granizoPoh && p?.derived?.kind === 'granizo' && !this.host.info.simulation);

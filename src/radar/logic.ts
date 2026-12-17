@@ -73,11 +73,20 @@ export function buildSlots(frames: RadarFrame[], o: SlotOptions): Slot[] {
   return slots;
 }
 
-/** Recorta la cantidad de cuadros para no superar `maxLayers` capas de mapa (radares × cuadros). */
-export function capSlots(slots: Slot[], maxLayers: number): Slot[] {
+/**
+ * Qué cuadros dejar cargados en el mapa sin pasar de `maxLayers` capas (radares × cuadros), para que la barra de
+ * tiempo llegue lejos sin llenar la memoria del celular. `ahead` (reproduciendo): el actual y los que siguen, dando la
+ * vuelta al principio; si no (arrastrando), los de alrededor del actual.
+ */
+export function slotWindow(slots: Slot[], index: number, maxLayers: number, ahead: boolean): Slot[] {
+  const n = slots.length;
   const radars = Math.max(1, ...slots.map((s) => s.frames.length));
-  const keep = Math.max(1, Math.floor(maxLayers / radars));
-  return slots.slice(-keep);
+  const size = Math.max(1, Math.floor(maxLayers / radars));
+  if (size >= n) return slots;
+  const i = Math.min(n - 1, Math.max(0, index));
+  if (ahead) return Array.from({ length: size }, (_, k) => slots[(i + k) % n]);
+  const start = Math.min(n - size, Math.max(0, i - Math.floor(size / 2)));
+  return slots.slice(start, start + size);
 }
 
 /** Qué significa un valor de reflectividad, en palabras. Orientativo: no es una medición de lluvia. */

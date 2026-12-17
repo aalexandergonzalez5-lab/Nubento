@@ -288,7 +288,13 @@ a { color: var(--accent); }
 .rchip { border: 0; background: none; cursor: pointer; font-size: 13px; padding: 6px 8px; }
 .rmain { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .rtext { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rmain input[type='range'] { width: 100%; margin: 0; accent-color: var(--accent); height: 18px; }
+.rseek { display: flex; align-items: center; gap: 2px; }
+.rseek[hidden] { display: none; }
+.rseek input[type='range'] { flex: 1; min-width: 0; margin: 0 2px; accent-color: var(--accent); height: 26px; touch-action: none; cursor: pointer; }
+.rstep { flex: none; width: 26px; height: 26px; border: 0; border-radius: 50%; background: var(--bg-2); color: var(--fg); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 0 2px; }
+.rstep:disabled { opacity: 0.35; cursor: default; }
+.rmini { flex: none; height: 24px; border: 1px solid var(--line, rgba(127,127,127,.3)); border-radius: 8px; background: var(--bg-2); color: var(--fg); font-size: 12px; font-weight: 600; padding: 0 6px; cursor: pointer; margin-left: 2px; }
+.rmini[hidden] { display: none; }
 .sim { background: var(--rojo); color: #fff; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 1px 5px; margin-right: 6px; letter-spacing: 0.3px; }
 
 .ropts { position: fixed; inset: 0; z-index: 10; background: rgba(15, 23, 42, 0.35); display: flex; align-items: flex-end; justify-content: center; }

@@ -9,6 +9,7 @@
  * páginas las usen directo (CORS), y así cada tesela se baja una sola vez para todos los usuarios.
  * Ver docs/fuentes-webmet.md: desde IPs de datacenter WebMet responde 403.
  */
+import { HISTORY_MIN } from '../../../shared/radar.ts';
 import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarLegend, RadarProduct, RadarRange, RadarSite, RadarTopsResponse, StormCore, StormCoresRecord } from '../../../shared/radar.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { parseCogs, parseColormap, parseRadars, parseTopsFeatures, parseTopsList, type CogStyle } from './parse.ts';
@@ -21,8 +22,10 @@ export const WEBMET_API = 'https://webmet.ohmc.ar/api/v1';
 const UA = 'Nubento/0.1 (visor de radar; caché propia, pocos pedidos)';
 const TIMEOUT_MS = 15_000;
 
-/** Ventana de barridos que se piden por radar (la animación usa hasta 90 min). */
+/** Ventana de barridos que se piden por radar si no se dice otra (1 h de animación más un margen). */
 export const WINDOW_MIN = 100;
+/** Margen sobre la historia pedida: el primer cuadro usa el último barrido de antes. */
+const HISTORY_MARGIN_MIN = 15;
 /** Lluvia acumulada: 3 h más un barrido de margen (el primero de la ventana cuenta desde el anterior). */
 export const ACC_WINDOW_MIN = 200;
 /** Lo mínimo que se suma (dBZ): menos es ruido o llovizna que no deja nada. */
@@ -272,9 +275,19 @@ export class WebMet {
           end_time: end.toISOString(),
         });
         for (const v of scan.vols) q.append('vol_nr', v);
-        return this.limit(() => this.track(this.upstream.json(`/cogs?${q}`)));
+        const page = (n: number) => {
+          q.set('page', String(n));
+          return this.limit(() => this.track(this.upstream.json(`/cogs?${q}`)));
+        };
+        // WebMet da hasta 100 por página: con mucha historia puede hacer falta una segunda (como mucho 3).
+        return page(1).then(async (j: any) => {
+          const out = [j];
+          for (let n = 2; n <= 3 && Number(j?.total) > (n - 1) * 100; n++) out.push(await page(n));
+          return out;
+        });
       });
       p = Promise.all(queries)
+        .then((pages) => pages.flat())
         .then((js) => {
           const seen = new Set<number>();
           const value = js
@@ -299,7 +312,7 @@ export class WebMet {
    * Barridos recientes de los radares pedidos, para un producto. Los códigos desconocidos se ignoran;
    * un producto desconocido usa el de por defecto. `filtered` se ignora si el producto no tiene versión filtrada.
    */
-  async framesFor(codes: string[], productId: string = DEFAULT_PRODUCT, filtered = true, wantRange: RadarRange = 'normal'): Promise<RadarFramesResponse> {
+  async framesFor(codes: string[], productId: string = DEFAULT_PRODUCT, filtered = true, wantRange: RadarRange = 'normal', historyMin?: number): Promise<RadarFramesResponse> {
     const p = productById(productId) ?? productById(DEFAULT_PRODUCT)!;
     const key = webmetKey(p, filtered);
     // Largo alcance solo existe en reflectividad: para los demás productos, el normal.
@@ -307,7 +320,8 @@ export class WebMet {
     const known = new Set((await this.radars().catch(() => [])).map((r) => r.code));
     const wanted = [...new Set(codes)].filter((c) => known.has(c)).slice(0, MAX_RADARS_PER_REQUEST);
     const d = p.derived;
-    const win = d?.kind === 'acumulado' ? ACC_WINDOW_MIN : WINDOW_MIN;
+    const hist = (HISTORY_MIN as readonly number[]).includes(historyMin ?? -1) ? historyMin! + HISTORY_MARGIN_MIN : WINDOW_MIN;
+    const win = d?.kind === 'acumulado' ? ACC_WINDOW_MIN : hist;
     let lists = await Promise.all(wanted.map((c) => this.framesOf(c, key, range, win).catch(() => [] as RadarFrame[])));
     if (d?.kind === 'acumulado') {
       // No hay animación: alcanzan los últimos barridos de cada radar, con cuántos entran en cada suma.
@@ -325,7 +339,7 @@ export class WebMet {
       // Cada barrido de ZDR (granizo) o de velocidad (rotación) con el de Z 0,5° de la misma hora y radar (WebMet los
       // publica juntos, con otro id).
       const zp = productById(d.pair)!;
-      const zs = await Promise.all(wanted.map((c) => this.framesOf(c, webmetKey(zp, filtered), 'normal').catch(() => [] as RadarFrame[])));
+      const zs = await Promise.all(wanted.map((c) => this.framesOf(c, webmetKey(zp, filtered), 'normal', win).catch(() => [] as RadarFrame[])));
       lists = lists.map((l, i) => {
         // Granizo: el mismo volumen (±1 s). Rotación: la velocidad sale de otro volumen (el 02, ~5 min corrido), así
         // que vale la Z más cercana hasta ±6 min: solo se usa para saber dónde hay eco (ver azShearField).
