@@ -3,7 +3,7 @@
  * las aptas para daltonismo y las propias del usuario (guardadas solo en este navegador, como texto .pal).
  */
 import type { RadarProduct } from '../../shared/radar.ts';
-import { ACCESSIBLE, familyOf, fromColors, parsePal, type Family, type Palette } from './paletas.ts';
+import { ACCESSIBLE, NUBENTO_PALETTES, familyOf, fromColors, parsePal, type Family, type Palette } from './paletas.ts';
 import { INCLUDED } from './paletas-incluidas.ts';
 
 const KEY = 'nb.paletas';
@@ -55,7 +55,8 @@ export function deleteCustom(id: string) {
 
 /** La paleta oficial de WebMet de un producto (la que viene en /api/radar). */
 export function officialPalette(p: RadarProduct): Palette | null {
-  if (!p.legend) return null;
+  // Un producto calculado por Nubento no tiene paleta de WebMet (la de su fuente está en otra unidad).
+  if (!p.legend || p.derived) return null;
   return fromColors(
     { id: OFFICIAL_ID, name: 'WebMet (oficial)', family: familyOf(p.id), source: `WebMet · OHMC (${p.legend.colormap})` },
     p.legend.colors,
@@ -71,6 +72,7 @@ export function palettesFor(p: RadarProduct): { group: string; items: Palette[] 
   const official = officialPalette(p);
   return [
     { group: 'WebMet', items: official ? [official] : [] },
+    { group: 'Nubento', items: NUBENTO_PALETTES.filter((x) => x.family === fam) },
     { group: 'Incluidas', items: INCLUDED.filter((x) => x.family === fam) },
     { group: 'Daltonismo', items: ACCESSIBLE.filter((x) => x.family === fam) },
     { group: 'Mis paletas', items: customPalettes().filter((x) => x.family === fam) },

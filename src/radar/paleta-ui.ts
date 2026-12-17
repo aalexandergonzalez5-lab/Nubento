@@ -6,14 +6,17 @@ import type { RadarProduct } from '../../shared/radar.ts';
 import { esc } from '../ui/panel.ts';
 import { colorAt, familyOf, hexRgb, rgbHex, type Family, type Palette, type RGBA, type Stop } from './paletas.ts';
 import { palettesFor } from './paletas-store.ts';
+import { RR_MIN } from './derivados.ts';
 
-export const FAMILY_NAME: Record<Family, string> = { z: 'reflectividad', v: 'velocidad', zdr: 'ZDR' };
+export const FAMILY_NAME: Record<Family, string> = { z: 'reflectividad', v: 'velocidad', zdr: 'ZDR', rr: 'lluvia' };
 
 /** Degradé CSS de una paleta entre lo y hi (unidades del dato). Lo transparente se ve como el fondo. */
 export function paletteGradient(p: Palette, lo: number, hi: number, steps = 48): string {
   const parts: string[] = [];
+  // Lluvia: escala logarítmica (de 0,1 a 150 mm/h, lo débil ocupa tanto lugar como lo fuerte).
+  const log = p.family === 'rr' && lo > 0;
   for (let i = 0; i <= steps; i++) {
-    const v = lo + ((hi - lo) * i) / steps;
+    const v = log ? lo * Math.pow(hi / lo, i / steps) : lo + ((hi - lo) * i) / steps;
     const c = colorAt(p.stops, v * p.scale);
     const css = c ? `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(2)})` : 'transparent';
     parts.push(`${css} ${((i / steps) * 100).toFixed(1)}%`);
@@ -22,7 +25,7 @@ export function paletteGradient(p: Palette, lo: number, hi: number, steps = 48):
 }
 
 /** Rango en que se muestra la escala del producto. */
-export const productRange = (p: RadarProduct): [number, number] => [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
+export const productRange = (p: RadarProduct): [number, number] => p.derived?.kind === 'lluvia' ? [RR_MIN, 150] : [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
 
 export function paletteSection(p: RadarProduct, current: Palette): string {
   const groups = palettesFor(p)

@@ -11,6 +11,7 @@ import { RadarLayers, slotKey } from './layers.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText } from './nowcast-layer.ts';
 import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
 import { infoBtn, infoText, installInfo, optCol, optRow } from '../ui/info.ts';
+import { fmtRate, HAIL_CAP_DBZ, logPos, rainRate, rateWord, RR_MIN, ZR_PARAMS } from './derivados.ts';
 import { loadOptions, saveOptions, SPEED_MS, type RadarOptions } from './options.ts';
 import { colorAt, familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
 import { deleteCustom, OFFICIAL_ID, saveCustom, selectedPalette } from './paletas-store.ts';
@@ -31,7 +32,7 @@ const REFRESH_MS = 120_000;
 
 type SwFn = (name: keyof RadarOptions, label: string, help: string, disabled?: boolean) => string;
 type SegFn = (k: SegKey, items: [string, string, boolean?][], cls?: string) => string;
-type SegKey = 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'range' | 'nowcastThr' | 'nowcastStyle' | 'rayosMin' | 'rayosSimbolo' | 'rayosTam' | 'rayosTiempo' | 'rayosGuardar';
+type SegKey = 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'range' | 'nowcastThr' | 'nowcastStyle' | 'rayosMin' | 'rayosSimbolo' | 'rayosTam' | 'rayosTiempo' | 'rayosGuardar' | 'lluviaZR';
 /** Tope de capas raster (radares × cuadros): cuida la memoria de los celulares. */
 const MAX_LAYERS = 36;
 const MAX_RADARS = 8;
@@ -226,10 +227,12 @@ export class RadarController {
     const cur = this.slots[this.index];
     const keep = !this.opts.enabled ? [] : this.animated ? this.slots : cur ? [cur] : [];
     const pal = this.palette;
-    const variant = `${p.id}|${pal?.id}|${this.opts.hiRes ? 1 : 0}|${this.opts.merge}|${this.opts.keepPeaks ? 1 : 0}|${this.palVersion}`;
+    const variant = `${p.id}|${pal?.id}|${this.opts.hiRes ? 1 : 0}|${this.opts.merge}|${this.opts.keepPeaks ? 1 : 0}|${this.palVersion}|${
+      p.derived ? `${this.opts.lluviaZR}${this.opts.lluviaTope ? 1 : 0}` : ''
+    }`;
     // La tabla de colores se arma solo cuando cambia algo (no en cada cuadro de la animación).
     if (pal && variant !== this.confKey) {
-      configure(p, pal, this.opts.hiRes, this.opts.merge, this.opts.keepPeaks, this.info?.nativeZoom ?? 7);
+      configure(p, pal, this.opts.hiRes, this.opts.merge, this.opts.keepPeaks, this.info?.nativeZoom ?? 7, this.transform(p));
       this.confKey = variant;
     }
     this.lastVariant = variant;
@@ -241,6 +244,13 @@ export class RadarController {
     this.render();
     // El valor del punto elegido cambia con el cuadro (durante la animación no, para no rehacer el panel a cada paso).
     if (!this.playing) this.onChange();
+  }
+
+  /** Productos calculados: de la unidad de la fuente (dBZ) a la del producto (mm/h). */
+  private transform(p: RadarProduct): ((v: number) => number) | undefined {
+    if (p.derived?.kind !== 'lluvia') return undefined;
+    const { lluviaZR: zr, lluviaTope: cap } = this.opts;
+    return (dbz) => rainRate(dbz, zr, cap);
   }
 
   /** Alcance de lo que se muestra (km): el largo si el servidor devolvió barridos de vigilancia. */
@@ -364,7 +374,7 @@ export class RadarController {
         (fam === 'z' ? (v ?? -Infinity) > (best.v ?? -Infinity) : (v !== null && best.v === null) || ((v === null) === (best.v === null) && d < best.d));
       if (better) best = { v, f, d, blockKm: s.blockKm };
     }
-    const when = (f: RadarFrame) => `${esc(p.short)} observado ${hhmm(Date.parse(f.time))} · radar ${esc(site.get(f.radar)?.name ?? f.radar)} a ${Math.round(km(f.radar))} km`;
+    const when = (f: RadarFrame) => `${esc(p.short)} ${p.derived ? "calculada del barrido de las" : "observado"} ${hhmm(Date.parse(f.time))} · radar ${esc(site.get(f.radar)?.name ?? f.radar)} a ${Math.round(km(f.radar))} km`;
     if (!covered) {
       // ¿Hay un radar que cubre el punto pero no tiene barrido reciente? (caído o atrasado): decirlo así.
       const silent = this.info.radars
@@ -387,7 +397,12 @@ export class RadarController {
     if (best.v === null) return `<div class="rread"><span class="rr-k">Radar</span><span><strong>Sin eco</strong><br><span class="muted">${when(best.f)}</span></span></div>${this.rayosHtml(lng, lat)}`;
     const v = best.v;
     let main: string;
-    if (fam === 'z') main = `<strong>${Math.round(v)} dBZ</strong> · ${dbzWords(v)}`;
+    if (fam === 'rr') {
+      const r = rainRate(v, this.opts.lluviaZR, this.opts.lluviaTope);
+      main = r < RR_MIN
+        ? `<strong>Sin lluvia apreciable</strong> · ${Math.round(v)} dBZ`
+        : `<strong>~${fmtRate(r)} mm/h</strong> · lluvia ${rateWord(r)} <span class="muted">(estimado, ${Math.round(v)} dBZ${this.opts.lluviaTope && v > HAIL_CAP_DBZ ? ', posible granizo' : ''})</span>`;
+    } else if (fam === 'z') main = `<strong>${Math.round(v)} dBZ</strong> · ${dbzWords(v)}`;
     else if (fam === 'v')
       main = Math.abs(v) < 1 ? '<strong>~0 m/s</strong> · casi sin movimiento hacia o desde el radar' : `<strong>${Math.round(Math.abs(v))} m/s</strong> · ${v > 0 ? 'se aleja del radar' : 'se acerca al radar'}`;
     else main = `<strong>${v.toFixed(1)} dB</strong> (ZDR)`;
@@ -720,6 +735,7 @@ export class RadarController {
       const min = Math.min(...cur.frames.map((f) => f.min ?? Infinity));
       let hint = '';
       if (p.unit === 'dBZ' && Number.isFinite(max) && max >= 11) hint = ` · máx. ${Math.round(max)} dBZ`;
+      if (p.derived?.kind === 'lluvia' && Number.isFinite(max) && max >= 11) hint = ` · hasta ~${fmtRate(rainRate(max, this.opts.lluviaZR, this.opts.lluviaTope))} mm/h`;
       if (p.unit === 'm/s' && Number.isFinite(max) && Number.isFinite(min)) hint = ` · hasta ${Math.round(Math.max(max, -min))} m/s`;
       const raw = (p.filterable && !this.opts.filter ? ' · sin filtrar' : '') + (this.range === 'largo' ? ' · largo alcance' : '');
       text = `<strong>${esc(p.short)} ${hhmm(cur.time)}</strong><span class="muted"> · ${ago(cur.time, Date.now())}${hint}${raw}</span>`;
@@ -800,7 +816,7 @@ export class RadarController {
         'r-product',
         'Producto',
         ps.map((x) => `<p><strong>${esc(x.short)} · ${esc(x.name)}.</strong> ${esc(x.help)}${x.note ? ` <span class="muted">${esc(x.note)}</span>` : ''}</p>`).join(''),
-        `<div class="seg seg4" role="group" aria-label="Producto de radar">${items}</div><span class="muted small">${esc(p.name)}</span>`,
+        `<div class="seg segp" role="group" aria-label="Producto de radar">${items}</div><span class="muted small">${esc(p.name)}${p.derived ? ' · <span class="est-tag">calculado por Nubento</span>' : ''}</span>`,
       );
     }
     const filterHelp = p?.filterable
@@ -820,6 +836,17 @@ export class RadarController {
       ${sw('enabled', 'Mostrar radar', 'Lo que observan los radares meteorológicos ahora (WebMet · OHMC).')}
       ${prod}
       ${p ? sw('filter', 'Filtrar ruido', filterHelp, !p.filterable) : ''}
+      ${
+        p?.derived?.kind === 'lluvia'
+          ? `${optCol(
+              'r-zr',
+              'Fórmula Z‑R',
+              `<p>Cómo se pasa de reflectividad a lluvia (Z = a·R^b).</p><p><strong>Convectiva</strong> (WSR-88D, Z = 300·R^1,4): la que usa el servicio meteorológico de EE. UU. en tormentas.</p><p><strong>Marshall‑Palmer</strong> (Z = 200·R^1,6): lluvia pareja, estratiforme (frentes, lloviznas largas).</p><p class="muted">Ninguna es exacta: el tamaño de las gotas cambia de una lluvia a otra.</p>`,
+              seg('lluviaZR', [['conv', 'Convectiva'], ['mp', 'Marshall‑Palmer']]),
+            )}
+      ${sw('lluviaTope', 'Tope de granizo', `Por encima de ${HAIL_CAP_DBZ} dBZ suele haber granizo: devuelve mucho más eco que el agua que trae y la lluvia saldría inflada. Encendido, se calcula como si fueran ${HAIL_CAP_DBZ} dBZ (~${fmtRate(rainRate(HAIL_CAP_DBZ, this.opts.lluviaZR, true))} mm/h), como hace el WSR-88D.`)}`
+          : ''
+      }
       ${range}
       ${p && pal ? paletteSection(p, pal) : ''}
       ${optCol('r-minutes', 'Animación', 'Cuánto para atrás se anima con ▶ en la barra de abajo.', seg('minutes', [['30', '30 min'], ['60', '1 h'], ['90', '1 h 30']]))}
@@ -975,36 +1002,42 @@ class RadarLegend {
     this.el.hidden = !o.enabled || !l || !pal;
     if (!l || !p || !pal || !o.enabled) return;
     // Con el filtro, por debajo de cierto valor no hay dato (p. ej. 10 dBZ): la escala arranca ahí.
-    const lo = o.filter && p.filterable && p.filteredFrom !== null ? p.filteredFrom : l.vmin;
-    const hi = l.vmax;
+    // La lluvia estimada va en escala logarítmica, de 0,1 a 150 mm/h.
+    const rain = p.derived?.kind === 'lluvia';
+    const [lo, hi] = rain ? [RR_MIN, 150] : [o.filter && p.filterable && p.filteredFrom !== null ? p.filteredFrom : l.vmin, l.vmax];
+    const frac = (v: number) => (rain ? logPos(v, lo, hi) : (v - lo) / (hi - lo));
     // Se muestrea la paleta elegida (la misma con la que se pinta el mapa). Sin color = transparente.
     const color = (v: number) => {
       const c = colorAt(pal.stops, v * pal.scale);
       return c ? `rgba(${c[0]},${c[1]},${c[2]},${(c[3] / 255).toFixed(2)})` : 'transparent';
     };
     const N = 64;
-    const stops = Array.from({ length: N + 1 }, (_, i) => lo + ((hi - lo) * i) / N);
+    const stops = Array.from({ length: N + 1 }, (_, i) => (rain ? lo * Math.pow(hi / lo, i / N) : lo + ((hi - lo) * i) / N));
     const grad = stops.map((d, i) => `${color(d)} ${((i / N) * 100).toFixed(1)}%`).join(',');
     // Los textos en los extremos se alinean hacia adentro para que no se corten.
     const pos = (d: number) => {
-      const x = ((d - lo) / (hi - lo)) * 100;
+      const x = frac(d) * 100;
       return `${x.toFixed(1)}%${x < 6 ? ';transform:none' : x > 94 ? ';transform:translateX(-100%)' : ''}`;
     };
     const inRange = (v: number) => v >= lo && v <= hi;
     const raw = p.filterable && !o.filter ? ' · sin filtrar' : '';
-    const words = spaced(p.words.filter((w) => inRange(w.at)), (w) => ((w.at - lo) / (hi - lo)) * 100, (w) => w.text.length);
-    const ticks = spaced(p.ticks.filter(inRange), (d) => ((d - lo) / (hi - lo)) * 100, (d) => String(d).length);
+    const words = spaced(p.words.filter((w) => inRange(w.at)), (w) => frac(w.at) * 100, (w) => w.text.length);
+    const ticks = spaced(p.ticks.filter(inRange), (d) => frac(d) * 100, (d) => String(d).length);
     this.el.innerHTML = `
       <div class="rl-title"><span class="rl-t">${esc(p.short)} · ${esc(p.unit)}${raw}${info?.simulation ? ' · <span class="sim">SIMULACIÓN</span>' : ''}${
         pal.id === OFFICIAL_ID ? '' : `<span class="muted">&nbsp;· ${esc(pal.name)}</span>`
       }</span>${infoBtn('l-radar', 'la escala')}</div>${infoText(
         'l-radar',
-        `<p><strong>${esc(p.name)}.</strong> ${esc(p.help)}</p><p>Las palabras de la escala son orientativas: el radar mide ${
+        rain
+          ? `<p><strong>${esc(p.name)}.</strong> ${esc(p.help)}</p><p><strong>Cómo se calcula:</strong> ${esc(ZR_PARAMS[o.lluviaZR].name)}${
+              o.lluviaTope ? `, con tope en ${HAIL_CAP_DBZ} dBZ (más que eso suele ser granizo y no se cuenta como más lluvia)` : ''
+            }. Se cambia en el menú del radar.</p><p class="muted">Límites: la lluvia fuerte atenúa la señal (banda C) y detrás de un núcleo se subestima; lejos del radar el haz pasa alto; no hay pluviómetros detrás. Palabras: umbrales de la OMM (2,5 · 10 · 50 mm/h).</p>`
+          : `<p><strong>${esc(p.name)}.</strong> ${esc(p.help)}</p><p>Las palabras de la escala son orientativas: el radar mide ${
           p.unit === 'dBZ' ? 'cuánta energía devuelven las gotas o el granizo, no milímetros de lluvia' : p.unit === 'm/s' ? 'la velocidad hacia el radar (negativo, se acerca) o desde el radar (positivo, se aleja), no el viento total' : 'la forma de lo que hay en la nube'
         }. Fuente: ${esc(info?.attribution ?? 'WebMet · OHMC')}.</p>`,
       )}
       <div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div>
-      <div class="rl-ticks">${ticks.map((d) => `<span style="left:${pos(d)}">${d}</span>`).join('')}</div>
+      <div class="rl-ticks">${ticks.map((d) => `<span style="left:${pos(d)}">${d.toLocaleString('es-AR')}</span>`).join('')}</div>
       <div class="rl-words">${words
         .map((w) => `<span style="left:${pos(w.at)}"${p.unit === 'dBZ' ? ` title="${dbzWords(w.at)}"` : ''}>${esc(w.text)}</span>`)
         .join('')}</div>${

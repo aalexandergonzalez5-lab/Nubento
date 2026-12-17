@@ -527,3 +527,5 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .gap-note .ib { margin-top: 1px; }
 .gap-note .ihelp { margin: 8px 0 0; background: var(--bg); }
 #panel .ihelp { font-size: 13px; }
+.seg.segp { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); }
+.est-tag { color: var(--accent); font-weight: 600; }

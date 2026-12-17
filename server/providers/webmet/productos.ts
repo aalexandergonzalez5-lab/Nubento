@@ -34,6 +34,8 @@ export interface ProductDef {
   note: string | null;
   /** WebMet tiene barridos de largo alcance (vigilancia) de este producto: solo reflectividad. */
   longRange: boolean;
+  /** Calculado por Nubento a partir de otro producto (ver src/radar/derivados.ts). */
+  derived?: { kind: 'lluvia'; source: RadarProductId };
 }
 
 const DBZ_WORDS = [
@@ -120,6 +122,30 @@ export const PRODUCTS: ProductDef[] = [
     filteredFrom: null,
     note: 'Solo los radares RMA (AR5 y AR7 no lo publican).',
     longRange: false,
+  },
+  {
+    // Calculado en el navegador desde DBZH (mismos barridos y teselas): ver src/radar/derivados.ts.
+    id: 'lluvia',
+    name: 'Lluvia estimada (desde Z a 0,5°)',
+    short: 'Lluvia',
+    unit: 'mm/h',
+    help: 'Cuánto llueve ahora, en milímetros por hora, calculado por Nubento desde la reflectividad del barrido más bajo (relación Z‑R). Es una estimación: no hay pluviómetros detrás.',
+    filteredKey: 'DBZH',
+    rawKey: 'DBZHo',
+    style: { colormap: 'OHMC_dBZ', vmin: -30, vmax: 70 },
+    encode: { colormap: 'grc_rain', vmin: -30, vmax: 70 },
+    rangeKm: 240,
+    ticks: [0.5, 1, 2, 5, 10, 20, 50, 100],
+    words: [
+      { at: 0.5, text: 'débil' },
+      { at: 5, text: 'moderada' },
+      { at: 20, text: 'fuerte' },
+      { at: 80, text: 'torrencial' },
+    ],
+    filteredFrom: null,
+    note: 'Estimado por Nubento: en banda C la lluvia fuerte atenúa la señal y detrás de un núcleo se subestima.',
+    longRange: true,
+    derived: { kind: 'lluvia', source: 'dbzh' },
   },
 ];
 

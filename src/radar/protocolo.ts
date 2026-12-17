@@ -93,12 +93,28 @@ export function setFrames(fs: RadarFrame[], sites: Map<string, { lat: number; lo
 }
 
 /** Arma lo necesario para pintar un producto con una paleta. Devuelve false si el producto no trae paleta lectora. */
-export function configure(p: RadarProduct, palette: Palette, interp: boolean, merge: 'max' | 'nearest' = 'max', keepPeaks = true, native = 7): boolean {
+export function configure(
+  p: RadarProduct,
+  palette: Palette,
+  interp: boolean,
+  merge: 'max' | 'nearest' = 'max',
+  keepPeaks = true,
+  native = 7,
+  /** Para productos calculados: valor de la fuente (p. ej. dBZ) → valor del producto (p. ej. mm/h). */
+  transform?: (v: number) => number,
+): boolean {
   const enc = p.encoding;
   if (!enc) return false;
   be().broadcast({
     t: 'configure',
-    p: { product: p.id, colors: enc.colors, vmin: enc.vmin, vmax: enc.vmax, lut: buildLut(palette, enc.vmin, enc.vmax, enc.colors.length) },
+    p: {
+      product: p.id,
+      src: p.derived?.source ?? p.id,
+      colors: enc.colors,
+      vmin: enc.vmin,
+      vmax: enc.vmax,
+      lut: buildLut(palette, enc.vmin, enc.vmax, enc.colors.length, transform),
+    },
     o: { hiRes: interp, merge, keepPeaks, nativeZoom: native },
   });
   return true;

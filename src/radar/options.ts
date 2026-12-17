@@ -31,6 +31,10 @@ export interface RadarOptions {
    * (WebMet promedia y esconde los núcleos). Apagado: las teselas de zoom bajo de WebMet, tal cual.
    */
   keepPeaks: boolean;
+  /** Lluvia estimada: relación Z‑R (convectiva o Marshall‑Palmer). */
+  lluviaZR: 'conv' | 'mp';
+  /** Lluvia estimada: no sumar por encima de 53 dBZ (posible granizo). */
+  lluviaTope: boolean;
   /** Paleta elegida para cada familia de producto (reflectividad, velocidad, ZDR). */
   palettes: Partial<Record<Family, string>>;
   /** Suavizado: interpola entre píxeles en vez de mostrar cuadraditos. Es solo visual, no agrega información. */
@@ -70,7 +74,7 @@ export interface RadarOptions {
   rayosGuardar: 0 | 1 | 6 | 24;
 }
 
-export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr'];
+export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia'];
 
 export const DEFAULT_OPTIONS: RadarOptions = {
   enabled: true,
@@ -81,6 +85,8 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   merge: 'max',
   keepPeaks: true,
   palettes: {},
+  lluviaZR: 'conv',
+  lluviaTope: true,
   smooth: true,
   opacity: 0.8,
   minutes: 60,
@@ -120,10 +126,11 @@ export function loadOptions(): RadarOptions {
     if (!['chico', 'normal', 'grande', 'enorme'].includes(o.rayosTam)) o.rayosTam = DEFAULT_OPTIONS.rayosTam;
     if (o.rayosTiempo !== 'radar' && o.rayosTiempo !== 'ahora') o.rayosTiempo = DEFAULT_OPTIONS.rayosTiempo;
     if (![0, 1, 6, 24].includes(o.rayosGuardar)) o.rayosGuardar = DEFAULT_OPTIONS.rayosGuardar;
+    if (o.lluviaZR !== 'conv' && o.lluviaZR !== 'mp') o.lluviaZR = DEFAULT_OPTIONS.lluviaZR;
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello'] as const) o[k] = Boolean(o[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

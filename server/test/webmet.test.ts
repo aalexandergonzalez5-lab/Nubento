@@ -223,9 +223,9 @@ test('simulación por producto: velocidad positiva alejándose del radar, ZDR ba
   const now = Date.parse('2026-12-16T22:00:00Z');
   const w = new WebMet(simulatedUpstream(() => now), () => now);
   const info = await w.info();
-  assert.deepEqual(info.products.map((p) => p.id), ['colmax', 'dbzh', 'vrad', 'zdr']);
+  assert.deepEqual(info.products.map((p) => p.id), ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia']);
   assert.ok(info.products.every((p) => p.legend && p.legend.colors.length > 100));
-  assert.deepEqual(info.products.map((p) => p.encoding?.colormap), ['grc_rain', 'grc_rain', 'grc_vrad', 'grc_zdr']);
+  assert.deepEqual(info.products.map((p) => p.encoding?.colormap), ['grc_rain', 'grc_rain', 'grc_vrad', 'grc_zdr', 'grc_rain']);
   const { frames } = await w.framesFor(['RMA1'], 'vrad');
   const tile = await w.tile('vrad', frames.at(-1)!.id, 7, 42, 76);
   assert.equal(tile.status, 200);

@@ -12,7 +12,8 @@
  *
  * Funciones puras: se prueban en logic.test.ts sin navegador.
  */
-export type Family = 'z' | 'v' | 'zdr';
+/** z: reflectividad · v: velocidad · zdr · rr: lluvia estimada (mm/h, calculada por Nubento). */
+export type Family = 'z' | 'v' | 'zdr' | 'rr';
 export type RGBA = [number, number, number, number];
 
 export interface Stop {
@@ -46,9 +47,10 @@ const FAMILY_BY_PRODUCT: Record<string, Family> = {
   BR: 'z', BZ: 'z', Z: 'z', DBZ: 'z', REF: 'z', CR: 'z',
   BV: 'v', V: 'v', VEL: 'v', SRV: 'v',
   ZDR: 'zdr', DR: 'zdr',
+  RR: 'rr', PRECIP: 'rr', DSP: 'rr',
 };
 const SCALE_BY_UNITS: Record<string, number> = { MPH: 2.23694, KTS: 1.94384, KT: 1.94384, KMH: 3.6, KPH: 3.6, 'KM/H': 3.6 };
-const UNIT_BY_FAMILY: Record<Family, string> = { z: 'dBZ', v: 'm/s', zdr: 'dB' };
+const UNIT_BY_FAMILY: Record<Family, string> = { z: 'dBZ', v: 'm/s', zdr: 'dB', rr: 'mm/h' };
 
 const nums = (s: string) => s.trim().split(/[\s,]+/).filter(Boolean).map(Number);
 const clamp255 = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
@@ -125,11 +127,11 @@ export function colorAt(stops: Stop[], pv: number): RGBA | null {
  * Tabla de colores para los `n` escalones de la paleta lectora (vmin..vmax en unidades del dato):
  * RGBA por escalón, lista para pintar píxel por píxel.
  */
-export function buildLut(p: Palette, vmin: number, vmax: number, n: number): Uint8ClampedArray {
+export function buildLut(p: Palette, vmin: number, vmax: number, n: number, transform?: (v: number) => number): Uint8ClampedArray {
   const lut = new Uint8ClampedArray(n * 4);
   for (let i = 0; i < n; i++) {
     const v = vmin + (i / (n - 1)) * (vmax - vmin);
-    const c = colorAt(p.stops, v * p.scale);
+    const c = colorAt(p.stops, (transform ? transform(v) : v) * p.scale);
     if (c) lut.set(c, i * 4);
   }
   return lut;
@@ -148,11 +150,11 @@ export function hexRgb(h: string): [number, number, number] {
 
 export const rgbHex = (c: RGBA | [number, number, number]) => '#' + [c[0], c[1], c[2]].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-const PRODUCT_CODE: Record<Family, string> = { z: 'BR', v: 'BV', zdr: 'ZDR' };
+const PRODUCT_CODE: Record<Family, string> = { z: 'BR', v: 'BV', zdr: 'ZDR', rr: 'RR' };
 
 /** Escribe una paleta como .pal (para exportar y compartir). */
 export function toPal(p: Palette): string {
-  const unit = p.family === 'z' ? 'DBZ' : p.family === 'v' ? (p.scale === 1 ? 'M/S' : p.units.toUpperCase()) : 'DB';
+  const unit = p.family === 'z' ? 'DBZ' : p.family === 'v' ? (p.scale === 1 ? 'M/S' : p.units.toUpperCase()) : p.family === 'rr' ? 'MM/H' : 'DB';
   const lines = [`; ${p.name}${p.source ? ` — ${p.source}` : ''}`, '; Exportada desde Nubento', `Product: ${PRODUCT_CODE[p.family]}`, `Units: ${unit}`];
   if (p.scale !== 1) lines.push(`Scale: ${p.scale}`);
   lines.push('');
@@ -184,11 +186,14 @@ export function viridis(t: number): [number, number, number] {
 const gradient = (from: number, to: number, hexes: string[]): Stop[] =>
   hexes.map((h, i) => ({ v: from + (i / (hexes.length - 1)) * (to - from), c: [...hexRgb(h), 255] as RGBA }));
 
-function generated(id: string, name: string, family: Family, stops: Stop[]): Palette {
-  const p: Palette = { id, name, family, source: 'Nubento · apta para daltonismo', scale: 1, units: UNIT_BY_FAMILY[family], stops };
+function generated(id: string, name: string, family: Family, stops: Stop[], source = 'Nubento · apta para daltonismo'): Palette {
+  const p: Palette = { id, name, family, source, scale: 1, units: UNIT_BY_FAMILY[family], stops };
   p.text = toPal(p);
   return p;
 }
+
+const at = (vs: number[], hexes: string[]): Stop[] => hexes.map((h, i) => ({ v: vs[i], c: [...hexRgb(h), 255] as RGBA }));
+const RR_STEPS = [0.1, 0.3, 1, 2.5, 5, 10, 25, 50, 100];
 
 const VIRIDIS_9 = Array.from({ length: 9 }, (_, i) => rgbHex(viridis(i / 8)));
 
@@ -200,7 +205,25 @@ export const ACCESSIBLE: Palette[] = [
   // ColorBrewer PuOr (11): violeta = se acerca, naranja = se aleja, gris claro ≈ 0.
   generated('nb-puor-v', 'Daltonismo · Violeta/naranja', 'v', gradient(-30, 30, ['#2d004b', '#542788', '#8073ac', '#b2abd2', '#d8daeb', '#f7f7f7', '#fee0b6', '#fdb863', '#e08214', '#b35806', '#7f3b08'])),
   generated('nb-viridis-zdr', 'Daltonismo · Viridis', 'zdr', gradient(-2, 8, VIRIDIS_9)),
+  // Lluvia: los valores van de a saltos (0,1 a 150 mm/h): los colores se reparten parejo en escala logarítmica.
+  generated('nb-viridis-rr', 'Daltonismo · Viridis', 'rr', at(RR_STEPS, VIRIDIS_9)),
+];
+
+/** Paletas propias de Nubento para los productos que calcula (no hay una oficial de WebMet). */
+export const NUBENTO_PALETTES: Palette[] = [
+  // Celestes y azules para lo débil, verdes y amarillos para lo moderado, naranja y rojo para lo fuerte,
+  // magenta y violeta para lo torrencial: el orden de casi todas las escalas de lluvia de radar.
+  generated(
+    'nb-lluvia',
+    'Nubento · Lluvia',
+    'rr',
+    at(
+      [0.1, 0.5, 1, 2.5, 5, 10, 20, 35, 50, 75, 100, 150],
+      ['#c6e9f5', '#7cc5ec', '#3f8fd8', '#1f9e3f', '#4cc24a', '#f4e04d', '#f59e0b', '#ea4b25', '#c01d1d', '#c026d3', '#7e22ce', '#f5f5f5'],
+    ),
+    'Nubento',
+  ),
 ];
 
 /** Familia de cada producto: COLMAX y DBZH comparten paletas de reflectividad. */
-export const familyOf = (product: string): Family => (product === 'vrad' ? 'v' : product === 'zdr' ? 'zdr' : 'z');
+export const familyOf = (product: string): Family => (product === 'vrad' ? 'v' : product === 'zdr' ? 'zdr' : product === 'lluvia' ? 'rr' : 'z');

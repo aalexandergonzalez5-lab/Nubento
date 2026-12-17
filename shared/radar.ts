@@ -52,7 +52,7 @@ export interface RadarLegend {
   colors: string[];
 }
 
-export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr';
+export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr' | 'lluvia';
 
 /** Una variable que miden los radares (reflectividad, velocidad Doppler…), con su escala de colores. */
 export interface RadarProduct {
@@ -87,6 +87,11 @@ export interface RadarProduct {
   tileTemplate: string;
   /** Hay barridos de largo alcance (vigilancia) para este producto. */
   longRange: boolean;
+  /**
+   * Producto calculado por Nubento a partir de otro (no lo publica el proveedor): usa los barridos y teselas de
+   * `source` y transforma cada valor. Null: producto del proveedor, tal cual.
+   */
+  derived: { kind: 'lluvia'; source: RadarProductId } | null;
   /** Alcance típico de los barridos de largo alcance (km). */
   longRangeKm: number | null;
 }

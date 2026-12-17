@@ -191,7 +191,9 @@ export class WebMet {
       words: p.words,
       filteredFrom: p.filteredFrom,
       note: p.note,
-      tileTemplate: `/api/radar/teselas/${p.id}/{id}/{z}/{x}/{y}.png`,
+      derived: p.derived ?? null,
+      // Un producto calculado usa las teselas de su fuente (misma caché del servidor y del navegador).
+      tileTemplate: `/api/radar/teselas/${p.derived?.source ?? p.id}/{id}/{z}/{x}/{y}.png`,
     }));
     return {
       generatedAt: new Date(this.now()).toISOString(),

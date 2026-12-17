@@ -10,6 +10,8 @@ import { decodePixels, makeDecoder, mergeParts, paint, poolChildren, tileBbox, t
 
 export interface ProductSetup {
   product: string;
+  /** De qué producto se bajan las teselas (un producto calculado usa las de su fuente). */
+  src: string;
   /** Colores de la paleta lectora (uno por escalón). */
   colors: string[];
   vmin: number;
@@ -37,6 +39,7 @@ export interface Sample {
 }
 
 interface ProductConf {
+  src: string;
   decoder: Decoder;
   lut: Uint8ClampedArray;
   vmin: number;
@@ -68,7 +71,7 @@ export class Engine {
     if (o.keepPeaks !== this.o.keepPeaks || o.nativeZoom !== this.o.nativeZoom) this.decoded.clear();
     this.o = o;
     const prev = this.conf.get(p.product);
-    this.conf.set(p.product, { decoder: prev?.decoder ?? makeDecoder(p.colors), lut: p.lut, vmin: p.vmin, vmax: p.vmax });
+    this.conf.set(p.product, { src: p.src, decoder: prev?.decoder ?? makeDecoder(p.colors), lut: p.lut, vmin: p.vmin, vmax: p.vmax });
   }
 
   setFrames(list: FrameInfo[]) {
@@ -120,7 +123,7 @@ export class Engine {
           return t;
         }
         // No se cancela con el abort de una tesela: otra (otro cuadro) puede estar esperando la misma.
-        const r = await fetch(`/api/radar/teselas/${key}.png`);
+        const r = await fetch(`/api/radar/teselas/${c.src}/${id}/${z}/${x}/${y}.png`);
         if (!r.ok) return null; // fuera del barrido o fuente caída: transparente
         // Sin conversión de color ni premultiplicado: hace falta el color exacto para leer el valor.
         const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });

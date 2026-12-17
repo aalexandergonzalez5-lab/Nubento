@@ -92,6 +92,6 @@ test('paletas para daltonismo: viridis va de violeta oscuro a amarillo y hay una
   const near = (a: number[], b: number[]) => a.every((x, i) => Math.abs(x - b[i]) <= 6);
   assert.ok(near(viridis(0), [0x44, 0x01, 0x54]), rgbHex(viridis(0)));
   assert.ok(near(viridis(1), [0xfd, 0xe7, 0x25]), rgbHex(viridis(1)));
-  assert.deepEqual([...new Set(ACCESSIBLE.map((p) => p.family))].sort(), ['v', 'z', 'zdr']);
+  assert.deepEqual([...new Set(ACCESSIBLE.map((p) => p.family))].sort(), ['rr', 'v', 'z', 'zdr']);
   for (const p of ACCESSIBLE) assert.deepEqual(parsePal(p.text!, { id: 'x' }).stops.length, p.stops.length);
 });
