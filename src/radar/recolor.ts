@@ -50,7 +50,11 @@ export function decodePixels(px: Uint8ClampedArray, d: Decoder): Int16Array {
 }
 
 /** Pinta los escalones con la tabla `lut` (RGBA por escalón). `factor` 2 = interpolación Hi-Res. */
-export function paint(idx: Int16Array, w: number, h: number, lut: Uint8ClampedArray, factor: 1 | 2): { data: Uint8ClampedArray; w: number; h: number } {
+/**
+ * `split` > 0: la tabla tiene dos escalas pegadas (granizo: gris de fondo debajo de `split`, señal desde `split`);
+ * al suavizar solo se mezclan vecinos de la misma escala que el píxel.
+ */
+export function paint(idx: Int16Array, w: number, h: number, lut: Uint8ClampedArray, factor: 1 | 2, split = 0): { data: Uint8ClampedArray; w: number; h: number } {
   const n = lut.length / 4;
   if (factor === 1) {
     const data = new Uint8ClampedArray(w * h * 4);
@@ -82,8 +86,9 @@ export function paint(idx: Int16Array, w: number, h: number, lut: Uint8ClampedAr
       const fx = sx - x0;
       let sum = 0;
       let wsum = 0;
+      const hi = split > 0 && idx[ny * w + (ox >> 1)] >= split;
       const add = (k: number, wt: number) => {
-        if (k >= 0 && wt > 0) {
+        if (k >= 0 && wt > 0 && (split === 0 || k >= split === hi)) {
           sum += k * wt;
           wsum += wt;
         }

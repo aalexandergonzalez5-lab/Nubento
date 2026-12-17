@@ -68,6 +68,13 @@ export const HAIL_MIN_DBZ = 45;
 export const HDR_RANGE: [number, number] = [0, 40];
 export const HDR_STEPS = 256;
 
+/**
+ * Granizo con contexto: los escalones guardados son dos escalas pegadas. 0…255: la reflectividad (gris, de fondo),
+ * de CTX_DBZ[0] a CTX_DBZ[1]; 256…511: la señal de granizo (HDR). Así el «máximo» del mosaico y del alejar
+ * prefiere siempre la señal de granizo sobre el gris.
+ */
+export const CTX_DBZ: [number, number] = [15, 65];
+
 export function hailWord(h: number): string {
   return h < 10 ? 'señal débil de granizo' : h < 21 ? 'señal moderada de granizo' : 'señal fuerte de granizo';
 }

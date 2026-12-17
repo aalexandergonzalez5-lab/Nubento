@@ -225,11 +225,19 @@ export const NUBENTO_PALETTES: Palette[] = [
     ),
     'Nubento',
   ),
-  // Granizo: de amarillo (señal débil) a rojo (moderada) y magenta/blanco (fuerte), como las capas de
-  // granizo de las apps de radar. Los cortes van con los umbrales del HDR (0, 10 y 21 dB).
+  // Granizo: verde → amarillo → naranja → rojo → violeta, el orden de las capas de granizo de EE. UU. (MESH),
+  // con los cambios fuertes en los cortes del HDR (10 y 21 dB). Va sobre la reflectividad en gris.
   generated(
     'nb-granizo',
     'Nubento · Granizo',
+    'hdr',
+    at([0, 5, 10, 15, 21, 28, 35, 40], ['#22c55e', '#a3e635', '#facc15', '#fb923c', '#ef4444', '#b91c1c', '#c026d3', '#7e22ce']),
+    'Nubento',
+  ),
+  // La anterior (amarillo → rojo → blanco), por si alguien la prefiere.
+  generated(
+    'nb-granizo-calida',
+    'Nubento · Granizo cálida',
     'hdr',
     [
       { v: 0, c: [250, 204, 21, 230] },

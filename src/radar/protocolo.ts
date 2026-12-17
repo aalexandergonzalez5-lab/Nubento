@@ -107,6 +107,8 @@ export function configure(
   pairProduct?: RadarProduct,
   /** Granizo: Z mínima para marcar (dBZ). */
   pairMinZ = -Infinity,
+  /** Granizo: la reflectividad en gris de fondo (null: sin fondo); `dark`: tonos para el mapa oscuro. */
+  context: { dark: boolean } | null = null,
 ): boolean {
   const enc = p.encoding;
   if (!enc) return false;
@@ -121,12 +123,24 @@ export function configure(
       colors: enc.colors,
       vmin: enc.vmin,
       vmax: enc.vmax,
-      lut: buildLut(palette, lo, hi, n, transform),
-      pair: pe && pairProduct ? { src: pairProduct.id, colors: pe.colors, vmin: pe.vmin, vmax: pe.vmax, minZ: pairMinZ } : undefined,
+      lut: pe ? hailLut(palette, context?.dark ?? false) : buildLut(palette, lo, hi, n, transform),
+      pair: pe && pairProduct ? { src: pairProduct.id, colors: pe.colors, vmin: pe.vmin, vmax: pe.vmax, minZ: pairMinZ, context: Boolean(context) } : undefined,
     },
     o: { hiRes: interp, merge, keepPeaks, nativeZoom: native },
   });
   return true;
+}
+
+/** Tabla del granizo: 256 grises (reflectividad de fondo, más opaco cuanto más fuerte) + 256 de la paleta (HDR). */
+function hailLut(palette: Palette, dark: boolean): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(HDR_STEPS * 2 * 4);
+  for (let i = 0; i < HDR_STEPS; i++) {
+    const t = i / (HDR_STEPS - 1);
+    const g = dark ? 140 + 100 * t : 160 - 110 * t;
+    lut.set([g, g, Math.min(255, g + 10), Math.round(255 * (0.4 + 0.5 * t))], i * 4);
+  }
+  lut.set(buildLut(palette, HDR_RANGE[0], HDR_RANGE[1], HDR_STEPS), HDR_STEPS * 4);
+  return lut;
 }
 
 const empty = () => createImageBitmap(new ImageData(1, 1));

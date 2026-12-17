@@ -6,7 +6,7 @@
  * tesela son ~65 mil píxeles, y con el mapa alejado una tesela se arma con hasta 16 de detalle. Si el navegador no
  * tiene workers con canvas, protocolo.ts lo usa directo en el hilo principal (como antes).
  */
-import { hdr, HDR_RANGE, HDR_STEPS } from './derivados.ts';
+import { CTX_DBZ, hdr, HDR_RANGE, HDR_STEPS } from './derivados.ts';
 import { decodePixels, makeDecoder, mergeParts, paint, poolChildren, tileBbox, tileOf, type Decoder, type Part } from './recolor.ts';
 
 export interface ProductSetup {
@@ -20,7 +20,7 @@ export interface ProductSetup {
   /** Tabla de colores de la paleta elegida (buildLut, se arma en el hilo principal). */
   lut: Uint8ClampedArray;
   /** Granizo (HDR): `src` es ZDR y esta es la Z del mismo barrido (ver FrameInfo[4]). */
-  pair?: { src: string; colors: string[]; vmin: number; vmax: number; minZ: number };
+  pair?: { src: string; colors: string[]; vmin: number; vmax: number; minZ: number; context: boolean };
 }
 
 export interface EngineOptions {
@@ -52,7 +52,7 @@ interface ProductConf {
   /** Escala de la tesela de `src` (distinta de la guardada en granizo). */
   srcMin: number;
   srcMax: number;
-  pair?: { src: string; decoder: Decoder; vmin: number; vmax: number; minZ: number };
+  pair?: { src: string; decoder: Decoder; vmin: number; vmax: number; minZ: number; context: boolean };
 }
 
 type Tile = { idx: Int16Array; w: number; h: number };
@@ -81,9 +81,9 @@ export class Engine {
     this.o = o;
     const prev = this.conf.get(p.product);
     const decoder = prev?.decoder ?? makeDecoder(p.colors);
-    const pair = p.pair && { src: p.pair.src, decoder: prev?.pair?.decoder ?? makeDecoder(p.pair.colors), vmin: p.pair.vmin, vmax: p.pair.vmax, minZ: p.pair.minZ };
+    const pair = p.pair && { src: p.pair.src, decoder: prev?.pair?.decoder ?? makeDecoder(p.pair.colors), vmin: p.pair.vmin, vmax: p.pair.vmax, minZ: p.pair.minZ, context: p.pair.context };
     const [vmin, vmax] = pair ? HDR_RANGE : [p.vmin, p.vmax];
-    this.conf.set(p.product, { src: p.src, decoder, lut: p.lut, n: pair ? HDR_STEPS : p.colors.length, vmin, vmax, srcMin: p.vmin, srcMax: p.vmax, pair });
+    this.conf.set(p.product, { src: p.src, decoder, lut: p.lut, n: pair ? HDR_STEPS * 2 : p.colors.length, vmin, vmax, srcMin: p.vmin, srcMax: p.vmax, pair });
   }
 
   setFrames(list: FrameInfo[]) {
@@ -125,14 +125,26 @@ export class Engine {
       }
       const dbz = c.pair.vmin + (b / zn) * (c.pair.vmax - c.pair.vmin);
       const h = dbz < c.pair.minZ ? -1 : hdr(dbz, c.srcMin + (a / dn) * (c.srcMax - c.srcMin));
-      out[i] = h < c.vmin ? -1 : Math.round(((Math.min(h, c.vmax) - c.vmin) / (c.vmax - c.vmin)) * (c.n - 1));
+      if (h >= c.vmin) out[i] = HDR_STEPS + Math.round(((Math.min(h, c.vmax) - c.vmin) / (c.vmax - c.vmin)) * (HDR_STEPS - 1));
+      else if (c.pair.context && dbz >= CTX_DBZ[0]) out[i] = Math.round(((Math.min(dbz, CTX_DBZ[1]) - CTX_DBZ[0]) / (CTX_DBZ[1] - CTX_DBZ[0])) * (HDR_STEPS - 1));
+      else out[i] = -1;
     }
     return { idx: out, w: d.w, h: d.h };
   }
 
-  /** ZDR no se arma así: el valor más alto de ZDR en una zona no dice nada útil; se usa la de WebMet. */
+  /**
+   * ZDR no se arma así: el valor más alto de ZDR en una zona no dice nada útil; se usa la de WebMet. El granizo
+   * tampoco (se vería en bloques): al alejar lo marcan los íconos de cada núcleo.
+   */
   private pooled(product: string, z: number) {
-    return this.o.keepPeaks && z < this.o.nativeZoom && product !== 'zdr';
+    return this.o.keepPeaks && z < this.o.nativeZoom && product !== 'zdr' && !this.conf.get(product)?.pair;
+  }
+
+  /** Valor (unidad del producto) de un escalón. NaN: sin dato o, en granizo, solo el gris de fondo. */
+  private valueOf(c: ProductConf, i: number): number {
+    if (i < 0) return NaN;
+    if (c.pair) return i < HDR_STEPS ? NaN : c.vmin + ((i - HDR_STEPS) / (HDR_STEPS - 1)) * (c.vmax - c.vmin);
+    return c.vmin + (i / (c.n - 1)) * (c.vmax - c.vmin);
   }
 
   private remember(key: string, t: Tile) {
@@ -162,14 +174,16 @@ export class Engine {
   }
 
   /** Escalones de la tesela de un barrido (de la caché o bajándola). null: no hay tesela (fuera del barrido). */
-  private frameTile(product: string, id: number, z: number, x: number, y: number, c: ProductConf, store = true): Promise<Tile | null> {
-    const key = `${product}/${id}/${z}/${x}/${y}`;
+  /** `peaks`: armarla con las de detalle aunque el producto no lo haga al pintar (íconos de granizo). */
+  private frameTile(product: string, id: number, z: number, x: number, y: number, c: ProductConf, store = true, peaks = false): Promise<Tile | null> {
+    const pool = peaks ? z < this.o.nativeZoom : this.pooled(product, z);
+    const key = `${product}/${id}/${z}/${x}/${y}${pool && !this.pooled(product, z) ? '/p' : ''}`;
     const hit = this.decoded.get(key);
     if (hit) return Promise.resolve(hit);
     let p = this.inflight.get(key);
     if (!p) {
       p = (async () => {
-        if (this.pooled(product, z)) {
+        if (pool) {
           const t = await this.poolTile(product, id, z, x, y, c);
           if (t && store) this.remember(key, t);
           return t;
@@ -187,13 +201,13 @@ export class Engine {
   }
 
   /** Mosaico (escalones) de los barridos `ids` en una tesela. null: ningún barrido tiene dato ahí. */
-  private async mosaicTile(product: string, ids: number[], z: number, x: number, y: number, c: ProductConf, mode: 'max' | 'nearest', store = true) {
+  private async mosaicTile(product: string, ids: number[], z: number, x: number, y: number, c: ProductConf, mode: 'max' | 'nearest', store = true, peaks = false) {
     const tb = tileBbox(z, x, y);
     const touching = ids.filter((id) => {
       const f = this.frames.get(id);
       return !f || (f.bbox[0] < tb[2] && tb[0] < f.bbox[2] && f.bbox[1] < tb[3] && tb[1] < f.bbox[3]);
     });
-    const got = await Promise.all(touching.map((id) => this.frameTile(product, id, z, x, y, c, store)));
+    const got = await Promise.all(touching.map((id) => this.frameTile(product, id, z, x, y, c, store, peaks)));
     const parts: (Part & { w: number; h: number })[] = [];
     got.forEach((g, i) => {
       const f = this.frames.get(touching[i]);
@@ -211,7 +225,7 @@ export class Engine {
     const mode = product === 'vrad' || product === 'zdr' ? 'nearest' : this.o.merge;
     const t = await this.mosaicTile(product, ids, z, x, y, c, mode);
     if (!t || canceled()) return null;
-    const out = paint(t.idx, t.w, t.h, c.lut, this.o.hiRes ? 2 : 1);
+    const out = paint(t.idx, t.w, t.h, c.lut, this.o.hiRes ? 2 : 1, c.pair ? HDR_STEPS : 0);
     return createImageBitmap(new ImageData(out.data as Uint8ClampedArray<ArrayBuffer>, out.w, out.h));
   }
 
@@ -219,11 +233,11 @@ export class Engine {
   async values(product: string, ids: number[], z: number, x: number, y: number) {
     const c = this.conf.get(product);
     if (!c) return null;
-    const t = await this.mosaicTile(product, ids, z, x, y, c, 'max', false);
+    // Granizo: los núcleos se buscan con todo el detalle aunque el mapa esté alejado.
+    const t = await this.mosaicTile(product, ids, z, x, y, c, 'max', false, Boolean(c.pair));
     if (!t) return null;
-    const n = c.n;
     const v = new Float32Array(t.idx.length);
-    for (let i = 0; i < v.length; i++) v[i] = t.idx[i] < 0 ? NaN : c.vmin + (t.idx[i] / (n - 1)) * (c.vmax - c.vmin);
+    for (let i = 0; i < v.length; i++) v[i] = this.valueOf(c, t.idx[i]);
     return { v, w: t.w, h: t.h };
   }
 
@@ -231,14 +245,14 @@ export class Engine {
   sample(product: string, frameId: number, lng: number, lat: number, maxZ: number): Sample | undefined {
     const c = this.conf.get(product);
     if (!c) return undefined;
-    const n = c.n;
     for (let z = maxZ; z >= 0; z--) {
       const t = tileOf(lng, lat, z);
       const d = this.decoded.get(`${product}/${frameId}/${z}/${t.x}/${t.y}`);
       if (!d) continue;
       const i = d.idx[Math.min(d.h - 1, Math.floor(t.fy * d.h)) * d.w + Math.min(d.w - 1, Math.floor(t.fx * d.w))];
       const blockKm = this.pooled(product, z) ? (40075 * Math.cos((lat * Math.PI) / 180)) / (d.w * 2 ** z) : null;
-      return { v: i < 0 ? null : c.vmin + (i / (n - 1)) * (c.vmax - c.vmin), blockKm, z };
+      const v = this.valueOf(c, i);
+      return { v: Number.isNaN(v) ? null : v, blockKm, z };
     }
     return undefined;
   }

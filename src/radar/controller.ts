@@ -16,6 +16,7 @@ import { loadOptions, saveOptions, SPEED_MS, type RadarOptions } from './options
 import { colorAt, familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
 import { deleteCustom, OFFICIAL_ID, saveCustom, selectedPalette } from './paletas-store.ts';
 import { previewUrl } from './vista-previa.ts';
+import { HAIL_CLASS, HailMarks } from './granizo-layer.ts';
 import { configure, registerProtocol, sampleAt, setFrames } from './protocolo.ts';
 import {
   draftFrom,
@@ -78,6 +79,8 @@ export class RadarController {
   private palVersion = 0;
   private confKey = '';
   private nowcaster: Nowcaster | null = null;
+  private hail: HailMarks | null = null;
+  private hailTimer = 0;
   /** Alcance de los barridos que se están mostrando (lo confirma el servidor). */
   private range: 'normal' | 'largo' = 'normal';
   private nowTimer: number | undefined;
@@ -115,6 +118,8 @@ export class RadarController {
       this.layers.attach(this.getBeforeId());
       this.nowcaster = new Nowcaster(this.map);
       this.nowcaster.attach(this.getBeforeId());
+      this.hail = new HailMarks(this.map);
+      this.hail.attach(this.getBeforeId());
       this.rayos = new Lightning(this.map, () => this.opts, () => this.lightningUpdated());
       this.rayos.attach(this.getBeforeId());
       this.legend.update(this.info, this.product, this.palette, this.opts, null, null);
@@ -145,6 +150,7 @@ export class RadarController {
     if (!this.layers) return;
     this.layers.attach(this.getBeforeId());
     this.nowcaster?.attach(this.getBeforeId());
+    this.hail?.attach(this.getBeforeId());
     this.rayos?.attach(this.getBeforeId());
     this.apply();
   }
@@ -229,17 +235,18 @@ export class RadarController {
     const keep = !this.opts.enabled ? [] : this.animated ? this.slots : cur ? [cur] : [];
     const pal = this.palette;
     const variant = `${p.id}|${pal?.id}|${this.opts.hiRes ? 1 : 0}|${this.opts.merge}|${this.opts.keepPeaks ? 1 : 0}|${this.palVersion}|${
-      p.derived ? `${this.opts.lluviaZR}${this.opts.lluviaTope ? 1 : 0}${this.opts.granizoEco ? 1 : 0}` : ''
+      p.derived ? `${this.opts.lluviaZR}${this.opts.lluviaTope ? 1 : 0}${this.opts.granizoEco ? 1 : 0}${this.opts.granizoFondo ? 1 : 0}${document.documentElement.dataset.theme}` : ''
     }`;
     // La tabla de colores se arma solo cuando cambia algo (no en cada cuadro de la animación).
     if (pal && variant !== this.confKey) {
-      configure(p, pal, this.opts.hiRes, this.opts.merge, this.opts.keepPeaks, this.info?.nativeZoom ?? 7, this.transform(p), this.pairOf(p), this.opts.granizoEco ? HAIL_MIN_DBZ : -Infinity);
+      configure(p, pal, this.opts.hiRes, this.opts.merge, this.opts.keepPeaks, this.info?.nativeZoom ?? 7, this.transform(p), this.pairOf(p), this.opts.granizoEco ? HAIL_MIN_DBZ : -Infinity, this.opts.granizoFondo ? { dark: document.documentElement.dataset.theme === 'oscuro' } : null);
       this.confKey = variant;
     }
     this.lastVariant = variant;
     this.layers.sync(keep, cur ? slotKey(cur) : null, this.opts, p, variant);
     this.layers.setCoverage(this.opts.enabled && this.opts.coverage, this.rangeKm(p));
     this.applyNowcast();
+    this.applyHail();
     this.applyRayos();
     this.legend.update(this.info, p, pal, this.opts, this.nowcastState(), this.rayosStats());
     this.render();
@@ -325,6 +332,21 @@ export class RadarController {
         nc.clear('No se pudo calcular el movimiento estimado.');
       }
     }, 400);
+  }
+
+  /** Íconos de granizo por núcleo: con el producto Granizo, sin animación corriendo. */
+  private applyHail() {
+    const h = this.hail;
+    if (!h) return;
+    const p = this.product;
+    const cur = this.slots[this.index];
+    const on = Boolean(this.opts.enabled && this.opts.granizoMarcas && p?.derived?.kind === 'granizo' && !this.playing && cur);
+    h.setVisible(on);
+    clearTimeout(this.hailTimer);
+    if (!on) return;
+    this.hailTimer = window.setTimeout(() => {
+      h.update(p!.id, cur.frames, this.viewBounds(), this.map.getZoom()).catch(() => h.clear());
+    }, 450);
   }
 
   /**
@@ -923,7 +945,9 @@ export class RadarController {
             )}
       ${sw('lluviaTope', 'Tope de granizo', `Por encima de ${HAIL_CAP_DBZ} dBZ suele haber granizo: devuelve mucho más eco que el agua que trae y la lluvia saldría inflada. Encendido, se calcula como si fueran ${HAIL_CAP_DBZ} dBZ (~${fmtRate(rainRate(HAIL_CAP_DBZ, this.opts.lluviaZR, true))} mm/h), como hace el WSR-88D.`)}`
           : p?.derived?.kind === 'granizo'
-          ? sw('granizoEco', `Solo con eco fuerte (≥ ${HAIL_MIN_DBZ} dBZ)`, `El granizo casi siempre viene con reflectividad alta. Encendido, no se marca nada por debajo de ${HAIL_MIN_DBZ} dBZ: evita falsas señales en lluvia común cuando el ZDR del radar está un poco descalibrado (un error de 0,5 dB ya alcanza). Apagado: el índice HDR puro, más sensible y con más falsas alarmas.`)
+          ? `${sw('granizoMarcas', 'Íconos por núcleo', 'Un ícono en cada núcleo con señal de granizo, del color de su intensidad (débil, moderada, fuerte). Se ven aunque el mapa esté alejado y la señal sea de pocos km. Con el mapa más cerca, muestran el valor (+dB).')}
+      ${sw('granizoFondo', 'Tormenta en gris debajo', 'La reflectividad del mismo barrido en gris, para ver dónde está la tormenta y en qué parte de ella está la señal. Apagado: solo la señal.')}
+      ${sw('granizoEco', `Solo con eco fuerte (≥ ${HAIL_MIN_DBZ} dBZ)`, `El granizo casi siempre viene con reflectividad alta. Encendido, no se marca nada por debajo de ${HAIL_MIN_DBZ} dBZ: evita falsas señales en lluvia común cuando el ZDR del radar está un poco descalibrado (un error de 0,5 dB ya alcanza). Apagado: el índice HDR puro, más sensible y con más falsas alarmas.`)}`
           : ''
       }
       ${range}
@@ -1104,7 +1128,7 @@ class RadarLegend {
     const words = spaced(p.words.filter((w) => inRange(w.at)), (w) => frac(w.at) * 100, (w) => w.text.length);
     const ticks = spaced(p.ticks.filter(inRange), (d) => frac(d) * 100, (d) => String(d).length);
     this.el.innerHTML = `
-      <div class="rl-title"><span class="rl-t">${esc(p.short)} · ${esc(p.unit)}${raw}${info?.simulation ? ' · <span class="sim">SIMULACIÓN</span>' : ''}${
+      <div class="rl-title"><span class="rl-t">${esc(p.short)} · ${hail ? 'dB <span class="muted">(señal, no tamaño)</span>' : esc(p.unit)}${raw}${info?.simulation ? ' · <span class="sim">SIMULACIÓN</span>' : ''}${
         pal.id === OFFICIAL_ID ? '' : `<span class="muted">&nbsp;· ${esc(pal.name)}</span>`
       }</span>${infoBtn('l-radar', 'la escala')}</div>${infoText(
         'l-radar',
@@ -1123,6 +1147,12 @@ class RadarLegend {
       <div class="rl-words">${words
         .map((w) => `<span style="left:${pos(w.at)}"${p.unit === 'dBZ' ? ` title="${dbzWords(w.at)}"` : ''}>${esc(w.text)}</span>`)
         .join('')}</div>${
+        hail
+          ? `<div class="rl-hail">${o.granizoFondo ? '<span><i class="rl-gray"></i>tormenta</span>' : ''}${
+              o.granizoMarcas ? Object.values(HAIL_CLASS).map((c) => `<span><i class="rl-hico" style="background:${c.color}"></i>${c.label}</span>`).join('') : ''
+            }</div>`
+          : ''
+      }${
         now
           ? `<div class="rl-now">${nowcastIcon(o.nowcastStyle)}<span>${
               now.count
