@@ -237,7 +237,12 @@ function pointCard(m: PanelModel) {
 
 function sourceLine(s: SourceStatus, now: number) {
   const state = s.ok ? 'ok' : 'err';
-  const what = s.id === 'webmet-radar' ? `${s.items} ${s.items === 1 ? 'radar' : 'radares'}` : `${s.items} ${s.items === 1 ? 'aviso publicado' : 'avisos publicados'}`;
+  const what =
+    s.id === 'webmet-radar'
+      ? `${s.items} ${s.items === 1 ? 'radar' : 'radares'}`
+      : s.id === 'goes-glm'
+        ? `${s.items} archivos del satélite (uno cada 20 s)`
+        : `${s.items} ${s.items === 1 ? 'aviso publicado' : 'avisos publicados'}`;
   const note = s.id === 'webmet-radar' && s.note ? `<br><span class="muted">${esc(s.note)}</span>` : '';
   const detail = s.ok
     ? `actualizado ${relativeAgo(s.lastSuccess, now)} · ${what}${note}`
@@ -295,6 +300,7 @@ export function renderPanel(m: PanelModel): string {
     <summary>Fuentes y licencia <span class="muted">· ${bad ? `${bad} con error` : 'todo al día'}</span></summary>
     <ul>${sources.map((s) => sourceLine(s, m.now)).join('')}</ul>
     <p class="muted small">Avisos oficiales del Servicio Meteorológico Nacional (SMN), licencia CC BY 4.0. Nubento muestra la información oficial sin modificarla y no la reemplaza: ante una emergencia, seguí las indicaciones de las autoridades.</p>
+    ${m.extraSources?.some((s) => s.id === 'goes-glm') ? '<p class="muted small">Rayos: GOES-19 GLM, NOAA (datos abiertos, dominio público), leídos con h5wasm (NIST). El satélite detecta el destello de todos los rayos, entre nubes y a tierra; no mide su polaridad.</p>' : ''}
     ${m.extraSources?.some((s) => s.id === 'webmet-radar') ? '<p class="muted small">Radar: imágenes de WebMet (Observatorio Hidro-Meteorológico de Córdoba) a partir de los radares del SINARAME. Muestran reflectividad observada, no lluvia medida ni pronóstico.</p>' : ''}
   </details>
   ${m.error ? `<p class="warn small">Última actualización falló: ${esc(m.error)}. Se muestran los datos anteriores.</p>` : ''}`;

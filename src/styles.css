@@ -389,3 +389,9 @@ a { color: var(--accent); }
 .wcard em { font-style: normal; font-size: 11px; background: #2479ea; color: #fff; border-radius: 999px; padding: 1px 7px; margin-left: 4px; vertical-align: 1px; }
 .wcard .muted { color: #a7b9d6; font-size: 13px; line-height: 1.4; }
 .welcome .small { color: #7f93b3; margin-top: 16px; }
+/* Rayos en la leyenda: íconos chiquitos coloreados por antigüedad. */
+.rl-ray { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; font-size: 11px; margin-top: 4px; }
+.rl-ray > span { display: inline-flex; align-items: center; gap: 3px; }
+.rl-ray i { width: 7px; height: 7px; border-radius: 50%; border: 1px solid #111827; }
+.ref-min .rl-ray { display: none; }
+.seg svg { vertical-align: -1px; }

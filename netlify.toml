@@ -9,3 +9,6 @@
 
 [functions]
   node_bundler = "esbuild"
+  # h5wasm (lector de los archivos de rayos del satélite) se sube tal cual, sin empaquetar: es un módulo ESM con
+  # WebAssembly adentro y necesita encontrarse a sí mismo (import.meta.url).
+  external_node_modules = ["h5wasm"]

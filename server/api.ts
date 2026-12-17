@@ -19,10 +19,14 @@ import type { WarningsResponse } from '../shared/warnings.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
+import { GlmFeed, type GlmUpstream } from './providers/glm/index.ts';
+import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
 
 export interface ApiOptions {
   fetcher?: Fetcher;
   radarUpstream: Upstream;
+  /** Rayos (GOES-19 GLM); por defecto, el bucket público de NOAA. */
+  glmUpstream?: GlmUpstream;
   /** true: sondeo continuo (proceso persistente). false: actualización a pedido (serverless). */
   polling: boolean;
   /** Modo a pedido: cuánto esperar como mucho a los feeds antes de responder con lo que haya. */
@@ -55,6 +59,7 @@ export function createApi(opts: ApiOptions): Api {
   const fetcher = opts.fetcher ?? httpFetcher;
   const feeds = SMN_FEEDS.map((c) => new SmnFeed(c, fetcher));
   const radar = new WebMet(opts.radarUpstream);
+  const glm = new GlmFeed(opts.glmUpstream);
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
   let snap: { json: string; etag: string } | null = null;
@@ -165,6 +170,16 @@ export function createApi(opts: ApiOptions): Api {
     return json({ lugar: placeAt(lon, lat), fuente: 'Límites: IGN vía Georef (datos.gob.ar)' }, 200, { 'cache-control': 'public, max-age=86400' });
   }
 
+  /** Rayos: se actualizan a pedido (máximo cada 20 s); si tarda más que el tope, se responde con lo que haya. */
+  async function rayos(url: URL): Promise<Response> {
+    const w = Number(url.searchParams.get('min') ?? 15);
+    const windowMin = (LIGHTNING_WINDOWS as readonly number[]).includes(w) ? w : 15;
+    await Promise.race([glm.refresh(), new Promise((r) => setTimeout(r, waitBudgetMs))]);
+    const body = glm.snapshot(windowMin);
+    if (!body.latest) return json(body, body.source.ok ? 200 : 502, { 'cache-control': 'no-store' });
+    return json(body, 200, { 'cache-control': 'public, max-age=20', ...cdn(20, 40) });
+  }
+
   return {
     async handle(req) {
       const url = new URL(req.url);
@@ -173,7 +188,8 @@ export function createApi(opts: ApiOptions): Api {
       if (path === '/api/radar' || path.startsWith('/api/radar/')) return radarRoute(url);
       if (path === '/api/warnings') return warnings(req);
       if (path === '/api/lugar') return lugar(url);
-      if (path === '/api/health') return json({ ok: true, sources: [...feeds.map((f) => f.status), radar.status] }, 200, { 'cache-control': 'no-store' });
+      if (path === '/api/rayos') return rayos(url);
+      if (path === '/api/health') return json({ ok: true, sources: [...feeds.map((f) => f.status), radar.status, glm.status] }, 200, { 'cache-control': 'no-store' });
       if (path.startsWith('/api/')) return json({ error: 'no existe' }, 404);
       return null;
     },

@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { GlmFeed, fileTimes, hourPrefix, listKeys } from '../providers/glm/index.ts';
+import { REGION, epochOf, parseGlm, unpack } from '../providers/glm/parse.ts';
+
+// Archivo real de GOES-19 (NOAA, dominio público): GLM-L2-LCFA/2026/351/01/OR_GLM-L2-LCFA_G19_s20263510159400_e20263510200000_c20263510200020.nc
+const KEY = 'GLM-L2-LCFA/2026/351/01/OR_GLM-L2-LCFA_G19_s20263510159400_e20263510200000_c20263510200020.nc';
+const sample = () => new Uint8Array(readFileSync(new URL('./fixtures/OR_GLM-L2-LCFA_G19_s20263510159400_sample.nc', import.meta.url)));
+
+test('nombres y carpetas del bucket', () => {
+  const t = fileTimes(KEY)!;
+  assert.equal(new Date(t.start).toISOString(), '2026-12-17T01:59:40.000Z');
+  assert.equal(new Date(t.end).toISOString(), '2026-12-17T02:00:00.000Z');
+  assert.equal(hourPrefix(Date.parse('2026-12-17T02:10:00Z')), 'GLM-L2-LCFA/2026/351/02/');
+  assert.equal(hourPrefix(Date.parse('2026-01-01T00:00:00Z')), 'GLM-L2-LCFA/2026/001/00/');
+  assert.deepEqual(listKeys('<Key>a/x.nc</Key><Key>a/y.txt</Key>'), ['a/x.nc']);
+});
+
+test('desempaquetado CF: escala, sin signo y relleno', () => {
+  const v = unpack([1, -1, -2], { scale_factor: { value: new Float32Array([0.5]) }, add_offset: { value: new Float32Array([1]) }, _FillValue: { value: new Int16Array([-1]) }, _Unsigned: { value: 'true' } });
+  assert.equal(v[0], 1.5);
+  assert.ok(Number.isNaN(v[1]));
+  assert.equal(v[2], 65534 * 0.5 + 1);
+  assert.equal(new Date(epochOf('seconds since 2026-12-17 01:59:40.000')).toISOString(), '2026-12-17T01:59:40.000Z');
+});
+
+test('lee rayos reales dentro de la región y del intervalo del archivo', async () => {
+  const fs = await parseGlm(sample());
+  assert.ok(fs.length > 0, 'esa noche había tormentas en el centro del país');
+  const t = fileTimes(KEY)!;
+  for (const f of fs) {
+    assert.ok(f.lon >= REGION.w && f.lon <= REGION.e && f.lat >= REGION.s && f.lat <= REGION.n);
+    assert.ok(f.t >= t.start - 1000 && f.t <= t.end + 1000, new Date(f.t).toISOString());
+    assert.ok(f.energyFj > 0);
+  }
+});
+
+test('GlmFeed: baja solo lo nuevo y arma la ventana', async () => {
+  const now = Date.parse('2026-12-17T02:01:00Z');
+  const calls: string[] = [];
+  const keys = ['GLM-L2-LCFA/2026/351/01/OR_GLM-L2-LCFA_G19_s20263510130000_e20263510130200_c1.nc', KEY];
+  const feed = new GlmFeed(
+    {
+      text: async (u) => (calls.push(u), u.includes('/01/') ? keys.map((k) => `<Key>${k}</Key>`).join('') : ''),
+      bytes: async (u) => (calls.push(u), new Uint8Array()),
+    },
+    async () => [{ lon: -66, lat: -33, t: now - 90_000, energyFj: 30 }, { lon: -65, lat: -34, t: now - 25 * 60_000, energyFj: 5 }],
+  );
+  await feed.refresh(now);
+  const files = calls.filter((c) => c.endsWith('.nc'));
+  assert.equal(files.length, 2);
+  const r = feed.snapshot(15);
+  assert.equal(r.latest, '2026-12-17T02:00:00.000Z');
+  assert.ok(r.flashes.length >= 1 && r.flashes.every((f) => f[2] <= 15 * 60));
+  assert.deepEqual(r.flashes[0], [-66, -33, 30, 30]);
+  // Antes de 20 s no se vuelve a pedir nada.
+  await feed.refresh(now + 5000);
+  assert.equal(calls.filter((c) => c.endsWith('.nc')).length, 2);
+});

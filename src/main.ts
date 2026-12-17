@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 busca su worker junto a su propio módulo; con Vite hay que indicarlo explícitamente.
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import './styles.css';
-import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
+import type { SourceStatus, WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { loadBasemap, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
@@ -440,7 +440,7 @@ function render() {
     selectedKey: state.selectedKey,
     locating: state.locating,
     now: Date.now(),
-    extraSources: radar?.status ? [radar.status] : [],
+    extraSources: [radar?.status, radar?.lightningStatus].filter((x): x is SourceStatus => !!x),
     showAcp: prefs.mostrarAcp,
     showAlerts: prefs.mostrarAlertas,
     acpRel: acpRelations(visible),
