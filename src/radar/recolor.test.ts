@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { decodePixels, makeDecoder, paint, tileOf } from './recolor.ts';
+import { decodePixels, makeDecoder, mergeParts, paint, tileBbox, tileOf } from './recolor.ts';
 
 const fx = (f: string) => JSON.parse(readFileSync(join(import.meta.dirname, '../../server/test/fixtures/webmet', f), 'utf8'));
 
@@ -43,4 +43,16 @@ test('tileOf: Córdoba en zoom 7 cae en la tesela x 41, y 75 (cuenta a mano con 
   assert.ok(t.fx >= 0 && t.fx < 1 && t.fy >= 0 && t.fy < 1);
   const o = tileOf(0, 0, 1);
   assert.deepEqual([o.x, o.y, o.fx, o.fy], [1, 1, 0, 0]);
+});
+
+test('mergeParts: máximo y radar más cercano', () => {
+  // Tesela 2×1 del zoom 0: píxel izquierdo en el oeste, derecho en el este.
+  const oeste = { idx: Int16Array.from([10, 50]), lat: 0, lon: -90 };
+  const este = { idx: Int16Array.from([40, -1]), lat: 0, lon: 90 };
+  assert.deepEqual([...mergeParts([oeste, este], 2, 1, 0, 0, 0, 'max')], [40, 50]);
+  // Más cercano: a la izquierda gana el del oeste (10 aunque el otro tenga 40); a la derecha el del este no tiene
+  // eco, así que queda el del oeste.
+  assert.deepEqual([...mergeParts([oeste, este], 2, 1, 0, 0, 0, 'nearest')], [10, 50]);
+  const b = tileBbox(1, 1, 0);
+  assert.deepEqual(b.map((v) => Math.round(v)), [0, 0, 180, 85]);
 });

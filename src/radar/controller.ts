@@ -7,11 +7,11 @@ import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarProduct }
 import type { SourceStatus } from '../../shared/warnings.ts';
 import { esc } from '../ui/panel.ts';
 import { ago, buildSlots, capSlots, dbzWords, hhmm, radarsInView, spaced, type Slot } from './logic.ts';
-import { RadarLayers } from './layers.ts';
+import { RadarLayers, slotKey } from './layers.ts';
 import { loadOptions, saveOptions, SPEED_MS, type RadarOptions } from './options.ts';
 import { colorAt, familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
 import { deleteCustom, OFFICIAL_ID, saveCustom, selectedPalette } from './paletas-store.ts';
-import { configure, registerProtocol, sampleAt } from './protocolo.ts';
+import { configure, registerProtocol, sampleAt, setFrames } from './protocolo.ts';
 import {
   draftFrom,
   draftGradient,
@@ -148,6 +148,7 @@ export class RadarController {
       const j = (await r.json()) as RadarFramesResponse;
       if (codes !== this.codes) return; // llegó tarde: el usuario ya se movió
       this.frames = j.frames;
+      setFrames(j.frames, new Map(this.info.radars.map((r) => [r.code, r])));
       this.status = j.status;
       this.error = j.status.ok || j.frames.length ? null : (j.status.error ?? 'sin datos');
       this.lastFetch = Date.now();
@@ -171,16 +172,15 @@ export class RadarController {
     const p = this.product;
     if (!this.layers || !p) return this.render();
     const cur = this.slots[this.index];
-    const keep = !this.opts.enabled ? [] : this.animated ? this.slots.flatMap((s) => s.frames) : (cur?.frames ?? []);
-    const unique = [...new Map(keep.map((f) => [f.id, f])).values()];
+    const keep = !this.opts.enabled ? [] : this.animated ? this.slots : cur ? [cur] : [];
     const pal = this.palette;
-    const variant = `${p.id}|${pal?.id}|${this.opts.hiRes ? 1 : 0}|${this.palVersion}`;
+    const variant = `${p.id}|${pal?.id}|${this.opts.hiRes ? 1 : 0}|${this.opts.merge}|${this.palVersion}`;
     // La tabla de colores se arma solo cuando cambia algo (no en cada cuadro de la animación).
     if (pal && variant !== this.confKey) {
-      configure(p, pal, this.opts.hiRes);
+      configure(p, pal, this.opts.hiRes, this.opts.merge);
       this.confKey = variant;
     }
-    this.layers.sync(unique, new Set(cur?.frames.map((f) => f.id) ?? []), this.opts, p, variant);
+    this.layers.sync(keep, cur ? slotKey(cur) : null, this.opts, p, variant);
     this.layers.setCoverage(this.opts.enabled && this.opts.coverage, p.rangeKm);
     this.legend.update(this.info, p, pal, this.opts);
     this.render();
@@ -308,7 +308,7 @@ export class RadarController {
       if (pe === 'add' || pe === 'del') return this.editDraft(t, pe);
       const seg = t.closest<HTMLButtonElement>('[data-seg]');
       if (seg) {
-        const k = seg.dataset.seg as 'minutes' | 'speed' | 'product';
+        const k = seg.dataset.seg as 'minutes' | 'speed' | 'product' | 'merge';
         if (String(this.opts[k]) !== seg.value) this.setOption(k, (k === 'minutes' ? Number(seg.value) : seg.value) as never);
       }
     });
@@ -543,7 +543,7 @@ export class RadarController {
     const sw = (name: keyof RadarOptions, label: string, help: string) => `
       <label class="opt"><span><strong>${label}</strong><br><span class="muted">${help}</span></span>
       <input type="checkbox" class="switch" name="${name}" ${o[name] ? 'checked' : ''}></label>`;
-    const seg = (k: 'minutes' | 'speed' | 'product', items: [string, string][]) =>
+    const seg = (k: 'minutes' | 'speed' | 'product' | 'merge', items: [string, string][]) =>
       `<div class="seg" role="group">${items
         .map(([v, l]) => `<button type="button" data-seg="${k}" value="${v}" aria-pressed="${String(o[k]) === v}">${l}</button>`)
         .join('')}</div>`;
@@ -559,6 +559,10 @@ export class RadarController {
         ${p && pal ? paletteSection(p, pal) : ''}
         ${sw('hiRes', 'Hi-Res', 'Estima valores entre las celdas del radar y dibuja el doble de puntos: se ve más fino. No baja más datos. Ojo: WebMet publica una grilla de ~1,2 km, así que el detalle extra es interpolado, no medido.')}
         ${sw('smooth', 'Suavizado', 'Bordes redondeados en vez de cuadraditos. Es solo visual: no agrega información.')}
+        <div class="opt col"><strong>Donde se pisan dos radares</strong>${seg('merge', [['max', 'Valor más alto'], ['nearest', 'Radar más cercano']])}
+          <span class="muted">Se combinan en una sola imagen. «Valor más alto» muestra lo más intenso que ve cualquiera de los dos
+          (lo usual en mosaicos de reflectividad). «Radar más cercano» usa el que mira más de cerca y más bajo.
+          Velocidad y ZDR usan siempre el más cercano: mezclar dos radares ahí no tiene sentido físico.</span></div>
         ${sw('coverage', 'Alcance de los radares', 'Dibuja hasta dónde ve cada radar. Fuera de esos círculos no hay dato de radar.')}
         <label class="opt col"><strong>Opacidad <span class="muted">${Math.round(o.opacity * 100)} %</span></strong>
           <input type="range" name="opacity" min="20" max="100" step="5" value="${Math.round(o.opacity * 100)}"></label>

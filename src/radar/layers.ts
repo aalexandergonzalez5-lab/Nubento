@@ -1,12 +1,12 @@
 /**
- * Capas de radar en MapLibre: una fuente raster por barrido (teselas servidas por Nubento) y una capa
- * de alcance de los radares. Para animar no se recargan teselas: todos los cuadros quedan cargados y
- * se cambia la opacidad.
+ * Capas de radar en MapLibre: una fuente raster por cuadro de la animación, con el mosaico de todos los radares
+ * de ese momento (lo arma protocolo.ts), y una capa de alcance de los radares. Para animar no se recargan
+ * teselas: todos los cuadros quedan cargados y se cambia la opacidad.
  */
 import type { Map as MlMap, GeoJSONSource } from 'maplibre-gl';
-import type { RadarFrame, RadarInfoResponse, RadarProduct } from '../../shared/radar.ts';
+import type { RadarInfoResponse, RadarProduct } from '../../shared/radar.ts';
 import type { RadarOptions } from './options.ts';
-import { circle } from './logic.ts';
+import { circle, type Slot } from './logic.ts';
 import { SCHEME } from './protocolo.ts';
 
 const COV_SRC = 'nb-radar-cov';
@@ -15,12 +15,14 @@ const COV_LINE = 'nb-radar-cov-line';
 /** Las capas de radar van debajo de los bordes de los avisos y de los nombres del mapa. */
 const ABOVE = ['nb-alert-line'];
 
-const srcId = (id: number) => `nb-radar-${id}`;
+const srcId = (key: string) => `nb-radar-${key}`;
+/** Identifica un cuadro por sus barridos: si cambia algún barrido, es otro cuadro. */
+export const slotKey = (s: Slot) => s.frames.map((f) => f.id).sort((a, b) => a - b).join('-');
 
 export class RadarLayers {
   private map: MlMap;
   private info: RadarInfoResponse;
-  private shown = new Set<number>();
+  private shown = new Set<string>();
   private beforeId: string | undefined;
   private variant = '';
   private coverageKm = 0;
@@ -72,54 +74,58 @@ export class RadarLayers {
     for (const l of [COV_FILL, COV_LINE]) if (this.map.getLayer(l)) this.map.setLayoutProperty(l, 'visibility', visible ? 'visible' : 'none');
   }
 
-  private add(f: RadarFrame, p: RadarProduct, o: RadarOptions) {
-    // Protocolo propio (protocolo.ts): lee el valor de cada píxel y lo pinta con la paleta elegida.
-    // La versión en la dirección hace que un cambio de paleta o de Hi-Res no reutilice teselas viejas.
-    const tiles = [`${SCHEME}://${p.id}/${f.id}/{z}/{x}/{y}?v=${encodeURIComponent(this.variant)}`];
-    this.map.addSource(srcId(f.id), {
+  private add(slot: Slot, p: RadarProduct, o: RadarOptions) {
+    const key = slotKey(slot);
+    // Protocolo propio (protocolo.ts): mosaico de los radares y paleta elegida.
+    // La versión en la dirección hace que un cambio de paleta, Hi-Res o mosaico no reutilice teselas viejas.
+    const tiles = [`${SCHEME}://${p.id}/${key}/{z}/{x}/{y}?v=${encodeURIComponent(this.variant)}`];
+    const bb = slot.frames.map((f) => f.bbox);
+    const bounds: [number, number, number, number] = [
+      Math.min(...bb.map((b) => b[0])), Math.min(...bb.map((b) => b[1])), Math.max(...bb.map((b) => b[2])), Math.max(...bb.map((b) => b[3])),
+    ];
+    this.map.addSource(srcId(key), {
       type: 'raster',
       tiles,
       // Teselas de 256 px del zoom nativo dibujadas a 512: ~1 km de dato por píxel de pantalla en zoom 8.
       // Más zoom no agrega detalle (la grilla de WebMet es de ~1,2 km), así que no se pide.
       tileSize: 512,
-      bounds: f.bbox,
+      bounds,
       maxzoom: this.info.nativeZoom,
       attribution: this.info.attribution,
     });
     this.map.addLayer(
       {
-        id: srcId(f.id),
+        id: srcId(key),
         type: 'raster',
-        source: srcId(f.id),
+        source: srcId(key),
         paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': o.smooth ? 'linear' : 'nearest' },
       },
       this.beforeId,
     );
-    this.shown.add(f.id);
+    this.shown.add(key);
   }
 
-  private remove(id: number) {
-    if (this.map.getLayer(srcId(id))) this.map.removeLayer(srcId(id));
-    if (this.map.getSource(srcId(id))) this.map.removeSource(srcId(id));
-    this.shown.delete(id);
+  private remove(key: string) {
+    if (this.map.getLayer(srcId(key))) this.map.removeLayer(srcId(key));
+    if (this.map.getSource(srcId(key))) this.map.removeSource(srcId(key));
+    this.shown.delete(key);
   }
 
   /**
-   * Deja en el mapa exactamente los barridos `keep` (cargados, para animar sin esperas)
-   * y hace visibles solo los de `visible`.
+   * Deja en el mapa exactamente los cuadros `keep` (cargados, para animar sin esperas) y hace visible solo
+   * `visible`. `variant` identifica producto + paleta + Hi-Res + mosaico: si cambia, se rehacen las fuentes.
    */
-  /** `variant` identifica producto + paleta + Hi-Res: si cambia, se rehacen las fuentes. */
-  sync(keep: RadarFrame[], visible: Set<number>, o: RadarOptions, p: RadarProduct, variant: string) {
+  sync(keep: Slot[], visible: string | null, o: RadarOptions, p: RadarProduct, variant: string) {
     if (variant !== this.variant) {
-      for (const id of [...this.shown]) this.remove(id);
+      for (const k of [...this.shown]) this.remove(k);
       this.variant = variant;
     }
-    const want = new Set(keep.map((f) => f.id));
-    for (const id of [...this.shown]) if (!want.has(id)) this.remove(id);
-    for (const f of keep) if (!this.shown.has(f.id)) this.add(f, p, o);
-    for (const id of this.shown) {
-      this.map.setPaintProperty(srcId(id), 'raster-opacity', o.enabled && visible.has(id) ? o.opacity : 0);
-      this.map.setPaintProperty(srcId(id), 'raster-resampling', o.smooth ? 'linear' : 'nearest');
+    const want = new Map(keep.filter((s) => s.frames.length).map((s) => [slotKey(s), s]));
+    for (const k of [...this.shown]) if (!want.has(k)) this.remove(k);
+    for (const [k, s] of want) if (!this.shown.has(k)) this.add(s, p, o);
+    for (const k of this.shown) {
+      this.map.setPaintProperty(srcId(k), 'raster-opacity', o.enabled && k === visible ? o.opacity : 0);
+      this.map.setPaintProperty(srcId(k), 'raster-resampling', o.smooth ? 'linear' : 'nearest');
     }
   }
 

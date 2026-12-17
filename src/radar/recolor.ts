@@ -114,3 +114,57 @@ export function tileOf(lng: number, lat: number, z: number): { x: number; y: num
   const y = Math.floor(gy);
   return { x, y, fx: gx - x, fy: gy - y };
 }
+
+/** Caja [oeste, sur, este, norte] de una tesela. */
+export function tileBbox(z: number, x: number, y: number): [number, number, number, number] {
+  const n = 2 ** z;
+  const lon = (i: number) => (i / n) * 360 - 180;
+  const lat = (j: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * j) / n))) * 180) / Math.PI;
+  return [lon(x), lat(y + 1), lon(x + 1), lat(y)];
+}
+
+/** Escalones de un radar en una tesela, con la ubicación del radar. */
+export interface Part {
+  idx: Int16Array;
+  lat: number;
+  lon: number;
+}
+
+/**
+ * Mosaico de varios radares en una tesela (todas del mismo tamaño w×h):
+ * - 'max': en cada píxel, el valor más alto (los escalones crecen con el valor). Lo usual para reflectividad.
+ * - 'nearest': el dato del radar más cercano que tenga eco ahí. Obligatorio para velocidad (es relativa a cada
+ *   radar: mezclar dos no tiene sentido) y razonable para ZDR (se degrada con la distancia).
+ */
+export function mergeParts(parts: Part[], w: number, h: number, z: number, x: number, y: number, mode: 'max' | 'nearest'): Int16Array {
+  if (parts.length === 1) return parts[0].idx;
+  const out = new Int16Array(w * h).fill(-1);
+  if (mode === 'max') {
+    for (const p of parts) for (let i = 0; i < out.length; i++) if (p.idx[i] > out[i]) out[i] = p.idx[i];
+    return out;
+  }
+  const n = 2 ** z;
+  const lons = new Float64Array(w);
+  for (let c = 0; c < w; c++) lons[c] = ((x + (c + 0.5) / w) / n) * 360 - 180;
+  const best = new Float64Array(w);
+  for (let r = 0; r < h; r++) {
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + (r + 0.5) / h)) / n))) * 180) / Math.PI;
+    const k = Math.cos((lat * Math.PI) / 180);
+    best.fill(Infinity);
+    for (const p of parts) {
+      const dy = lat - p.lat;
+      const row = r * w;
+      for (let c = 0; c < w; c++) {
+        const v = p.idx[row + c];
+        if (v < 0) continue;
+        const dx = (lons[c] - p.lon) * k;
+        const d = dx * dx + dy * dy;
+        if (d < best[c]) {
+          best[c] = d;
+          out[row + c] = v;
+        }
+      }
+    }
+  }
+  return out;
+}

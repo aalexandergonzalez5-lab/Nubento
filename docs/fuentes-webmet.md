@@ -260,8 +260,14 @@ Guardada en `server/test/fixtures/webmet/cogs-lista-RMA1-real.json`.
 
 ### Limitaciones conocidas
 
-- Donde dos radares se superponen las capas se suman y el color se ve más intenso. Lo correcto es combinar en el
-  servidor tomando el máximo (mosaico). Pendiente.
+- ~~Donde dos radares se superponen las capas se suman~~: ahora se arma un mosaico en el navegador
+  (`src/radar/protocolo.ts` + `mergeParts` en `recolor.ts`). Cada cuadro de la animación es una sola fuente con todos los
+  radares de ese momento; por tesela se decodifican los barridos que la tocan y se combinan píxel por píxel antes de
+  pintar. Reflectividad: valor más alto (por defecto) o radar más cercano, a elección del usuario. Velocidad radial y
+  ZDR: siempre el radar más cercano con dato, porque la velocidad depende de la posición de cada radar y promediar
+  o tomar el máximo de dos no tiene sentido físico. Se hace en el navegador y no en el servidor porque las teselas ya
+  vienen con valores codificados y así el servidor sigue siendo un proxy liviano. Limitación: la distancia al radar
+  es en el plano (equirectangular), alcanza a esta escala; no se tiene en cuenta la altura del haz.
 - ~~El suavizado interpola colores, no valores~~: Hi-Res ahora interpola valores (ver abajo). El suavizado de MapLibre
   sigue interpolando colores, encima de eso.
 - Si el servidor de producción está fuera de Argentina y WebMet lo bloquea, el radar no funciona: hay que hablar

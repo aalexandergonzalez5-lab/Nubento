@@ -16,6 +16,11 @@ export interface RadarOptions {
    * información (WebMet publica una grilla de ~1,2 km): solo se ve más prolijo.
    */
   hiRes: boolean;
+  /**
+   * Radares superpuestos en reflectividad: 'max' muestra el valor más alto de los dos (lo usual en mosaicos),
+   * 'nearest' el del radar más cercano. Velocidad y ZDR usan siempre el más cercano.
+   */
+  merge: 'max' | 'nearest';
   /** Paleta elegida para cada familia de producto (reflectividad, velocidad, ZDR). */
   palettes: Partial<Record<Family, string>>;
   /** Suavizado: interpola entre píxeles en vez de mostrar cuadraditos. Es solo visual, no agrega información. */
@@ -35,6 +40,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   product: 'colmax',
   filter: true,
   hiRes: true,
+  merge: 'max',
   palettes: {},
   smooth: true,
   opacity: 0.8,
@@ -55,6 +61,7 @@ export function loadOptions(): RadarOptions {
     if (!(o.speed in SPEED_MS)) o.speed = DEFAULT_OPTIONS.speed;
     o.opacity = Math.min(1, Math.max(0.2, Number(o.opacity) || DEFAULT_OPTIONS.opacity));
     if (!PRODUCT_IDS.includes(o.product)) o.product = DEFAULT_OPTIONS.product;
+    if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
     for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage'] as const) o[k] = Boolean(o[k]);
     return o;

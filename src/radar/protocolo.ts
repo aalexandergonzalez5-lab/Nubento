@@ -1,13 +1,14 @@
 /**
- * Protocolo "nbradar://" de MapLibre: pide la tesela al servidor de Nubento (pintada con la paleta lectora),
- * lee el valor de cada píxel y la devuelve pintada con la paleta elegida (y, con Hi-Res, interpolada).
- *   nbradar://{producto}/{id}/{z}/{x}/{y}?v={versión}
+ * Protocolo "nbradar://" de MapLibre: pide al servidor de Nubento las teselas de cada barrido (pintadas con la
+ * paleta lectora), lee el valor de cada píxel, arma el mosaico de los radares que cubren la tesela y la devuelve
+ * pintada con la paleta elegida (y, con Hi-Res, interpolada).
+ *   nbradar://{producto}/{id1-id2-…}/{z}/{x}/{y}?v={versión}
  * La versión cambia cuando cambia la paleta o Hi-Res: así MapLibre no reutiliza teselas pintadas de antes.
  * El PNG original lo guarda la caché del navegador (es inmutable), así que cambiar de paleta no baja datos.
  */
-import type { RadarProduct } from '../../shared/radar.ts';
+import type { RadarFrame, RadarProduct } from '../../shared/radar.ts';
 import { buildLut, type Palette } from './paletas.ts';
-import { decodePixels, makeDecoder, paint, tileOf, type Decoder } from './recolor.ts';
+import { decodePixels, makeDecoder, mergeParts, paint, tileBbox, tileOf, type Decoder, type Part } from './recolor.ts';
 
 export const SCHEME = 'nbradar';
 
@@ -23,15 +24,30 @@ interface ProductConf {
  * Clave "producto/id/z/x/y". Tope chico: cada una ocupa ~128 KB.
  */
 const decoded = new Map<string, { idx: Int16Array; w: number; h: number }>();
-const MAX_DECODED = 48;
+const MAX_DECODED = 64;
+/** Teselas de barrido que se están bajando (un barrido puede estar en varios cuadros a la vez). */
+const inflight = new Map<string, Promise<{ idx: Int16Array; w: number; h: number } | null>>();
+
+/** Caja y ubicación del radar de cada barrido: para no pedir teselas fuera del barrido y para el mosaico. */
+const frames = new Map<number, { bbox: [number, number, number, number]; lat: number; lon: number }>();
+export function setFrames(fs: RadarFrame[], sites: Map<string, { lat: number; lon: number }>) {
+  for (const f of fs) {
+    const s = sites.get(f.radar);
+    if (s) frames.set(f.id, { bbox: f.bbox, lat: s.lat, lon: s.lon });
+  }
+}
+
+/** Cómo se combinan radares superpuestos en reflectividad (velocidad y ZDR: siempre el más cercano). */
+let zMerge: 'max' | 'nearest' = 'max';
 
 const conf = new Map<string, ProductConf>();
 let hiRes = false;
 let registered = false;
 
 /** Arma lo necesario para pintar un producto con una paleta. Devuelve false si el producto no trae paleta lectora. */
-export function configure(p: RadarProduct, palette: Palette, interp: boolean): boolean {
+export function configure(p: RadarProduct, palette: Palette, interp: boolean, merge: 'max' | 'nearest' = 'max'): boolean {
   hiRes = interp;
+  zMerge = merge;
   const enc = p.encoding;
   if (!enc) return false;
   const prev = conf.get(p.id);
@@ -50,25 +66,56 @@ function canvas2d(w: number, h: number) {
 
 const empty = () => createImageBitmap(new ImageData(1, 1));
 
+/** Escalones de la tesela de un barrido (de la caché o bajándola). null: no hay tesela (fuera del barrido). */
+function frameTile(product: string, id: string, z: string, x: string, y: string, c: ProductConf) {
+  const key = `${product}/${id}/${z}/${x}/${y}`;
+  const hit = decoded.get(key);
+  if (hit) return Promise.resolve(hit);
+  let p = inflight.get(key);
+  if (!p) {
+    p = (async () => {
+      // No se cancela con el abort de una tesela: otra (otro cuadro) puede estar esperando la misma.
+      const r = await fetch(`/api/radar/teselas/${key}.png`);
+      if (!r.ok) return null; // fuera del barrido o fuente caída: transparente
+      // Sin conversión de color ni premultiplicado: hace falta el color exacto para leer el valor.
+      const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      const ctx = canvas2d(bmp.width, bmp.height);
+      if (!ctx) return null;
+      ctx.drawImage(bmp, 0, 0);
+      const out = { idx: decodePixels(ctx.getImageData(0, 0, bmp.width, bmp.height).data, c.decoder), w: bmp.width, h: bmp.height };
+      bmp.close();
+      decoded.set(key, out);
+      if (decoded.size > MAX_DECODED) decoded.delete(decoded.keys().next().value!);
+      return out;
+    })()
+      .catch(() => null)
+      .finally(() => inflight.delete(key));
+    inflight.set(key, p);
+  }
+  return p;
+}
+
 async function load(url: string, signal: AbortSignal): Promise<ImageBitmap> {
-  const m = /^nbradar:\/\/([a-z]+)\/(\d+)\/(\d+)\/(\d+)\/(\d+)/.exec(url);
+  const m = /^nbradar:\/\/([a-z]+)\/([\d-]+)\/(\d+)\/(\d+)\/(\d+)/.exec(url);
   const c = m && conf.get(m[1]);
   if (!m || !c) return empty();
-  const r = await fetch(`/api/radar/teselas/${m[1]}/${m[2]}/${m[3]}/${m[4]}/${m[5]}.png`, { signal });
-  if (!r.ok) return empty(); // tesela fuera del barrido o fuente caída: transparente
-  // Sin conversión de color ni premultiplicado: hace falta el color exacto para leer el valor.
-  const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-  const ctx = canvas2d(bmp.width, bmp.height);
-  if (!ctx) return bmp;
-  ctx.drawImage(bmp, 0, 0);
-  const src = ctx.getImageData(0, 0, bmp.width, bmp.height);
-  const idx = decodePixels(src.data, c.decoder);
-  const key = `${m[1]}/${m[2]}/${m[3]}/${m[4]}/${m[5]}`;
-  decoded.delete(key);
-  decoded.set(key, { idx, w: bmp.width, h: bmp.height });
-  if (decoded.size > MAX_DECODED) decoded.delete(decoded.keys().next().value!);
-  const out = paint(idx, bmp.width, bmp.height, c.lut, hiRes ? 2 : 1);
-  bmp.close();
+  const [z, x, y] = [Number(m[3]), Number(m[4]), Number(m[5])];
+  const tb = tileBbox(z, x, y);
+  // Solo los barridos cuya caja toca la tesela.
+  const ids = m[2].split('-').filter((id) => {
+    const f = frames.get(Number(id));
+    return !f || (f.bbox[0] < tb[2] && tb[0] < f.bbox[2] && f.bbox[1] < tb[3] && tb[1] < f.bbox[3]);
+  });
+  const got = await Promise.all(ids.map((id) => frameTile(m[1], id, m[3], m[4], m[5], c)));
+  const parts: (Part & { w: number; h: number })[] = [];
+  got.forEach((g, i) => {
+    const f = frames.get(Number(ids[i]));
+    if (g && (parts.length === 0 || (g.w === parts[0].w && g.h === parts[0].h))) parts.push({ idx: g.idx, w: g.w, h: g.h, lat: f?.lat ?? 0, lon: f?.lon ?? 0 });
+  });
+  if (!parts.length || signal.aborted) return empty();
+  const { w, h } = parts[0];
+  const mode = m[1] === 'vrad' || m[1] === 'zdr' ? 'nearest' : zMerge;
+  const out = paint(mergeParts(parts, w, h, z, x, y, mode), w, h, c.lut, hiRes ? 2 : 1);
   return createImageBitmap(new ImageData(out.data as Uint8ClampedArray<ArrayBuffer>, out.w, out.h));
 }
 
