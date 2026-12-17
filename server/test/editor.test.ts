@@ -99,3 +99,10 @@ test('editor: GitHub crea la rama la primera vez y guarda', async () => {
   assert.ok(calls.includes('POST /git/refs'), calls.join('\n'));
   assert.equal(calls.filter((c) => c.startsWith('PUT')).length, 2);
 });
+
+test('editor: la clave tolera espacios al pegarla y dice por qué está apagado', async () => {
+  const ed = createEditor({ clave: '  una-clave-larga\n', store: memStore(), onChange() {} });
+  assert.equal((await ed.handle(post('una-clave-larga'))).status, 200);
+  const corta = createEditor({ clave: 'abc', store: memStore(), onChange() {} });
+  assert.match((await (await corta.handle(req('/api/priv/estado'))).json()).motivo, /3 caracteres/);
+});

@@ -68,7 +68,8 @@ export function createApi(opts: ApiOptions): Api {
 
   let snap: { json: string; etag: string } | null = null;
   const editor = createEditor({
-    clave: opts.editor ? opts.editor.clave : process.env.NUBENTO_PRIV_CLAVE,
+    // NUBENTO_EDITOR_CLAVE: el nombre que tuvo un rato (17/12/2026).
+    clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
     store: opts.editor?.store ?? storeFromEnv(),
     onChange: () => rebuild(),
   });

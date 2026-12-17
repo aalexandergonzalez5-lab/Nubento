@@ -275,7 +275,10 @@ function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
 
 export function createEditor(opts: { clave?: string; store: EditorStore; onChange: () => void; now?: () => number }): Editor {
   const now = opts.now ?? Date.now;
-  const clave = opts.clave && opts.clave.length >= 8 ? opts.clave : null;
+  // Sin espacios ni saltos de línea en los bordes: es fácil que se cuelen al pegarla en Render.
+  const raw = (opts.clave ?? '').trim();
+  const clave = raw.length >= 8 ? raw : null;
+  const motivo = clave ? null : raw ? `la clave tiene ${raw.length} caracteres y tienen que ser al menos 8` : 'falta la variable NUBENTO_PRIV_CLAVE';
   // La clave de firma cambia en cada arranque: si el servidor se reinicia, hay que volver a entrar.
   const firma = randomBytes(32);
   let alertas: AlertaManual[] = [];
@@ -357,7 +360,7 @@ export function createEditor(opts: { clave?: string; store: EditorStore; onChang
     ready,
     async handle(req) {
       const path = new URL(req.url).pathname;
-      if (path === '/api/priv/estado' && req.method === 'GET') return json({ habilitado: !!clave, persistente: opts.store.persistente });
+      if (path === '/api/priv/estado' && req.method === 'GET') return json({ habilitado: !!clave, persistente: opts.store.persistente, motivo });
       if (path === '/api/priv/entrar') return req.method === 'POST' ? entrar(req) : json({ error: 'método' }, 405);
       if (!clave) return json({ error: 'PRIV no está configurado en el servidor.' }, 503);
       if (!tokenOk(req)) return json({ error: 'Sesión vencida o inválida: volvé a entrar.' }, 401);

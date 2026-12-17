@@ -536,7 +536,8 @@ export async function openEditor(c: EditorCtx) {
     vista = 'entrar';
     try {
       const st = await (await fetch('/api/priv/estado')).json();
-      if (!st.habilitado) msg = 'PRIV todavía no está configurado en el servidor (falta NUBENTO_PRIV_CLAVE en Render).';
+      if (st.error) msg = 'El servidor todavía tiene la versión anterior de Nubento: esperá a que Render termine de publicar y recargá.';
+      else if (!st.habilitado) msg = `PRIV todavía no está configurado en el servidor: ${st.motivo ?? 'falta NUBENTO_PRIV_CLAVE en Render'}.`;
     } catch {
       /* sin conexión: el formulario lo dirá al enviar */
     }
