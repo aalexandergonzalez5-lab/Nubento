@@ -10,7 +10,7 @@
   --naranja: #f97316;
   --rojo: #dc2626;
   --ok: #16a34a;
-  --sheet-peek: 172px;
+  --sheet-peek: 200px;
   --sheet-h: var(--sheet-peek);
   --top-h: 52px;
   color-scheme: light;
@@ -62,18 +62,28 @@ button { font: inherit; color: inherit; }
   display: grid; place-items: center;
 }
 
-/* ---------- selector de momento (arriba del panel) ---------- */
-.times {
-  flex: none; display: flex; gap: 6px; padding: 2px 14px 10px; overflow-x: auto; scrollbar-width: none;
-  border-bottom: 1px solid var(--border);
+/* ---------- pestañas del panel (ACP / Alertas) ---------- */
+.ptabs { flex: none; padding: 2px 14px 10px; border-bottom: 1px solid var(--border); }
+.ptabs:empty { display: none; }
+.tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; border-radius: 12px; background: var(--bg-2); }
+.tab {
+  border: 0; background: none; color: var(--fg); padding: 7px 8px; border-radius: 9px; font-size: 14px; font-weight: 600;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; overflow: hidden;
 }
-.times[hidden] { display: none; }
+.tab .muted { font-weight: 400; font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.tab[aria-selected='true'] { background: var(--bg); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); }
+.n { flex: none; min-width: 20px; padding: 0 6px; border-radius: 999px; font-size: 11.5px; font-weight: 700; line-height: 19px; background: var(--border); color: var(--fg); text-align: center; }
+.tab.hot .n { background: var(--naranja); color: #1c1917; }
+
+/* ---------- momentos de las alertas (dentro de la pestaña) ---------- */
+.times { display: flex; gap: 6px; margin: 10px -14px 0; padding: 0 14px 2px; overflow-x: auto; scrollbar-width: none; }
 .times::-webkit-scrollbar { display: none; }
 .tchip {
   flex: none; border: 1px solid var(--border); background: var(--bg-2); color: var(--fg);
-  padding: 6px 12px; border-radius: 999px; font-size: 13px; cursor: pointer;
+  padding: 5px 6px 5px 11px; border-radius: 999px; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
 }
 .tchip[aria-pressed='true'] { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+.tchip[aria-pressed='true'] .n { background: var(--bg); color: var(--fg); }
 
 /* ---------- panel / bottom sheet (móvil) ---------- */
 .panel {
@@ -83,7 +93,6 @@ button { font: inherit; color: inherit; }
   display: flex; flex-direction: column; transition: height 0.22s ease;
   padding-bottom: env(safe-area-inset-bottom);
 }
-:root.has-times { --sheet-peek: 214px; }
 :root.sheet-expanded { --sheet-h: 72vh; }
 :root.sheet-expanded .maplibregl-ctrl-bottom-left,
 :root.sheet-expanded .maplibregl-ctrl-bottom-right { visibility: hidden; }
@@ -101,8 +110,15 @@ abbr { text-decoration: underline dotted; cursor: help; }
 a { color: var(--accent); }
 
 .point { margin-top: 2px; }
-.point.empty { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; }
-.point.empty p { margin: 6px 0 0; font-size: 13px; }
+.point.empty { display: flex; align-items: center; gap: 10px; padding: 10px 0 2px; font-size: 13px; line-height: 1.3; }
+.locbtn {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--accent); color: var(--accent);
+  background: none; padding: 7px 12px; border-radius: 999px; font-weight: 600; font-size: 13.5px; cursor: pointer;
+}
+.locbtn:disabled { opacity: 0.7; }
+.point .sub { margin: 6px 2px 0; }
+.sec-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0 8px; font-size: 12.5px; line-height: 1.35; }
+.empty-msg { font-size: 13.5px; padding: 10px 12px; border-radius: 12px; background: var(--bg-2); margin: 0; }
 .point-head { display: flex; align-items: baseline; justify-content: space-between; }
 .point-head h2 { margin-top: 4px; }
 .primary { border: 0; background: var(--accent); color: #fff; padding: 11px 18px; border-radius: 12px; font-weight: 600; cursor: pointer; width: 100%; max-width: 360px; }
@@ -139,7 +155,7 @@ a { color: var(--accent); }
 .card.acp { border-color: var(--c); border-width: 1.5px 1.5px 1.5px 5px; background: color-mix(in srgb, var(--c) 7%, var(--bg)); }
 .card.older { opacity: 0.75; border-style: dashed; border-left-style: solid; }
 .card.selected { box-shadow: 0 0 0 2px var(--fg); }
-.card-main { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; background: none; border: 0; padding: 10px 12px; cursor: pointer; font-size: 14px; }
+.card-main { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; background: none; border: 0; padding: 9px 12px 4px; cursor: pointer; font-size: 14px; }
 .card-main .muted { font-size: 12.5px; }
 .card-main .where { font-size: 13.5px; line-height: 1.35; }
 .card-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -151,9 +167,6 @@ a { color: var(--accent); }
 .tag-naranja { background: var(--naranja); }
 .tag-rojo { background: var(--rojo); color: #fff; }
 .card .note { font-size: 12.5px; color: var(--muted); font-style: italic; }
-.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 16px 0 2px; }
-.sec-head h2 { margin: 0; }
-.sec-help { font-size: 12.5px; margin: 2px 0 8px; }
 .msw { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; flex: none; }
 .switch.sm { width: 36px; height: 21px; }
 .switch.sm::after { width: 15px; height: 15px; }
@@ -162,9 +175,13 @@ a { color: var(--accent); }
 .place { display: block; font-size: 13px; font-weight: 400; color: var(--muted); margin-top: 2px; }
 .zone-of { display: block; font-size: 12.5px; margin-top: 2px; }
 .card details { padding: 0 12px 8px; font-size: 13.5px; line-height: 1.45; }
-.card summary { cursor: pointer; color: var(--accent); font-size: 13px; padding: 2px 0 4px; }
+.card summary { cursor: pointer; color: var(--accent); font-size: 12.5px; padding: 2px 0 2px; }
 .card details p { margin: 6px 0; }
+.card details .per { font-weight: 600; font-size: 12.5px; margin: 8px 0 0; }
 
+.sources { margin-top: 18px; border-top: 1px solid var(--border); padding-top: 4px; }
+.sources summary { cursor: pointer; font-size: 13.5px; font-weight: 600; padding: 8px 0; }
+.sources summary .muted { font-weight: 400; }
 .sources ul { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 8px; font-size: 13.5px; }
 .src { display: flex; gap: 10px; align-items: flex-start; }
 .src .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; background: var(--ok); }

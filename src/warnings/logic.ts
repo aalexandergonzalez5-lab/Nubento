@@ -85,13 +85,22 @@ export function relativeAgo(iso: string | null, now: number): string {
   return `hace ${Math.round(m / 60)} h`;
 }
 
+export interface WarningPeriod {
+  onset: string | null;
+  expires: string | null;
+  features: WarningFeature[];
+}
+
 export interface WarningGroup {
   key: string;
   kind: WarningFeature['properties']['kind'];
   event: string;
   level: WarningLevel;
+  /** Inicio más temprano y fin más tardío de sus períodos. */
   onset: string | null;
   expires: string | null;
+  /** Una alerta puede cubrir zonas con distinto horario ("mañana 09 a 21" y "mañana 09 a vie 03"). */
+  periods: WarningPeriod[];
   description: string;
   instruction: string;
   web: string | null;
@@ -99,12 +108,24 @@ export interface WarningGroup {
   bbox: [number, number, number, number] | null;
 }
 
-/** Agrupa zonas que son "el mismo aviso" (mismo fenómeno, nivel, período y texto). */
+// El SMN a veces pone como inicio la hora de emisión (20:58:32) en vez de la del bloque (21:00): se compara por hora
+// redondeada para que la misma alerta no se parta.
+const hourOf = (iso: string | null) => (iso ? Math.round(Date.parse(iso) / 3600_000) : '');
+
+/**
+ * Clave de grupo. Alertas: mismo fenómeno y nivel = una tarjeta (con sus horarios adentro). ACP: cada aviso emitido
+ * es uno (sus polígonos comparten el identificador del CAP).
+ */
+export function groupKey(p: WarningFeature['properties']): string {
+  return p.kind === 'acp' ? ['acp', p.capId.split('#')[0] || p.id].join('|') : [p.kind, p.event, p.level].join('|');
+}
+
+/** Agrupa zonas que son "el mismo aviso". */
 export function groupWarnings(features: WarningFeature[]): WarningGroup[] {
   const map = new Map<string, WarningGroup>();
   for (const f of features) {
     const p = f.properties;
-    const key = [p.kind, p.event, p.level, p.onset, p.expires, p.description].join('|');
+    const key = groupKey(p);
     let g = map.get(key);
     if (!g) {
       g = {
@@ -114,6 +135,7 @@ export function groupWarnings(features: WarningFeature[]): WarningGroup[] {
         level: p.level,
         onset: p.onset,
         expires: p.expires,
+        periods: [],
         description: p.description,
         instruction: p.instruction,
         web: p.web,
@@ -122,9 +144,16 @@ export function groupWarnings(features: WarningFeature[]): WarningGroup[] {
       };
       map.set(key, g);
     }
+    if (p.onset && (!g.onset || Date.parse(p.onset) < Date.parse(g.onset))) g.onset = p.onset;
+    if (g.expires && (!p.expires || Date.parse(p.expires) > Date.parse(g.expires))) g.expires = p.expires;
+    let per = g.periods.find((x) => hourOf(x.onset) === hourOf(p.onset) && x.expires === p.expires);
+    if (!per) g.periods.push((per = { onset: p.onset, expires: p.expires, features: [] }));
+    if (p.onset && per.onset && Date.parse(p.onset) < Date.parse(per.onset)) per.onset = p.onset;
+    per.features.push(f);
     g.features.push(f);
     g.bbox = mergeBbox(g.bbox, featureBbox(f));
   }
+  for (const g of map.values()) g.periods.sort((a, b) => ms(a.onset, 0) - ms(b.onset, 0) || ms(a.expires, Infinity) - ms(b.expires, Infinity));
   return [...map.values()].sort(
     (a, b) =>
       (a.kind === 'acp' ? 0 : 1) - (b.kind === 'acp' ? 0 : 1) ||
@@ -232,15 +261,62 @@ export function formatAreaDesc(desc: string): string[] {
 /** Tipo de ACP según el fenómeno: el SMN emite ACP por tormentas fuertes y por tormentas severas. */
 export const acpType = (event: string): 'severas' | 'fuertes' => (/sever/i.test(event) ? 'severas' : 'fuertes');
 
-/**
- * ACP que se superponen con otro más nuevo (el SMN emite uno nuevo cuando la tormenta avanza y el anterior
- * sigue vigente hasta vencer). Devuelve los ids de los más viejos. Superposición por caja: es aproximada.
- */
-export function olderAcpIds(features: WarningFeature[]): Set<string> {
-  const acp = features.filter((f) => f.properties.kind === 'acp').map((f) => ({ f, b: featureBbox(f), t: Date.parse(f.properties.sent) }));
-  const out = new Set<string>();
-  for (const a of acp)
-    for (const b of acp)
-      if (a !== b && a.b && b.b && b.t > a.t && a.b[0] < b.b[2] && b.b[0] < a.b[2] && a.b[1] < b.b[3] && b.b[1] < a.b[3]) out.add(a.f.properties.id);
+/** Departamentos de un ACP ("SAN LUIS: JUAN M.  DE PUEYRREDON" → "San Luis|Juan M. de Pueyrredon"). */
+export function acpDepartments(desc: string): string[] {
+  const out: string[] = [];
+  for (const part of formatAreaDesc(desc)) {
+    const [prov, rest] = part.split(/:\s*/, 2);
+    if (rest === undefined) continue;
+    for (const d of rest.split(/,\s*/)) out.push(`${prov}|${d}`);
+  }
   return out;
+}
+
+export interface AcpRelation {
+  /** Todos sus departamentos están en ACP más nuevos: es el anterior (sigue vigente hasta vencer). */
+  replaced: boolean;
+  /** Departamentos que también están en un ACP más nuevo ("Juan M. de Pueyrredon"). */
+  shared: string[];
+  /** Emisión del ACP más nuevo que los repite. */
+  newerSent: string | null;
+}
+
+/**
+ * Relación de cada ACP con los más nuevos. El SMN emite uno nuevo cuando la tormenta avanza y el anterior sigue
+ * vigente hasta vencer: se compara por departamentos (lo que dice el SMN), no por la forma del polígono, porque dos
+ * ACP vecinos se tocan sin ser el mismo. Sin departamentos se usa la caja del polígono (aproximado).
+ */
+export function acpRelations(features: WarningFeature[]): Map<string, AcpRelation> {
+  const acp = features
+    .filter((f) => f.properties.kind === 'acp')
+    .map((f) => {
+      const names = acpDepartments(f.properties.areaDesc);
+      return { f, names, d: names.map((x) => x.toLowerCase()), b: featureBbox(f), t: Date.parse(f.properties.sent) };
+    });
+  const out = new Map<string, AcpRelation>();
+  for (const a of acp) {
+    const newer = acp.filter((b) => b !== a && b.t > a.t);
+    if (!newer.length) continue;
+    if (a.d.length && newer.every((b) => b.d.length)) {
+      const covered = new Set(newer.flatMap((b) => b.d));
+      const idx = a.d.map((x, i) => (covered.has(x) ? i : -1)).filter((i) => i >= 0);
+      const shared = idx.map((i) => a.d[i]);
+      if (!shared.length) continue;
+      const by = newer.filter((b) => b.d.some((x) => shared.includes(x))).sort((x, y) => y.t - x.t)[0];
+      out.set(a.f.properties.id, {
+        replaced: shared.length === a.d.length,
+        shared: idx.map((i) => a.names[i].split('|')[1]),
+        newerSent: by.f.properties.sent,
+      });
+    } else {
+      const by = newer.find((b) => a.b && b.b && a.b[0] < b.b[2] && b.b[0] < a.b[2] && a.b[1] < b.b[3] && b.b[1] < a.b[3]);
+      if (by) out.set(a.f.properties.id, { replaced: true, shared: [], newerSent: by.f.properties.sent });
+    }
+  }
+  return out;
+}
+
+/** Ids de los ACP reemplazados por completo por otros más nuevos (se dibujan atenuados). */
+export function olderAcpIds(features: WarningFeature[]): Set<string> {
+  return new Set([...acpRelations(features)].filter(([, r]) => r.replaced).map(([id]) => id));
 }

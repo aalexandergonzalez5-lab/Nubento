@@ -16,7 +16,14 @@ Relevado el 16/12/2026 consultando los feeds reales.
   `onset`/`expires` con zona `-03:00`, `description`, `instruction`, `web`, y **`<polygon>` en formato CAP `lat,lon`**.
 - **`areaDesc` llega vacío**: el CAP no dice el nombre de la zona.
 - Las alertas vienen en **bloques de 6 h** (09, 15, 21 h…) para hoy, mañana y pasado; el mismo aviso aparece en
-  polígonos superpuestos (archivos "Llanura" y "Patagonia"). Nubento agrupa por fenómeno+nivel+período+texto.
+  polígonos superpuestos (archivos "Llanura" y "Patagonia"). Nubento muestra **una tarjeta por fenómeno y nivel**
+  (ej. "Tormentas · Amarilla"); si sus zonas tienen distinto horario, la tarjeta dice el rango total "(varía según la
+  zona)" y el detalle lista las zonas por horario. A veces el inicio llega con la hora de emisión (20:58:32) en vez
+  de la del bloque (21:00): se compara por hora redondeada.
+- **ACP que se pisan**: el SMN emite uno nuevo cuando la tormenta avanza y el anterior sigue vigente hasta vencer.
+  Nubento compara por **departamentos** (lo que dice `areaDesc`), no por la forma: si todos los departamentos del viejo
+  están en uno más nuevo, se dibuja atenuado; si comparten algunos, la tarjeta dice cuáles ("Juan M. de Pueyrredon
+  está también en el ACP de las 22:14, más nuevo"). Sin `areaDesc` se usa la caja del polígono.
 - Día relevado: 140 zonas (Tormentas, Lluvias, Nevadas), todas `severity=Moderate`.
 
 - **16/12/2026 20:06 GMT: `AR.php` pasó a servir una página HTML** ("RSS CAP SMN") en lugar del RSS, sin importar

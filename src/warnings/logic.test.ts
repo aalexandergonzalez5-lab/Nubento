@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { WarningFeature } from '../../shared/warnings.ts';
-import { acpType, activeAt, endMs, formatAreaDesc, groupWarnings, inText, olderAcpIds, maxLevel, rangeText, shortWhen, timeOptions, warningsAtPoint } from './logic.ts';
+import { acpDepartments, acpRelations, acpType, activeAt, endMs, formatAreaDesc, groupWarnings, inText, olderAcpIds, maxLevel, rangeText, shortWhen, timeOptions, warningsAtPoint } from './logic.ts';
 
 const sq = (lon: number, lat: number, d = 1) => [[[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d], [lon, lat]]];
 const mk = (id: string, level: any, onset: string | null, expires: string | null, coords = sq(-60, -35), kind: any = 'alerta'): WarningFeature => ({
@@ -80,4 +80,38 @@ test('olderAcpIds: el ACP más viejo superpuesto con uno nuevo', () => {
   b.properties.sent = '2026-12-16T23:41:00Z';
   c.properties.sent = '2026-12-16T22:00:00Z';
   assert.deepEqual([...olderAcpIds([a, b, c])], ['a']);
+});
+
+test('acpRelations: por departamentos, no por caja', () => {
+  const a = mk('a', 'naranja', null, null, sq(-68, -34, 2), 'acp');
+  const b = mk('b', 'naranja', null, null, sq(-67, -34, 2), 'acp');
+  a.properties.sent = '2026-12-17T00:40:00Z';
+  b.properties.sent = '2026-12-17T01:14:00Z';
+  a.properties.areaDesc = 'MENDOZA: LA PAZ. SAN LUIS: JUAN M.  DE PUEYRREDON.';
+  b.properties.areaDesc = 'MENDOZA: GRAL ALVEAR. SAN LUIS: GDOR DUPUY - JUAN M.  DE PUEYRREDON.';
+  assert.deepEqual(acpDepartments(b.properties.areaDesc), ['Mendoza|Gral Alvear', 'San Luis|Gdor Dupuy', 'San Luis|Juan M. de Pueyrredon']);
+  const r = acpRelations([a, b]);
+  assert.equal(r.size, 1);
+  assert.deepEqual(r.get('a'), { replaced: false, shared: ['Juan M. de Pueyrredon'], newerSent: '2026-12-17T01:14:00Z' });
+  // La Paz no está en el nuevo: el viejo no se atenúa en el mapa.
+  assert.equal(olderAcpIds([a, b]).size, 0);
+  b.properties.areaDesc = 'MENDOZA: LA PAZ - GRAL ALVEAR. SAN LUIS: JUAN M. DE PUEYRREDON.';
+  assert.deepEqual([...olderAcpIds([a, b])], ['a']);
+});
+
+test('groupWarnings: una tarjeta por fenómeno y nivel, con sus horarios', () => {
+  const a = mk('a', 'amarillo', '2026-12-16T21:00:00-03:00', '2026-12-17T02:59:59-03:00');
+  const b = mk('b', 'amarillo', '2026-12-16T20:58:32-03:00', '2026-12-17T02:59:59-03:00');
+  const c = mk('c', 'amarillo', '2026-12-17T15:00:00-03:00', '2026-12-17T20:59:59-03:00');
+  const d = mk('d', 'naranja', '2026-12-17T15:00:00-03:00', '2026-12-17T20:59:59-03:00');
+  const g = groupWarnings([a, b, c, d]);
+  assert.equal(g.length, 2);
+  assert.equal(g[0].level, 'naranja');
+  const am = g[1];
+  assert.equal(am.features.length, 3);
+  // 20:58:32 y 21:00 son el mismo bloque.
+  assert.equal(am.periods.length, 2);
+  assert.equal(am.periods[0].features.length, 2);
+  assert.equal(am.onset, '2026-12-16T20:58:32-03:00');
+  assert.equal(am.expires, '2026-12-17T20:59:59-03:00');
 });

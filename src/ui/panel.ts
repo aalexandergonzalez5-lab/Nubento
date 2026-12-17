@@ -1,6 +1,6 @@
 /** Render del panel/bottom-sheet. Plantillas simples con escape: sin framework. */
 import type { SourceStatus, WarningFeature, WarningLevel, WarningsResponse } from '../../shared/warnings.ts';
-import { LEVEL_LABEL, acpType, endMs, formatAreaDesc, groupWarnings, inText, maxLevel, relativeAgo, sentenceCase, whenWord, type WarningGroup } from '../warnings/logic.ts';
+import { LEVEL_LABEL, LEVEL_ORDER, acpType, endMs, formatAreaDesc, groupWarnings, inText, maxLevel, relativeAgo, sentenceCase, whenWord, type AcpRelation, type WarningGroup } from '../warnings/logic.ts';
 
 export const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -13,6 +13,8 @@ export interface PointInfo {
   now: WarningFeature[]; // vigentes en el momento seleccionado
   later: WarningFeature[]; // que empiezan después
 }
+
+export type PanelTab = 'acp' | 'alertas';
 
 export interface PanelModel {
   data: WarningsResponse | null;
@@ -28,8 +30,15 @@ export interface PanelModel {
   /** Si los ACP y las alertas se dibujan en el mapa (interruptores del panel). */
   showAcp: boolean;
   showAlerts: boolean;
-  /** ACP superpuestos con otro más nuevo. */
-  olderAcp: Set<string>;
+  /** Relación de cada ACP con los más nuevos (departamentos repetidos). */
+  acpRel: Map<string, AcpRelation>;
+  /** Pestaña abierta. */
+  tab: PanelTab;
+  /** ACP vigentes ahora (no dependen del momento elegido: duran 1 a 2 horas). */
+  acpNow: WarningFeature[];
+  /** Momentos para las alertas, con cuántas hay en cada uno. */
+  times: { t: number | null; label: string; count: number }[];
+  time: number | null;
   /** Otras fuentes (radar) para la lista de fuentes. */
   extraSources?: SourceStatus[];
 }
@@ -63,6 +72,10 @@ function timeText(g: { kind: string; onset: string | null; expires: string | nul
   return `${sentenceCase(whenWord(on, now))} a ${sameDay(on, end) ? whenWord(end, now).split(' ').at(-1) : whenWord(end, now)}`;
 }
 
+/** Horarios de un grupo: una alerta puede tener zonas con distinto horario. */
+const periodTexts = (g: WarningGroup, now: number) => g.periods.map((p) => timeText({ kind: g.kind, ...p }, now));
+const allTimes = (g: WarningGroup, now: number) => (g.periods.length > 1 ? `${timeText(g, now)} (varía según la zona)` : timeText(g, now));
+
 const CABA = 'Ciudad Autónoma de Buenos Aires';
 const listJoin = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}`);
 
@@ -91,16 +104,23 @@ function acpCard(g: WarningGroup, m: PanelModel) {
   const type = acpType(g.event);
   const p = g.features[0].properties;
   const areas = formatAreaDesc(p.areaDesc);
-  const older = g.features.every((f) => m.olderAcp.has(f.properties.id));
+  const rel = m.acpRel.get(p.id);
+  const older = !!rel?.replaced;
   const end = g.expires ? endMs(g.expires) : null;
+  const newer = rel?.newerSent ? whenWord(Date.parse(rel.newerSent), m.now).replace(/^hoy /, '') : '';
+  const note = !rel
+    ? ''
+    : rel.replaced
+      ? `Toda esta zona tiene un ACP más nuevo (${newer}). Este sigue vigente hasta vencer.`
+      : `${listJoin(rel.shared)} ${rel.shared.length === 1 ? 'está' : 'están'} también en el ACP de las ${newer}, más nuevo.`;
   return `
   <article class="card acp acp-${type}${sel ? ' selected' : ''}${older ? ' older' : ''}" data-group="${esc(g.key)}">
     <button class="card-main" type="button" data-action="focus" aria-pressed="${sel}">
-      <span class="card-top"><span class="tag tag-${type}">ACP</span><strong>${esc(sentenceCase(g.event))}</strong>
+      <span class="card-top"><strong>${esc(sentenceCase(g.event))}</strong>
         ${end ? `<span class="left">vence ${inText(end, m.now)}</span>` : ''}</span>
       <span class="where">${areas.length ? areas.map(esc).join('<br>') : esc(provinceSummary(g.features))}</span>
       <span class="muted">${timeText(g, m.now)}</span>
-      ${older ? '<span class="note">Hay un ACP más nuevo encima de esta zona: este es el anterior y sigue vigente hasta vencer.</span>' : ''}
+      ${note ? `<span class="note">${esc(note)}</span>` : ''}
     </button>
     <details>
       <summary>Qué dice el SMN</summary>
@@ -112,9 +132,16 @@ function acpCard(g: WarningGroup, m: PanelModel) {
   </article>`;
 }
 
+const zoneCount = (fs: WarningFeature[]) => {
+  const n = zoneNames(fs).length || fs.length;
+  return `${n} ${n === 1 ? 'zona' : 'zonas'}`;
+};
+
 function alertCard(g: WarningGroup, m: PanelModel) {
   const names = zoneNames(g.features);
-  const n = names.length || g.features.length;
+  const times = periodTexts(g, m.now);
+  const multi = g.periods.length > 1;
+  const descs = [...new Set(g.features.map((f) => f.properties.description).filter(Boolean))];
   const provs = provinceSummary(g.features);
   const estimated = g.features.some((f) => f.properties.areaNameSource === 'estimado');
   const sel = m.selectedKey === g.key;
@@ -123,24 +150,40 @@ function alertCard(g: WarningGroup, m: PanelModel) {
     <button class="card-main" type="button" data-action="focus" aria-pressed="${sel}">
       <span class="card-top"><span class="tag tag-${g.level}">${esc(LEVEL_LABEL[g.level])}</span><strong>${esc(sentenceCase(g.event))}</strong></span>
       ${provs ? `<span class="where">${esc(provs)}</span>` : ''}
-      <span class="muted">${esc(timeText(g, m.now))} · ${n} ${n === 1 ? 'zona' : 'zonas'}</span>
+      <span class="muted">${esc(multi ? `${timeText(g, m.now)} (varía según la zona)` : times[0])} · ${zoneCount(g.features)}</span>
     </button>
     <details>
-      <summary>Zonas y detalle oficial</summary>
-      ${names.length ? `<ul class="zones">${names.map((z) => `<li>${esc(z)}</li>`).join('')}</ul>${estimated ? ESTIMADO_NOTE : ''}` : ''}
-      <p>${esc(g.description)}</p>
+      <summary>Zonas y detalle</summary>
+      ${
+        !names.length
+          ? ''
+          : multi
+            ? g.periods
+                .map((p, i) => `<p class="per">${esc(times[i])} · ${zoneCount(p.features)}</p><ul class="zones">${zoneNames(p.features).map((z) => `<li>${esc(z)}</li>`).join('')}</ul>`)
+                .join('')
+            : `<ul class="zones">${names.map((z) => `<li>${esc(z)}</li>`).join('')}</ul>`
+      }
+      ${names.length && estimated ? ESTIMADO_NOTE : ''}
+      ${descs.map((d) => `<p>${esc(d)}</p>`).join('')}
       ${g.instruction ? `<p class="instr"><strong>Qué hacer:</strong> ${esc(g.instruction)}</p>` : ''}
       ${g.web ? `<p><a href="${esc(g.web)}" target="_blank" rel="noopener">Ver en smn.gob.ar</a></p>` : ''}
     </details>
   </article>`;
 }
 
-const groupCard = (g: WarningGroup, m: PanelModel) => (g.kind === 'acp' ? acpCard(g, m) : alertCard(g, m));
-
-/** Encabezado de sección con el interruptor "En el mapa". */
-function secHead(h: string, pref: 'mostrarAcp' | 'mostrarAlertas', on: boolean) {
-  return `<div class="sec-head">${h}<label class="msw"><span>En el mapa</span>
+/** Fila de la pestaña: qué es (corto) y el interruptor "En el mapa". */
+function secRow(help: string, pref: 'mostrarAcp' | 'mostrarAlertas', on: boolean) {
+  return `<div class="sec-row"><span class="muted">${help}</span><label class="msw"><span>En el mapa</span>
     <input type="checkbox" class="switch sm" data-pref="${pref}" ${on ? 'checked' : ''} aria-label="Mostrar en el mapa"></label></div>`;
+}
+
+/** Pestañas ACP / Alertas (van fijas arriba del panel). */
+export function renderTabs(m: PanelModel): string {
+  const nAcp = groupWarnings(m.acpNow).length;
+  const nAl = m.times.find((o) => o.t === m.time)?.count ?? 0;
+  const tab = (id: PanelTab, label: string, n: number, hot: boolean) =>
+    `<button type="button" role="tab" class="tab${hot ? ' hot' : ''}" data-tab="${id}" aria-selected="${m.tab === id}">${label}<span class="n">${n}</span></button>`;
+  return `<div class="tabs" role="tablist" aria-label="Avisos">${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}</div>`;
 }
 
 function zoneLine(fs: WarningFeature[]) {
@@ -152,10 +195,11 @@ function pointCard(m: PanelModel) {
   if (!m.point) {
     return `
     <section class="point empty">
-      <button class="primary" type="button" data-action="locate" ${m.locating ? 'disabled' : ''}>
-        ${m.locating ? 'Buscando tu ubicación…' : 'Ver avisos en mi ubicación'}
+      <button class="locbtn" type="button" data-action="locate" ${m.locating ? 'disabled' : ''}>
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" fill="currentColor"/></svg>
+        ${m.locating ? 'Buscando…' : 'Mi ubicación'}
       </button>
-      <p class="muted">o tocá cualquier lugar del mapa.</p>
+      <span class="muted">o tocá el mapa para ver qué hay en un lugar.</span>
     </section>`;
   }
   const p = m.point;
@@ -163,17 +207,18 @@ function pointCard(m: PanelModel) {
   // Un mismo aviso puede venir en varios polígonos superpuestos: se cuentan avisos, no polígonos.
   const nowGroups = groupWarnings(p.now);
   const one = nowGroups[0];
+  const onlyAcp = nowGroups.length > 0 && nowGroups.every((g) => g.kind === 'acp');
   const head =
     nowGroups.length === 0
       ? `<div class="status ok"><strong>Sin alertas ni ACP</strong><span class="muted">para ${esc(m.momentLabel)}</span></div>`
       : nowGroups.length === 1
-        ? `<div class="status lvl-${lvl}"><strong>${title(one.kind, one.level, one.event)}</strong><span class="muted">${esc(timeText(one, m.now))}</span>${zoneLine(one.features)}</div>`
+        ? `<div class="status lvl-${lvl}"><strong>${title(one.kind, one.level, one.event)}</strong><span class="muted">${esc(allTimes(one, m.now))}</span>${zoneLine(one.features)}</div>`
         : `<div class="status lvl-${lvl}"><strong>${nowGroups.length} avisos vigentes</strong><span class="muted">para ${esc(m.momentLabel)}</span></div>`;
   const list = (fs: WarningFeature[]) =>
     groupWarnings(fs)
       .map(
         (g) =>
-          `<li>${badge(g.level, g.kind)}<span>${title(g.kind, g.level, g.event)}<br><span class="muted">${esc(timeText(g, m.now))}</span>${zoneLine(g.features)}</span></li>`,
+          `<li>${badge(g.level, g.kind)}<span>${title(g.kind, g.level, g.event)}<br><span class="muted">${esc(allTimes(g, m.now))}</span>${zoneLine(g.features)}</span></li>`,
       )
       .join('');
   return `
@@ -183,6 +228,7 @@ function pointCard(m: PanelModel) {
       ${p.isUser ? '' : '<button class="link" type="button" data-action="clear-point">Quitar</button>'}
     </div>
     ${head}
+    ${onlyAcp ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya se ve en el radar.</p>` : ''}
     ${m.radarHtml ?? ''}
     ${nowGroups.length > 1 ? `<ul class="mini">${list(p.now)}</ul>` : ''}
     ${p.later.length ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
@@ -199,36 +245,54 @@ function sourceLine(s: SourceStatus, now: number) {
   return `<li class="src ${state}"><span class="dot"></span><span><strong>${esc(s.label)}</strong><br><span class="muted">${detail}</span></span></li>`;
 }
 
+function acpTab(m: PanelModel) {
+  // Severas primero, después el más nuevo arriba.
+  const acp = groupWarnings(m.acpNow).sort(
+    (a, b) =>
+      (acpType(b.event) === 'severas' ? 1 : 0) - (acpType(a.event) === 'severas' ? 1 : 0) ||
+      Date.parse(b.features[0].properties.sent) - Date.parse(a.features[0].properties.sent),
+  );
+  const src = m.data?.sources.find((s) => s.id === 'smn-acp');
+  return `
+  ${secRow('Tormentas que el SMN ya ve en el radar. Duran 1 a 2 horas.', 'mostrarAcp', m.showAcp)}
+  ${acp.length ? acp.map((g) => acpCard(g, m)).join('') : `<p class="empty-msg muted">${esc(src?.note ?? 'No hay ACP vigentes. Cuando el SMN vea en el radar una tormenta fuerte o severa, aparece acá.')}</p>`}`;
+}
+
+function alertTab(m: PanelModel) {
+  const alerts = groupWarnings(m.visible.filter((f) => f.properties.kind !== 'acp')).sort(
+    (a, b) => LEVEL_ORDER[b.level] - LEVEL_ORDER[a.level] || (a.onset ? Date.parse(a.onset) : 0) - (b.onset ? Date.parse(b.onset) : 0) || a.event.localeCompare(b.event),
+  );
+  const chips =
+    m.times.length > 1
+      ? `<nav class="times" aria-label="Momento a mostrar">${m.times
+          .map((o) => `<button type="button" class="tchip" data-t="${o.t ?? ''}" aria-pressed="${o.t === m.time}">${esc(o.label)}<span class="n">${o.count}</span></button>`)
+          .join('')}</nav>`
+      : '';
+  const next = m.times.find((o) => o.t !== null && o.count > 0);
+  return `
+  ${chips}
+  ${secRow('Pronóstico del SMN por zonas.', 'mostrarAlertas', m.showAlerts)}
+  ${
+    alerts.length
+      ? alerts.map((g) => alertCard(g, m)).join('')
+      : `<p class="empty-msg muted">No hay alertas para ${esc(m.momentLabel)}.${next ? ` La próxima empieza ${esc(next.label.toLowerCase())}: tocala arriba.` : ''}</p>`
+  }`;
+}
+
 export function renderPanel(m: PanelModel): string {
   if (!m.data) {
     return `${pointCard(m)}<p class="muted pad">${m.error ? `No se pudieron cargar los avisos: ${esc(m.error)}` : 'Cargando avisos del SMN…'}</p>`;
   }
-  const groups = groupWarnings(m.visible);
-  const acp = groups.filter((g) => g.kind === 'acp');
-  const alerts = groups.filter((g) => g.kind !== 'acp');
-  const acpSrc = m.data.sources.find((s) => s.id === 'smn-acp');
-
+  const sources = [...m.data.sources, ...(m.extraSources ?? [])];
+  const bad = sources.filter((s) => !s.ok).length;
   return `
   ${pointCard(m)}
-  <section class="wsec">
-    ${secHead('<h2>Avisos a muy corto plazo <span class="muted">· ACP</span></h2>', 'mostrarAcp', m.showAcp)}
-    <p class="sec-help muted">Tormentas que el SMN ya está viendo en el radar. Duran 1 a 2 horas.</p>
-    ${
-      acp.length
-        ? acp.map((g) => groupCard(g, m)).join('')
-        : `<p class="muted">${esc(acpSrc?.note ?? 'No hay ACP vigentes para ' + m.momentLabel + '.')}</p>`
-    }
-  </section>
-  <section class="wsec">
-    ${secHead(`<h2>Alertas <span class="muted">· ${esc(m.momentLabel)}</span></h2>`, 'mostrarAlertas', m.showAlerts)}
-    <p class="sec-help muted">Pronóstico del SMN por zonas, para las próximas horas y días.</p>
-    ${alerts.length ? alerts.map((g) => groupCard(g, m)).join('') : `<p class="muted">No hay alertas vigentes para ${esc(m.momentLabel)}.</p>`}
-  </section>
-  <section class="sources" id="sources">
-    <h2>Fuentes</h2>
-    <ul>${[...m.data.sources, ...(m.extraSources ?? [])].map((s) => sourceLine(s, m.now)).join('')}</ul>
+  <section class="wsec" role="tabpanel">${m.tab === 'acp' ? acpTab(m) : alertTab(m)}</section>
+  <details class="sources" id="sources">
+    <summary>Fuentes y licencia <span class="muted">· ${bad ? `${bad} con error` : 'todo al día'}</span></summary>
+    <ul>${sources.map((s) => sourceLine(s, m.now)).join('')}</ul>
     <p class="muted small">Avisos oficiales del Servicio Meteorológico Nacional (SMN), licencia CC BY 4.0. Nubento muestra la información oficial sin modificarla y no la reemplaza: ante una emergencia, seguí las indicaciones de las autoridades.</p>
     ${m.extraSources?.some((s) => s.id === 'webmet-radar') ? '<p class="muted small">Radar: imágenes de WebMet (Observatorio Hidro-Meteorológico de Córdoba) a partir de los radares del SINARAME. Muestran reflectividad observada, no lluvia medida ni pronóstico.</p>' : ''}
-    ${m.error ? `<p class="warn small">Última actualización falló: ${esc(m.error)}. Se muestran los datos anteriores.</p>` : ''}
-  </section>`;
+  </details>
+  ${m.error ? `<p class="warn small">Última actualización falló: ${esc(m.error)}. Se muestran los datos anteriores.</p>` : ''}`;
 }

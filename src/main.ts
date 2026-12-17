@@ -10,9 +10,9 @@ import { loadBasemap, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, LEVEL_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
-import { activeAt, groupWarnings, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { acpRelations, activeAt, groupKey, groupWarnings, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { pollWarnings } from './warnings/api.ts';
-import { renderPanel, esc, type PointInfo } from './ui/panel.ts';
+import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { RadarController } from './radar/controller.ts';
 import { ajustesView, applyPrefs, loadPrefs, savePrefs, showWelcome } from './ui/ajustes.ts';
 import { markSvg } from './ui/marca.ts';
@@ -29,6 +29,8 @@ const state = {
   user: null as { lon: number; lat: number } | null,
   probe: null as { lon: number; lat: number } | null,
   selectedKey: null as string | null,
+  /** Pestaña elegida; null = la que corresponda (ACP si hay vigentes, si no Alertas). */
+  tab: null as PanelTab | null,
   locating: false,
   expanded: false,
   /** Nombre del departamento del punto consultado, por clave "lat,lon" redondeada. */
@@ -131,7 +133,7 @@ async function initMap() {
     state.probe = { lon: e.lngLat.lng, lat: e.lngLat.lat };
     // ¿se tocó un aviso? → se resalta su grupo
     const hit = map.queryRenderedFeatures(e.point, { layers: WARNING_FILL_LAYERS.filter((l) => map.getLayer(l)) });
-    state.selectedKey = hit.length ? groupKeyOf(hit[0].properties as WarningFeature['properties']) : null;
+    state.selectedKey = hit.length ? groupKey(hit[0].properties as WarningFeature['properties']) : null;
     placeProbe();
     setExpanded(true, false);
     render();
@@ -143,7 +145,6 @@ async function initMap() {
   }
 }
 
-const groupKeyOf = (p: WarningFeature['properties']) => [p.kind, p.event, p.level, p.onset, p.expires, p.description].join('|');
 
 async function switchTheme(to: Theme = state.theme === 'claro' ? 'oscuro' : 'claro') {
   state.theme = to;
@@ -171,7 +172,7 @@ function refreshMapData() {
   const all = visibleFeatures();
   // Los interruptores del panel deciden qué se dibuja; la lista del panel no cambia.
   const vis = all.filter((f) => (f.properties.kind === 'acp' ? prefs.mostrarAcp : prefs.mostrarAlertas));
-  const keys = new Set(vis.filter((f) => groupKeyOf(f.properties) === state.selectedKey).map((f) => f.properties.id));
+  const keys = new Set(vis.filter((f) => groupKey(f.properties) === state.selectedKey).map((f) => f.properties.id));
   setWarningData(map, vis, keys, olderAcpIds(all));
 }
 
@@ -380,16 +381,16 @@ function pointInfo(): PointInfo | null {
   };
 }
 
-function renderTimes() {
+const acpNow = () => allFeatures().filter((f) => f.properties.kind === 'acp' && activeAt(f, Date.now()));
+const currentTab = (): PanelTab => state.tab ?? (acpNow().length ? 'acp' : 'alertas');
+
+/** Momentos para las alertas ("Ahora" + cada inicio futuro) con cuántas alertas hay en cada uno. */
+function alertTimes() {
   const now = Date.now();
-  const opts = timeOptions(allFeatures(), now);
+  const alerts = allFeatures().filter((f) => f.properties.kind !== 'acp');
+  const opts = timeOptions(alerts, now);
   if (state.time !== null && !opts.some((o) => o.t === state.time)) state.time = null;
-  // Con un solo momento ("Ahora") no hay nada que elegir: no se muestra la fila.
-  timesNav.hidden = opts.length < 2;
-  document.documentElement.classList.toggle('has-times', opts.length > 1);
-  timesNav.innerHTML = opts
-    .map((o) => `<button type="button" class="tchip" data-t="${o.t ?? ''}" aria-pressed="${o.t === state.time}">${esc(o.label)}</button>`)
-    .join('');
+  return opts.map((o) => ({ ...o, count: groupWarnings(alerts.filter((f) => activeAt(f, o.t ?? now))).length }));
 }
 
 function renderStatus() {
@@ -420,15 +421,20 @@ function renderThemeBtn() {
 }
 
 function render() {
-  renderTimes();
   renderStatus();
+  const tab = currentTab();
+  // Los ACP son de ahora: en su pestaña no hay otro momento.
+  if (tab === 'acp') state.time = null;
+  const prevChips = panelBody.querySelector('.times')?.scrollLeft ?? 0;
   const open = new Set(
     [...panelBody.querySelectorAll<HTMLElement>('[data-group]')].filter((c) => c.querySelector('details')?.open).map((c) => c.dataset.group),
   );
-  panelBody.innerHTML = renderPanel({
+  const srcOpen = (panelBody.querySelector('#sources') as HTMLDetailsElement | null)?.open ?? false;
+  const visible = visibleFeatures();
+  const model = {
     data: state.data,
     error: state.error,
-    visible: visibleFeatures(),
+    visible,
     momentLabel: momentLabel(),
     point: pointInfo(),
     selectedKey: state.selectedKey,
@@ -437,13 +443,22 @@ function render() {
     extraSources: radar?.status ? [radar.status] : [],
     showAcp: prefs.mostrarAcp,
     showAlerts: prefs.mostrarAlertas,
-    olderAcp: olderAcpIds(visibleFeatures()),
+    acpRel: acpRelations(visible),
+    tab,
+    acpNow: acpNow(),
+    times: alertTimes(),
+    time: state.time,
     radarHtml: (() => {
       const p = state.probe ?? state.user;
       return p && radar ? radar.readingHtml(p.lon, p.lat) : '';
     })(),
-  });
+  };
+  timesNav.innerHTML = state.data ? renderTabs(model) : '';
+  panelBody.innerHTML = renderPanel(model);
   for (const c of panelBody.querySelectorAll<HTMLElement>('[data-group]')) if (open.has(c.dataset.group)) c.querySelector('details')!.open = true;
+  if (srcOpen) (panelBody.querySelector('#sources') as HTMLDetailsElement).open = true;
+  const chips = panelBody.querySelector('.times');
+  if (chips) chips.scrollLeft = prevChips;
   refreshMapData();
 }
 
@@ -475,17 +490,31 @@ panelBody.addEventListener('change', (e) => {
   const k = el.dataset.pref as 'mostrarAcp' | 'mostrarAlertas' | undefined;
   if (k) setPref(k, el.checked);
 });
-timesNav.addEventListener('click', (e) => {
+panelBody.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tchip');
   if (!b) return;
   state.time = b.dataset.t ? Number(b.dataset.t) : null;
   state.selectedKey = null;
   render();
 });
+timesNav.addEventListener('click', (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-tab]');
+  if (!b) return;
+  state.tab = b.dataset.tab as PanelTab;
+  state.selectedKey = null;
+  if (state.tab === 'acp') state.time = null;
+  if (isMobile() && !state.expanded) setExpanded(true, false);
+  panelBody.scrollTop = 0;
+  render();
+});
 handle.addEventListener('click', () => setExpanded(!state.expanded));
 statusBtn.addEventListener('click', () => {
   setExpanded(true);
-  document.getElementById('sources')?.scrollIntoView({ behavior: 'smooth' });
+  const src = document.getElementById('sources') as HTMLDetailsElement | null;
+  if (src) {
+    src.open = true;
+    src.scrollIntoView({ behavior: 'smooth' });
+  }
 });
 themeBtn.addEventListener('click', () => void switchTheme());
 
