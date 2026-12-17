@@ -13,7 +13,7 @@
  *    grc_zdr (256 distintos).
  *  - Palabras de la escala: resumidas de las `references` de /products (las de dBZ, de Nubento).
  */
-import type { RadarProductId } from '../../../shared/radar.ts';
+import type { RadarDerived, RadarProductId } from '../../../shared/radar.ts';
 import type { CogStyle } from './parse.ts';
 
 export interface ProductDef {
@@ -35,7 +35,7 @@ export interface ProductDef {
   /** WebMet tiene barridos de largo alcance (vigilancia) de este producto: solo reflectividad. */
   longRange: boolean;
   /** Calculado por Nubento a partir de otro producto (ver src/radar/derivados.ts). */
-  derived?: { kind: 'lluvia'; source: RadarProductId };
+  derived?: RadarDerived;
 }
 
 const DBZ_WORDS = [
@@ -146,6 +146,29 @@ export const PRODUCTS: ProductDef[] = [
     note: 'Estimado por Nubento: en banda C la lluvia fuerte atenúa la señal y detrás de un núcleo se subestima.',
     longRange: true,
     derived: { kind: 'lluvia', source: 'dbzh' },
+  },
+  {
+    // Calculado en el navegador con ZDR y Z del mismo barrido (solo RMA): ver src/radar/derivados.ts.
+    id: 'granizo',
+    name: 'Señal de granizo (HDR, desde Z y ZDR)',
+    short: 'Granizo',
+    unit: 'dB',
+    help: 'Dónde el radar ve eco muy fuerte con gotas que no se achatan (ZDR bajo): la firma típica del granizo. Calculado por Nubento con el índice HDR (Aydin, 1986). Es una señal, no una medición: no dice el tamaño con seguridad.',
+    filteredKey: 'ZDR',
+    rawKey: 'ZDRo',
+    style: { colormap: 'grc_zdr', vmin: -5, vmax: 10.5 },
+    encode: { colormap: 'grc_zdr', vmin: -5, vmax: 10.5 },
+    rangeKm: 240,
+    ticks: [0, 10, 20, 30],
+    words: [
+      { at: 0, text: 'posible' },
+      { at: 10, text: 'probable' },
+      { at: 21, text: 'grande?' },
+    ],
+    filteredFrom: null,
+    note: 'Solo radares RMA (AR5 y AR7 no publican ZDR). Estimado por Nubento: sin volumen del radar no se puede dar MESH ni probabilidad (POH).',
+    longRange: false,
+    derived: { kind: 'granizo', source: 'zdr', pair: 'dbzh' },
   },
 ];
 

@@ -223,9 +223,11 @@ test('simulación por producto: velocidad positiva alejándose del radar, ZDR ba
   const now = Date.parse('2026-12-16T22:00:00Z');
   const w = new WebMet(simulatedUpstream(() => now), () => now);
   const info = await w.info();
-  assert.deepEqual(info.products.map((p) => p.id), ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia']);
+  assert.deepEqual(info.products.map((p) => p.id), ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia', 'granizo']);
   assert.ok(info.products.every((p) => p.legend && p.legend.colors.length > 100));
-  assert.deepEqual(info.products.map((p) => p.encoding?.colormap), ['grc_rain', 'grc_rain', 'grc_vrad', 'grc_zdr', 'grc_rain']);
+  assert.deepEqual(info.products.map((p) => p.encoding?.colormap), ['grc_rain', 'grc_rain', 'grc_vrad', 'grc_zdr', 'grc_rain', 'grc_zdr']);
+  const g = await w.framesFor(['RMA1'], 'granizo');
+  assert.ok(g.frames.length > 0 && g.frames.every((f) => typeof f.pair === 'number' && f.pair !== f.id), 'cada barrido de ZDR trae su Z de la misma hora');
   const { frames } = await w.framesFor(['RMA1'], 'vrad');
   const tile = await w.tile('vrad', frames.at(-1)!.id, 7, 42, 76);
   assert.equal(tile.status, 200);

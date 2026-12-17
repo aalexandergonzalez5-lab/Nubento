@@ -45,3 +45,28 @@ export function fmtRate(r: number): string {
 export function rateWord(r: number): string {
   return r < 2.5 ? 'débil' : r < 10 ? 'moderada' : r < 50 ? 'fuerte' : 'torrencial';
 }
+
+/**
+ * Señal de granizo: HDR (Hail Differential Reflectivity, Aydin, Seliga y Balaji 1986), con Z y ZDR del mismo
+ * barrido. La lluvia, por más fuerte que sea, tiene gotas achatadas (ZDR alto) y su Z no pasa de cierto valor
+ * para cada ZDR; el granizo da Z muy alto con ZDR cerca de 0. HDR = Z − f(ZDR):
+ *   f = 27 si ZDR ≤ 0 · 19·ZDR + 27 si 0 < ZDR ≤ 1,74 · 60 si ZDR > 1,74
+ * HDR > 0: posible granizo; > ~10 dB, probable; > ~21 dB se asoció a granizo grande en los estudios originales.
+ * Límites (van en la (i)): umbrales de banda S (los radares RMA son banda C), un error de calibración de ZDR de
+ * 0,5 dB corre la señal unos 10 dB, y es solo el barrido más bajo (no hay volumen para ver en altura).
+ */
+export function hdr(dbz: number, zdr: number): number {
+  const f = zdr <= 0 ? 27 : zdr <= 1.74 ? 19 * zdr + 27 : 60;
+  return dbz - f;
+}
+
+/** Escala en que se guarda y se pinta el HDR (dB): por debajo de 0, sin señal (transparente). */
+/** Con la opción "solo eco fuerte": por debajo de esto no se marca granizo (dBZ). */
+export const HAIL_MIN_DBZ = 45;
+
+export const HDR_RANGE: [number, number] = [0, 40];
+export const HDR_STEPS = 256;
+
+export function hailWord(h: number): string {
+  return h < 10 ? 'posible granizo' : h < 21 ? 'granizo probable' : 'granizo probable, quizá grande';
+}

@@ -12,6 +12,7 @@
  */
 import type { RadarFrame, RadarProduct } from '../../shared/radar.ts';
 import { buildLut, type Palette } from './paletas.ts';
+import { HDR_RANGE, HDR_STEPS } from './derivados.ts';
 import { Engine, type EngineOptions, type FrameInfo, type ProductSetup, type Sample } from './motor.ts';
 
 export const SCHEME = 'nbradar';
@@ -87,7 +88,7 @@ export function setFrames(fs: RadarFrame[], sites: Map<string, { lat: number; lo
   const list: FrameInfo[] = [];
   for (const f of fs) {
     const s = sites.get(f.radar);
-    if (s) list.push([f.id, f.bbox, s.lat, s.lon]);
+    if (s) list.push(f.pair === undefined ? [f.id, f.bbox, s.lat, s.lon] : [f.id, f.bbox, s.lat, s.lon, f.pair]);
   }
   be().broadcast({ t: 'frames', list });
 }
@@ -102,9 +103,16 @@ export function configure(
   native = 7,
   /** Para productos calculados: valor de la fuente (p. ej. dBZ) → valor del producto (p. ej. mm/h). */
   transform?: (v: number) => number,
+  /** Granizo: el producto par (Z 0,5°), con su paleta lectora. */
+  pairProduct?: RadarProduct,
+  /** Granizo: Z mínima para marcar (dBZ). */
+  pairMinZ = -Infinity,
 ): boolean {
   const enc = p.encoding;
   if (!enc) return false;
+  const pe = pairProduct?.encoding;
+  if (p.derived?.kind === 'granizo' && !pe) return false;
+  const [lo, hi, n] = pe ? [HDR_RANGE[0], HDR_RANGE[1], HDR_STEPS] : [enc.vmin, enc.vmax, enc.colors.length];
   be().broadcast({
     t: 'configure',
     p: {
@@ -113,7 +121,8 @@ export function configure(
       colors: enc.colors,
       vmin: enc.vmin,
       vmax: enc.vmax,
-      lut: buildLut(palette, enc.vmin, enc.vmax, enc.colors.length, transform),
+      lut: buildLut(palette, lo, hi, n, transform),
+      pair: pe && pairProduct ? { src: pairProduct.id, colors: pe.colors, vmin: pe.vmin, vmax: pe.vmax, minZ: pairMinZ } : undefined,
     },
     o: { hiRes: interp, merge, keepPeaks, nativeZoom: native },
   });

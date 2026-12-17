@@ -35,6 +35,8 @@ export interface RadarOptions {
   lluviaZR: 'conv' | 'mp';
   /** Lluvia estimada: no sumar por encima de 53 dBZ (posible granizo). */
   lluviaTope: boolean;
+  /** Granizo: marcar solo donde además hay eco fuerte (Z ≥ 45 dBZ). Evita falsas señales por calibración de ZDR. */
+  granizoEco: boolean;
   /** Paleta elegida para cada familia de producto (reflectividad, velocidad, ZDR). */
   palettes: Partial<Record<Family, string>>;
   /** Suavizado: interpola entre píxeles en vez de mostrar cuadraditos. Es solo visual, no agrega información. */
@@ -74,7 +76,7 @@ export interface RadarOptions {
   rayosGuardar: 0 | 1 | 6 | 24;
 }
 
-export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia'];
+export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr', 'lluvia', 'granizo'];
 
 export const DEFAULT_OPTIONS: RadarOptions = {
   enabled: true,
@@ -87,6 +89,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   palettes: {},
   lluviaZR: 'conv',
   lluviaTope: true,
+  granizoEco: true,
   smooth: true,
   opacity: 0.8,
   minutes: 60,
@@ -130,7 +133,7 @@ export function loadOptions(): RadarOptions {
     if (o.range !== 'normal' && o.range !== 'largo') o.range = DEFAULT_OPTIONS.range;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope'] as const) o[k] = Boolean(o[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

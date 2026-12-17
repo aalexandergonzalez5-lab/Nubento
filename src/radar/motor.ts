@@ -6,6 +6,7 @@
  * tesela son ~65 mil píxeles, y con el mapa alejado una tesela se arma con hasta 16 de detalle. Si el navegador no
  * tiene workers con canvas, protocolo.ts lo usa directo en el hilo principal (como antes).
  */
+import { hdr, HDR_RANGE, HDR_STEPS } from './derivados.ts';
 import { decodePixels, makeDecoder, mergeParts, paint, poolChildren, tileBbox, tileOf, type Decoder, type Part } from './recolor.ts';
 
 export interface ProductSetup {
@@ -18,6 +19,8 @@ export interface ProductSetup {
   vmax: number;
   /** Tabla de colores de la paleta elegida (buildLut, se arma en el hilo principal). */
   lut: Uint8ClampedArray;
+  /** Granizo (HDR): `src` es ZDR y esta es la Z del mismo barrido (ver FrameInfo[4]). */
+  pair?: { src: string; colors: string[]; vmin: number; vmax: number; minZ: number };
 }
 
 export interface EngineOptions {
@@ -27,8 +30,8 @@ export interface EngineOptions {
   nativeZoom: number;
 }
 
-/** [id, bbox, lat del radar, lon del radar] */
-export type FrameInfo = [number, [number, number, number, number], number, number];
+/** [id, bbox, lat del radar, lon del radar, id del barrido par (granizo)] */
+export type FrameInfo = [number, [number, number, number, number], number, number, number?];
 
 export interface Sample {
   v: number | null;
@@ -42,8 +45,14 @@ interface ProductConf {
   src: string;
   decoder: Decoder;
   lut: Uint8ClampedArray;
+  /** Escala de los escalones guardados (idx 0 … n−1 = vmin … vmax). */
+  n: number;
   vmin: number;
   vmax: number;
+  /** Escala de la tesela de `src` (distinta de la guardada en granizo). */
+  srcMin: number;
+  srcMax: number;
+  pair?: { src: string; decoder: Decoder; vmin: number; vmax: number; minZ: number };
 }
 
 type Tile = { idx: Int16Array; w: number; h: number };
@@ -61,7 +70,7 @@ function canvas2d(w: number, h: number) {
 
 export class Engine {
   private conf = new Map<string, ProductConf>();
-  private frames = new Map<number, { bbox: [number, number, number, number]; lat: number; lon: number }>();
+  private frames = new Map<number, { bbox: [number, number, number, number]; lat: number; lon: number; pair?: number }>();
   private decoded = new Map<string, Tile>();
   private inflight = new Map<string, Promise<Tile | null>>();
   private o: EngineOptions = { hiRes: false, merge: 'max', keepPeaks: true, nativeZoom: 7 };
@@ -71,11 +80,54 @@ export class Engine {
     if (o.keepPeaks !== this.o.keepPeaks || o.nativeZoom !== this.o.nativeZoom) this.decoded.clear();
     this.o = o;
     const prev = this.conf.get(p.product);
-    this.conf.set(p.product, { src: p.src, decoder: prev?.decoder ?? makeDecoder(p.colors), lut: p.lut, vmin: p.vmin, vmax: p.vmax });
+    const decoder = prev?.decoder ?? makeDecoder(p.colors);
+    const pair = p.pair && { src: p.pair.src, decoder: prev?.pair?.decoder ?? makeDecoder(p.pair.colors), vmin: p.pair.vmin, vmax: p.pair.vmax, minZ: p.pair.minZ };
+    const [vmin, vmax] = pair ? HDR_RANGE : [p.vmin, p.vmax];
+    this.conf.set(p.product, { src: p.src, decoder, lut: p.lut, n: pair ? HDR_STEPS : p.colors.length, vmin, vmax, srcMin: p.vmin, srcMax: p.vmax, pair });
   }
 
   setFrames(list: FrameInfo[]) {
-    for (const [id, bbox, lat, lon] of list) this.frames.set(id, { bbox, lat, lon });
+    for (const [id, bbox, lat, lon, pair] of list) this.frames.set(id, { bbox, lat, lon, pair });
+  }
+
+  /** Escalones de una tesela PNG pintada con la paleta lectora. null: no hay (fuera del barrido). */
+  private async fetchIdx(url: string, decoder: Decoder): Promise<Tile | null> {
+    const r = await fetch(url);
+    if (!r.ok) return null; // fuera del barrido o fuente caída: transparente
+    // Sin conversión de color ni premultiplicado: hace falta el color exacto para leer el valor.
+    const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const ctx = canvas2d(bmp.width, bmp.height);
+    if (!ctx) return null;
+    ctx.drawImage(bmp, 0, 0);
+    const out = { idx: decodePixels(ctx.getImageData(0, 0, bmp.width, bmp.height).data, decoder), w: bmp.width, h: bmp.height };
+    bmp.close();
+    return out;
+  }
+
+  /** Granizo: HDR de la tesela de ZDR y la de Z del mismo barrido, píxel a píxel (sin señal: −1). */
+  private async hdrTile(id: number, z: number, x: number, y: number, c: ProductConf): Promise<Tile | null> {
+    const pid = this.frames.get(id)?.pair;
+    if (!c.pair || pid === undefined) return null;
+    const [d, zt] = await Promise.all([
+      this.fetchIdx(`/api/radar/teselas/${c.src}/${id}/${z}/${x}/${y}.png`, c.decoder),
+      this.fetchIdx(`/api/radar/teselas/${c.pair.src}/${pid}/${z}/${x}/${y}.png`, c.pair.decoder),
+    ]);
+    if (!d || !zt || d.w !== zt.w || d.h !== zt.h) return null;
+    const dn = c.decoder.colors.length - 1;
+    const zn = c.pair.decoder.colors.length - 1;
+    const out = new Int16Array(d.idx.length);
+    for (let i = 0; i < out.length; i++) {
+      const a = d.idx[i];
+      const b = zt.idx[i];
+      if (a < 0 || b < 0) {
+        out[i] = -1;
+        continue;
+      }
+      const dbz = c.pair.vmin + (b / zn) * (c.pair.vmax - c.pair.vmin);
+      const h = dbz < c.pair.minZ ? -1 : hdr(dbz, c.srcMin + (a / dn) * (c.srcMax - c.srcMin));
+      out[i] = h < c.vmin ? -1 : Math.round(((Math.min(h, c.vmax) - c.vmin) / (c.vmax - c.vmin)) * (c.n - 1));
+    }
+    return { idx: out, w: d.w, h: d.h };
   }
 
   /** ZDR no se arma así: el valor más alto de ZDR en una zona no dice nada útil; se usa la de WebMet. */
@@ -105,7 +157,7 @@ export class Engine {
     const s = kids.find((t) => t)?.w;
     if (!s || s % n) return null;
     const ok = kids.map((t) => (t && t.w === s && t.h === s ? t.idx : null));
-    const center = Math.round(((0 - c.vmin) / (c.vmax - c.vmin)) * (c.decoder.colors.length - 1));
+    const center = Math.round(((0 - c.vmin) / (c.vmax - c.vmin)) * (c.n - 1));
     return { idx: poolChildren(ok, k, s, product === 'vrad' ? 'absmax' : 'max', center), w: s, h: s };
   }
 
@@ -123,16 +175,8 @@ export class Engine {
           return t;
         }
         // No se cancela con el abort de una tesela: otra (otro cuadro) puede estar esperando la misma.
-        const r = await fetch(`/api/radar/teselas/${c.src}/${id}/${z}/${x}/${y}.png`);
-        if (!r.ok) return null; // fuera del barrido o fuente caída: transparente
-        // Sin conversión de color ni premultiplicado: hace falta el color exacto para leer el valor.
-        const bmp = await createImageBitmap(await r.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-        const ctx = canvas2d(bmp.width, bmp.height);
-        if (!ctx) return null;
-        ctx.drawImage(bmp, 0, 0);
-        const out = { idx: decodePixels(ctx.getImageData(0, 0, bmp.width, bmp.height).data, c.decoder), w: bmp.width, h: bmp.height };
-        bmp.close();
-        if (store) this.remember(key, out);
+        const out = c.pair ? await this.hdrTile(id, z, x, y, c) : await this.fetchIdx(`/api/radar/teselas/${c.src}/${id}/${z}/${x}/${y}.png`, c.decoder);
+        if (out && store) this.remember(key, out);
         return out;
       })()
         .catch(() => null)
@@ -177,7 +221,7 @@ export class Engine {
     if (!c) return null;
     const t = await this.mosaicTile(product, ids, z, x, y, c, 'max', false);
     if (!t) return null;
-    const n = c.decoder.colors.length;
+    const n = c.n;
     const v = new Float32Array(t.idx.length);
     for (let i = 0; i < v.length; i++) v[i] = t.idx[i] < 0 ? NaN : c.vmin + (t.idx[i] / (n - 1)) * (c.vmax - c.vmin);
     return { v, w: t.w, h: t.h };
@@ -187,7 +231,7 @@ export class Engine {
   sample(product: string, frameId: number, lng: number, lat: number, maxZ: number): Sample | undefined {
     const c = this.conf.get(product);
     if (!c) return undefined;
-    const n = c.decoder.colors.length;
+    const n = c.n;
     for (let z = maxZ; z >= 0; z--) {
       const t = tileOf(lng, lat, z);
       const d = this.decoded.get(`${product}/${frameId}/${z}/${t.x}/${t.y}`);

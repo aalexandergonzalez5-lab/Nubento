@@ -267,7 +267,21 @@ export class WebMet {
     const range: RadarRange = wantRange === 'largo' && p.longRange ? 'largo' : 'normal';
     const known = new Set((await this.radars().catch(() => [])).map((r) => r.code));
     const wanted = [...new Set(codes)].filter((c) => known.has(c)).slice(0, MAX_RADARS_PER_REQUEST);
-    const lists = await Promise.all(wanted.map((c) => this.framesOf(c, key, range).catch(() => [] as RadarFrame[])));
+    let lists = await Promise.all(wanted.map((c) => this.framesOf(c, key, range).catch(() => [] as RadarFrame[])));
+    const d = p.derived;
+    if (d?.kind === 'granizo') {
+      // Cada barrido de ZDR con el de Z 0,5° de la misma hora y radar (WebMet los publica juntos, con otro id).
+      const zp = productById(d.pair)!;
+      const zs = await Promise.all(wanted.map((c) => this.framesOf(c, webmetKey(zp, filtered), 'normal').catch(() => [] as RadarFrame[])));
+      lists = lists.map((l, i) => {
+        const byTime = new Map(zs[i].map((f) => [Date.parse(f.time), f.id]));
+        return l.flatMap((f) => {
+          const t = Date.parse(f.time);
+          const pair = byTime.get(t) ?? byTime.get(t - 1000) ?? byTime.get(t + 1000);
+          return pair === undefined ? [] : [{ ...f, pair }];
+        });
+      });
+    }
     return {
       generatedAt: new Date(this.now()).toISOString(),
       simulation: this.simulation,

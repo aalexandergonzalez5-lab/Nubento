@@ -36,6 +36,8 @@ export interface RadarFrame {
   vol: string | null;
   /** Alcance de este barrido en km (radar_coverage_m), si el proveedor lo informa. */
   rangeKm?: number | null;
+  /** Productos calculados de dos variables (granizo): id del barrido de la otra variable, de la misma hora. */
+  pair?: number;
 }
 
 /**
@@ -52,7 +54,7 @@ export interface RadarLegend {
   colors: string[];
 }
 
-export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr' | 'lluvia';
+export type RadarProductId = 'colmax' | 'dbzh' | 'vrad' | 'zdr' | 'lluvia' | 'granizo';
 
 /** Una variable que miden los radares (reflectividad, velocidad Doppler…), con su escala de colores. */
 export interface RadarProduct {
@@ -91,10 +93,17 @@ export interface RadarProduct {
    * Producto calculado por Nubento a partir de otro (no lo publica el proveedor): usa los barridos y teselas de
    * `source` y transforma cada valor. Null: producto del proveedor, tal cual.
    */
-  derived: { kind: 'lluvia'; source: RadarProductId } | null;
+  derived: RadarDerived | null;
   /** Alcance típico de los barridos de largo alcance (km). */
   longRangeKm: number | null;
 }
+
+/**
+ * Cómo se calcula un producto de Nubento:
+ *  - lluvia: cada valor de `source` (dBZ) pasa a mm/h.
+ *  - granizo: HDR, de `source` (ZDR) y `pair` (Z 0,5°) del mismo barrido, píxel a píxel.
+ */
+export type RadarDerived = { kind: 'lluvia'; source: RadarProductId } | { kind: 'granizo'; source: RadarProductId; pair: RadarProductId };
 
 /** GET /api/radar */
 export interface RadarInfoResponse {

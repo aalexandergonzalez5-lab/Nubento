@@ -12,8 +12,8 @@
  *
  * Funciones puras: se prueban en logic.test.ts sin navegador.
  */
-/** z: reflectividad · v: velocidad · zdr · rr: lluvia estimada (mm/h, calculada por Nubento). */
-export type Family = 'z' | 'v' | 'zdr' | 'rr';
+/** z: reflectividad · v: velocidad · zdr · rr: lluvia estimada (mm/h) · hdr: señal de granizo (dB), calculadas por Nubento. */
+export type Family = 'z' | 'v' | 'zdr' | 'rr' | 'hdr';
 export type RGBA = [number, number, number, number];
 
 export interface Stop {
@@ -48,9 +48,10 @@ const FAMILY_BY_PRODUCT: Record<string, Family> = {
   BV: 'v', V: 'v', VEL: 'v', SRV: 'v',
   ZDR: 'zdr', DR: 'zdr',
   RR: 'rr', PRECIP: 'rr', DSP: 'rr',
+  HDR: 'hdr',
 };
 const SCALE_BY_UNITS: Record<string, number> = { MPH: 2.23694, KTS: 1.94384, KT: 1.94384, KMH: 3.6, KPH: 3.6, 'KM/H': 3.6 };
-const UNIT_BY_FAMILY: Record<Family, string> = { z: 'dBZ', v: 'm/s', zdr: 'dB', rr: 'mm/h' };
+const UNIT_BY_FAMILY: Record<Family, string> = { z: 'dBZ', v: 'm/s', zdr: 'dB', rr: 'mm/h', hdr: 'dB' };
 
 const nums = (s: string) => s.trim().split(/[\s,]+/).filter(Boolean).map(Number);
 const clamp255 = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
@@ -150,7 +151,7 @@ export function hexRgb(h: string): [number, number, number] {
 
 export const rgbHex = (c: RGBA | [number, number, number]) => '#' + [c[0], c[1], c[2]].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-const PRODUCT_CODE: Record<Family, string> = { z: 'BR', v: 'BV', zdr: 'ZDR', rr: 'RR' };
+const PRODUCT_CODE: Record<Family, string> = { z: 'BR', v: 'BV', zdr: 'ZDR', rr: 'RR', hdr: 'HDR' };
 
 /** Escribe una paleta como .pal (para exportar y compartir). */
 export function toPal(p: Palette): string {
@@ -207,6 +208,7 @@ export const ACCESSIBLE: Palette[] = [
   generated('nb-viridis-zdr', 'Daltonismo · Viridis', 'zdr', gradient(-2, 8, VIRIDIS_9)),
   // Lluvia: los valores van de a saltos (0,1 a 150 mm/h): los colores se reparten parejo en escala logarítmica.
   generated('nb-viridis-rr', 'Daltonismo · Viridis', 'rr', at(RR_STEPS, VIRIDIS_9)),
+  generated('nb-viridis-hdr', 'Daltonismo · Viridis', 'hdr', gradient(0, 40, VIRIDIS_9)),
 ];
 
 /** Paletas propias de Nubento para los productos que calcula (no hay una oficial de WebMet). */
@@ -223,7 +225,22 @@ export const NUBENTO_PALETTES: Palette[] = [
     ),
     'Nubento',
   ),
+  // Granizo: de amarillo (posible) a rojo (probable) y magenta/blanco (quizá grande), como las capas de
+  // granizo de las apps de radar. Los cortes van con los umbrales del HDR (0, 10 y 21 dB).
+  generated(
+    'nb-granizo',
+    'Nubento · Granizo',
+    'hdr',
+    [
+      { v: 0, c: [250, 204, 21, 230] },
+      { v: 10, c: [249, 115, 22, 255] },
+      { v: 21, c: [220, 38, 38, 255] },
+      { v: 30, c: [192, 38, 211, 255] },
+      { v: 40, c: [255, 255, 255, 255] },
+    ],
+    'Nubento',
+  ),
 ];
 
 /** Familia de cada producto: COLMAX y DBZH comparten paletas de reflectividad. */
-export const familyOf = (product: string): Family => (product === 'vrad' ? 'v' : product === 'zdr' ? 'zdr' : product === 'lluvia' ? 'rr' : 'z');
+export const familyOf = (product: string): Family => (product === 'vrad' ? 'v' : product === 'zdr' ? 'zdr' : product === 'lluvia' ? 'rr' : product === 'granizo' ? 'hdr' : 'z');

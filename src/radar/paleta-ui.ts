@@ -6,9 +6,9 @@ import type { RadarProduct } from '../../shared/radar.ts';
 import { esc } from '../ui/panel.ts';
 import { colorAt, familyOf, hexRgb, rgbHex, type Family, type Palette, type RGBA, type Stop } from './paletas.ts';
 import { palettesFor } from './paletas-store.ts';
-import { RR_MIN } from './derivados.ts';
+import { HDR_RANGE, RR_MIN } from './derivados.ts';
 
-export const FAMILY_NAME: Record<Family, string> = { z: 'reflectividad', v: 'velocidad', zdr: 'ZDR', rr: 'lluvia' };
+export const FAMILY_NAME: Record<Family, string> = { z: 'reflectividad', v: 'velocidad', zdr: 'ZDR', rr: 'lluvia', hdr: 'granizo' };
 
 /** Degradé CSS de una paleta entre lo y hi (unidades del dato). Lo transparente se ve como el fondo. */
 export function paletteGradient(p: Palette, lo: number, hi: number, steps = 48): string {
@@ -25,7 +25,7 @@ export function paletteGradient(p: Palette, lo: number, hi: number, steps = 48):
 }
 
 /** Rango en que se muestra la escala del producto. */
-export const productRange = (p: RadarProduct): [number, number] => p.derived?.kind === 'lluvia' ? [RR_MIN, 150] : [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
+export const productRange = (p: RadarProduct): [number, number] => p.derived?.kind === 'lluvia' ? [RR_MIN, 150] : p.derived?.kind === 'granizo' ? HDR_RANGE : [p.legend?.vmin ?? p.encoding?.vmin ?? 0, p.legend?.vmax ?? p.encoding?.vmax ?? 1];
 
 export function paletteSection(p: RadarProduct, current: Palette): string {
   const groups = palettesFor(p)
