@@ -42,6 +42,9 @@ export interface PanelModel {
   /** "Todos los días": todas las alertas que siguen en pie juntas. */
   allDays: boolean;
   allDaysCount: number;
+  /** Días con alertas (medianoche hora argentina) y el elegido. */
+  days: { t: number; label: string; count: number }[];
+  day: number | null;
   /** Otras fuentes (radar) para la lista de fuentes. */
   extraSources?: SourceStatus[];
 }
@@ -303,16 +306,25 @@ function alertTab(m: PanelModel) {
   const chips =
     m.times.length > 1
       ? `<nav class="times" aria-label="Momento a mostrar"><button type="button" class="tchip all" data-t="todos" aria-pressed="${m.allDays}" title="Todas las alertas de todos los días juntas en el mapa">Todos los días<span class="n">${m.allDaysCount}</span></button>${m.times
-          .map((o) => `<button type="button" class="tchip" data-t="${o.t ?? ''}" aria-pressed="${!m.allDays && o.t === m.time}">${esc(o.label)}<span class="n">${o.count}</span></button>`)
+          .map((o) => `<button type="button" class="tchip" data-t="${o.t ?? ''}" aria-pressed="${!m.allDays && m.day === null && o.t === m.time}">${esc(o.label)}<span class="n">${o.count}</span></button>`)
           .join('')}</nav>`
       : '';
+  // Por día, como el mapa del SMN: todo lo que toca ese día, de 00:00 a 24:00.
+  const days = m.days.length
+    ? `<nav class="times days" aria-label="Alertas por día"><span class="times-k">Por día</span>${m.days
+        .map((o) => `<button type="button" class="tchip day" data-t="dia:${o.t}" aria-pressed="${m.day === o.t}">${esc(o.label)}<span class="n">${o.count}</span></button>`)
+        .join('')}</nav>`
+    : '';
   const next = m.times.find((o) => o.t !== null && o.count > 0);
   // Hora de la última emisión del SMN: sirve para comparar con su app o su web ("SAT actualizado a las…").
   const sent = Math.max(...(m.data?.data.features ?? []).filter((f) => f.properties.kind !== 'acp').map((f) => Date.parse(f.properties.sent)).filter(Number.isFinite));
   const issued = Number.isFinite(sent) ? ` Emitido ${whenWord(sent, m.now)}.` : '';
+  const dayLabel = m.day !== null ? m.days.find((d) => d.t === m.day)?.label : null;
   return `
   ${chips}
+  ${days}
   ${secRow(`Pronóstico del SMN por zonas.${esc(issued)}`, 'mostrarAlertas', m.showAlerts)}
+  ${dayLabel ? `<p class="muted small alldays-note">Todas las alertas de ${esc(dayLabel.toLowerCase())}, de 00:00 a 24:00: donde se pisan, se ve el nivel más alto. Cada tarjeta dice el horario de cada zona.</p>` : ''}
   ${m.allDays ? '<p class="muted small alldays-note">Todos los días juntos: donde se pisan, se ve el nivel más alto. Cada tarjeta dice el horario de cada zona.</p>' : ''}
   ${
     alerts.length

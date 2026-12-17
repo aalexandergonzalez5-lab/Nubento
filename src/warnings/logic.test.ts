@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { WarningFeature } from '../../shared/warnings.ts';
-import { acpDepartments, acpRelations, acpType, activeAt, endMs, formatAreaDesc, groupWarnings, inText, olderAcpIds, maxLevel, rangeText, shortWhen, timeOptions, warningsAtPoint } from './logic.ts';
+import { acpDepartments, acpRelations, acpType, activeAt, dayOptions, dayStartOf, onDay, endMs, formatAreaDesc, groupWarnings, inText, olderAcpIds, maxLevel, rangeText, shortWhen, timeOptions, warningsAtPoint } from './logic.ts';
 
 const sq = (lon: number, lat: number, d = 1) => [[[lon, lat], [lon + d, lat], [lon + d, lat + d], [lon, lat + d], [lon, lat]]];
 const mk = (id: string, level: any, onset: string | null, expires: string | null, coords = sq(-60, -35), kind: any = 'alerta'): WarningFeature => ({
@@ -114,4 +114,17 @@ test('groupWarnings: una tarjeta por fenómeno y nivel, con sus horarios', () =>
   assert.equal(am.periods[0].features.length, 2);
   assert.equal(am.onset, '2026-12-16T20:58:32-03:00');
   assert.equal(am.expires, '2026-12-17T20:59:59-03:00');
+});
+
+test('por día: cada día de 00:00 a 24:00 hora argentina, desde hoy', () => {
+  const a = mk('a', 'amarillo', '2026-12-16T21:00:00-03:00', '2026-12-17T02:59:59-03:00'); // mié noche → jue madrugada
+  const b = mk('b', 'naranja', '2026-12-18T15:00:00-03:00', '2026-12-18T23:59:59-03:00'); // vie, termina a medianoche
+  const c = mk('c', 'amarillo', '2026-12-16T09:00:00-03:00', '2026-12-16T14:59:59-03:00'); // ya terminó
+  const opts = dayOptions([a, b, c], NOW);
+  assert.deepEqual(opts.map((o) => o.label), ['Hoy mié 16', 'Mañana jue 17', 'Vie 18']);
+  assert.equal(opts[0].t, dayStartOf(NOW));
+  assert.equal(new Date(opts[0].t!).toISOString(), '2026-12-16T03:00:00.000Z');
+  assert.ok(onDay(a, opts[0].t!, NOW) && onDay(a, opts[1].t!, NOW));
+  assert.ok(!onDay(b, opts[1].t!, NOW) && onDay(b, opts[2].t!, NOW));
+  assert.ok(!onDay(c, opts[0].t!, NOW));
 });

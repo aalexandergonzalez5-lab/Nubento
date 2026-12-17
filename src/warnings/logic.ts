@@ -70,6 +70,38 @@ function dayWord(t: number, now: number): string {
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+const DAY_MS = 86400_000;
+const ART_MS = 3 * 3600_000;
+/** Medianoche (hora argentina) del día de t. */
+export const dayStartOf = (t: number) => Math.floor((t - ART_MS) / DAY_MS) * DAY_MS + ART_MS;
+
+/** ¿El aviso toca el día que empieza en `dayStart` (de 00:00 a 24:00, hora argentina) y sigue en pie? */
+export function onDay(f: WarningFeature, dayStart: number, now: number): boolean {
+  const on = ms(f.properties.onset, -Infinity);
+  const ex = ms(f.properties.expires, Infinity);
+  return on < dayStart + DAY_MS && ex > dayStart && ex > now;
+}
+
+/** Días con alertas, desde hoy: "Hoy jue 17", "Mañana vie 18", "Sáb 19". t = medianoche de ese día. */
+export function dayOptions(features: WarningFeature[], now: number): TimeOption[] {
+  const today = dayStartOf(now);
+  let last = today;
+  for (const f of features) {
+    const ex = ms(f.properties.expires, NaN);
+    // Un aviso que termina justo a medianoche (23:59:59 o 00:00) no cuenta para el día siguiente.
+    if (Number.isFinite(ex) && ex > now) last = Math.max(last, dayStartOf(ex - 1000));
+  }
+  const out: TimeOption[] = [];
+  for (let d = today; d <= last && out.length < 7; d += DAY_MS) {
+    if (!features.some((f) => onDay(f, d, now))) continue;
+    const wd = fWeekday.format(d + 12 * 3600_000).replace('.', '');
+    const num = Number(fDay.format(d + 12 * 3600_000).slice(0, 2));
+    const dd = dayDiff(d, now);
+    out.push({ t: d, label: dd === 0 ? `Hoy ${wd} ${num}` : dd === 1 ? `Mañana ${wd} ${num}` : `${cap(wd)} ${num}` });
+  }
+  return out;
+}
+
 /** "Hoy 21:00", "Mañana 09:00", "Vie 19/12 15:00" */
 export function shortWhen(t: number, now: number): string {
   return `${cap(dayWord(t, now))} ${fHour.format(t)}`;

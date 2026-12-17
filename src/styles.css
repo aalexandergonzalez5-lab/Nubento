@@ -81,6 +81,8 @@ button { font: inherit; color: inherit; }
 /* ---------- momentos de las alertas (dentro de la pestaña) ---------- */
 .times { display: flex; gap: 6px; margin: 10px -14px 0; padding: 0 14px 2px; overflow-x: auto; scrollbar-width: none; }
 .times::-webkit-scrollbar { display: none; }
+.times.days { margin-top: 6px; align-items: center; }
+.times-k { flex: none; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: var(--muted); }
 .tchip {
   flex: none; border: 1px solid var(--border); background: var(--bg-2); color: var(--fg);
   padding: 5px 6px 5px 11px; border-radius: 999px; font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;

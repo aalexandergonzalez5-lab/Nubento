@@ -10,7 +10,7 @@ import { loadBasemap, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
-import { acpRelations, activeAt, groupKey, groupWarnings, notExpired, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { acpRelations, activeAt, dayOptions, groupKey, groupWarnings, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { RadarController } from './radar/controller.ts';
@@ -28,6 +28,8 @@ const state = {
   time: null as number | null, // null = ahora
   /** Alertas de todos los días juntas en el mapa (botón "Todos los días"). */
   allDays: false,
+  /** Alertas de un día entero (medianoche hora argentina, botones "Por día"); null = no. */
+  day: null as number | null,
   user: null as { lon: number; lat: number } | null,
   probe: null as { lon: number; lat: number } | null,
   selectedKey: null as string | null,
@@ -80,10 +82,13 @@ const allFeatures = (): WarningFeature[] => state.data?.data.features ?? [];
  * Lo que se muestra: lo vigente en el momento elegido o, con "Todos los días", todas las alertas que siguen en pie
  * (vigentes o por empezar). Los ACP son siempre de ahora.
  */
-const visibleFeatures = () =>
-  state.allDays
-    ? allFeatures().filter((f) => (f.properties.kind === 'acp' ? activeAt(f, Date.now()) : notExpired(f, Date.now())))
-    : allFeatures().filter((f) => activeAt(f, effectiveNow()));
+const visibleFeatures = () => {
+  const now = Date.now();
+  const day = state.day;
+  if (day !== null) return allFeatures().filter((f) => (f.properties.kind === 'acp' ? activeAt(f, now) : onDay(f, day, now)));
+  if (state.allDays) return allFeatures().filter((f) => (f.properties.kind === 'acp' ? activeAt(f, now) : notExpired(f, now)));
+  return allFeatures().filter((f) => activeAt(f, effectiveNow()));
+};
 
 document.documentElement.dataset.theme = state.theme;
 
@@ -373,6 +378,7 @@ document.addEventListener('keydown', (e) => {
 // ---------- UI ----------
 function momentLabel() {
   if (state.allDays) return 'ningún día';
+  if (state.day !== null) return dayOptions(allFeatures(), Date.now()).find((d) => d.t === state.day)?.label.toLowerCase() ?? 'ese día';
   return state.time === null ? 'ahora' : shortWhen(state.time, Date.now()).toLowerCase();
 }
 
@@ -402,6 +408,15 @@ function alertTimes() {
   const opts = timeOptions(alerts, now);
   if (state.time !== null && !opts.some((o) => o.t === state.time)) state.time = null;
   return opts.map((o) => ({ ...o, count: groupWarnings(alerts.filter((f) => activeAt(f, o.t ?? now))).length }));
+}
+
+/** Días con alertas ("Hoy jue 17", "Mañana vie 18"…) con cuántas alertas hay en cada uno. */
+function alertDays() {
+  const now = Date.now();
+  const alerts = allFeatures().filter((f) => f.properties.kind !== 'acp');
+  const opts = dayOptions(alerts, now);
+  if (state.day !== null && !opts.some((o) => o.t === state.day)) state.day = null;
+  return opts.map((o) => ({ ...o, t: o.t!, count: groupWarnings(alerts.filter((f) => onDay(f, o.t!, now))).length }));
 }
 
 /** Cuántas alertas distintas hay entre todos los días (para el botón "Todos los días"). */
@@ -444,6 +459,7 @@ function render() {
   if (tab === 'acp') {
     state.time = null;
     state.allDays = false;
+    state.day = null;
   }
   const prevChips = panelBody.querySelector('.times')?.scrollLeft ?? 0;
   const open = new Set(
@@ -470,6 +486,8 @@ function render() {
     time: state.time,
     allDays: state.allDays,
     allDaysCount: allDaysCount(),
+    days: alertDays(),
+    day: state.day,
     radarHtml: (() => {
       const p = state.probe ?? state.user;
       return p && radar ? radar.readingHtml(p.lon, p.lat) : '';
@@ -515,8 +533,10 @@ panelBody.addEventListener('change', (e) => {
 panelBody.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tchip');
   if (!b) return;
-  state.allDays = b.dataset.t === 'todos';
-  state.time = b.dataset.t && !state.allDays ? Number(b.dataset.t) : null;
+  const v = b.dataset.t ?? '';
+  state.allDays = v === 'todos';
+  state.day = v.startsWith('dia:') ? Number(v.slice(4)) : null;
+  state.time = v && !state.allDays && state.day === null ? Number(v) : null;
   state.selectedKey = null;
   render();
 });
@@ -528,6 +548,7 @@ timesNav.addEventListener('click', (e) => {
   if (state.tab === 'acp') {
     state.time = null;
     state.allDays = false;
+    state.day = null;
   }
   if (isMobile() && !state.expanded) setExpanded(true, false);
   panelBody.scrollTop = 0;
