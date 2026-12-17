@@ -1,9 +1,12 @@
 import type { Map as MlMap, ExpressionSpecification, GeoJSONSource } from 'maplibre-gl';
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { Theme } from '../map/basemaps.ts';
+import { dissolveByLevel, type LevelFill } from './disolver.ts';
 import { LEVEL_ORDER, acpType } from './logic.ts';
 
 const SRC = 'nb-warnings';
+/** Relleno de las alertas fundido por nivel (sin superposiciones): ver dissolveByLevel. */
+const SRC_FILL = 'nb-warnings-fill';
 
 export const LEVEL_COLORS = {
   amarillo: { fill: '#facc15', line: '#a16207' },
@@ -37,24 +40,38 @@ const sortKey: ExpressionSpecification = [
   'match', ['get', 'level'], 'rojo', LEVEL_ORDER.rojo, 'naranja', LEVEL_ORDER.naranja, 'amarillo', LEVEL_ORDER.amarillo, 0,
 ];
 
-export const WARNING_FILL_LAYERS = ['nb-alert-fill', 'nb-acp-fill'];
+/** Capas para tocar un aviso: el relleno visible de las alertas está fundido y no sabe de qué aviso es. */
+export const WARNING_FILL_LAYERS = ['nb-alert-hit', 'nb-acp-fill'];
 
 /** Agrega fuente y capas. Se llama de nuevo tras cada cambio de estilo (tema). */
 export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme: Theme, acpRelleno = false) {
   const dark = theme === 'oscuro';
   map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.5 });
+  map.addSource(SRC_FILL, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.5 });
 
   const isAcp: ExpressionSpecification = ['==', ['get', 'kind'], 'acp'];
   const isAlert: ExpressionSpecification = ['!=', ['get', 'kind'], 'acp'];
 
+  // Relleno: una sola forma por nivel, sin superposiciones. Así cada nivel tiene siempre el mismo tono (antes, donde se
+  // pisaban dos alertas naranjas los rellenos transparentes se sumaban y parecía rojo).
   map.addLayer(
     {
       id: 'nb-alert-fill',
       type: 'fill',
+      source: SRC_FILL,
+      paint: { 'fill-color': byLevel('fill'), 'fill-opacity': dark ? 0.4 : 0.34 },
+    },
+    beforeId,
+  );
+  // Invisible: solo para saber qué aviso se tocó.
+  map.addLayer(
+    {
+      id: 'nb-alert-hit',
+      type: 'fill',
       source: SRC,
       filter: isAlert,
       layout: { 'fill-sort-key': sortKey },
-      paint: { 'fill-color': byLevel('fill'), 'fill-opacity': dark ? 0.4 : 0.34 },
+      paint: { 'fill-color': '#000', 'fill-opacity': 0 },
     },
     beforeId,
   );
@@ -142,9 +159,50 @@ export function setAcpRelleno(map: MlMap, relleno: boolean) {
   if (map.getLayer('nb-acp-fill')) map.setPaintProperty('nb-acp-fill', 'fill-opacity', acpFillOpacity(relleno));
 }
 
+let fillKey = '';
+let fillSeq = 0;
+let fillData: LevelFill[] = [];
+let worker: Worker | null | undefined;
+
+function dissolveAsync(alerts: WarningFeature[]): Promise<LevelFill[]> {
+  if (worker === undefined) {
+    try {
+      worker = new Worker(new URL('./disolver.worker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      worker = null;
+    }
+  }
+  const w = worker;
+  if (!w) return Promise.resolve(dissolveByLevel(alerts));
+  return new Promise((resolve) => {
+    const id = fillSeq;
+    const done = (e: MessageEvent<{ id: number; out: LevelFill[] }>) => {
+      if (e.data.id !== id) return;
+      w.removeEventListener('message', done);
+      resolve(e.data.out);
+    };
+    w.addEventListener('message', done);
+    // Solo lo que hace falta para fundir (los textos de cada aviso no viajan).
+    w.postMessage({ id, features: alerts.map((f) => ({ level: f.properties.level, geometry: f.geometry })) });
+  });
+}
+
 export function setWarningData(map: MlMap, features: WarningFeature[], selectedKeys: Set<string>, olderAcp = new Set<string>()) {
   const src = map.getSource(SRC) as GeoJSONSource | undefined;
   if (!src) return;
+  // Fundir cuesta (~0,1 s con todas las alertas en una compu, más en un celular): se hace en un worker y solo si
+  // cambió qué alertas se ven (no al seleccionar una).
+  const alerts = features.filter((f) => f.properties.kind !== 'acp' && f.geometry);
+  const key = alerts.map((f) => f.properties.id).join('|');
+  const put = () => (map.getSource(SRC_FILL) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: fillData as never });
+  if (key === fillKey) return void put();
+  fillKey = key;
+  const seq = ++fillSeq;
+  void dissolveAsync(alerts).then((out) => {
+    if (seq !== fillSeq) return; // llegó otro pedido mientras tanto
+    fillData = out;
+    put();
+  });
   src.setData({
     type: 'FeatureCollection',
     features: features
