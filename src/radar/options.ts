@@ -37,8 +37,6 @@ export interface RadarOptions {
   lluviaTope: boolean;
   /** Lluvia acumulada: ventana en horas (la fórmula Z‑R y el tope son los de la lluvia estimada). */
   acumHoras: 1 | 3 | 24;
-  /** Lluvia acumulada: no sumar lo que parece eco falso (terreno fijo, franjas de interferencia, ruido). */
-  acumFiltro: boolean;
   /** Rotación: traza (lo más fuerte de los últimos N minutos, sin animación); 0 = el barrido. */
   rotacionTraza: 0 | 30 | 60 | 90;
   /** Granizo y divergencia con traza: lo más fuerte de cada punto en esos minutos (0: sin traza). */
@@ -72,7 +70,6 @@ export interface RadarOptions {
   opacity: number;
   /** Minutos hacia atrás de la barra de tiempo (animación y arrastre). */
   minutes: HistoryMin;
-  speed: 'lenta' | 'normal' | 'rapida';
   /** Dibujar el alcance de cada radar (dónde hay y dónde no hay cobertura). */
   coverage: boolean;
   /**
@@ -120,7 +117,6 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   lluviaZR: 'conv',
   lluviaTope: true,
   acumHoras: 1,
-  acumFiltro: true,
   rotacionTraza: 0,
   granizoTraza: 0,
   divergenciaTraza: 0,
@@ -138,7 +134,6 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   smooth: true,
   opacity: 0.8,
   minutes: 60,
-  speed: 'normal',
   coverage: false,
   nowcast: false,
   nowcastMin: 60,
@@ -155,7 +150,8 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   rayosGuardar: 6,
 };
 
-export const SPEED_MS: Record<RadarOptions['speed'], number> = { lenta: 1000, normal: 600, rapida: 320 };
+/** Tiempo entre cuadros de la animación (ms): rápida, sin opción. */
+export const FRAME_MS = 320;
 
 const KEY = 'nb.radar';
 
@@ -165,7 +161,6 @@ export function loadOptions(): RadarOptions {
     const o = { ...DEFAULT_OPTIONS, ...v } as RadarOptions;
     if ((o.minutes as number) === 90) o.minutes = 120; // opción vieja
     if (!(HISTORY_MIN as readonly number[]).includes(o.minutes)) o.minutes = DEFAULT_OPTIONS.minutes;
-    if (!(o.speed in SPEED_MS)) o.speed = DEFAULT_OPTIONS.speed;
     o.opacity = Math.min(1, Math.max(0.2, Number(o.opacity) || DEFAULT_OPTIONS.opacity));
     if (!PRODUCT_IDS.includes(o.product)) o.product = DEFAULT_OPTIONS.product;
     if (o.nowcastMin !== 30 && o.nowcastMin !== 60) o.nowcastMin = DEFAULT_OPTIONS.nowcastMin;
@@ -186,7 +181,7 @@ export function loadOptions(): RadarOptions {
     if (o.split !== 1 && o.split !== 2 && o.split !== 4) o.split = DEFAULT_OPTIONS.split;
     o.splitProducts = DEFAULT_OPTIONS.splitProducts.map((d, i) => (Array.isArray(o.splitProducts) && PRODUCT_IDS.includes(o.splitProducts[i]) ? o.splitProducts[i] : d));
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas', 'topes', 'acumFiltro'] as const) o[k] = Boolean(o[k] ?? DEFAULT_OPTIONS[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas', 'topes'] as const) o[k] = Boolean(o[k] ?? DEFAULT_OPTIONS[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

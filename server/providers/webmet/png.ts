@@ -74,32 +74,41 @@ export function decodePngRgba(buf: Uint8Array): { width: number; height: number;
   const stride = width * channels;
   if (raw.length < (stride + 1) * height) return null;
   const px = new Uint8Array(stride * height);
+  const ch = channels;
+  // Un bucle por filtro (sin decidir el filtro en cada byte): es lo que más tarda al sumar cientos de teselas.
   for (let y = 0; y < height; y++) {
     const f = raw[y * (stride + 1)];
     const src = y * (stride + 1) + 1;
     const row = y * stride;
-    for (let i = 0; i < stride; i++) {
-      const x = raw[src + i];
-      const a = i >= channels ? px[row + i - channels] : 0;
-      const up = y > 0 ? px[row - stride + i] : 0;
-      const c = y > 0 && i >= channels ? px[row - stride + i - channels] : 0;
-      let v: number;
-      if (f === 0) v = x;
-      else if (f === 1) v = x + a;
-      else if (f === 2) v = x + up;
-      else if (f === 3) v = x + ((a + up) >> 1);
-      else if (f === 4) {
+    const prev = row - stride;
+    if (f === 0) px.set(raw.subarray(src, src + stride), row);
+    else if (f === 1) {
+      for (let i = 0; i < ch; i++) px[row + i] = raw[src + i];
+      for (let i = ch; i < stride; i++) px[row + i] = (raw[src + i] + px[row + i - ch]) & 255;
+    } else if (f === 2) {
+      if (y === 0) px.set(raw.subarray(src, src + stride), row);
+      else for (let i = 0; i < stride; i++) px[row + i] = (raw[src + i] + px[prev + i]) & 255;
+    } else if (f === 3) {
+      for (let i = 0; i < stride; i++) {
+        const a = i >= ch ? px[row + i - ch] : 0;
+        const up = y > 0 ? px[prev + i] : 0;
+        px[row + i] = (raw[src + i] + ((a + up) >> 1)) & 255;
+      }
+    } else if (f === 4) {
+      for (let i = 0; i < stride; i++) {
+        const a = i >= ch ? px[row + i - ch] : 0;
+        const up = y > 0 ? px[prev + i] : 0;
+        const c = y > 0 && i >= ch ? px[prev + i - ch] : 0;
         const pp = a + up - c;
-        const pa = Math.abs(pp - a), pb = Math.abs(pp - up), pc = Math.abs(pp - c);
-        v = x + (pa <= pb && pa <= pc ? a : pb <= pc ? up : c);
-      } else return null;
-      px[row + i] = v & 255;
-    }
+        const pa = pp > a ? pp - a : a - pp, pb = pp > up ? pp - up : up - pp, pc = pp > c ? pp - c : c - pp;
+        px[row + i] = (raw[src + i] + (pa <= pb && pa <= pc ? a : pb <= pc ? up : c)) & 255;
+      }
+    } else return null;
   }
+  if (type === 6) return { width, height, rgba: px };
   const rgba = new Uint8Array(width * height * 4);
   for (let i = 0, j = 0; i < width * height; i++, j += 4) {
-    if (type === 6) rgba.set(px.subarray(i * 4, i * 4 + 4), j);
-    else if (type === 2) {
+    if (type === 2) {
       rgba[j] = px[i * 3];
       rgba[j + 1] = px[i * 3 + 1];
       rgba[j + 2] = px[i * 3 + 2];

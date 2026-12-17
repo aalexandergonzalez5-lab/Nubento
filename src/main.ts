@@ -11,7 +11,7 @@ import { loadBasemap, type BaseId, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
-import { acpRelations, activeAt, dayOptions, groupKey, groupWarnings, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { RadarController } from './radar/controller.ts';
@@ -31,6 +31,8 @@ const state = {
   allDays: false,
   /** Alertas de un día entero (medianoche hora argentina, botones "Por día"); null = no. */
   day: null as number | null,
+  /** Si la persona eligió un momento. Mientras no, se muestran todas las alertas de hoy. */
+  picked: false,
   user: null as { lon: number; lat: number } | null,
   probe: null as { lon: number; lat: number } | null,
   selectedKey: null as string | null,
@@ -522,6 +524,8 @@ function render() {
     state.allDays = false;
     state.day = null;
   }
+  // Al entrar: todas las alertas de hoy (no solo las de este momento), hasta que se elija otra cosa.
+  if (!state.picked && state.time === null && !state.allDays && state.day === null) state.day = dayStartOf(Date.now());
   const prevChips = panelBody.querySelector('.times')?.scrollLeft ?? 0;
   const open = new Set(
     [...panelBody.querySelectorAll<HTMLElement>('[data-group]')].filter((c) => c.querySelector('details')?.open).map((c) => c.dataset.group),
@@ -607,6 +611,7 @@ panelBody.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tchip');
   if (!b) return;
   const v = b.dataset.t ?? '';
+  state.picked = true;
   state.allDays = v === 'todos';
   state.day = v.startsWith('dia:') ? Number(v.slice(4)) : null;
   state.time = v && !state.allDays && state.day === null ? Number(v) : null;

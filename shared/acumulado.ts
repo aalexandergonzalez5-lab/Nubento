@@ -13,6 +13,8 @@ export type AccHours = 1 | 3 | 24;
  * son ~160 barridos por tesela una sola vez (quedan en la caché del servidor) y después uno nuevo cada ~10 min.
  */
 export const ACC24_ZOOM = 6;
+/** 1 h y 3 h: zoom de cálculo (~1 km por píxel, como el radar); más zoom amplía esa tesela. */
+export const ACC_ZOOM = 7;
 export type AccZR = 'conv' | 'mp';
 
 /** Resolución y tope de la tesela (mm). */

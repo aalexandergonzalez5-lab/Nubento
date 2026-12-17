@@ -16,7 +16,7 @@ import { parseCogs, parseColormap, parseRadars, parseTopsFeatures, parseTopsList
 import { DEFAULT_PRODUCT, LONG_RANGE_KM, PRODUCTS, productById, scansFor, webmetKey, type ProductDef } from './productos.ts';
 import { decodePngRgba, encodePngRgba } from './png.ts';
 import { clutterMask, countFlips, dropStreaks, presenceBits, type StreakOpts } from './ecos.ts';
-import { ACC24_ZOOM, ACC_MAX, ACC_N, ACC_STEP, accColor, accColors, accWeights, parseAccSrc, type AccHours, type AccZR } from '../../../shared/acumulado.ts';
+import { ACC24_ZOOM, ACC_ZOOM, ACC_MAX, ACC_N, ACC_STEP, accColor, accColors, accWeights, parseAccSrc, type AccHours, type AccZR } from '../../../shared/acumulado.ts';
 import { rainRate } from '../../../src/radar/derivados.ts';
 
 export const WEBMET_API = 'https://webmet.ohmc.ar/api/v1';
@@ -69,7 +69,7 @@ function tileGeom(f: RadarFrame, z: number, x: number, y: number, size: number):
 const MAX_TILE_BYTES = 48 * 1024 * 1024;
 /** Sumas de acumulado guardadas para sumar de a poco (cada una ~1,2 MB). */
 const ACC_STATE_MAX = 24;
-const MAX_UPSTREAM = 6;
+const MAX_UPSTREAM = 10;
 
 /** De dónde salen los datos: WebMet real o la simulación de desarrollo. */
 export interface Upstream {
@@ -109,7 +109,16 @@ export function httpUpstream(base = WEBMET_API): Upstream {
 }
 
 /** Escalón de cada color de una paleta lectora (exacto; si no está, el más parecido, y se recuerda). */
+const lookups = new WeakMap<string[], (rgb: number) => number>();
+
+/** Índice de la paleta lectora de cada color (recordado por paleta: se arma una sola vez). */
 function colorLookup(hex: string[]) {
+  let f = lookups.get(hex);
+  if (!f) lookups.set(hex, (f = makeLookup(hex)));
+  return f;
+}
+
+function makeLookup(hex: string[]) {
   const colors = hex.map((h) => parseInt(h.replace('#', '').slice(0, 6), 16));
   const index = new Map<number, number>();
   colors.forEach((c, i) => {
@@ -502,10 +511,12 @@ export class WebMet {
     let p = this.tilesPending.get(key);
     if (p) return p;
     p = (async () => {
-      // 24 h con más detalle que ACC24_ZOOM: el cuarto que corresponde de la tesela de ACC24_ZOOM, ampliado.
-      if (hours === 24 && z > ACC24_ZOOM) {
-        const k = z - ACC24_ZOOM;
-        const parent = await this.accTile(src, hours, zr, cap, qc, id, ACC24_ZOOM, x >> k, y >> k);
+      // Con más detalle que el zoom de cálculo (1 y 3 h: ACC_ZOOM, ~1 km; 24 h: ACC24_ZOOM, ~2,5 km): la parte que
+      // corresponde de esa tesela, ampliada. Acercar el mapa no vuelve a sumar todo.
+      const zc = hours === 24 ? ACC24_ZOOM : ACC_ZOOM;
+      if (z > zc) {
+        const k = z - zc;
+        const parent = await this.accTile(src, hours, zr, cap, qc, id, zc, x >> k, y >> k);
         if (parent.status !== 200 || !parent.body) return parent;
         const img = decodePngRgba(parent.body);
         if (!img) return { status: 502, body: null };
@@ -540,11 +551,12 @@ export class WebMet {
       const dbzOf = (i: number) => legend.vmin + (i / n) * (legend.vmax - legend.vmin);
       // Lluvia (mm/h) de cada escalón de la paleta lectora de WebMet: una sola vez por tesela.
       const rate = new Float32Array(legend.colors.length).map((_, i) => (dbzOf(i) < ACC_MIN_DBZ ? 0 : rainRate(dbzOf(i), zr, cap)));
-      // Cada barrido: su peso en la suma y si entra en la historia para reconocer ecos fijos (al menos 3 h).
+      // Cada barrido: su peso en la suma y si entra en la historia para reconocer ecos fijos.
       const want = new Map<number, { f: RadarFrame; w: number; s: boolean }>();
       frames.forEach((f, i) => w[i] > 0 && want.set(f.id, { f, w: w[i], s: false }));
       if (qc) {
-        const st = this.accFrames(l, id, Math.max(hours, 3) as AccHours);
+        // 1 h: 2 h de historia (~14 barridos, alcanza para ver si titila); 3 y 24 h: su propia ventana.
+        const st = this.accFrames(l, id, (hours === 1 ? 2 : hours) as AccHours);
         st.frames.forEach((f, i) => {
           if (!(st.w[i] > 0)) return;
           const u = want.get(f.id);

@@ -156,13 +156,19 @@ referencia de algoritmos y para probar con datos reales (NEXRAD Nivel II es abie
   - **24 h (17/12/2026):** lista de un día por radar (hasta 4 páginas de `/cogs`), suma en teselas de zoom 6
     (~2,5 km) y ampliada para más zoom. **Suma incremental:** el servidor guarda la suma de cada tesela y con un
     volumen nuevo solo suma/resta los barridos cuyo peso cambió (3 o 4 pedidos, no 160). La primera vez, ~1 min.
-  - **Ecos falsos (opción «Sacar ecos falsos», encendida por defecto), `server/providers/webmet/ecos.ts`:**
+  - **Ecos falsos (siempre, sin opción), `server/providers/webmet/ecos.ts`:**
     - Eco fijo que **titila**: con el filtro de WebMet el terreno aparece y desaparece de un barrido al otro. Medido
       en las sierras de Córdoba (6 h, 38 barridos): mediana 0,38 cambios por paso; donde llovió, 0,03. Regla:
-      presente ≥ 30 %, cambia en ≥ 20 % de los pasos, media ≤ 40 dBZ, con ≥ 12 barridos (historia de 3 h, o 24 h).
+      presente ≥ 30 %, cambia en ≥ 20 % de los pasos, media ≤ 40 dBZ, con ≥ 12 barridos (historia: 2 h para 1 h, 3 h
+      para 3 h, 24 h para 24 h).
     - Con 24 h también el eco **quieto y parejo** (≥ 85 % de los barridos, desvío ≤ 4 dB).
     - Por barrido: **franjas** largas y finas que apuntan al radar (interferencia) y **puntitos** sueltos débiles.
-    - Es una estimación: puede dejar alguno o sacar algo de lluvia; apagado se suma todo.
+    - Es una estimación: puede dejar alguno o recortar algo de lluvia justo sobre las sierras.
+  - **Velocidad (17/12/2026):** decodificador PNG con un bucle por filtro (13× más rápido); 1 h y 3 h se calculan
+    en zoom 7 (~1 km) y se amplían; hasta 10 pedidos a la vez a WebMet. Servidor recién despierto, vista grande de
+    compu: 1 h ~18 s, 3 h ~10 s, 24 h ~90 s; después, cada volumen nuevo suma en un instante.
+  - Probado y descartado: sumar cada lugar solo con su radar más cercano. Dejaba cortes rectos y zonas sin lluvia
+    donde el más cercano ve peor (haz tapado); se volvió al máximo de todos los radares, como el resto del mosaico.
   - **Falta:** interpolar el movimiento entre barridos. Hoy las tormentas rápidas quedan como «cuentas de collar»
     (está dicho en la (i)). Necesita el vector de movimiento por zona y las teselas vecinas: pesado para Render gratis.
 
