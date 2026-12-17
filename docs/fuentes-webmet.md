@@ -282,6 +282,33 @@ COLMAX sirve para **detectar y seguir núcleos** (incluidos los altos, típicos 
 de dBZ a mm/h necesita una relación Z-R y tiene error grande con granizo. Hay que mostrarlo como **reflectividad
 observada**, no como lluvia medida.
 
+### Movimiento estimado (17/12/2026)
+
+Implementado en `src/radar/nowcast.ts` (lógica pura, con tests) y `src/radar/nowcast-layer.ts` (mapa). Método tipo
+TREC, el clásico para extrapolar radar:
+
+1. Para cada radar del último cuadro se busca su barrido anterior (el más cercano a 10 min antes, entre 5 y 20 min).
+   Cada radar escanea a su propio horario: el tiempo entre barridos se toma del radar más cercano a cada tormenta.
+2. Se arma el mosaico (máximo) de los dos momentos para la zona a la vista, en una grilla de ~2 km (zoom 6; más
+   grueso si la vista es grande, tope 16 teselas). Se usan los mismos valores que pintan el mapa (`mosaicValues`).
+3. Celdas: zonas conectadas de 35 dBZ o más, de al menos ~40 km². Las 25 más intensas.
+4. Para cada celda, correlación cruzada normalizada de su ventana contra el barrido anterior, buscando hasta
+   120 km/h, con afinado sub-píxel. Correlación < 0,5 o mejor coincidencia en el borde de la búsqueda: no se confía.
+5. Control de calidad: si una celda va a más de 20 km/h de diferencia con la mediana de sus vecinas (≥ 2, a menos de
+   150 km), se toma la de las vecinas. Las que no se pudieron medir también toman la de sus vecinas (se dibujan más
+   tenues y el panel lo dice). Sin vecinas medidas: no se dibuja nada.
+6. Se dibuja una línea punteada hasta 30 o 60 min (opción) con marcas cada 15 min. Las casi quietas (< 5 km/h) no
+   se dibujan.
+
+Se muestra solo en reflectividad, en el último cuadro y con la animación quieta, y siempre rotulado **"Estimado"**
+(leyenda y panel del punto): supone que la tormenta mantiene velocidad y rumbo; no sabe si crece, se debilita o
+aparece una nueva. Se calcula en el navegador (no en el servidor) porque el navegador ya decodifica las teselas para
+las paletas y el servidor no tiene decodificador de PNG; es una vez por barrido nuevo o movimiento del mapa.
+
+Primera prueba con datos reales (17/12/2026 ~00:30 UTC): las tormentas del sur de Mendoza dieron 30–40 km/h hacia el
+este-sureste, coherente con el ACP nuevo que el SMN emitió más al este. Antes del control de calidad aparecían
+algunas celdas débiles a 75–120 km/h (malas coincidencias).
+
 ## Paletas en el navegador (16/12/2026)
 
 - El servidor pide cada tesela con una **paleta lectora** de un color distinto por escalón: `grc_rain` (dBZ,

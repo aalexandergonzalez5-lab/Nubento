@@ -294,6 +294,10 @@ a { color: var(--accent); }
 .rl-ticks, .rl-words { position: relative; height: 14px; font-size: 10px; }
 .rl-ticks span, .rl-words span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .rl-words { color: var(--muted); }
+.rl-now { display: flex; gap: 6px; align-items: flex-start; font-size: 10.5px; line-height: 1.3; margin-top: 2px; color: var(--muted); max-width: 260px; }
+.rl-now svg { flex: none; margin-top: 3px; color: var(--fg); }
+.ref-min .rl-now { display: none; }
+.rr-k.est { color: var(--muted); font-style: italic; }
 
 
 

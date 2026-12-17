@@ -8,6 +8,7 @@ import type { SourceStatus } from '../../shared/warnings.ts';
 import { esc } from '../ui/panel.ts';
 import { ago, buildSlots, capSlots, dbzWords, hhmm, radarsInView, spaced, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
+import { NOWCAST_DBZ, Nowcaster, trackText } from './nowcast-layer.ts';
 import { loadOptions, saveOptions, SPEED_MS, type RadarOptions } from './options.ts';
 import { colorAt, familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
 import { deleteCustom, OFFICIAL_ID, saveCustom, selectedPalette } from './paletas-store.ts';
@@ -58,6 +59,8 @@ export class RadarController {
   /** Sube cada vez que se guarda una paleta propia: obliga a repintar aunque el id sea el mismo. */
   private palVersion = 0;
   private confKey = '';
+  private nowcaster: Nowcaster | null = null;
+  private nowTimer: number | undefined;
 
   /** `legendHost`: dónde va la escala del radar (la tarjeta de referencias del mapa). */
   constructor(map: MlMap, getBeforeId: () => string | undefined, onChange: () => void, legendHost: HTMLElement) {
@@ -82,7 +85,9 @@ export class RadarController {
       await registerProtocol();
       this.layers = new RadarLayers(this.map, this.info);
       this.layers.attach(this.getBeforeId());
-      this.legend.update(this.info, this.product, this.palette, this.opts);
+      this.nowcaster = new Nowcaster(this.map);
+      this.nowcaster.attach(this.getBeforeId());
+      this.legend.update(this.info, this.product, this.palette, this.opts, null);
     } catch (e) {
       this.error = `No se pudo cargar el radar (${(e as Error).message}).`;
       this.loading = false;
@@ -107,6 +112,7 @@ export class RadarController {
   reattach() {
     if (!this.layers) return;
     this.layers.attach(this.getBeforeId());
+    this.nowcaster?.attach(this.getBeforeId());
     this.apply();
   }
 
@@ -182,10 +188,46 @@ export class RadarController {
     }
     this.layers.sync(keep, cur ? slotKey(cur) : null, this.opts, p, variant);
     this.layers.setCoverage(this.opts.enabled && this.opts.coverage, p.rangeKm);
-    this.legend.update(this.info, p, pal, this.opts);
+    this.applyNowcast();
+    this.legend.update(this.info, p, pal, this.opts, this.nowcastState());
     this.render();
     // El valor del punto elegido cambia con el cuadro (durante la animación no, para no rehacer el panel a cada paso).
     if (!this.playing) this.onChange();
+  }
+
+  /** Las trayectorias estimadas se ven solo en reflectividad, en el último cuadro y sin animación corriendo. */
+  private get nowcastOn(): boolean {
+    const p = this.product;
+    return Boolean(this.opts.enabled && this.opts.nowcast && p && familyOf(p.id) === 'z' && !this.playing && this.slots.length && this.index === this.slots.length - 1);
+  }
+
+  private nowcastState() {
+    if (!this.nowcastOn || !this.nowcaster) return null;
+    return { count: this.nowcaster.tracks.length, note: this.nowcaster.note, horizon: this.opts.nowcastMin };
+  }
+
+  /** Muestra u oculta las trayectorias y, si hace falta, las recalcula (con una pequeña espera: no en cada paso). */
+  private applyNowcast() {
+    const nc = this.nowcaster;
+    if (!nc) return;
+    const on = this.nowcastOn;
+    nc.setVisible(on);
+    clearTimeout(this.nowTimer);
+    if (!on || !this.info) return;
+    const p = this.product!;
+    const cur = this.slots[this.index];
+    const sites = new Map(this.info.radars.map((r) => [r.code, r]));
+    this.nowTimer = window.setTimeout(async () => {
+      try {
+        const changed = await nc.update(p.id, cur.frames, this.frames, sites, this.viewBounds(), this.map.getZoom(), this.opts.nowcastMin);
+        if (changed && this.product?.id === p.id) {
+          this.legend.update(this.info, p, this.palette, this.opts, this.nowcastState());
+          this.onChange();
+        }
+      } catch {
+        nc.clear('No se pudo calcular el movimiento estimado.');
+      }
+    }, 400);
   }
 
   /**
@@ -229,7 +271,11 @@ export class RadarController {
     else if (fam === 'v')
       main = Math.abs(v) < 1 ? '<strong>~0 m/s</strong> · casi sin movimiento hacia o desde el radar' : `<strong>${Math.round(Math.abs(v))} m/s</strong> · ${v > 0 ? 'se aleja del radar' : 'se acerca al radar'}`;
     else main = `<strong>${v.toFixed(1)} dB</strong> (ZDR)`;
-    return `<div class="rread"><span class="rr-k">Radar</span><span>${main}<br><span class="muted">${when(best.f)}. Valor de la celda (~1 km).</span></span></div>`;
+    const t = fam === 'z' && this.nowcastOn ? this.nowcaster?.trackAt(lng, lat) : null;
+    const move = t
+      ? `<div class="rread"><span class="rr-k est">Estimado</span><span><strong>Movimiento:</strong> ${esc(trackText(t))}<br><span class="muted">Comparado con el barrido de las ${hhmm(t.prevTime)}.</span></span></div>`
+      : '';
+    return `<div class="rread"><span class="rr-k">Radar</span><span>${main}<br><span class="muted">${when(best.f)}. Valor de la celda (~1 km).</span></span></div>${move}`;
   }
 
   // ---------- animación ----------
@@ -308,8 +354,8 @@ export class RadarController {
       if (pe === 'add' || pe === 'del') return this.editDraft(t, pe);
       const seg = t.closest<HTMLButtonElement>('[data-seg]');
       if (seg) {
-        const k = seg.dataset.seg as 'minutes' | 'speed' | 'product' | 'merge';
-        if (String(this.opts[k]) !== seg.value) this.setOption(k, (k === 'minutes' ? Number(seg.value) : seg.value) as never);
+        const k = seg.dataset.seg as 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin';
+        if (String(this.opts[k]) !== seg.value) this.setOption(k, (k === 'minutes' || k === 'nowcastMin' ? Number(seg.value) : seg.value) as never);
       }
     });
     this.dialog.addEventListener('change', (e) => {
@@ -543,7 +589,7 @@ export class RadarController {
     const sw = (name: keyof RadarOptions, label: string, help: string) => `
       <label class="opt"><span><strong>${label}</strong><br><span class="muted">${help}</span></span>
       <input type="checkbox" class="switch" name="${name}" ${o[name] ? 'checked' : ''}></label>`;
-    const seg = (k: 'minutes' | 'speed' | 'product' | 'merge', items: [string, string][]) =>
+    const seg = (k: 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin', items: [string, string][]) =>
       `<div class="seg" role="group">${items
         .map(([v, l]) => `<button type="button" data-seg="${k}" value="${v}" aria-pressed="${String(o[k]) === v}">${l}</button>`)
         .join('')}</div>`;
@@ -563,6 +609,8 @@ export class RadarController {
           <span class="muted">Se combinan en una sola imagen. «Valor más alto» muestra lo más intenso que ve cualquiera de los dos
           (lo usual en mosaicos de reflectividad). «Radar más cercano» usa el que mira más de cerca y más bajo.
           Velocidad y ZDR usan siempre el más cercano: mezclar dos radares ahí no tiene sentido físico.</span></div>
+        ${sw('nowcast', 'Movimiento estimado de las tormentas', `Línea punteada hacia dónde iría cada tormenta (más de ${NOWCAST_DBZ} dBZ) si sigue igual, con marcas cada 15 min. Se calcula comparando el último barrido con el anterior: es una estimación, no un dato observado ni un pronóstico del SMN. No sabe si la tormenta va a crecer, debilitarse o desaparecer. Solo en reflectividad y en el último cuadro.`)}
+        ${o.nowcast ? `<div class="opt col"><strong>Hasta dónde proyectar</strong>${seg('nowcastMin', [['30', '30 min'], ['60', '1 hora']])}</div>` : ''}
         ${sw('coverage', 'Alcance de los radares', 'Dibuja hasta dónde ve cada radar. Fuera de esos círculos no hay dato de radar.')}
         <label class="opt col"><strong>Opacidad <span class="muted">${Math.round(o.opacity * 100)} %</span></strong>
           <input type="range" name="opacity" min="20" max="100" step="5" value="${Math.round(o.opacity * 100)}"></label>
@@ -583,7 +631,7 @@ class RadarLegend {
     this.el.hidden = true;
     host.append(this.el);
   }
-  update(info: RadarInfoResponse | null, p: RadarProduct | null, pal: Palette | null, o: RadarOptions) {
+  update(info: RadarInfoResponse | null, p: RadarProduct | null, pal: Palette | null, o: RadarOptions, now: { count: number; note: string | null; horizon: number } | null) {
     const l = p?.legend;
     this.el.hidden = !o.enabled || !l || !pal;
     if (!l || !p || !pal || !o.enabled) return;
@@ -615,7 +663,15 @@ class RadarLegend {
       <div class="rl-ticks">${ticks.map((d) => `<span style="left:${pos(d)}">${d}</span>`).join('')}</div>
       <div class="rl-words">${words
         .map((w) => `<span style="left:${pos(w.at)}"${p.unit === 'dBZ' ? ` title="${dbzWords(w.at)}"` : ''}>${esc(w.text)}</span>`)
-        .join('')}</div>`;
+        .join('')}</div>${
+        now
+          ? `<div class="rl-now"><svg width="26" height="8" aria-hidden="true"><circle cx="4" cy="4" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4h17" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.2"/></svg><span>${
+              now.count
+                ? `<strong>Estimado:</strong> hacia dónde van (marcas cada 15 min, hasta ${now.horizon} min)`
+                : `<strong>Movimiento estimado:</strong> ${esc(now.note ?? 'calculando…')}`
+            }</span></div>`
+          : ''
+      }`;
     this.el.setAttribute(
       'aria-label',
       `Escala de ${p.name} (paleta ${pal.name}), de ${lo} a ${hi} ${p.unit}: ${words.map((w) => `${w.text} cerca de ${w.at}`).join(', ')}`,

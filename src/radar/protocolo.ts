@@ -67,7 +67,7 @@ function canvas2d(w: number, h: number) {
 const empty = () => createImageBitmap(new ImageData(1, 1));
 
 /** Escalones de la tesela de un barrido (de la caché o bajándola). null: no hay tesela (fuera del barrido). */
-function frameTile(product: string, id: string, z: string, x: string, y: string, c: ProductConf) {
+function frameTile(product: string, id: string, z: string, x: string, y: string, c: ProductConf, store = true) {
   const key = `${product}/${id}/${z}/${x}/${y}`;
   const hit = decoded.get(key);
   if (hit) return Promise.resolve(hit);
@@ -84,7 +84,7 @@ function frameTile(product: string, id: string, z: string, x: string, y: string,
       ctx.drawImage(bmp, 0, 0);
       const out = { idx: decodePixels(ctx.getImageData(0, 0, bmp.width, bmp.height).data, c.decoder), w: bmp.width, h: bmp.height };
       bmp.close();
-      decoded.set(key, out);
+      if (store) decoded.set(key, out);
       if (decoded.size > MAX_DECODED) decoded.delete(decoded.keys().next().value!);
       return out;
     })()
@@ -95,28 +95,49 @@ function frameTile(product: string, id: string, z: string, x: string, y: string,
   return p;
 }
 
+/** Mosaico (escalones) de los barridos `ids` en una tesela. null: ningún barrido tiene dato ahí. */
+async function mosaicTile(product: string, ids: string[], z: number, x: number, y: number, c: ProductConf, mode: 'max' | 'nearest', store = true) {
+  const tb = tileBbox(z, x, y);
+  // Solo los barridos cuya caja toca la tesela.
+  const touching = ids.filter((id) => {
+    const f = frames.get(Number(id));
+    return !f || (f.bbox[0] < tb[2] && tb[0] < f.bbox[2] && f.bbox[1] < tb[3] && tb[1] < f.bbox[3]);
+  });
+  const got = await Promise.all(touching.map((id) => frameTile(product, id, String(z), String(x), String(y), c, store)));
+  const parts: (Part & { w: number; h: number })[] = [];
+  got.forEach((g, i) => {
+    const f = frames.get(Number(touching[i]));
+    if (g && (parts.length === 0 || (g.w === parts[0].w && g.h === parts[0].h))) parts.push({ idx: g.idx, w: g.w, h: g.h, lat: f?.lat ?? 0, lon: f?.lon ?? 0 });
+  });
+  if (!parts.length) return null;
+  const { w, h } = parts[0];
+  return { idx: mergeParts(parts, w, h, z, x, y, mode), w, h };
+}
+
 async function load(url: string, signal: AbortSignal): Promise<ImageBitmap> {
   const m = /^nbradar:\/\/([a-z]+)\/([\d-]+)\/(\d+)\/(\d+)\/(\d+)/.exec(url);
   const c = m && conf.get(m[1]);
   if (!m || !c) return empty();
-  const [z, x, y] = [Number(m[3]), Number(m[4]), Number(m[5])];
-  const tb = tileBbox(z, x, y);
-  // Solo los barridos cuya caja toca la tesela.
-  const ids = m[2].split('-').filter((id) => {
-    const f = frames.get(Number(id));
-    return !f || (f.bbox[0] < tb[2] && tb[0] < f.bbox[2] && f.bbox[1] < tb[3] && tb[1] < f.bbox[3]);
-  });
-  const got = await Promise.all(ids.map((id) => frameTile(m[1], id, m[3], m[4], m[5], c)));
-  const parts: (Part & { w: number; h: number })[] = [];
-  got.forEach((g, i) => {
-    const f = frames.get(Number(ids[i]));
-    if (g && (parts.length === 0 || (g.w === parts[0].w && g.h === parts[0].h))) parts.push({ idx: g.idx, w: g.w, h: g.h, lat: f?.lat ?? 0, lon: f?.lon ?? 0 });
-  });
-  if (!parts.length || signal.aborted) return empty();
-  const { w, h } = parts[0];
   const mode = m[1] === 'vrad' || m[1] === 'zdr' ? 'nearest' : zMerge;
-  const out = paint(mergeParts(parts, w, h, z, x, y, mode), w, h, c.lut, hiRes ? 2 : 1);
+  const t = await mosaicTile(m[1], m[2].split('-'), Number(m[3]), Number(m[4]), Number(m[5]), c, mode);
+  if (!t || signal.aborted) return empty();
+  const out = paint(t.idx, t.w, t.h, c.lut, hiRes ? 2 : 1);
   return createImageBitmap(new ImageData(out.data as Uint8ClampedArray<ArrayBuffer>, out.w, out.h));
+}
+
+/**
+ * Valores del mosaico en una tesela, en la unidad del producto (NaN = sin eco), combinando por máximo.
+ * Para el nowcasting: no guarda nada en la caché de "tocá el mapa" para no desplazar las teselas a la vista.
+ */
+export async function mosaicValues(product: string, ids: number[], z: number, x: number, y: number) {
+  const c = conf.get(product);
+  if (!c) return null;
+  const t = await mosaicTile(product, ids.map(String), z, x, y, c, 'max', false);
+  if (!t) return null;
+  const n = c.decoder.colors.length;
+  const v = new Float32Array(t.idx.length);
+  for (let i = 0; i < v.length; i++) v[i] = t.idx[i] < 0 ? NaN : c.vmin + (t.idx[i] / (n - 1)) * (c.vmax - c.vmin);
+  return { v, w: t.w, h: t.h };
 }
 
 /**

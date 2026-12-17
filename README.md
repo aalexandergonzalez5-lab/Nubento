@@ -64,11 +64,16 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
   de barridos y en memoria las teselas (un barrido no cambia), así cada tesela se baja de WebMet una vez para todos.
 - **Animación sin recargas**: al animar quedan cargados todos los cuadros y solo cambia la opacidad (tope de 36 capas).
 - **Todo ajuste visual es una opción** (paleta, Hi-Res, suavizado, opacidad, duración y velocidad, alcance de
-  radares), guardada en el navegador.
+  radares, mosaico, movimiento estimado), guardada en el navegador.
 - **Pantalla para celular o computadora**: la primera visita pregunta desde dónde se usa (con el logo animado) y arma
   la pantalla según eso; se cambia en Ajustes, junto con tema, animaciones, resaltado del mapa y referencias.
 - **Tocá el mapa y mirá el valor**: el panel del punto muestra lo que mide el radar ahí (dBZ, m/s o ZDR), con hora
   y radar. Se lee de las teselas ya cargadas, sin bajar nada.
+- **Mosaico de radares**: donde se pisan dos radares se combinan píxel por píxel (valor más alto o radar más
+  cercano, a elección; velocidad y ZDR siempre el más cercano) en vez de superponer capas.
+- **Movimiento estimado de las tormentas** (nowcasting): línea punteada hacia dónde iría cada tormenta si sigue
+  igual, con marcas cada 15 min, calculada comparando el último barrido con el anterior. Rotulada como estimación;
+  se puede apagar. Detalle en `docs/fuentes-webmet.md`.
 - **Mapa más legible**: límites de provincias marcados desde lejos y capitales y ciudades grandes resaltadas (opción).
 - **Paletas propias**: el radar se repinta en el navegador con la paleta elegida (incluidas, daltonismo, `.pal`
   importadas o creadas con el editor). La leyenda siempre usa la misma paleta que el mapa.

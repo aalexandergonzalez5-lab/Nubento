@@ -1,0 +1,68 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { findCells, headingWord, matchShift, trackCells, type Grid } from './nowcast.ts';
+
+/** Grilla con "tormentas" gaussianas: [cx, cy, pico dBZ, radio]. */
+function grid(w: number, h: number, storms: [number, number, number, number][]): Grid {
+  const v = new Float32Array(w * h).fill(NaN);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let best = NaN;
+      for (const [cx, cy, peak, r] of storms) {
+        const d = peak - 40 * (((x - cx) ** 2 + (y - cy) ** 2) / (r * r));
+        if (d >= 10 && !(d <= best)) best = d;
+      }
+      v[y * w + x] = best;
+    }
+  return { v, w, h };
+}
+
+test('findCells: separa celdas y descarta las chicas', () => {
+  const g = grid(80, 60, [[20, 20, 55, 6], [60, 40, 50, 5], [70, 10, 36, 1.2]]);
+  const cells = findCells(g, 35, 4);
+  assert.equal(cells.length, 2);
+  assert.ok(Math.abs(cells[0].cx - 20) < 0.5 && Math.abs(cells[0].cy - 20) < 0.5);
+  assert.ok(cells[0].max >= 54);
+});
+
+test('matchShift: encuentra el corrimiento, con afinado sub-píxel', () => {
+  const prev = grid(80, 60, [[30, 30, 55, 7]]);
+  const cur = grid(80, 60, [[34.5, 28, 55, 7]]);
+  const c = findCells(cur, 35, 4)[0];
+  const m = matchShift(prev, cur, c.box, 8);
+  assert.ok(Math.abs(m.dx - 4.5) < 0.4, `dx ${m.dx}`);
+  assert.ok(Math.abs(m.dy + 2) < 0.4, `dy ${m.dy}`);
+  assert.ok(m.score > 0.9);
+});
+
+test('trackCells: velocidad medida y prestada de vecinas; sin vecinas no inventa', () => {
+  // Dos celdas que se mueven 3 px a la derecha en 10 min, y una nueva (no estaba antes) cerca de ellas.
+  const prev = grid(120, 80, [[20, 20, 55, 6], [40, 50, 52, 6]]);
+  const cur = grid(120, 80, [[23, 20, 55, 6], [43, 50, 52, 6], [30, 35, 48, 5]]);
+  const t = trackCells(prev, cur, { thr: 35, minPx: 4, dtAt: () => 10, r: 8, nearPx: 40 });
+  assert.equal(t.length, 3);
+  for (const k of t) assert.ok(Math.abs(k.vx - 0.3) < 0.05 && Math.abs(k.vy) < 0.05, JSON.stringify(k));
+  assert.equal(t.find((k) => Math.abs(k.cx - 30) < 1)!.source, 'vecinas');
+  // Una sola celda nueva, sin nada medido cerca: no se dibuja.
+  const lone = trackCells(grid(60, 60, []), grid(60, 60, [[30, 30, 50, 5]]), { thr: 35, minPx: 4, dtAt: () => 10, r: 6, nearPx: 40 });
+  assert.equal(lone.length, 0);
+});
+
+test('trackCells: control de calidad reemplaza la que no coincide con sus vecinas', () => {
+  // Tres celdas van 3 px a la derecha; una cuarta, armada para que coincida con un corrimiento distinto.
+  const prev = grid(160, 80, [[20, 20, 55, 6], [40, 50, 52, 6], [70, 20, 50, 6], [100, 52, 50, 6]]);
+  const cur = grid(160, 80, [[23, 20, 55, 6], [43, 50, 52, 6], [73, 20, 50, 6], [100, 45, 50, 6]]);
+  const base = { thr: 35, minPx: 4, dtAt: () => 10, r: 8, nearPx: 100 };
+  const odd = (t: ReturnType<typeof trackCells>) => t.find((k) => Math.abs(k.cx - 100) < 1)!;
+  assert.ok(Math.abs(odd(trackCells(prev, cur, base)).vy + 0.7) < 0.05);
+  const fixed = odd(trackCells(prev, cur, { ...base, maxDev: 0.2 }));
+  assert.equal(fixed.source, 'vecinas');
+  assert.ok(Math.abs(fixed.vx - 0.3) < 0.05 && Math.abs(fixed.vy) < 0.05);
+});
+
+test('headingWord', () => {
+  assert.equal(headingWord(0), 'el norte');
+  assert.equal(headingWord(50), 'el noreste');
+  assert.equal(headingWord(-90), 'el oeste');
+  assert.equal(headingWord(350), 'el norte');
+});

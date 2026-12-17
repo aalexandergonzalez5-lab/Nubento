@@ -31,6 +31,13 @@ export interface RadarOptions {
   speed: 'lenta' | 'normal' | 'rapida';
   /** Dibujar el alcance de cada radar (dónde hay y dónde no hay cobertura). */
   coverage: boolean;
+  /**
+   * Nowcasting: hacia dónde se mueven las tormentas si siguen igual (estimado comparando con el barrido anterior).
+   * Solo en reflectividad y en el último cuadro.
+   */
+  nowcast: boolean;
+  /** Minutos hacia adelante de la trayectoria estimada. */
+  nowcastMin: 30 | 60;
 }
 
 export const PRODUCT_IDS: RadarProductId[] = ['colmax', 'dbzh', 'vrad', 'zdr'];
@@ -47,6 +54,8 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   minutes: 60,
   speed: 'normal',
   coverage: false,
+  nowcast: true,
+  nowcastMin: 60,
 };
 
 export const SPEED_MS: Record<RadarOptions['speed'], number> = { lenta: 1000, normal: 600, rapida: 320 };
@@ -61,9 +70,10 @@ export function loadOptions(): RadarOptions {
     if (!(o.speed in SPEED_MS)) o.speed = DEFAULT_OPTIONS.speed;
     o.opacity = Math.min(1, Math.max(0.2, Number(o.opacity) || DEFAULT_OPTIONS.opacity));
     if (!PRODUCT_IDS.includes(o.product)) o.product = DEFAULT_OPTIONS.product;
+    if (o.nowcastMin !== 30 && o.nowcastMin !== 60) o.nowcastMin = DEFAULT_OPTIONS.nowcastMin;
     if (o.merge !== 'max' && o.merge !== 'nearest') o.merge = DEFAULT_OPTIONS.merge;
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage'] as const) o[k] = Boolean(o[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast'] as const) o[k] = Boolean(o[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };
