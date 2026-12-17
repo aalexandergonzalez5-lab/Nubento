@@ -225,7 +225,7 @@ export const NUBENTO_PALETTES: Palette[] = [
     ),
     'Nubento',
   ),
-  // Granizo: de amarillo (posible) a rojo (probable) y magenta/blanco (quizá grande), como las capas de
+  // Granizo: de amarillo (señal débil) a rojo (moderada) y magenta/blanco (fuerte), como las capas de
   // granizo de las apps de radar. Los cortes van con los umbrales del HDR (0, 10 y 21 dB).
   generated(
     'nb-granizo',

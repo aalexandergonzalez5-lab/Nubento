@@ -51,7 +51,8 @@ export function rateWord(r: number): string {
  * barrido. La lluvia, por más fuerte que sea, tiene gotas achatadas (ZDR alto) y su Z no pasa de cierto valor
  * para cada ZDR; el granizo da Z muy alto con ZDR cerca de 0. HDR = Z − f(ZDR):
  *   f = 27 si ZDR ≤ 0 · 19·ZDR + 27 si 0 < ZDR ≤ 1,74 · 60 si ZDR > 1,74
- * HDR > 0: posible granizo; > ~10 dB, probable; > ~21 dB se asoció a granizo grande en los estudios originales.
+ * HDR > 0: el eco ya no se explica con lluvia. Cuanto más alto, más clara la señal (no más probabilidad ni más
+ * tamaño: eso sería POH y MESH, que necesitan el volumen del radar, y acá solo hay el barrido más bajo).
  * Límites (van en la (i)): umbrales de banda S (los radares RMA son banda C), un error de calibración de ZDR de
  * 0,5 dB corre la señal unos 10 dB, y es solo el barrido más bajo (no hay volumen para ver en altura).
  */
@@ -68,5 +69,5 @@ export const HDR_RANGE: [number, number] = [0, 40];
 export const HDR_STEPS = 256;
 
 export function hailWord(h: number): string {
-  return h < 10 ? 'posible granizo' : h < 21 ? 'granizo probable' : 'granizo probable, quizá grande';
+  return h < 10 ? 'señal débil de granizo' : h < 21 ? 'señal moderada de granizo' : 'señal fuerte de granizo';
 }
