@@ -194,3 +194,24 @@ export function headingWord(deg: number): string {
   const names = ['el norte', 'el noreste', 'el este', 'el sureste', 'el sur', 'el suroeste', 'el oeste', 'el noroeste'];
   return names[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
 }
+
+/** La celda más cercana a (x, y) a menos de `maxD` px, o null. Para seguir una tormenta hacia atrás. */
+export function nearestCell(cells: Cell[], x: number, y: number, maxD: number): Cell | null {
+  let best: Cell | null = null;
+  let bd = maxD;
+  for (const c of cells) {
+    const d = Math.hypot(c.cx - x, c.cy - y);
+    if (d <= bd) { bd = d; best = c; }
+  }
+  return best;
+}
+
+/**
+ * Saca las celdas que están a menos de `minD` px de otra más intensa (vienen ordenadas por máximo): son pedazos de
+ * la misma tormenta y con una línea alcanza.
+ */
+export function dropNear<T extends Cell>(cells: T[], minD: number): T[] {
+  const kept: T[] = [];
+  for (const c of cells) if (!kept.some((k) => Math.hypot(k.cx - c.cx, k.cy - c.cy) < minD)) kept.push(c);
+  return kept;
+}

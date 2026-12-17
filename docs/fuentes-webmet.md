@@ -319,14 +319,19 @@ TREC, el clásico para extrapolar radar:
    Cada radar escanea a su propio horario: el tiempo entre barridos se toma del radar más cercano a cada tormenta.
 2. Se arma el mosaico (máximo) de los dos momentos para la zona a la vista, en una grilla de ~2 km (zoom 6; más
    grueso si la vista es grande, tope 16 teselas). Se usan los mismos valores que pintan el mapa (`mosaicValues`).
-3. Celdas: zonas conectadas de 35 dBZ o más, de al menos ~40 km². Las 25 más intensas.
+3. Celdas: núcleos conectados de **45 dBZ** o más (opción "Qué tormentas seguir": 45 fuertes, por defecto, o 35
+   todas), de al menos ~15 km² (45) o ~40 km² (35). Las 25 más intensas. Un núcleo a menos de 15 km de otro más
+   fuerte se descarta, así cada tormenta tiene un solo trazo (antes una misma tormenta daba 3 o 4 líneas).
 4. Para cada celda, correlación cruzada normalizada de su ventana contra el barrido anterior, buscando hasta
    120 km/h, con afinado sub-píxel. Correlación < 0,5 o mejor coincidencia en el borde de la búsqueda: no se confía.
 5. Control de calidad: si una celda va a más de 20 km/h de diferencia con la mediana de sus vecinas (≥ 2, a menos de
    150 km), se toma la de las vecinas. Las que no se pudieron medir también toman la de sus vecinas (se dibujan más
    tenues y el panel lo dice). Sin vecinas medidas: no se dibuja nada.
-6. Se dibuja una línea punteada hasta 30 o 60 min (opción) con marcas cada 15 min. Las casi quietas (< 5 km/h) no
-   se dibujan.
+6. Se dibuja una línea punteada hasta 30 o 60 min (opción) que termina en una flecha; las marcas cada 15 min solo
+   aparecen con zoom (desde 6), para no ensuciar la vista de país. Las casi quietas (< 5 km/h) no se dibujan.
+7. **Recorrido observado** (gris, línea y puntos): dónde estaba la tormenta en los barridos de ~10 y ~20 min antes.
+   No es estimado: es el núcleo más cercano en cada barrido anterior, dentro de una tolerancia de
+   máx(8 km, 0,6 × lo que se movió). Si no se encuentra, no se dibuja ese tramo.
 
 Se muestra solo en reflectividad, en el último cuadro y con la animación quieta, y siempre rotulado **"Estimado"**
 (leyenda y panel del punto): supone que la tormenta mantiene velocidad y rumbo; no sabe si crece, se debilita o

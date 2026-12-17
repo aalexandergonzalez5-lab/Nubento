@@ -1,7 +1,8 @@
 /**
- * Nowcasting en el mapa: arma la grilla de reflectividad del último cuadro y del anterior (~10 min antes) para la
- * zona a la vista, estima el movimiento de cada tormenta (nowcast.ts) y dibuja hacia dónde iría si sigue igual:
- * una línea punteada con marcas cada 15 minutos.
+ * Nowcasting en el mapa ("storm track"): arma la grilla de reflectividad del último cuadro y de los dos anteriores
+ * (~10 y ~20 min antes) para la zona a la vista, estima el movimiento de cada núcleo de tormenta (nowcast.ts) y dibuja:
+ *  - el recorrido observado de los últimos ~20 min (línea llena gris: dónde estuvo el núcleo en cada barrido),
+ *  - hacia dónde iría si sigue igual (línea punteada con marcas cada 15 min y una flecha en la punta).
  *
  * Se calcula en el navegador porque las teselas ya llegan con valores codificados y el navegador ya las sabe leer
  * (protocolo.ts); el servidor sigue siendo un proxy liviano sin decodificar imágenes. Se hace una vez por barrido
@@ -10,7 +11,7 @@
 import type { GeoJSONSource, Map as MlMap } from 'maplibre-gl';
 import type { RadarFrame, RadarSite } from '../../shared/radar.ts';
 import type { Bounds } from './logic.ts';
-import { headingWord, trackCells, type Grid, type Track } from './nowcast.ts';
+import { dropNear, findCells, headingWord, nearestCell, trackCells, type Grid, type Track } from './nowcast.ts';
 import { mosaicValues } from './protocolo.ts';
 import { tileOf } from './recolor.ts';
 
@@ -20,10 +21,14 @@ const L_LINE = 'nb-nowcast-line';
 const L_DOT = 'nb-nowcast-dot';
 const L_TXT = 'nb-nowcast-txt';
 const L_CELL = 'nb-nowcast-cell';
-const LAYERS = [L_CASE, L_LINE, L_CELL, L_DOT, L_TXT];
+const L_PAST = 'nb-nowcast-past';
+const L_ARROW = 'nb-nowcast-arrow';
+const L_PASTDOT = 'nb-nowcast-pastdot';
+const LAYERS = [L_PAST, L_PASTDOT, L_CASE, L_LINE, L_CELL, L_DOT, L_ARROW, L_TXT];
+const ARROW_IMG = 'nb-nowcast-arrow';
 
-/** Umbral de "tormenta" (dBZ): por debajo es lluvia común, que no vale la pena seguir. */
-export const NOWCAST_DBZ = 35;
+/** Umbrales de núcleo (dBZ): 45 = tormentas fuertes (por defecto), 35 = todas las tormentas. */
+export const NOWCAST_DBZ = 45;
 /** Más rápido que esto es casi seguro una mala coincidencia (otra tormenta), no un movimiento real. */
 const MAX_KMH = 120;
 const MAX_TILES = 16;
@@ -39,6 +44,8 @@ export interface NowcastTrack {
   source: Track['source'];
   /** Hora del barrido anterior con el que se comparó (ms). */
   prevTime: number;
+  /** Dónde estuvo el núcleo en los barridos anteriores (observado), del más viejo al más nuevo. */
+  past: [number, number][];
   /** Caja de la celda [oeste, sur, este, norte]. */
   box: Bounds;
   /** Posición cada 15 min hasta el horizonte. */
@@ -99,8 +106,34 @@ export class Nowcaster {
     const halo = dark ? '#0f172a' : '#ffffff';
     if (!this.map.getSource(SRC)) this.map.addSource(SRC, { type: 'geojson', data: this.geojson() });
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.removeLayer(id);
+    if (this.map.hasImage(ARROW_IMG)) this.map.removeImage(ARROW_IMG);
+    this.map.addImage(ARROW_IMG, arrowImage(ink, halo), { pixelRatio: 2 });
     const vis = { visibility: this.visible ? 'visible' : 'none' } as const;
     const isLine = ['==', ['get', 'k'], 'line'] as never;
+    // Recorrido observado: línea llena y gris, debajo de todo (es lo que ya pasó).
+    this.map.addLayer(
+      {
+        id: L_PAST,
+        type: 'line',
+        source: SRC,
+        filter: ['==', ['get', 'k'], 'past'] as never,
+        layout: { ...vis, 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': dark ? '#cbd5e1' : '#334155', 'line-width': 3, 'line-opacity': 0.9 },
+      },
+      beforeId,
+    );
+    // Un punto en cada posición observada (a 25 km/h, 20 min son ~8 km: sin puntos casi no se ve).
+    this.map.addLayer(
+      {
+        id: L_PASTDOT,
+        type: 'circle',
+        source: SRC,
+        filter: ['==', ['get', 'k'], 'pastdot'] as never,
+        layout: vis,
+        paint: { 'circle-radius': 3, 'circle-color': dark ? '#cbd5e1' : '#334155', 'circle-stroke-color': halo, 'circle-stroke-width': 1.2 },
+      },
+      beforeId,
+    );
     this.map.addLayer({ id: L_CASE, type: 'line', source: SRC, filter: isLine, layout: { ...vis, 'line-cap': 'round' }, paint: { 'line-color': halo, 'line-width': 5, 'line-opacity': 0.85 } }, beforeId);
     this.map.addLayer(
       {
@@ -131,23 +164,40 @@ export class Nowcaster {
         type: 'circle',
         source: SRC,
         filter: ['==', ['get', 'k'], 'tick'] as never,
+        // Las marcas cada 15 min solo de cerca: alejado amontonan.
+        minzoom: 6,
         layout: vis,
-        paint: { 'circle-radius': 3.2, 'circle-color': ink, 'circle-stroke-color': halo, 'circle-stroke-width': 1.5 },
+        paint: { 'circle-radius': 3, 'circle-color': ink, 'circle-stroke-color': halo, 'circle-stroke-width': 1.5 },
       },
       beforeId,
     );
     this.map.addLayer({
+      id: L_ARROW,
+      type: 'symbol',
+      source: SRC,
+      filter: ['==', ['get', 'k'], 'arrow'] as never,
+      layout: {
+        ...vis,
+        'icon-image': ARROW_IMG,
+        'icon-rotate': ['get', 'rot'] as never,
+        'icon-rotation-alignment': 'map',
+        'icon-allow-overlap': true,
+        'icon-ignore-placement': true,
+        'icon-size': ['interpolate', ['linear'], ['zoom'], 4, 0.7, 8, 1] as never,
+      },
+    });
+    this.map.addLayer({
       id: L_TXT,
       type: 'symbol',
       source: SRC,
-      filter: ['==', ['get', 'k'], 'tick'] as never,
+      filter: ['==', ['get', 'k'], 'end'] as never,
       minzoom: 6,
       layout: {
         ...vis,
         'text-field': ['get', 'label'] as never,
         'text-font': ['Noto Sans Bold'],
         'text-size': 11,
-        'text-offset': [0, -1.1],
+        'text-offset': [0, 1.2],
         'text-allow-overlap': false,
       },
       paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.6 },
@@ -165,11 +215,16 @@ export class Nowcaster {
     for (const t of this.tracks) {
       // Las casi quietas no se dibujan (un círculo suelto confunde); al tocarlas el panel dice "casi quieta".
       if (!t.path.length) continue;
+      if (t.past.length) features.push({ type: 'Feature', properties: { k: 'past' }, geometry: { type: 'LineString', coordinates: [...t.past, [t.lon, t.lat]] } });
+      for (const p of t.past) features.push({ type: 'Feature', properties: { k: 'pastdot' }, geometry: { type: 'Point', coordinates: p } });
       features.push({ type: 'Feature', properties: { k: 'line', src: t.source }, geometry: { type: 'LineString', coordinates: [[t.lon, t.lat], ...t.path] } });
+      features.push({ type: 'Feature', properties: { k: 'arrow', rot: String(Math.round(t.heading)) }, geometry: { type: 'Point', coordinates: t.path.at(-1)! } });
       features.push({ type: 'Feature', properties: { k: 'cell' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
       // Solo la última marca lleva texto: con todas, el mapa se llena de números.
       t.path.forEach((p, i) =>
-        features.push({ type: 'Feature', properties: { k: 'tick', label: i === t.path.length - 1 ? `${(i + 1) * STEP_MIN}′` : '' }, geometry: { type: 'Point', coordinates: p } }),
+        i < t.path.length - 1 || !t.path.length
+          ? features.push({ type: 'Feature', properties: { k: 'tick', label: '' }, geometry: { type: 'Point', coordinates: p } })
+          : features.push({ type: 'Feature', properties: { k: 'end', label: `${(i + 1) * STEP_MIN}′` }, geometry: { type: 'Point', coordinates: p } }),
       );
     }
     return { type: 'FeatureCollection' as const, features };
@@ -186,8 +241,10 @@ export class Nowcaster {
    * Calcula las trayectorias para la vista. Devuelve true si cambió algo.
    * `cur`: barridos del último cuadro; `all`: todos los barridos bajados; `horizon`: minutos a extrapolar.
    */
-  async update(product: string, cur: RadarFrame[], all: RadarFrame[], sites: Map<string, RadarSite>, view: Bounds, mapZoom: number, horizon: number): Promise<boolean> {
+  async update(product: string, cur: RadarFrame[], all: RadarFrame[], sites: Map<string, RadarSite>, view: Bounds, mapZoom: number, horizon: number, thr = NOWCAST_DBZ): Promise<boolean> {
     const { prev, dt } = previousFrames(cur, all);
+    // Uno más atrás, solo para dibujar el recorrido observado.
+    const { prev: prev2, dt: dt2 } = previousFrames(prev, all);
     const withPrev = cur.filter((f) => dt.has(f.radar));
     if (!withPrev.length) {
       const changed = this.note === null || this.tracks.length > 0;
@@ -212,14 +269,18 @@ export class Nowcaster {
       t0 = tileOf(area[0], area[3], z);
       t1 = tileOf(area[2], area[1], z);
     }
-    const key = `${product}|${withPrev.map((f) => f.id).join(',')}|${prev.map((f) => f.id).join(',')}|${z}|${t0.x},${t0.y},${t1.x},${t1.y}|${horizon}`;
+    const key = `${product}|${withPrev.map((f) => f.id).join(',')}|${prev.map((f) => f.id).join(',')}|${prev2.map((f) => f.id).join(',')}|${z}|${t0.x},${t0.y},${t1.x},${t1.y}|${horizon}|${thr}`;
     if (key === this.key) return false;
     const run = ++this.run;
     const nx = t1.x - t0.x + 1, ny = t1.y - t0.y + 1;
     const tiles: [number, number][] = [];
     for (let y = t0.y; y <= t1.y; y++) for (let x = t0.x; x <= t1.x; x++) tiles.push([x, y]);
     const fetchAll = (ids: number[]) => Promise.all(tiles.map(([x, y]) => mosaicValues(product, ids, z, x, y)));
-    const [a, b] = await Promise.all([fetchAll(withPrev.map((f) => f.id)), fetchAll(prev.map((f) => f.id))]);
+    const [a, b, c2] = await Promise.all([
+      fetchAll(withPrev.map((f) => f.id)),
+      fetchAll(prev.map((f) => f.id)),
+      prev2.length ? fetchAll(prev2.map((f) => f.id)) : Promise.resolve(null),
+    ]);
     if (run !== this.run) return false; // llegó otro pedido mientras tanto
     const ts = [...a, ...b].find((t) => t)?.w;
     if (!ts) {
@@ -237,11 +298,12 @@ export class Nowcaster {
       });
       return { v, w, h };
     };
-    const gc = stitch(a), gp = stitch(b);
+    const gc = stitch(a), gp = stitch(b), gp2 = c2 ? stitch(c2) : null;
     const midLat = (area[1] + area[3]) / 2;
     const kmPx = (40075 * Math.cos((midLat * Math.PI) / 180)) / (ts * 2 ** z);
     const toLL = (x: number, y: number) => lonLat(t0.x * ts + x + 0.5, t0.y * ts + y + 0.5, z, ts);
-    const near = (x: number, y: number) => {
+    /** Radar más cercano a un punto de la grilla (cada radar escanea a su hora: de él sale el tiempo entre barridos). */
+    const nearestRadar = (x: number, y: number) => {
       const [lon, lat] = toLL(x, y);
       let best = withPrev[0];
       let bd = Infinity;
@@ -250,13 +312,15 @@ export class Nowcaster {
         const d = s ? (s.lon - lon) ** 2 * Math.cos((lat * Math.PI) / 180) ** 2 + (s.lat - lat) ** 2 : Infinity;
         if (d < bd) { bd = d; best = f; }
       }
-      return dt.get(best.radar)!;
+      return best.radar;
     };
+    const near = (x: number, y: number) => dt.get(nearestRadar(x, y))!;
     const maxDt = Math.max(...[...dt.values()].map((d) => d.min));
-    const found = trackCells(gp, gc, {
-      thr: NOWCAST_DBZ,
-      // Celdas de al menos ~40 km²: lo más chico es ruido o chaparrones sueltos y llena el mapa de líneas.
-      minPx: Math.max(3, Math.round(40 / kmPx ** 2)),
+    // Núcleos de al menos ~15 km² (45 dBZ) o ~40 km² (35 dBZ): lo más chico es ruido o chaparrones sueltos.
+    const minPx = Math.max(3, Math.round((thr >= 45 ? 15 : 40) / kmPx ** 2));
+    const tracked = trackCells(gp, gc, {
+      thr,
+      minPx,
       dtAt: (x, y) => near(x, y).min,
       r: Math.max(3, Math.min(12, Math.ceil((MAX_KMH * maxDt) / 60 / kmPx))),
       nearPx: 150 / kmPx,
@@ -264,6 +328,24 @@ export class Nowcaster {
       maxDev: 20 / 60 / kmPx,
       maxCells: 25,
     });
+    // Un solo trazo por tormenta: los núcleos a menos de ~15 km de otro más intenso son la misma.
+    const found = dropNear(tracked, 15 / kmPx);
+    // Recorrido observado: el núcleo más cercano a donde "debería" haber estado en cada barrido anterior.
+    const prevCells = findCells(gp, thr, minPx);
+    const prev2Cells = gp2 ? findCells(gp2, thr, minPx) : [];
+    const pastOf = (t: Track): [number, number][] => {
+      const d1 = near(t.cx, t.cy).min;
+      const tol = (v: number, d: number) => Math.max(8 / kmPx, 0.6 * Math.hypot(t.vx, t.vy) * d + 2);
+      const p1 = nearestCell(prevCells, t.cx - t.vx * d1, t.cy - t.vy * d1, tol(t.vx, d1));
+      if (!p1) return [];
+      const out: [number, number][] = [toLL(p1.cx, p1.cy)];
+      const [lon1, lat1] = out[0];
+      const r = [...dt2.entries()].find(([code]) => sites.get(code) && Math.hypot(sites.get(code)!.lon - lon1, sites.get(code)!.lat - lat1) < 5);
+      const d2 = r ? r[1].min : d1;
+      const p2 = nearestCell(prev2Cells, p1.cx - t.vx * d2, p1.cy - t.vy * d2, tol(t.vx, d2));
+      if (p2) out.unshift(toLL(p2.cx, p2.cy));
+      return out;
+    };
     this.tracks = found.flatMap((t) => {
       const [lon, lat] = toLL(t.cx, t.cy);
       const k = (40075 * Math.cos((lat * Math.PI) / 180)) / (ts * 2 ** z);
@@ -278,11 +360,12 @@ export class Nowcaster {
         lon, lat, kmh, max: t.max, source: t.source, path,
         heading: ((Math.atan2(t.vx, -t.vy) * 180) / Math.PI + 360) % 360,
         prevTime: near(t.cx, t.cy).time,
+        past: pastOf(t),
         box: [w, s, e, n] as Bounds,
       }];
     });
     this.key = key;
-    this.note = this.tracks.length ? null : `No hay tormentas de más de ${NOWCAST_DBZ} dBZ con movimiento medible en la zona.`;
+    this.note = this.tracks.length ? null : `No hay núcleos de más de ${thr} dBZ con movimiento medible en la zona.`;
     (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
     return true;
   }
@@ -299,6 +382,27 @@ export class Nowcaster {
     }
     return best;
   }
+}
+
+/** Flecha (apunta al norte; se gira con el rumbo) dibujada en un canvas: 2× para pantallas densas. */
+function arrowImage(ink: string, halo: string) {
+  const S = 28;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.beginPath();
+  g.moveTo(S / 2, 3);
+  g.lineTo(S - 6, S - 6);
+  g.lineTo(S / 2, S - 11);
+  g.lineTo(6, S - 6);
+  g.closePath();
+  g.lineJoin = 'round';
+  g.lineWidth = 4;
+  g.strokeStyle = halo;
+  g.stroke();
+  g.fillStyle = ink;
+  g.fill();
+  return g.getImageData(0, 0, S, S);
 }
 
 /** Texto del movimiento estimado, para el panel del punto tocado. */

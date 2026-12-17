@@ -66,3 +66,12 @@ test('headingWord', () => {
   assert.equal(headingWord(-90), 'el oeste');
   assert.equal(headingWord(350), 'el norte');
 });
+
+test('nearestCell y dropNear', async () => {
+  const { nearestCell, dropNear } = await import('./nowcast.ts');
+  const c = (cx: number, cy: number, max: number) => ({ cx, cy, max, area: 10, box: [0, 0, 0, 0] as [number, number, number, number] });
+  const cells = [c(10, 10, 60), c(14, 10, 50), c(40, 40, 55)];
+  assert.equal(nearestCell(cells, 13, 11, 5)?.cx, 14);
+  assert.equal(nearestCell(cells, 25, 25, 5), null);
+  assert.deepEqual(dropNear(cells, 8).map((k) => k.cx), [10, 40]);
+});

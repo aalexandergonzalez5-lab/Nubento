@@ -230,7 +230,7 @@ export class RadarController {
     const sites = new Map(this.info.radars.map((r) => [r.code, r]));
     this.nowTimer = window.setTimeout(async () => {
       try {
-        const changed = await nc.update(p.id, cur.frames, this.frames, sites, this.viewBounds(), this.map.getZoom(), this.opts.nowcastMin);
+        const changed = await nc.update(p.id, cur.frames, this.frames, sites, this.viewBounds(), this.map.getZoom(), this.opts.nowcastMin, this.opts.nowcastThr);
         if (changed && this.product?.id === p.id) {
           this.legend.update(this.info, p, this.palette, this.opts, this.nowcastState());
           this.onChange();
@@ -431,8 +431,8 @@ export class RadarController {
       if (pe === 'add' || pe === 'del') return this.editDraft(t, pe);
       const seg = t.closest<HTMLButtonElement>('[data-seg]');
       if (seg) {
-        const k = seg.dataset.seg as 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'range';
-        if (String(this.opts[k]) !== seg.value) this.setOption(k, (k === 'minutes' || k === 'nowcastMin' ? Number(seg.value) : seg.value) as never);
+        const k = seg.dataset.seg as 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'range' | 'nowcastThr';
+        if (String(this.opts[k]) !== seg.value) this.setOption(k, (k === 'minutes' || k === 'nowcastMin' || k === 'nowcastThr' ? Number(seg.value) : seg.value) as never);
       }
     });
     this.dialog.addEventListener('change', (e) => {
@@ -685,7 +685,7 @@ export class RadarController {
     const sw = (name: keyof RadarOptions, label: string, help: string) => `
       <label class="opt"><span><strong>${label}</strong><br><span class="muted">${help}</span></span>
       <input type="checkbox" class="switch" name="${name}" ${o[name] ? 'checked' : ''}></label>`;
-    const seg = (k: 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin', items: [string, string][]) =>
+    const seg = (k: 'minutes' | 'speed' | 'product' | 'merge' | 'nowcastMin' | 'nowcastThr', items: [string, string][]) =>
       `<div class="seg" role="group">${items
         .map(([v, l]) => `<button type="button" data-seg="${k}" value="${v}" aria-pressed="${String(o[k]) === v}">${l}</button>`)
         .join('')}</div>`;
@@ -706,8 +706,9 @@ export class RadarController {
           <span class="muted">Se combinan en una sola imagen. «Valor más alto» muestra lo más intenso que ve cualquiera de los dos
           (lo usual en mosaicos de reflectividad). «Radar más cercano» usa el que mira más de cerca y más bajo.
           Velocidad y ZDR usan siempre el más cercano: mezclar dos radares ahí no tiene sentido físico.</span></div>
-        ${sw('nowcast', 'Movimiento estimado de las tormentas', `Línea punteada hacia dónde iría cada tormenta (más de ${NOWCAST_DBZ} dBZ) si sigue igual, con marcas cada 15 min. Se calcula comparando el último barrido con el anterior: es una estimación, no un dato observado ni un pronóstico del SMN. No sabe si la tormenta va a crecer, debilitarse o desaparecer. Solo en reflectividad y en el último cuadro.`)}
-        ${o.nowcast ? `<div class="opt col"><strong>Hasta dónde proyectar</strong>${seg('nowcastMin', [['30', '30 min'], ['60', '1 hora']])}</div>` : ''}
+        ${sw('nowcast', 'Seguimiento de tormentas', 'Para cada núcleo de tormenta: por dónde pasó en los últimos ~20 min (línea llena, observado en los barridos) y hacia dónde iría si sigue igual (punteada, con marcas cada 15 min y una flecha). Lo punteado es una estimación, no un dato observado ni un pronóstico del SMN: no sabe si la tormenta va a crecer, debilitarse o desaparecer. Solo en reflectividad y en el último cuadro.')}
+        ${o.nowcast ? `<div class="opt col"><strong>Qué tormentas seguir</strong>${seg('nowcastThr', [['45', `Fuertes (${NOWCAST_DBZ}+ dBZ)`], ['35', 'Todas (35+ dBZ)']])}</div>
+        <div class="opt col"><strong>Hasta dónde proyectar</strong>${seg('nowcastMin', [['30', '30 min'], ['60', '1 hora']])}</div>` : ''}
         ${sw('coverage', 'Alcance de los radares', 'Dibuja hasta dónde ve cada radar. Fuera de esos círculos no hay dato de radar.')}
         <label class="opt col"><strong>Opacidad <span class="muted">${Math.round(o.opacity * 100)} %</span></strong>
           <input type="range" name="opacity" min="20" max="100" step="5" value="${Math.round(o.opacity * 100)}"></label>
@@ -762,9 +763,9 @@ class RadarLegend {
         .map((w) => `<span style="left:${pos(w.at)}"${p.unit === 'dBZ' ? ` title="${dbzWords(w.at)}"` : ''}>${esc(w.text)}</span>`)
         .join('')}</div>${
         now
-          ? `<div class="rl-now"><svg width="26" height="8" aria-hidden="true"><circle cx="4" cy="4" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 4h17" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.2"/></svg><span>${
+          ? `<div class="rl-now"><svg width="40" height="10" aria-hidden="true"><path d="M1 5h10" stroke="#64748b" stroke-width="2.2" stroke-linecap="round"/><circle cx="14" cy="5" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M18 5h14" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.2"/><path d="M33 1l6 4-6 4z" fill="currentColor"/></svg><span>${
               now.count
-                ? `<strong>Estimado:</strong> hacia dónde van (marcas cada 15 min, hasta ${now.horizon} min)`
+                ? `<strong>Seguimiento:</strong> gris, por dónde pasó; punteado, hacia dónde iría (<strong>estimado</strong>, hasta ${now.horizon} min)`
                 : `<strong>Movimiento estimado:</strong> ${esc(now.note ?? 'calculando…')}`
             }</span></div>`
           : ''
