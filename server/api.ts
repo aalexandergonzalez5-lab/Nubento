@@ -9,7 +9,8 @@
  *   GET /api/radar           → radares, leyenda y estado de la fuente (RadarInfoResponse)
  *   GET /api/radar/cuadros?radares=RMA1,RMA2&producto=colmax&filtro=1 → barridos recientes (RadarFramesResponse)
  *   GET /api/radar/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
- *   GET /api/radar/topes?radares=RMA1,RMA2 → núcleos y topes del OHMC (volumen completo) de los últimos minutos
+ *   GET /api/radar/topes?radares=RMA1,RMA2 → núcleos y topes del OHMC (volumen completo) de los últimos minutos,
+ *                                            con granizo estimado por núcleo (POH, MESH aprox.; isotermas del GFS)
  *
  * Dos modos para los avisos del SMN:
  *  - polling: un proceso que vive siempre consulta cada feed con su intervalo (Node).
@@ -22,6 +23,8 @@ import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/i
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, type GlmUpstream } from './providers/glm/index.ts';
+import { GfsIsotherms, type GfsUpstream } from './providers/gfs/index.ts';
+import { addHail } from './estimar-granizo.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
 import { createEditor, storeFromEnv, type EditorStore } from './editor.ts';
 import { Respaldo } from './providers/smn/respaldo.ts';
@@ -32,6 +35,8 @@ export interface ApiOptions {
   radarUpstream: Upstream;
   /** Rayos (GOES-19 GLM); por defecto, el bucket público de NOAA. */
   glmUpstream?: GlmUpstream;
+  /** Isotermas del GFS (para estimar granizo por tormenta); por defecto, el bucket público de NOAA. */
+  gfsUpstream?: GfsUpstream;
   /** true: sondeo continuo (proceso persistente). false: actualización a pedido (serverless). */
   polling: boolean;
   /** Modo a pedido: cuánto esperar como mucho a los feeds antes de responder con lo que haya. */
@@ -70,6 +75,7 @@ export function createApi(opts: ApiOptions): Api {
   const feeds = SMN_FEEDS.map((c) => new SmnFeed(c, fetcher, c.kind === 'alerta' ? respaldo : null));
   const radar = new WebMet(opts.radarUpstream);
   const glm = new GlmFeed(opts.glmUpstream);
+  const gfs = new GfsIsotherms(opts.gfsUpstream);
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
   let snap: { json: string; etag: string } | null = null;
@@ -162,7 +168,15 @@ export function createApi(opts: ApiOptions): Api {
           .split(',')
           .map((c) => c.trim().toUpperCase())
           .filter((c) => /^[A-Z0-9]{1,10}$/.test(c));
-        return json(await radar.topes(codes), 200, { 'cache-control': 'public, max-age=60', ...cdn(60, 60) });
+        const tops = await radar.topes(codes);
+        if (tops.records.some((r) => r.cores.some((c) => c.topM !== null))) {
+          const grid = await gfs.get();
+          if (grid) {
+            addHail(tops.records, (await radar.info()).radars, grid);
+            tops.gfs = { run: grid.run, valid: grid.valid };
+          }
+        }
+        return json(tops, 200, { 'cache-control': 'public, max-age=60', ...cdn(60, 60) });
       }
       const m = TILE_RE.exec(path);
       if (m) {

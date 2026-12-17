@@ -52,7 +52,7 @@ export function rateWord(r: number): string {
  * para cada ZDR; el granizo da Z muy alto con ZDR cerca de 0. HDR = Z − f(ZDR):
  *   f = 27 si ZDR ≤ 0 · 19·ZDR + 27 si 0 < ZDR ≤ 1,74 · 60 si ZDR > 1,74
  * HDR > 0: el eco ya no se explica con lluvia. Cuanto más alto, más clara la señal (no más probabilidad ni más
- * tamaño: eso sería POH y MESH, que necesitan el volumen del radar, y acá solo hay el barrido más bajo).
+ * tamaño: eso es la POH y el MESH por tormenta, ver poh-layer.ts y server/estimar-granizo.ts).
  * Límites (van en la (i)): umbrales de banda S (los radares RMA son banda C), un error de calibración de ZDR de
  * 0,5 dB corre la señal unos 10 dB, y es solo el barrido más bajo (no hay volumen para ver en altura).
  */

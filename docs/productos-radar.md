@@ -149,7 +149,17 @@ referencia de algoritmos y para probar con datos reales (NEXRAD Nivel II es abie
 
 ## Granizo
 
-### MESH (Maximum Estimated Size of Hail, tamaño máximo estimado) — 🔴
+### MESH (Maximum Estimated Size of Hail, tamaño máximo estimado) — 🟡 aproximado por tormenta
+
+> **Actualización (17/12/2026): versión aproximada por tormenta, hecha.** WebMet publica `/api/v1/tops-cores`: para
+> cada núcleo, el OHMC calcula con el volumen completo el dBZ del núcleo, su contorno y el tope (nivel más alto de una
+> grilla 3D cada ~586 m con eco ≥ ~30 dBZ, en m sobre el radar, con su dBZ). Con eso y las isotermas de 0 °C y −20 °C
+> del GFS (NOAA, bucket público de AWS, grilla de 1°, pedidos por rango) se arma un perfil vertical de dos puntos
+> (núcleo a la altura del haz de 0,5°, tope arriba, recta entre los dos) y se calculan POH (Foote/Delobbe y Holleman:
+> 0,319 + 0,133·ΔH), MESH (Witt 1998) y densidad de VIL por núcleo. Es orientativo y tiende a subestimar: una
+> tormenta real mantiene el eco alto más arriba que la recta. Código: `server/estimar-granizo.ts`,
+> `server/providers/gfs/`, `src/radar/poh-layer.ts`.
+
 - **Qué es:** tamaño máximo esperable del granizo.
 - **Unidad:** mm. **Tipo:** derivado (empírico).
 - **Cómo se calcula:** integra la energía cinética del granizo (SHI) entre la isoterma de 0 °C y la de −20 °C.
@@ -168,7 +178,7 @@ referencia de algoritmos y para probar con datos reales (NEXRAD Nivel II es abie
   con Z máx y ZDR a 0,5° **no se puede estimar el tamaño** sin inventar.
 - Además, las calibraciones son de banda S (EE. UU.) o de Australia; en banda C habría que validar con reportes locales.
 
-### POH (Probability of Hail, probabilidad de granizo) — 🔴
+### POH (Probability of Hail, probabilidad de granizo) — 🟡 aproximado por tormenta (ver la nota de MESH)
 - **Qué es:** probabilidad de granizo de cualquier tamaño en superficie.
 - **Unidad:** %. **Tipo:** derivado.
 - **Necesita:** altura del tope de 45 dBZ menos la altura de 0 °C (Waldvogel 1979; Witt 1998). Requiere volumen 3D.

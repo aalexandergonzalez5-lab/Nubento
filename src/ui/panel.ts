@@ -408,7 +408,7 @@ export function renderPanel(m: PanelModel): string {
     <ul>${sources.map((s) => sourceLine(s, m.now)).join('')}</ul>
     <p class="muted small">Avisos oficiales del Servicio Meteorológico Nacional (SMN), licencia CC BY 4.0. Nubento muestra la información oficial sin modificarla y no la reemplaza: ante una emergencia, seguí las indicaciones de las autoridades.</p>
     ${m.extraSources?.some((s) => s.id === 'goes-glm') ? '<p class="muted small">Rayos: GOES-19 GLM, NOAA (datos abiertos, dominio público), leídos con h5wasm (NIST). El satélite detecta el destello de todos los rayos, entre nubes y a tierra; no mide su polaridad.</p>' : ''}
-    ${m.extraSources?.some((s) => s.id === 'webmet-radar') ? '<p class="muted small">Radar: imágenes de WebMet (Observatorio Hidro-Meteorológico de Córdoba) a partir de los radares del SINARAME. Muestran reflectividad observada, no lluvia medida ni pronóstico.</p>' : ''}
+    ${m.extraSources?.some((s) => s.id === 'webmet-radar') ? '<p class="muted small">Radar: imágenes de WebMet (Observatorio Hidro-Meteorológico de Córdoba) a partir de los radares del SINARAME. Muestran reflectividad observada, no lluvia medida ni pronóstico. Para el granizo por tormenta se usan además las isotermas del modelo GFS de NOAA (datos abiertos, dominio público).</p>' : ''}
   </details>
   ${m.error ? `<p class="warn small">Última actualización falló: ${esc(m.error)}. Se muestran los datos anteriores.</p>` : ''}`;
 }

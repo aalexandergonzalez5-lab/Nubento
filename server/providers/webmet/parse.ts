@@ -139,6 +139,17 @@ export function parseTopsList(json: unknown): { id: number; radar: string; time:
  * Cada tope se asigna a un núcleo: el más cercano entre los de la misma intensidad (parent_core_dbz), y si no
  * hay, el más cercano (como el visor de WebMet). Cada tope se usa una sola vez.
  */
+/** Punto dentro de un polígono (regla par-impar). */
+function inside(ring: [number, number][], [x, y]: [number, number]): boolean {
+  let o = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) o = !o;
+  }
+  return o;
+}
+
 export function parseTopsFeatures(json: unknown): StormCore[] {
   const fs = asList(json, 'features');
   const pt = (f: any): [number, number] | null => {
@@ -146,7 +157,7 @@ export function parseTopsFeatures(json: unknown): StormCore[] {
     return Array.isArray(c) && num(c[0]) !== null && num(c[1]) !== null ? [Number(c[0]), Number(c[1])] : null;
   };
   const cores: StormCore[] = [];
-  const blobs: { p: [number, number]; max: number | null }[] = [];
+  const blobs: { p: [number, number]; max: number | null; ring: [number, number][]; used: boolean }[] = [];
   const tops: { p: [number, number]; alt: number | null; dbz: number | null; parent: number | null; used: boolean }[] = [];
   for (const f of fs) {
     const t = f?.properties?.type;
@@ -156,7 +167,13 @@ export function parseTopsFeatures(json: unknown): StormCore[] {
       if (p && dbz !== null) cores.push({ lon: p[0], lat: p[1], dbz, maxDbz: null, topM: null, topDbz: null });
     } else if (t === 'blob') {
       const ring = f?.geometry?.coordinates?.[0];
-      if (Array.isArray(ring) && Array.isArray(ring[0])) blobs.push({ p: [Number(ring[0][0]), Number(ring[0][1])], max: num(f.properties.max_dbz) });
+      if (Array.isArray(ring) && Array.isArray(ring[0])) {
+        const pts = ring
+          .filter((c: unknown) => Array.isArray(c) && num(c[0]) !== null && num(c[1]) !== null)
+          .slice(0, 200)
+          .map((c: number[]): [number, number] => [Math.round(Number(c[0]) * 1e4) / 1e4, Math.round(Number(c[1]) * 1e4) / 1e4]);
+        blobs.push({ p: [Number(ring[0][0]), Number(ring[0][1])], max: num(f.properties.max_dbz), ring: pts, used: false });
+      }
     } else if (t === 'top') {
       const p = pt(f);
       if (p) tops.push({ p, alt: num(f.properties.altitude_m), dbz: num(f.properties.dbz), parent: num(f.properties.parent_core_dbz), used: false });
@@ -165,8 +182,21 @@ export function parseTopsFeatures(json: unknown): StormCore[] {
   const d2 = (a: [number, number], b: [number, number]) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
   for (const c of cores) {
     const here: [number, number] = [c.lon, c.lat];
-    const blob = blobs.reduce<{ p: [number, number]; max: number | null } | null>((b, x) => (!b || d2(x.p, here) < d2(b.p, here) ? x : b), null);
-    if (blob && d2(blob.p, here) < 1e-6) c.maxDbz = blob.max;
+    // Su contorno: el que lo tiene como vértice o lo contiene (el primer vértice no siempre es el núcleo).
+    const blob =
+      blobs.find((b) => !b.used && b.ring.some((v) => d2(v, here) < 1e-8)) ??
+      blobs.find((b) => !b.used && inside(b.ring, here)) ??
+      // Sobre el borde: el contorno con un vértice a menos de ~2 km.
+      blobs
+        .filter((b) => !b.used)
+        .map((b) => ({ b, d: Math.min(...b.ring.map((v) => d2(v, here))) }))
+        .filter((x) => x.d < 4e-4)
+        .sort((a, b) => a.d - b.d)[0]?.b;
+    if (blob) {
+      blob.used = true;
+      c.maxDbz = blob.max;
+      if (blob.ring.length >= 3) c.ring = blob.ring;
+    }
     const pick = (ok: (t: (typeof tops)[number]) => boolean) =>
       tops.filter((t) => !t.used && ok(t)).reduce<(typeof tops)[number] | null>((b, t) => (!b || d2(t.p, here) < d2(b.p, here) ? t : b), null);
     // Un tope a más de ~30 km no es de este núcleo.

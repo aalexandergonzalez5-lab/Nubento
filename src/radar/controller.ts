@@ -9,6 +9,7 @@ import { esc } from '../ui/panel.ts';
 import { ago, around, buildSlots, capSlots, dbzWords, hhmm, radarsInView, spaced, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText } from './nowcast-layer.ts';
+import { fmtKm, HailCores, meshText, POH_CLASSES, pohWord } from './poh-layer.ts';
 import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
 import { infoBtn, infoText, installInfo, optCol, optRow } from '../ui/info.ts';
 import { fmtRate, HAIL_CAP_DBZ, hailWord, HAIL_MIN_DBZ, HDR_RANGE, logPos, rainRate, rateWord, RR_MIN, ZR_PARAMS } from './derivados.ts';
@@ -78,6 +79,7 @@ export class RadarController {
   private palVersion = 0;
   private confKey = '';
   private nowcaster: Nowcaster | null = null;
+  private cores: HailCores | null = null;
   /** Alcance de los barridos que se están mostrando (lo confirma el servidor). */
   private range: 'normal' | 'largo' = 'normal';
   private nowTimer: number | undefined;
@@ -113,6 +115,8 @@ export class RadarController {
       await registerProtocol();
       this.layers = new RadarLayers(this.map, this.info);
       this.layers.attach(this.getBeforeId());
+      this.cores = new HailCores(this.map);
+      this.cores.attach(this.getBeforeId());
       this.nowcaster = new Nowcaster(this.map);
       this.nowcaster.attach(this.getBeforeId());
       this.rayos = new Lightning(this.map, () => this.opts, () => this.lightningUpdated());
@@ -144,6 +148,7 @@ export class RadarController {
   reattach() {
     if (!this.layers) return;
     this.layers.attach(this.getBeforeId());
+    this.cores?.attach(this.getBeforeId());
     this.nowcaster?.attach(this.getBeforeId());
     this.rayos?.attach(this.getBeforeId());
     this.apply();
@@ -241,6 +246,7 @@ export class RadarController {
     this.layers.setCoverage(this.opts.enabled && this.opts.coverage, this.rangeKm(p));
     this.applyNowcast();
     this.applyRayos();
+    this.applyCores();
     this.legend.update(this.info, p, pal, this.opts, this.nowcastState(), this.rayosStats());
     this.render();
     // El valor del punto elegido cambia con el cuadro (durante la animación no, para no rehacer el panel a cada paso).
@@ -300,6 +306,37 @@ export class RadarController {
     // La lista de fuentes y la lectura del punto ("rayos cerca") pueden cambiar.
     this.reading.key = this.reading.asked = '';
     if (!this.playing) this.onChange();
+  }
+
+  /** Granizo por tormenta (POH): solo en el producto Granizo, con datos reales del OHMC. */
+  private get coresOn(): boolean {
+    const p = this.product;
+    return Boolean(this.opts.enabled && this.opts.granizoPoh && p?.derived?.kind === 'granizo' && this.info && !this.info.simulation);
+  }
+
+  private applyCores() {
+    const c = this.cores;
+    if (!c) return;
+    const on = this.coresOn;
+    c.setVisible(on);
+    if (!on) return;
+    c.show(this.slots[this.index]?.frames ?? []);
+    void c.load(this.codes.split('|')[0]).then((changed) => {
+      if (!changed || !this.coresOn) return;
+      c.show(this.slots[this.index]?.frames ?? []);
+      this.reading.key = this.reading.asked = '';
+      if (!this.playing) this.onChange();
+    });
+  }
+
+  /** El núcleo del OHMC en el punto tocado, con su granizo estimado. */
+  private coresHtml(lng: number, lat: number): string {
+    // Tolerancia de ~12 px de pantalla (un dedo), y al menos 3 km.
+    const kmPerPx = (40075 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** this.map.getZoom());
+    const c = this.coresOn ? this.cores?.at(lng, lat, Math.max(3, 12 * kmPerPx)) : null;
+    const h = c?.hail;
+    if (!c || !h) return '';
+    return `<div class="rread"><span class="rr-k est">Estimado</span><span><strong>Granizo ${pohWord(h.poh)}</strong> · ${h.poh >= 0.9 ? '90 % o más' : `~${Math.round(h.poh * 10) * 10} %`} · tamaño ${esc(meshText(h.mesh))}<br><span class="muted">Tormenta del volumen de las ${hhmm(Date.parse(c.time))}: núcleo ${Math.round(c.maxDbz ?? c.dbz)} dBZ, eco hasta ${fmtKm(h.top)} km, 0 °C a ${fmtKm(h.h0)} km (modelo GFS). Probabilidad (POH) y tamaño (MESH) aproximados: orientativos, pueden quedarse cortos.</span></span></div>`;
   }
 
   /** Muestra u oculta las trayectorias y, si hace falta, las recalcula (con una pequeña espera: no en cada paso). */
@@ -401,7 +438,8 @@ export class RadarController {
       await new Promise((r) => setTimeout(r, 1500));
       return this.computeReading(lng, lat, tries + 1);
     }
-    if (best.v === null) return `<div class="rread"><span class="rr-k">Radar</span><span><strong>${fam === 'hdr' ? 'Sin señal de granizo' : 'Sin eco'}</strong><br><span class="muted">${when(best.f)}</span></span></div>${this.rayosHtml(lng, lat)}`;
+    const cell = fam === 'hdr' ? this.coresHtml(lng, lat) : '';
+    if (best.v === null) return `<div class="rread"><span class="rr-k">Radar</span><span><strong>${fam === 'hdr' ? (cell ? 'Sin señal en el barrido más bajo' : 'Sin señal de granizo') : 'Sin eco'}</strong><br><span class="muted">${when(best.f)}</span></span></div>${cell}${this.rayosHtml(lng, lat)}`;
     const v = best.v;
     let main: string;
     if (fam === 'rr') {
@@ -420,7 +458,7 @@ export class RadarController {
       : '';
     return `<div class="rread"><span class="rr-k">Radar</span><span>${main}<br><span class="muted">${when(best.f)}. ${
       best.blockKm ? `Lo más ${fam === 'v' ? 'fuerte' : 'alto'} en ~${Math.round(best.blockKm)} km a la redonda: acercá el mapa para ver el punto exacto.` : 'Valor de la celda (~1 km).'
-    }</span></span></div>${move}${this.rayosHtml(lng, lat)}`;
+    }</span></span></div>${cell}${move}${this.rayosHtml(lng, lat)}`;
   }
 
   /** Rayos cerca del punto tocado (observado por satélite). */
@@ -472,6 +510,7 @@ export class RadarController {
     const cur = this.slots[this.index];
     if (!cur || !this.layers) return this.apply();
     this.layers.show(slotKey(cur), this.opts);
+    if (this.coresOn) this.cores?.show(cur.frames);
     // Los rayos acompañan al cuadro (si se eligió «con el radar»).
     this.rayos?.setRadarTime(this.index < this.slots.length - 1 ? cur.time : null);
     this.render();
@@ -923,7 +962,8 @@ export class RadarController {
             )}
       ${sw('lluviaTope', 'Tope de granizo', `Por encima de ${HAIL_CAP_DBZ} dBZ suele haber granizo: devuelve mucho más eco que el agua que trae y la lluvia saldría inflada. Encendido, se calcula como si fueran ${HAIL_CAP_DBZ} dBZ (~${fmtRate(rainRate(HAIL_CAP_DBZ, this.opts.lluviaZR, true))} mm/h), como hace el WSR-88D.`)}`
           : p?.derived?.kind === 'granizo'
-          ? `${sw('granizoFondo', 'Tormenta en gris debajo', 'La reflectividad del mismo barrido en gris, para ver dónde está la tormenta y en qué parte de ella está la señal. Apagado: solo la señal.')}
+          ? `${sw('granizoPoh', 'Probabilidad por tormenta (POH)', 'Rayado sobre cada núcleo de tormenta con la probabilidad de granizo, y al tocarlo el tamaño aproximado (MESH). Se calcula con el núcleo y la altura del eco que publica el OHMC (procesa todas las elevaciones del radar) y la isoterma de 0 °C del modelo GFS. Es una estimación orientativa: el perfil de la tormenta se arma con dos puntos y puede quedarse corto. Desde 30 %.')}
+      ${sw('granizoFondo', 'Tormenta en gris debajo', 'La reflectividad del mismo barrido en gris, para ver dónde está la tormenta y en qué parte de ella está la señal. Apagado: solo la señal.')}
       ${sw('granizoEco', `Solo con eco fuerte (≥ ${HAIL_MIN_DBZ} dBZ)`, `El granizo casi siempre viene con reflectividad alta. Encendido, no se marca nada por debajo de ${HAIL_MIN_DBZ} dBZ: evita falsas señales en lluvia común cuando el ZDR del radar está un poco descalibrado (un error de 0,5 dB ya alcanza). Apagado: el índice HDR puro, más sensible y con más falsas alarmas.`)}`
           : ''
       }
@@ -1114,7 +1154,7 @@ class RadarLegend {
               o.lluviaTope ? `, con tope en ${HAIL_CAP_DBZ} dBZ (más que eso suele ser granizo y no se cuenta como más lluvia)` : ''
             }. Se cambia en el menú del radar.</p><p class="muted">Límites: la lluvia fuerte atenúa la señal (banda C) y detrás de un núcleo se subestima; lejos del radar el haz pasa alto; no hay pluviómetros detrás. Palabras: umbrales de la OMM (2,5 · 10 · 50 mm/h).</p>`
           : hail
-          ? `<p><strong>${esc(p.name)}.</strong> ${esc(p.help)}</p><p><strong>Cómo se calcula:</strong> HDR = Z − f(ZDR), con Z y ZDR del mismo barrido (0,5°). f vale 27 dB si ZDR ≤ 0, 19·ZDR + 27 hasta ZDR 1,74 y 60 más arriba. La lluvia nunca pasa ese límite; si el eco lo supera, lo más probable es granizo. Se pinta desde HDR 0: <strong>0–10</strong> señal débil · <strong>10–21</strong> moderada · <strong>+21</strong> fuerte. Cuanto más alta, más claro es que eso no es lluvia.</p><p><strong>No es probabilidad ni tamaño.</strong> La probabilidad de granizo (POH) y el tamaño estimado (MESH) necesitan el volumen completo del radar (a qué altura llega el eco fuerte y dónde está la isoterma de 0 °C), y WebMet solo publica el barrido más bajo.</p><p class="muted">Límites: umbrales pensados para radares de banda S (los RMA son banda C); un error de 0,5 dB en ZDR corre la señal ~10 dB; es solo el barrido más bajo, sin volumen no hay MESH ni probabilidad (POH). Solo radares RMA.</p>`
+          ? `<p><strong>${esc(p.name)}.</strong> ${esc(p.help)}</p><p><strong>Cómo se calcula:</strong> HDR = Z − f(ZDR), con Z y ZDR del mismo barrido (0,5°). f vale 27 dB si ZDR ≤ 0, 19·ZDR + 27 hasta ZDR 1,74 y 60 más arriba. La lluvia nunca pasa ese límite; si el eco lo supera, lo más probable es granizo. Se pinta desde HDR 0: <strong>0–10</strong> señal débil · <strong>10–21</strong> moderada · <strong>+21</strong> fuerte. Cuanto más alta, más claro es que eso no es lluvia.</p><p><strong>Los píxeles no son probabilidad ni tamaño.</strong> Eso es el <strong>rayado</strong> sobre cada tormenta: la probabilidad de granizo (POH, método de Waldvogel: cuánto sube el eco de 45 dBZ por encima de la isoterma de 0 °C) y al tocarla el tamaño aproximado (MESH). Salen del núcleo y la altura del eco que calcula el OHMC con todas las elevaciones del radar, más la isoterma de 0 °C y −20 °C del modelo GFS (NOAA).</p><p class="muted">Límites: el HDR usa umbrales pensados para radares de banda S (los RMA son banda C) y un error de 0,5 dB en ZDR lo corre ~10 dB. La POH y el MESH se arman con un perfil de dos puntos (núcleo y tope), no con el volumen entero: son orientativos y tienden a quedarse cortos. Solo radares RMA.</p>`
           : `<p><strong>${esc(p.name)}.</strong> ${esc(p.help)}</p><p>Las palabras de la escala son orientativas: el radar mide ${
           p.unit === 'dBZ' ? 'cuánta energía devuelven las gotas o el granizo, no milímetros de lluvia' : p.unit === 'm/s' ? 'la velocidad hacia el radar (negativo, se acerca) o desde el radar (positivo, se aleja), no el viento total' : 'la forma de lo que hay en la nube'
         }. Fuente: ${esc(info?.attribution ?? 'WebMet · OHMC')}.</p>`,
@@ -1125,7 +1165,9 @@ class RadarLegend {
         .map((w) => `<span style="left:${pos(w.at)}"${p.unit === 'dBZ' ? ` title="${dbzWords(w.at)}"` : ''}>${esc(w.text)}</span>`)
         .join('')}</div>${
         hail
-          ? o.granizoFondo ? '<div class="rl-hail"><span><i class="rl-gray"></i>gris: la tormenta (reflectividad)</span></div>' : ''
+          ? `${o.granizoPoh ? `<div class="rl-hail rl-poh"><span>rayado: prob. por tormenta</span>${POH_CLASSES.map((c) => `<span><i style="background:repeating-linear-gradient(135deg,${c.color} 0 2px,transparent 2px 4px);border:1.5px solid ${c.color}"></i>${c.label}</span>`).join('')}</div>` : ''}${
+              o.granizoFondo ? '<div class="rl-hail"><span><i class="rl-gray"></i>gris: la tormenta (reflectividad)</span></div>' : ''
+            }`
           : ''
       }${
         now

@@ -166,7 +166,7 @@ export const PRODUCTS: ProductDef[] = [
       { at: 21, text: 'fuerte' },
     ],
     filteredFrom: null,
-    note: 'Solo radares RMA (AR5 y AR7 no publican ZDR). Estimado por Nubento: sin volumen del radar no se puede dar MESH ni probabilidad (POH).',
+    note: 'Solo radares RMA (AR5 y AR7 no publican ZDR). Señal estimada por Nubento píxel a píxel; la probabilidad (POH) y el tamaño (MESH aprox.) van por tormenta, con los núcleos del OHMC y las isotermas del GFS.',
     longRange: false,
     derived: { kind: 'granizo', source: 'zdr', pair: 'dbzh' },
   },

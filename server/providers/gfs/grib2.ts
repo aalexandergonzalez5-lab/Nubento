@@ -1,0 +1,155 @@
+/**
+ * Lector mínimo de GRIB2 para los campos del GFS que usa Nubento: grilla lat/lon regular (plantilla 3.0) y
+ * empaquetado simple (5.0) o complejo con diferencias espaciales (5.2 / 5.3, el que usa el GFS).
+ * Referencia: WMO Manual on Codes, vol. I.2, FM 92 GRIB edición 2.
+ */
+
+export interface GribField {
+  /** Puntos por fila (longitudes) y filas (latitudes). */
+  ni: number;
+  nj: number;
+  /** Primer punto y paso, en grados. */
+  la1: number;
+  lo1: number;
+  di: number;
+  dj: number;
+  /** Bit 2 del modo de barrido: 0 = las filas van de norte a sur. */
+  northToSouth: boolean;
+  values: Float32Array;
+}
+
+/** Entero con signo en «signo y magnitud» (así codifica GRIB2 los negativos). */
+function signed(b: Uint8Array, o: number, n: number): number {
+  let v = b[o] & 0x7f;
+  for (let i = 1; i < n; i++) v = v * 256 + b[o + i];
+  return b[o] & 0x80 ? -v : v;
+}
+const u16 = (b: Uint8Array, o: number) => (b[o] << 8) | b[o + 1];
+const u32 = (b: Uint8Array, o: number) => ((b[o] << 24) >>> 0) + (b[o + 1] << 16) + (b[o + 2] << 8) + b[o + 3];
+const f32 = (b: Uint8Array, o: number) => new DataView(b.buffer, b.byteOffset + o, 4).getFloat32(0);
+
+class Bits {
+  private pos = 0;
+  private b: Uint8Array;
+  private start: number;
+  constructor(b: Uint8Array, start: number) {
+    this.b = b;
+    this.start = start;
+  }
+  read(n: number): number {
+    let v = 0;
+    for (let i = 0; i < n; i++) {
+      const p = this.pos++;
+      v = v * 2 + ((this.b[this.start + (p >> 3)] >> (7 - (p & 7))) & 1);
+    }
+    return v;
+  }
+  /** Saltar al próximo octeto completo. */
+  align() {
+    this.pos = (this.pos + 7) & ~7;
+  }
+  get byte() {
+    return this.start + (this.pos >> 3);
+  }
+}
+
+/** Lee el primer mensaje GRIB2 de `buf` (un pedido por rango trae exactamente un mensaje). */
+export function decodeGrib2(buf: Uint8Array): GribField {
+  if (buf.length < 16 || String.fromCharCode(buf[0], buf[1], buf[2], buf[3]) !== 'GRIB' || buf[7] !== 2) throw new Error('no es GRIB2');
+  let o = 16;
+  let grid: Omit<GribField, 'values'> | null = null;
+  let s5 = -1;
+  let s7 = -1;
+  let s7len = 0;
+  let npts = 0;
+  while (o + 5 <= buf.length) {
+    if (buf[o] === 0x37 && buf[o + 1] === 0x37 && buf[o + 2] === 0x37 && buf[o + 3] === 0x37) break;
+    const len = u32(buf, o);
+    const sec = buf[o + 4];
+    if (len < 5) throw new Error('sección GRIB2 rota');
+    if (sec === 3) {
+      if (u16(buf, o + 12) !== 0) throw new Error('grilla no soportada');
+      grid = {
+        ni: u32(buf, o + 30),
+        nj: u32(buf, o + 34),
+        la1: signed(buf, o + 46, 4) / 1e6,
+        lo1: signed(buf, o + 50, 4) / 1e6,
+        di: u32(buf, o + 63) / 1e6,
+        dj: u32(buf, o + 67) / 1e6,
+        northToSouth: (buf[o + 71] & 0x40) === 0,
+      };
+      npts = u32(buf, o + 6);
+    } else if (sec === 5) s5 = o;
+    else if (sec === 6) {
+      if (buf[o + 5] !== 255) throw new Error('mapa de bits no soportado');
+    } else if (sec === 7) {
+      s7 = o + 5;
+      s7len = len - 5;
+    }
+    o += len;
+  }
+  if (!grid || s5 < 0 || s7 < 0) throw new Error('mensaje GRIB2 incompleto');
+  const tmpl = u16(buf, s5 + 9);
+  const R = f32(buf, s5 + 11);
+  const E = signed(buf, s5 + 15, 2);
+  const D = signed(buf, s5 + 17, 2);
+  const nbits = buf[s5 + 19];
+  const scaleE = 2 ** E;
+  const scaleD = 10 ** -D;
+  const values = new Float32Array(npts);
+  const out = (i: number, x: number) => (values[i] = (R + x * scaleE) * scaleD);
+
+  if (tmpl === 0) {
+    const bits = new Bits(buf, s7);
+    for (let i = 0; i < npts; i++) out(i, nbits ? bits.read(nbits) : 0);
+    return { ...grid, values };
+  }
+  if (tmpl !== 2 && tmpl !== 3) throw new Error(`empaquetado ${tmpl} no soportado`);
+  if (buf[s5 + 22] !== 0) throw new Error('valores faltantes no soportados');
+  const ng = u32(buf, s5 + 31);
+  const widthRef = buf[s5 + 35];
+  const widthBits = buf[s5 + 36];
+  const lenRef = u32(buf, s5 + 37);
+  const lenInc = buf[s5 + 41];
+  const lastLen = u32(buf, s5 + 42);
+  const lenBits = buf[s5 + 46];
+  const order = tmpl === 3 ? buf[s5 + 47] : 0;
+  const extra = tmpl === 3 ? buf[s5 + 48] : 0;
+
+  let p = s7;
+  const firsts: number[] = [];
+  let minsd = 0;
+  if (order > 0) {
+    for (let k = 0; k < order; k++, p += extra) firsts.push(signed(buf, p, extra));
+    minsd = signed(buf, p, extra);
+    p += extra;
+  }
+  const bits = new Bits(buf, p);
+  const refs = new Array<number>(ng);
+  for (let g = 0; g < ng; g++) refs[g] = nbits ? bits.read(nbits) : 0;
+  bits.align();
+  const widths = new Array<number>(ng);
+  for (let g = 0; g < ng; g++) widths[g] = widthRef + (widthBits ? bits.read(widthBits) : 0);
+  bits.align();
+  const lens = new Array<number>(ng);
+  for (let g = 0; g < ng; g++) lens[g] = lenRef + (lenBits ? bits.read(lenBits) : 0) * lenInc;
+  lens[ng - 1] = lastLen;
+  bits.align();
+  const raw = new Float64Array(npts);
+  let i = 0;
+  for (let g = 0; g < ng && i < npts; g++) {
+    for (let k = 0; k < lens[g] && i < npts; k++) raw[i++] = refs[g] + (widths[g] ? bits.read(widths[g]) : 0);
+  }
+  if (bits.byte > s7 + s7len + 1) throw new Error('datos GRIB2 cortados');
+  if (i !== npts) throw new Error('cantidad de puntos GRIB2 inesperada');
+  if (order === 1) {
+    raw[0] = firsts[0];
+    for (let k = 1; k < npts; k++) raw[k] += minsd + raw[k - 1];
+  } else if (order === 2) {
+    raw[0] = firsts[0];
+    raw[1] = firsts[1];
+    for (let k = 2; k < npts; k++) raw[k] += minsd + 2 * raw[k - 1] - raw[k - 2];
+  }
+  for (let k = 0; k < npts; k++) out(k, raw[k]);
+  return { ...grid, values };
+}

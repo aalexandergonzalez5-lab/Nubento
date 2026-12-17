@@ -142,10 +142,32 @@ export interface StormCore {
   dbz: number;
   /** Máximo dentro del núcleo (dBZ), si viene. */
   maxDbz: number | null;
-  /** Altura del tope (m sobre el nivel del mar): la elevación más alta con eco en la columna del núcleo. */
+  /**
+   * Altura del tope (m sobre el radar): el nivel más alto de la grilla 3D del OHMC (cada ~586 m) con eco
+   * (≥ ~30 dBZ) en la columna del núcleo.
+   */
   topM: number | null;
   /** Reflectividad en ese tope (dBZ). */
   topDbz: number | null;
+  /** Contorno del núcleo ([lon, lat]), si viene. */
+  ring?: [number, number][];
+  /** Granizo estimado por Nubento (núcleo + tope + isotermas del GFS); falta si no hay tope o isotermas. */
+  hail?: StormHail;
+}
+
+/** Estimación aproximada de granizo de un núcleo (ver server/estimar-granizo.ts). */
+export interface StormHail {
+  /** Probabilidad de granizo, 0 a 1 (Waldvogel). */
+  poh: number;
+  /** Tamaño máximo esperado aproximado (mm, MESH con perfil de dos puntos). */
+  mesh: number;
+  /** Densidad de VIL (g/m³). */
+  vild: number;
+  /** Alturas usadas (m s.n.m.): 45 dBZ estimada, isoterma de 0 °C y de −20 °C, tope. */
+  h45: number | null;
+  h0: number;
+  hm20: number;
+  top: number;
 }
 
 export interface StormCoresRecord {
@@ -161,4 +183,6 @@ export interface StormCoresRecord {
 export interface RadarTopsResponse {
   generatedAt: string;
   records: StormCoresRecord[];
+  /** Corrida del GFS usada para las isotermas (si se pudo bajar). */
+  gfs?: { run: string; valid: string };
 }
