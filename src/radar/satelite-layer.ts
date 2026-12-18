@@ -29,6 +29,8 @@ export class SatLayer {
   private visibleId: string | null = null;
   private visible = false;
   private time: number | null = null;
+  /** Desde cuándo muestra el radar (la animación): las imágenes de antes no se bajan. */
+  private since: number | null = null;
   private lastFetch = 0;
   private fetching: Promise<void> | null = null;
   private values = new Map<string, number | null>();
@@ -68,9 +70,10 @@ export class SatLayer {
   }
 
   /** Prender o apagar; `t`: hora del cuadro del radar (null = lo último). */
-  show(on: boolean, t: number | null) {
+  show(on: boolean, t: number | null, since: number | null = null) {
     this.visible = on;
     this.time = t;
+    this.since = since;
     if (on && Date.now() - this.lastFetch > REFRESH_MS) void this.load();
     this.sync();
   }
@@ -99,7 +102,9 @@ export class SatLayer {
         this.frames = j.frames;
         this.error = null;
         // Mientras el servidor completa las 2 h, volver a mirar pronto.
-        if (j.frames.length < 12) setTimeout(() => this.visible && void this.load(), 20_000);
+        // También si la imagen más nueva todavía no tiene la foto visible y es de día (llega en unos segundos).
+        const last = j.frames[j.frames.length - 1];
+        if (j.frames.length < 12 || (!last.vis && j.frames.some((f) => f.vis))) setTimeout(() => this.visible && void this.load(), 20_000);
       } catch (e) {
         this.error = (e as Error).message;
       }
@@ -114,7 +119,9 @@ export class SatLayer {
     const src = this.src;
     // Lluvia sin calibrar (no hay lluvia sobre los radares, por ejemplo): no se pinta nada.
     const cur = this.visible && (this.kind === 'nubes' || this.rain?.ok) ? this.current() : null;
-    const want = !cur ? [] : this.warm ? this.frames : [cur];
+    // Para animar: solo las imágenes del rato que muestra el radar (con 1 h de radar, 7 en vez de 13).
+    const from = this.since === null ? -Infinity : this.since - 10 * 60_000;
+    const want = !cur ? [] : this.warm ? this.frames.filter((f) => f === cur || Date.parse(f.time) >= from) : [cur];
     if (cur && !this.warm && !this.warmTimer)
       this.warmTimer = setTimeout(() => {
         this.warm = true;
@@ -139,8 +146,9 @@ export class SatLayer {
         // Nubes: `v=1` cuando ya hay visible. Lluvia: versión de la calibración. Así no sale una tesela vieja del caché.
         tiles: [`/api/satelite/teselas/${this.kind}/${f.id}/{z}/{x}/{y}.png?${keyFor(f)}`],
         tileSize: 256,
-        // El visible es de ~1,2 km y el infrarrojo de ~2,5 km: más zoom no agrega detalle.
-        maxzoom: rr ? 7 : 8,
+        // Más zoom no agrega detalle: nubes hasta 7 (~1 km por píxel), lluvia hasta 6 (~2 km, como el infrarrojo).
+        // Más cerca se amplían las mismas teselas: muchos menos pedidos.
+        maxzoom: rr ? 6 : 7,
         bounds: [-76, -56, -52, -20],
         attribution: rr ? 'Lluvia estimada: NOAA GOES-19 calibrado con radares SINARAME' : 'Nubes: NOAA GOES-19',
       });

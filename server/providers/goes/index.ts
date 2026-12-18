@@ -9,7 +9,7 @@
 import { SAT_GRID, VIS_GRID, irColor, satTemp, visBright, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
 import { cosZenith } from '../../../shared/sol.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
-import { encodePngRgba } from '../webmet/png.ts';
+import { encodePngIndexed } from '../webmet/png.ts';
 import { errorText, fileTimes, httpGlm, listKeys, type GlmUpstream } from '../glm/index.ts';
 import { fork, type ChildProcess } from 'node:child_process';
 import { setPriority } from 'node:os';
@@ -88,10 +88,37 @@ function cloudRgb(theme: SatTheme): (k: number) => [number, number, number] {
   return theme === 'oscuro' ? (k) => [205 + 50 * k, 210 + 45 * k, 218 + 37 * k] : (k) => [128 - 52 * k, 138 - 52 * k, 152 - 50 * k];
 }
 
+/** Paleta de 256: índice = opacidad (0–15) × 16 + tono (0–15). El 0 es transparente. */
+const palettes = new Map<SatTheme, Uint8Array>();
+function cloudPalette(theme: SatTheme): Uint8Array {
+  let p = palettes.get(theme);
+  if (p) return p;
+  const rgb = cloudRgb(theme);
+  p = new Uint8Array(256 * 4);
+  for (let ai = 0; ai < 16; ai++)
+    for (let ki = 0; ki < 16; ki++) {
+      const [r, g, b] = rgb(ki / 15), o = (ai * 16 + ki) * 4;
+      p[o] = Math.round(r);
+      p[o + 1] = Math.round(g);
+      p[o + 2] = Math.round(b);
+      p[o + 3] = Math.round((ai / 15) * 235);
+    }
+  palettes.set(theme, p);
+  return p;
+}
+
 /** Opacidad de una nube visible según su brillo (0–1, raíz de la reflectancia): el suelo (~0,3) transparente. */
 const visAlpha = (b: number) => Math.max(0, Math.min(1, (b - 0.36) / 0.42));
-/** Opacidad de una nube infrarroja según su temperatura (°C), con la paleta de shared/satelite.ts. */
-const irAlpha = (c: number) => irColor(c)[3] / 255;
+/**
+ * Opacidad y tono de una nube infrarroja por código de temperatura (cada 1/4 de código, ~0,2 K), con la paleta de
+ * shared/satelite.ts: tabla hecha una vez, en vez de recalcular la paleta en cada píxel.
+ */
+const IR_A = new Float32Array(256 * 4 + 1), IR_K = new Float32Array(256 * 4 + 1);
+for (let q = 4; q <= 255 * 4; q++) {
+  const c = satTemp(q / 4) - 273.15;
+  IR_A[q] = irColor(c)[3] / 255;
+  IR_K[q] = Math.max(0, Math.min(1, (10 - c) / 80));
+}
 
 interface Frame {
   time: number;
@@ -129,8 +156,8 @@ export class GoesSat {
   }
 
   /**
-   * Busca imágenes nuevas (como mucho cada 60 s). Espera solo la más nueva (infrarroja y, si es de día, visible);
-   * las anteriores se bajan después, de a una, sin hacer esperar.
+   * Busca imágenes nuevas (como mucho cada 60 s). Espera solo la infrarroja más nueva; el visible y las anteriores
+   * se bajan después, de a una, sin hacer esperar.
    */
   refresh(now = Date.now()): Promise<void> {
     if (this.inflight) return this.inflight;
@@ -141,7 +168,8 @@ export class GoesSat {
   }
 
   private async list(now: number, band: 'C01' | 'C13', n: number): Promise<string[]> {
-    const prefixes = [...new Set([cmiPrefix(now - 2.4 * 3600_000, band), cmiPrefix(now - 1.2 * 3600_000, band), cmiPrefix(now, band)])];
+    // Una carpeta por hora, sin saltear ninguna: la actual y las 3 anteriores (13 imágenes = 2 h, más el atraso).
+    const prefixes = [...new Set([0, 1, 2, 3].map((h) => cmiPrefix(now - h * 3600_000, band)))];
     const lists = await Promise.all(prefixes.map((p) => this.up.text(`${ABI_BUCKET}/?list-type=2&prefix=${p}`)));
     return [...new Set(lists.flatMap(listKeys))]
       .filter((k) => fileTimes(k))
@@ -159,10 +187,11 @@ export class GoesSat {
       this.visKeys = new Map(visKeys.map((k) => [frameId(k), k]));
       const todo = irKeys.filter((k) => !this.data.has(frameId(k)));
       if (todo.length) await this.loadIr(todo[0]);
+      // El visible (74 MB) no se espera: primero se muestra con el infrarrojo y la foto llega después.
       const newest = frameId(irKeys[0]);
-      await this.loadVis(newest).catch(() => undefined);
       if (!this.backfill)
         this.backfill = (async () => {
+          await this.loadVis(newest).catch(() => undefined);
           for (const k of todo.slice(1)) await this.loadIr(k).catch(() => undefined);
           for (const id of this.visKeys.keys()) await this.loadVis(id).catch(() => undefined);
         })().finally(() => (this.backfill = null));
@@ -238,16 +267,29 @@ export class GoesSat {
     const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
     const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI;
     if (lon1 < R.w || lon0 > R.e || latOf(S) > R.n || latOf(0) < R.s) return { status: 204, body: null };
-    const rgb = cloudRgb(theme);
-    const out = new Uint8Array(S * S * 4);
+    // 16 tonos × 16 opacidades en una paleta: la tesela pesa varias veces menos y a la vista es lo mismo.
+    const pal = cloudPalette(theme);
+    const out = new Uint8Array(S * S);
+    // El sol cambia despacio: se calcula cada 16 px y se interpola (en vez de en cada píxel).
+    const G = 16, gn = S / G + 1;
+    const sun = new Float32Array(gn * gn);
+    if (f.vis)
+      for (let gy = 0; gy < gn; gy++)
+        for (let gx = 0; gx < gn; gx++) sun[gy * gn + gx] = cosZenith(latOf(gy * G), lon0 + ((gx * G) / S) * (lon1 - lon0), f.time);
     for (let py = 0; py < S; py++) {
       const lat = latOf(py + 0.5);
       if (lat > R.n || lat < R.s) continue;
+      const gy = Math.min(gn - 2, Math.floor(py / G)), fy = (py + 0.5) / G - gy;
       for (let px = 0; px < S; px++) {
         const lon = lon0 + ((px + 0.5) / S) * (lon1 - lon0);
         if (lon < R.w || lon > R.e) continue;
         // Peso del visible: 1 con el sol a más de ~10° sobre el horizonte, 0 de noche.
-        const day = f.vis ? Math.max(0, Math.min(1, (cosZenith(lat, lon, f.time) - 0.05) / 0.12)) : 0;
+        let day = 0;
+        if (f.vis) {
+          const gx = Math.min(gn - 2, Math.floor(px / G)), fx = (px + 0.5) / G - gx, k0 = gy * gn + gx;
+          const cz = (sun[k0] * (1 - fx) + sun[k0 + 1] * fx) * (1 - fy) + (sun[k0 + gn] * (1 - fx) + sun[k0 + gn + 1] * fx) * fy;
+          day = Math.max(0, Math.min(1, (cz - 0.05) / 0.12));
+        }
         let a = 0, k = 0;
         if (day > 0) {
           const b = visBright(bilinear(f.vis!, VIS_GRID, lon, lat));
@@ -257,23 +299,19 @@ export class GoesSat {
           }
         }
         if (day < 1) {
-          const c = satTemp(bilinear(f.ir, SAT_GRID, lon, lat)) - 273.15;
-          if (Number.isFinite(c)) {
-            const ia = irAlpha(c);
-            a += (1 - day) * ia;
-            k += (1 - day) * Math.max(0, Math.min(1, (10 - c) / 80));
+          const code = bilinear(f.ir, SAT_GRID, lon, lat);
+          if (code > 0) {
+            const q = Math.round(code * 4);
+            a += (1 - day) * IR_A[q];
+            k += (1 - day) * IR_K[q];
           }
         }
-        if (a <= 0.01) continue;
-        const [r, g, b] = rgb(Math.min(1, k));
-        const o = (py * S + px) * 4;
-        out[o] = r;
-        out[o + 1] = g;
-        out[o + 2] = b;
-        out[o + 3] = Math.round(Math.min(1, a) * 235);
+        const ai = Math.round(Math.min(1, a) * 15);
+        if (!ai) continue;
+        out[py * S + px] = ai * 16 + Math.round(Math.min(1, k) * 15);
       }
     }
-    const body = encodePngRgba(S, S, out);
+    const body = encodePngIndexed(S, S, out, pal);
     this.tiles.set(key, body);
     this.tileBytes += body.length;
     for (const [k2, v] of this.tiles) {

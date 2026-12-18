@@ -440,6 +440,9 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
   píxel se guarda en un archivo temporal para no recalcularlo.
 - **Visible**: el archivo trae reflectancia × cos(ángulo del sol); se divide por el coseno (mínimo 0,25) para que
   el atardecer no se vea oscuro.
+- **Livianas**: las teselas van en PNG con paleta (16 tonos × 16 opacidades para las nubes; los escalones de la
+  leyenda para la lluvia), ~12–16 KB en vez de ~55 KB. Nubes hasta zoom 7 y lluvia hasta 6 (más cerca se amplían).
+  La animación baja solo las imágenes del rato que muestra el radar. La primera respuesta no espera el visible.
 - **Teselas "nubes"**: de día el visible, de noche el infrarrojo; en el amanecer y el atardecer se mezclan según la
   altura del sol (todo visible con el sol a más de ~10°). Tema oscuro: nubes blancas; claro: gris pizarra.
 - **Lluvia estimada por satélite** — 🟡 estimado (Capas → Lluvia por satélite). NOAA dejó de publicar su producto

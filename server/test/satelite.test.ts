@@ -84,3 +84,12 @@ test('lluvia por satélite: lo más frío se lleva la lluvia más fuerte, y lo c
   assert.equal(rbOf(0.05), -1);
   assert.ok(near(rbMid(rbOf(10)), 10));
 });
+
+test('nubes: busca en todas las horas, sin saltear ninguna', async () => {
+  const asked: string[] = [];
+  const up = { text: async (u: string) => (asked.push(u), ''), bytes: async () => new Uint8Array() };
+  const s = new GoesSat(up, { ir: async () => new Uint8Array(), vis: async () => new Uint8Array() });
+  await s.refresh(Date.UTC(2026, 11, 18, 2, 3));
+  const hours = new Set(asked.filter((u) => u.includes('C13')).map((u) => /\/(\d{2})\/OR_/.exec(u)![1]));
+  assert.deepEqual([...hours].sort(), ['00', '01', '02', '23']);
+});

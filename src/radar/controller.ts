@@ -401,8 +401,8 @@ export class RadarController {
   /** Muestra u oculta los rayos (ellos se piden solos cada 30 s mientras se ven) y les pasa la hora del cuadro. */
   private applyRayos() {
     const cs = this.slots[this.index];
-    this.sat?.show(Boolean(this.opts.enabled && this.opts.satelite), cs && this.index < this.slots.length - 1 ? cs.time : null);
-    this.satRr?.show(Boolean(this.opts.enabled && this.opts.lluviaSat), cs && this.index < this.slots.length - 1 ? cs.time : null);
+    this.sat?.show(Boolean(this.opts.enabled && this.opts.satelite), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null);
+    this.satRr?.show(Boolean(this.opts.enabled && this.opts.lluviaSat), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null);
     const r = this.rayos;
     if (!r) return;
     r.setActive(this.rayosOn);
@@ -874,8 +874,8 @@ export class RadarController {
     if (this.split?.active) this.split.step(cur.time);
     // Los rayos acompañan al cuadro (si se eligió «con el radar»).
     this.rayos?.setRadarTime(this.index < this.slots.length - 1 ? cur.time : null);
-    this.sat?.show(Boolean(this.opts.enabled && this.opts.satelite), this.index < this.slots.length - 1 ? cur.time : null);
-    this.satRr?.show(Boolean(this.opts.enabled && this.opts.lluviaSat), this.index < this.slots.length - 1 ? cur.time : null);
+    this.sat?.show(Boolean(this.opts.enabled && this.opts.satelite), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null);
+    this.satRr?.show(Boolean(this.opts.enabled && this.opts.lluviaSat), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null);
     this.render();
   }
 

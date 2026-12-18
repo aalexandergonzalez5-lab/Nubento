@@ -42,6 +42,36 @@ export function encodePngRgba(width: number, height: number, rgba: Uint8Array): 
 }
 
 /**
+ * PNG con paleta (1 byte por píxel, hasta 256 colores con su opacidad): pesa varias veces menos que RGBA en
+ * imágenes de pocos tonos, como las nubes y la lluvia del satélite. `palette`: RGBA de cada índice, seguidos.
+ */
+export function encodePngIndexed(width: number, height: number, idx: Uint8Array, palette: Uint8Array): Buffer {
+  const n = palette.length / 4;
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 3; // paleta
+  const plte = Buffer.alloc(n * 3), trns = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) {
+    plte[i * 3] = palette[i * 4];
+    plte[i * 3 + 1] = palette[i * 4 + 1];
+    plte[i * 3 + 2] = palette[i * 4 + 2];
+    trns[i] = palette[i * 4 + 3];
+  }
+  const raw = Buffer.alloc((width + 1) * height);
+  for (let y = 0; y < height; y++) raw.set(idx.subarray(y * width, (y + 1) * width), y * (width + 1) + 1);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('PLTE', plte),
+    chunk('tRNS', trns),
+    chunk('IDAT', deflateSync(raw, { level: 9 })),
+    chunk('IEND', new Uint8Array(0)),
+  ]);
+}
+
+/**
  * Decodificador PNG mínimo (8 bits; gris, RGB, paleta, gris+alfa o RGBA; sin entrelazado) → RGBA. Para leer las
  * teselas de WebMet en el servidor (lluvia acumulada). null si el PNG no es de un tipo soportado.
  */

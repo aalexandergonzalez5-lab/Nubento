@@ -9,7 +9,7 @@ import type { GridSpec } from '../../../shared/satelite.ts';
 import { SAT_GRID, satCode, satTemp } from '../../../shared/satelite.ts';
 import { addPairs, emptyHist, mergeHists, pmmCurve, wetCells, type RainHist, type SatRainInfo } from '../../../shared/lluvia-sat.ts';
 import { NUBENTO_PALETTES } from '../../../src/radar/paletas.ts';
-import { encodePngRgba } from '../webmet/png.ts';
+import { encodePngIndexed } from '../webmet/png.ts';
 import { bilinear, sample, type GoesSat } from './index.ts';
 
 export interface RainSource {
@@ -31,12 +31,14 @@ export const MIN_MM = 0.5;
 const MAX_TILE_BYTES = 12 * 1024 * 1024;
 
 const STOPS = NUBENTO_PALETTES.find((p) => p.id === 'nb-lluvia')!.stops;
-/** Color de la paleta «Nubento · Lluvia» (por escalones, como la leyenda). */
-function rrColor(r: number): [number, number, number] {
-  let c = STOPS[0].c;
-  for (const s of STOPS) if (r >= s.v) c = s.c;
-  return [c[0], c[1], c[2]];
+/** Escalón de la paleta «Nubento · Lluvia» (como la leyenda): índice 1… en la paleta del PNG; 0 = transparente. */
+function rrIndex(r: number): number {
+  let i = 0;
+  for (let k = 0; k < STOPS.length; k++) if (r >= STOPS[k].v) i = k;
+  return i + 1;
 }
+const PNG_PALETTE = new Uint8Array((STOPS.length + 1) * 4);
+STOPS.forEach((s, k) => PNG_PALETTE.set([s.c[0], s.c[1], s.c[2], 230], (k + 1) * 4));
 
 interface Snap {
   frameTime: number;
@@ -161,7 +163,7 @@ export class SatRain {
     const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI;
     if (lon1 < R.w || lon0 > R.e || latOf(S) > R.n || latOf(0) < R.s) return { status: 204, body: null };
     const cover = this.cover();
-    const out = new Uint8Array(S * S * 4);
+    const out = new Uint8Array(S * S);
     for (let py = 0; py < S; py++) {
       const lat = latOf(py + 0.5);
       if (lat > R.n || lat < R.s) continue;
@@ -172,15 +174,10 @@ export class SatRain {
         if (cover?.[j * R.W + Math.floor((lon - R.w) / R.step)]) continue;
         const r = this.rateAt(bilinear(f.ir, R, lon, lat));
         if (r < MIN_MM) continue;
-        const [cr, cg, cb] = rrColor(r);
-        const o = (py * S + px) * 4;
-        out[o] = cr;
-        out[o + 1] = cg;
-        out[o + 2] = cb;
-        out[o + 3] = 230;
+        out[py * S + px] = rrIndex(r);
       }
     }
-    const body = encodePngRgba(S, S, out);
+    const body = encodePngIndexed(S, S, out, PNG_PALETTE);
     this.tiles.set(key, body);
     this.tileBytes += body.length;
     for (const [k, v] of this.tiles) {
