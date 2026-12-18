@@ -3,6 +3,7 @@
  * tormenta severa tiene (tope que sobresale, U/V fría, salto de rayos), con una flecha de hacia dónde va. Tocar una
  * (o una de la lista de la leyenda) abre su ficha y marca el contorno de su nube fría.
  */
+import { claimPanel, releasePanel } from './panel.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import type { SatFrame, SatFramesResponse } from '../../shared/satelite.ts';
 import type { SatSignal, SatStorm, SatStormsResponse } from '../../shared/tormentas-sat.ts';
@@ -53,11 +54,6 @@ export class SatStormsLayer {
     setInterval(() => {
       if (this.visible && !document.hidden) void this.load(true);
     }, REFRESH_MS);
-    map.on('click', (e) => {
-      if (!this.visible) return;
-      const s = this.at(e.lngLat.lng, e.lngLat.lat, e.point);
-      if (s) this.select(s.id);
-    });
     document.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-tsat]');
       if (!el) return;
@@ -213,10 +209,24 @@ export class SatStormsLayer {
     return null;
   }
 
+  /** Tocar el mapa: si hay una tormenta ahí, abre su ficha (y el toque no abre nada más). */
+  tap(lng: number, lat: number, px: { x: number; y: number }): boolean {
+    const s = this.at(lng, lat, px);
+    if (!s) return false;
+    this.select(s.id);
+    return true;
+  }
+
+  private readonly closeMe = () => {
+    this.closeBox();
+    this.sync();
+  };
+
   select(id: number | null) {
     this.sel = id;
     if (id === null) return this.closeBox();
     if (!this.box) {
+      claimPanel(this.closeMe);
       this.box = document.createElement('div');
       this.box.className = 'lf-play ts-card';
       this.box.addEventListener('click', (e) => {
@@ -235,6 +245,7 @@ export class SatStormsLayer {
     this.sel = null;
     this.box?.remove();
     this.box = null;
+    releasePanel(this.closeMe);
   }
 
   private renderBox() {

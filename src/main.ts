@@ -158,6 +158,7 @@ async function initMap() {
 
   map.on('click', (e) => {
     if (clickHook?.(e)) return;
+    if (radar?.tap(e.lngLat.lng, e.lngLat.lat, e.point)) return;
     pickAt(e.lngLat);
   });
   const setCursor = (c: string) => () => (map.getCanvas().style.cursor = c);

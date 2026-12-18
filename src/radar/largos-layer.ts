@@ -6,6 +6,7 @@
  * se ve hacia dónde se propagó. La forma es aproximada (el satélite ve la luz a través de la nube, con píxeles de
  * ~8–14 km): une los puntos de luz por el camino más corto, no dibuja el canal exacto.
  */
+import { claimPanel, releasePanel } from './panel.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import type { LongFlashMark, LongFlashesResponse } from '../../shared/rayos.ts';
 import { hhmm } from './logic.ts';
@@ -50,13 +51,6 @@ export class LongFlashLayer {
     setInterval(() => {
       if (this.visible && !document.hidden) void this.load();
     }, REFRESH_MS);
-    // Tocar un rayo largo lo repite como fue.
-    map.on('click', (e) => {
-      if (!this.visible) return;
-      const km = Math.max(6, 25 * 2 ** (6 - map.getZoom()));
-      const f = this.near(e.lngLat.lng, e.lngLat.lat, Math.min(km, 40));
-      if (f) this.replay(f);
-    });
     // Los de la lista de la leyenda también: va hasta el rayo y lo repite.
     document.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-lf]');
@@ -70,6 +64,18 @@ export class LongFlashLayer {
       setTimeout(() => this.replay(f), 720);
     });
   }
+
+  /** Tocar el mapa: si hay un rayo largo cerca, lo repite como fue (y el toque no abre nada más). */
+  tap(lng: number, lat: number): boolean {
+    if (!this.visible) return false;
+    const km = Math.max(6, 25 * 2 ** (6 - this.map.getZoom()));
+    const f = this.near(lng, lat, Math.min(km, 40));
+    if (!f) return false;
+    this.replay(f);
+    return true;
+  }
+
+  private readonly closeMe = () => this.stopPlay();
 
   /** Repite un rayo largo: se dibuja de a poco, en el orden en que se iluminó cada pedazo. */
   replay(f: LongFlashMark) {
@@ -123,12 +129,14 @@ export class LongFlashLayer {
       if (this.map.getLayer(L_HALO)) this.map.setPaintProperty(L_HALO, 'line-opacity', ['case', ['==', ['get', 'mega'], 1], 0.55, 0.3] as never);
       this.box?.remove();
       this.box = null;
+      releasePanel(this.closeMe);
     }
   }
 
   /** Cartel de la repetición: largo, segundo por segundo, repetir y velocidad. */
   private showBox() {
     if (!this.box) {
+      claimPanel(this.closeMe);
       this.box = document.createElement('div');
       this.box.className = 'lf-play';
       this.box.addEventListener('click', (e) => {

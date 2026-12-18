@@ -13,6 +13,7 @@ import { headingShort } from './nowcast.ts';
 import { coresForFrames, groupAt, groupCores, stormMotion, type StormMotion } from './nucleos.ts';
 import { card, num, section, type Tile } from './lectura.ts';
 import { cosZenith } from '../../shared/sol.ts';
+import { closePanel } from './panel.ts';
 import { SatStormsLayer, satStormsLegendHtml } from './tormentas-sat-layer.ts';
 import { LongFlashLayer, longFlashLegendHtml, longFlashText } from './largos-layer.ts';
 import { SatLayer, irWord, satLegendHtml, satRainLegendHtml, type SatStyle } from './satelite-layer.ts';
@@ -376,6 +377,14 @@ export class RadarController {
   }
 
   /** Cruz del punto elegido en los paneles. */
+  /** Toque en el mapa: un megarrayo o una tormenta abren su cartel y nada más; si no, se cierra el que hubiera. */
+  tap(lng: number, lat: number, px: { x: number; y: number }): boolean {
+    if (this.opts.megarrayos && this.largos?.tap(lng, lat)) return true;
+    if (this.opts.tormentasSat && this.tsat?.tap(lng, lat, px)) return true;
+    closePanel();
+    return false;
+  }
+
   setProbe(pt: [number, number] | null) {
     this.split?.setProbe(pt);
   }
@@ -1388,7 +1397,7 @@ export class RadarController {
       t('enabled', o.enabled, 'Radar', grad(['#22c55e', '#facc15', '#ef4444', '#a21caf']), 'Lo que ven los radares (WebMet · OHMC)'),
       t('satelite', o.satelite, 'Satélite', grad(IR_ENH_STOPS.map(([, c]) => c)), 'Nubes del GOES-19'),
       t('rayos', o.rayos, 'Rayos', '#fde047', 'Rayos del satélite, casi en vivo'),
-      t('rayosDensidad', o.rayos && o.rayosDensidad, 'Densidad de rayos', grad(DENS_CLASSES.map((c) => c.color)), 'Cuántos rayos cayeron en cada cuadro de ~10 km: dónde está más activo'),
+      t('rayosDensidad', o.rayos && o.rayosDensidad, 'Densidad', grad(DENS_CLASSES.map((c) => c.color)), 'Cuántos rayos cayeron en cada cuadro de ~10 km: dónde está más activo'),
       t('megarrayos', o.megarrayos, 'Megarrayos', grad(['#ffffff', '#67e8f9', '#3b82f6']), 'Rayos de 100 km o más: tocá uno para verlo como fue'),
       t('tormentasSat', o.tormentasSat, 'Tormentas en vivo', OT_COLOR_RAYOS, 'Cada tormenta por satélite y rayos, con sus señales de tormenta severa: tocá una para ver su ficha'),
       t('lluviaSat', o.lluviaSat, 'Lluvia satélite', grad(['#60a5fa', '#22c55e', '#facc15', '#ef4444']), 'Lluvia estimada donde no llega el radar'),
@@ -1397,7 +1406,7 @@ export class RadarController {
       t('topes', o.topes, 'Topes', '#94a3b8', 'Hasta qué altura sube cada tormenta (OHMC)'),
       t('alertas', this.alertsShown, 'Alertas', grad(['#facc15', '#fb923c', '#ef4444']), 'Alertas del SMN en el mapa'),
       t('split:next', o.split > 1, o.split > 1 ? `Dividida ×${o.split}` : 'Dividir', '#64748b', 'Pantalla dividida: 1, 2 o 4 productos a la vez'),
-      `<button type="button" class="qt qt-more" data-q="opts" title="Todas las opciones">Más ajustes</button>`,
+      `<button type="button" class="qt qt-more" data-q="opts" title="Todas las opciones" aria-label="Todas las opciones"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>`,
     ].join('');
     const prods = o.enabled
       ? ps

@@ -735,8 +735,8 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .qp[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
 :root[data-theme='oscuro'] .qp[aria-pressed='true'] { color: #0f172a; }
 .qp .pc-est { font-style: normal; font-size: 10px; opacity: .8; }
-/* Las capas, todas a la vista (en varias filas); solo los productos del radar se deslizan. */
-.qstrip:not(.qstrip-2) { flex-wrap: wrap; overflow: visible; mask-image: none; -webkit-mask-image: none; padding-right: 0; gap: 4px; }
+/* Las capas en una sola fila que se desliza (como las apps de radar conocidas): todo a la vista sin amontonar. */
+.qstrip:not(.qstrip-2) { gap: 5px; }
 .qstrip:not(.qstrip-2) .qt { padding: 4px 9px 4px 5px; font-size: 12px; gap: 5px; }
 .qstrip:not(.qstrip-2) .qt-sw { width: 12px; height: 12px; }
 .rquick { min-width: 0; max-width: 100%; } .qstrip { min-width: 0; max-width: 100%; }
@@ -744,8 +744,8 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 /* Repetición de un megarrayo */
 .lf-play {
   position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--rbar-b, 200px) + 8px); z-index: 5; width: min(340px, calc(100% - 24px));
-  background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); border: 1px solid var(--border); border-radius: 14px;
-  padding: 9px 11px; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 12.5px; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--border); border-radius: 16px;
+  padding: 10px 12px; box-shadow: 0 10px 30px rgba(0,0,0,.28); font-size: 12.5px; color: var(--fg);
 }
 .lf-h { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
 .lf-h button { border: 0; background: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 2px 4px; }
@@ -797,3 +797,7 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 :root[data-theme='oscuro'] .near-ray.danger b { color: #f87171; }
 .near-ray .nr-tip { color: var(--fg); margin-top: 2px; }
 .near-ray .nr-tip b { font-size: 12px; color: inherit; }
+
+/* Con un cartel abierto (megarrayo, tormenta) se esconden los avisos chicos del mismo lugar. */
+.nb-panel .near-ray, .nb-panel .ray-chip, .nb-panel .legends { display: none !important; }
+.qt-more { order: -1; padding: 4px 8px !important; }
