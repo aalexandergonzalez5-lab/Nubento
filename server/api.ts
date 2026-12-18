@@ -10,6 +10,7 @@
  *   GET /api/radar/cuadros?radares=RMA1,RMA2&producto=colmax&filtro=1 → barridos recientes (RadarFramesResponse)
  *   GET /api/radar/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
  *   GET /api/satelite/cuadros · /api/satelite/teselas/nubes/{id}/{z}/{x}/{y}.png?tema=claro|oscuro · /api/satelite/punto?id=&lon=&lat=
+ *   GET /api/satelite/topes?id= (topes que sobresalen y sus rayos)
  *   GET /api/satelite/lluvia (calibración con los radares) · /api/satelite/teselas/lluvia/{id}/{z}/{x}/{y}.png?v=
  *       → nubes del satélite GOES-19 (canal 13)
  *   GET /api/radar/topes?radares=RMA1,RMA2 → núcleos y topes del OHMC (volumen completo) de los últimos minutos,
@@ -26,6 +27,7 @@ import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/i
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, type GlmUpstream } from './providers/glm/index.ts';
+import { SatTops } from './providers/goes/topes.ts';
 import { GoesSat } from './providers/goes/index.ts';
 import { SatRain } from './providers/goes/lluvia.ts';
 import { GfsIsotherms, type GfsUpstream } from './providers/gfs/index.ts';
@@ -87,6 +89,8 @@ export function createApi(opts: ApiOptions): Api {
   const gfs = new GfsIsotherms(opts.gfsUpstream);
   // Lluvia por satélite: el tipo (lluvia, nieve…) sale del perfil de temperatura del GFS.
   const satRain = new SatRain(sat, radar, () => gfs.current());
+  // Tormentas fuertes: topes que sobresalen (tropopausa del GFS) y rayos del GLM.
+  const satTops = new SatTops(sat, () => gfs.current(), glm);
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
   let snap: { json: string; etag: string } | null = null;
@@ -246,6 +250,13 @@ export function createApi(opts: ApiOptions): Api {
       await Promise.race([Promise.all([satRain.update(), gfs.get()]), new Promise((r) => setTimeout(r, 25_000))]);
       const g = gfs.current();
       return json({ ...satRain.info, v: satRain.curveVersion, gfs: g ? { run: g.run, valid: g.valid } : null }, 200, { 'cache-control': 'public, max-age=60' });
+    }
+    if (path === '/api/satelite/topes') {
+      const id = url.searchParams.get('id');
+      const wait = (p: Promise<unknown>, ms: number) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+      await wait(Promise.all([sat.refresh(), gfs.get(), glm.refresh(Date.now(), 15)]), Math.max(waitBudgetMs, 12_000));
+      const body = satTops.get(id && /^\d{11}$/.test(id) ? id : null);
+      return json(body, 200, { 'cache-control': 'public, max-age=60' });
     }
     if (path === '/api/satelite/punto') {
       const q = url.searchParams;

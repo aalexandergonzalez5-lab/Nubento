@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { SAT_GRID, satCode, type GridSpec } from '../../shared/satelite.ts';
+import { findOvershootingTops, otHeightKm } from '../../shared/topes.ts';
+import { countNear, SatTops } from '../providers/goes/topes.ts';
+
+// Grilla chica: 2° × 2° alrededor de (-63, -33), celdas de 0,025°.
+const G0: GridSpec = { w: -64, s: -34, e: -62, n: -32, step: 0.025, W: 80, H: 80 };
+
+/** Yunque de `anvil` K en un círculo de 40 km, con burbujas frías de 2×2 celdas. */
+function scene(anvil: number, bubbles: [number, number, number][], G: GridSpec = G0): Uint8Array {
+  const cell = (lon: number, lat: number) => Math.floor((G.n - lat) / G.step) * G.W + Math.floor((lon - G.w) / G.step);
+  const ir = new Uint8Array(G.W * G.H).fill(satCode(290));
+  for (let j = 0; j < G.H; j++)
+    for (let i = 0; i < G.W; i++) {
+      const lon = G.w + (i + 0.5) * G.step, lat = G.n - (j + 0.5) * G.step;
+      if (Math.hypot((lon + 63) * 111.32 * 0.84, (lat + 33) * 111.32) < 40) ir[j * G.W + i] = satCode(anvil);
+    }
+  for (const [lon, lat, k] of bubbles)
+    for (const [dx, dy] of [[0, 0], [G.step, 0], [0, G.step], [G.step, G.step]]) ir[cell(lon + dx, lat - dy)] = satCode(k);
+  return ir;
+}
+
+test('topes que sobresalen (Bedka 2010): burbuja ≥ 6,5 K más fría que el yunque y bajo la tropopausa', () => {
+  const ir = scene(212, [[-63, -33, 200]]);
+  const tops = findOvershootingTops(ir, G0, () => 206);
+  assert.equal(tops.length, 1);
+  assert.ok(Math.abs(tops[0].lon + 63) < 0.05 && Math.abs(tops[0].lat + 33) < 0.05);
+  assert.ok(Math.abs(tops[0].anvilK - 212) < 1);
+  // 12 K más frío que el yunque: ~1,3–1,7 km arriba (7–9 K por km).
+  const [a, b] = otHeightKm(tops[0]);
+  assert.ok(a > 1.2 && b < 1.8, `${a}–${b}`);
+  // Más cálida que la tropopausa del modelo: no atraviesa nada.
+  assert.equal(findOvershootingTops(ir, G0, () => 195).length, 0);
+  // Sin modelo no se detecta.
+  assert.equal(findOvershootingTops(ir, G0, () => NaN).length, 0);
+});
+
+test('topes que sobresalen: poca diferencia con el yunque, yunque cálido o tope > 215 K no cuentan', () => {
+  // Solo 4 K más frío que el yunque.
+  assert.equal(findOvershootingTops(scene(208, [[-63, -33, 204]]), G0, () => 230).length, 0);
+  // Yunque de 235 K (más de 225 K): no hay yunque que valga.
+  assert.equal(findOvershootingTops(scene(235, [[-63, -33, 212]]), G0, () => 230).length, 0);
+  // 218 K: más de 215 K.
+  assert.equal(findOvershootingTops(scene(230, [[-63, -33, 218]]), G0, () => 230).length, 0);
+});
+
+test('topes que sobresalen: dos burbujas a menos de 15 km cuentan como una (la más fría); a 25 km, dos', () => {
+  const near = findOvershootingTops(scene(212, [[-63, -33, 200], [-63, -33.09, 203]]), G0, () => 210);
+  assert.equal(near.length, 1);
+  assert.ok(near[0].btK < 201);
+  const far = findOvershootingTops(scene(212, [[-63.15, -33, 200], [-62.85, -33, 203]]), G0, () => 210);
+  assert.equal(far.length, 2);
+});
+
+test('topes por satélite: rayos a menos de 10 km de cada tope; sin rayos de esa hora, null', () => {
+  const ir = scene(212, [[-63, -33, 200]], SAT_GRID);
+  const t0 = Date.UTC(2026, 11, 18, 2, 10);
+  const sat = { irFrame: () => ({ time: t0, ir }), newest: () => '20263520210' };
+  const n = 9, z = new Float32Array(n);
+  const gfs = { run: 'r', valid: 'v', west: -64, north: -32, step: 1, ni: 3, nj: 3, h0: z, hm20: z, ground: z, surfw: z, areape: z, areane: z, tlow: z, ttrop: new Float32Array(n).fill(206) };
+  const scan = t0 + 7.5 * 60_000;
+  const flashes = [
+    { lon: -63.02, lat: -33.02, t: scan, energyFj: 1 },
+    { lon: -63.05, lat: -33.03, t: scan - 60_000, energyFj: 1 },
+    { lon: -63.5, lat: -33, t: scan, energyFj: 1 },
+  ];
+  let have = true;
+  const glm = { flashesBetween: () => (have ? flashes : null) };
+  const s = new SatTops(sat, () => gfs, glm);
+  const r = s.get();
+  assert.equal(r.tops.length, 1);
+  assert.equal(r.tops[0].flashes, 2);
+  have = false;
+  assert.equal(s.get().tops[0].flashes, null);
+  assert.equal(new SatTops(sat, () => null, glm).get().reason, 'falta la tropopausa del modelo (GFS)');
+  assert.equal(countNear(flashes, -63, -33, 10), 2);
+});

@@ -110,7 +110,9 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
 - **Nubes del satélite GOES-19** (Capas → Nubes): de día la foto visible, de noche el infrarrojo, cada 10 min y
   debajo del radar. Ver `docs/productos-radar.md`.
 - **Lluvia por satélite** (Capas → Lluvia por satélite): estimada con el infrarrojo y calibrada en vivo con los
-  radares; se pinta solo donde no llega ningún radar.
+  radares; se pinta solo donde no llega ningún radar. Nieve, aguanieve y hielo según el perfil del GFS (Bourgouin 2000).
+- **Tormentas fuertes por satélite** (Capas → Tormentas fuertes): topes que sobresalen del yunque (método de Bedka y
+  otros 2010, con la tropopausa del GFS) y sus rayos del GLM. Anda también donde no hay radar.
 - **Mosaico de radares**: donde se pisan dos radares se combinan píxel por píxel (valor más alto o radar más
   cercano, a elección; velocidad y ZDR siempre el más cercano) en vez de superponer capas.
 - **Movimiento estimado de las tormentas** (nowcasting): línea punteada hacia dónde iría cada tormenta si sigue

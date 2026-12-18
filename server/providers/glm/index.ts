@@ -150,6 +150,19 @@ export class GlmFeed {
     }
   }
 
+  /**
+   * Rayos entre `from` y `to` (ms). null si los archivos leídos no cubren todo ese rato sin huecos (no se puede
+   * decir «no hubo rayos» si falta un pedazo).
+   */
+  flashesBetween(from: number, to: number): Flash[] | null {
+    const files = [...this.files.values()].filter((f) => f.end >= from && f.start <= to).sort((a, b) => a.start - b.start);
+    if (!files.length || files[0].start > from + GAP_MS || files[files.length - 1].end < to - GAP_MS) return null;
+    for (let i = 1; i < files.length; i++) if (files[i].start > files[i - 1].end + GAP_MS) return null;
+    const out: Flash[] = [];
+    for (const f of files) for (const x of f.flashes) if (x.t >= from && x.t <= to) out.push(x);
+    return out;
+  }
+
   /** Rayos de los últimos `windowMin` minutos, contados desde el fin del último archivo leído. */
   snapshot(windowMin: number): LightningResponse {
     let latest = 0;

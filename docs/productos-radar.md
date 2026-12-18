@@ -378,6 +378,7 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
 ## Enlaces
 
 **Guías y algoritmos**
+- Bedka y otros (2010), topes que sobresalen: https://www.ssec.wisc.edu/~jasono/papers/bedka_jamc_feb2010.pdf
 - Bourgouin (2000), método de tipo de precipitación, código de NOAA: https://github.com/NOAA-EMC/UPP/blob/develop/sorc/ncep_post.fd/CALWXT_BOURG.f
 - MRMS Products Guide (NOAA WDTD): https://vlab.noaa.gov/web/wdtd/mrms-products-guide/
 - MRMS Rotation Tracks: https://vlab.noaa.gov/web/wdtd/-/rotation-tracks
@@ -478,3 +479,31 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
     - **Límites**: es lo que espera el modelo, no una medición. El GFS tiene el relieve suavizado (~100 km), así que
       en la cordillera puede fallar el nivel de la nieve; no usamos los campos CRAIN/CSNOW del GFS porque solo
       existen donde el modelo llueve.
+
+## Tormentas fuertes por satélite (topes que sobresalen) — 🟢 calculado de datos observados
+
+Capas → Tormentas fuertes. Anda en todo lo que ve el satélite, **también donde no hay radar** (Chile, Uruguay,
+Paraguay, sur de Brasil), así que sirve para cuando Nubento se extienda a la región.
+
+- **Qué es**: cuando la corriente ascendente de una tormenta es muy fuerte, la nube atraviesa la tropopausa y su
+  tope queda como una burbuja más fría que el yunque que la rodea (overshooting top). Es la señal satelital de las
+  tormentas capaces de dar granizo grande.
+- **Método** (`shared/topes.ts`): «IRW-texture» de Bedka y otros (2010, *J. Appl. Meteor. Climatol.* 49:181–202),
+  sección 3a, con sus números textuales sobre el canal 13 del GOES-19:
+  - píxeles ≤ 215 K y ≤ la temperatura de la tropopausa del GFS en ese lugar (campo `TMP:tropopause`);
+  - del más frío al más cálido; se saltea el que tiene otro más frío a menos de 15 km;
+  - yunque: 16 direcciones a 8 km (4 píxeles de 2 km); cuentan los ≤ 225 K y tiene que haber al menos 5;
+  - es tope que sobresale si está al menos 6,5 K más frío que el promedio del yunque.
+  - Altura sobre el yunque: la diferencia dividida por 7–9 K por km (el rango que cita el mismo trabajo: Negri
+    1982; Adler y otros 1983). 6,5 K son ~0,7–0,9 km.
+- **Rayos** (`server/providers/goes/topes.ts`): se cuentan los del GLM a menos de 10 km del tope (la distancia que
+  usa el trabajo para comparar con rayos) en los 10 min alrededor del barrido. Bedka y otros encontraron rayos a
+  menos de 10 km en el 46 % de los topes que sobresalen contra el 21 % de los píxeles fríos comunes (78 % y 55 %
+  con topes de menos de 200 K). Rojo: con rayos; ámbar: sin rayos o sin datos de rayos de esa hora (el servidor
+  guarda solo la última media hora).
+- **Costo**: ~5–20 ms por imagen (solo se miran los píxeles ≤ 215 K); se guarda por imagen y corrida del GFS.
+- **Límites**: con 6,5 K el trabajo reporta 16–39 % de falsas alarmas sobre imágenes simuladas del ABI, según qué
+  altura se tome como verdad (tabla 1).
+  Nuestra grilla es de ~2,5 km (el canal 13 tiene 2 km en el centro del disco y algo más sobre Argentina), sin
+  corrección de paralaje (ver nubes). La tropopausa sale de un pronóstico de 1°. Indica dónde hay una corriente
+  ascendente muy fuerte, no confirma granizo ni viento en superficie.

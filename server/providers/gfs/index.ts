@@ -4,7 +4,8 @@
  * (POH y MESH necesitan saber dónde hace 0 °C y −20 °C).
  *
  * Se baja solo lo necesario con pedidos por rango (el índice .idx dice dónde está cada campo): la altura de la
- * isoterma de 0 °C, la del terreno y altura + temperatura en 13 niveles de presión, de la grilla de 1°. Unos 2 MB
+ * isoterma de 0 °C, la del terreno, la temperatura de la tropopausa y altura + temperatura en 18 niveles de presión,
+ * de la grilla de 1°. Unos 2 MB
  * cada 3 h, se recorta a Argentina y queda en memoria. Si falla, se sigue usando el último que se bajó.
  */
 
@@ -65,6 +66,18 @@ export interface IsoGrid {
   areape: Float32Array;
   areane: Float32Array;
   tlow: Float32Array;
+  /** Temperatura de la tropopausa (K): para los topes que sobresalen (shared/topes.ts). */
+  ttrop: Float32Array;
+}
+
+/** Temperatura de la tropopausa (K) interpolada en un punto; NaN fuera del recorte. */
+export function tropAt(g: IsoGrid, lon: number, lat: number): number {
+  const x = (lon - g.west) / g.step;
+  const y = (g.north - lat) / g.step;
+  if (!(x >= 0 && y >= 0 && x <= g.ni - 1 && y <= g.nj - 1)) return NaN;
+  const i = Math.min(Math.floor(x), g.ni - 2), j = Math.min(Math.floor(y), g.nj - 2);
+  const fx = x - i, fy = y - j, k = j * g.ni + i, a = g.ttrop;
+  return (a[k] * (1 - fx) + a[k + 1] * fx) * (1 - fy) + (a[k + g.ni] * (1 - fx) + a[k + g.ni + 1] * fx) * fy;
 }
 
 /** Energías del perfil interpoladas en un punto (para decidir el tipo de precipitación); null fuera del recorte. */
@@ -196,6 +209,9 @@ export class GfsIsotherms {
       if (!l || l.end < 0) throw new Error(`falta ${n} en el GFS`);
       return { ...l, name: n };
     });
+    // La tropopausa (topes que sobresalen) es opcional: si falta, el granizo y el tipo de precipitación siguen.
+    const tl = idx.find((x) => x.name === 'TMP:tropopause');
+    if (tl && tl.end >= 0) lines.push({ ...tl, name: 'TMP:tropopause' });
     // Juntar campos contiguos en un solo pedido.
     const sorted = [...lines].sort((a, b) => a.start - b.start);
     const ranges: { start: number; end: number }[] = [];
@@ -230,6 +246,8 @@ export class GfsIsotherms {
     const hgtAll = all.map((p) => fields.get(`HGT:${p} mb`)!);
     const tmpAll = all.map((p) => fields.get(`TMP:${p} mb`)!);
     const t2 = fields.get('TMP:2 m above ground')!;
+    const trop = fields.get('TMP:tropopause');
+    const ttrop = new Float32Array(ni * nj).fill(NaN);
     const surfw = new Float32Array(ni * nj), areape = new Float32Array(ni * nj), areane = new Float32Array(ni * nj), tlow = new Float32Array(ni * nj);
     for (let j = 0; j < nj; j++) {
       for (let i = 0; i < ni; i++) {
@@ -238,6 +256,7 @@ export class GfsIsotherms {
         const k = j * ni + i;
         const g = Math.max(0, pick(fields.get('HGT:surface')!, lon, lat));
         ground[k] = g;
+        if (trop) ttrop[k] = pick(trop, lon, lat);
         // Bajo el terreno la isoterma no existe: se usa el terreno (helada en superficie).
         h0[k] = Math.max(g, pick(ref, lon, lat));
         const hs = hgt.map((f) => pick(f, lon, lat));
@@ -274,6 +293,7 @@ export class GfsIsotherms {
       areape,
       areane,
       tlow,
+      ttrop,
     };
   }
 }
