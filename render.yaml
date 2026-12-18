@@ -20,3 +20,7 @@ services:
         sync: false
       - key: NUBENTO_GH_TOKEN
         sync: false
+      # Avisos al celu: de acá salen las claves de las notificaciones y la del cifrado de las suscripciones.
+      # Render lo inventa solo; si falta, el servidor usa NUBENTO_GH_TOKEN o NUBENTO_PRIV_CLAVE.
+      - key: NUBENTO_PUSH_SECRETO
+        generateValue: true

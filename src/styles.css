@@ -801,3 +801,23 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 /* Con un cartel abierto (megarrayo, tormenta) se esconden los avisos chicos del mismo lugar. */
 .nb-panel .near-ray, .nb-panel .ray-chip, .nb-panel .legends { display: none !important; }
 .qt-more { order: -1; padding: 4px 8px !important; }
+
+/* ---------- Avisos al celu ---------- */
+.iconbtn.bell { position: relative; }
+.bell-dot { position: absolute; top: 7px; right: 8px; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 2px var(--bg); display: none; }
+.iconbtn.bell.on .bell-dot { display: block; }
+.pc-main { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--border); }
+.pc-main > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pc-main b { font-size: 15px; }
+.pc-big { border: 0; border-radius: 999px; padding: 10px 16px; font: inherit; font-weight: 700; background: var(--accent); color: #fff; cursor: pointer; white-space: nowrap; }
+:root[data-theme='oscuro'] .pc-big { color: #0f172a; }
+.pc-big.off { background: var(--bg); color: var(--fg); border: 1px solid var(--border); }
+.pc-actions { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 2px 0; }
+.pc-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 2px; border-bottom: 1px solid var(--border); }
+.pc-row > span { display: flex; flex-direction: column; gap: 2px; }
+.pc-seg { display: flex; gap: 6px; margin: 2px 0 6px; }
+.pc-seg button { flex: 1; border: 1px solid var(--border); background: var(--bg-2); color: var(--fg); border-radius: 999px; padding: 6px 8px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pc-seg button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme='oscuro'] .pc-seg button[aria-pressed='true'] { color: #0f172a; }
+.pc-note { background: var(--bg-2); border-radius: 12px; padding: 12px; line-height: 1.45; }
+.pc-msg { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, var(--bg)); font-size: 13px; }

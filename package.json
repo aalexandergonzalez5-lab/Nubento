@@ -21,10 +21,12 @@
     "fast-xml-parser": "^5.12.1",
     "h5wasm": "^0.11.1",
     "maplibre-gl": "^6.22.0",
-    "polygon-clipping": "^0.15.7"
+    "polygon-clipping": "^0.15.7",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/web-push": "^3.6.4",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
   },

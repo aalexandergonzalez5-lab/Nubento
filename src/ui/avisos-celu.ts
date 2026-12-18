@@ -1,0 +1,255 @@
+/**
+ * Avisos al celu (notificaciones web): la campanita de arriba. Pide permiso, se suscribe con la clave del servidor y
+ * le deja el punto (redondeado a ~1 km) y qué quiere recibir. Al abrir la web se vuelve a mandar la suscripción, por
+ * si el servidor la perdió o cambió de clave.
+ */
+import { DEFAULT_PUSH_PREFS, type PushPrefs, type PushStatus } from '../../shared/avisos-push.ts';
+
+const LS_KEY = 'nb.avisosCelu';
+
+interface Saved {
+  on: boolean;
+  prefs: PushPrefs;
+  lon: number | null;
+  lat: number | null;
+  place: string | null;
+}
+
+export interface AvisosCeluCtx {
+  /** Tu ubicación, si ya la compartiste. */
+  loc(): { lon: number; lat: number } | null;
+  /** Pide la ubicación (el botón «Mi ubicación»); responde cuando la tiene o null. */
+  locate(): Promise<{ lon: number; lat: number } | null>;
+  /** Nombre del lugar (si ya se sabe). */
+  placeName(p: { lon: number; lat: number }): Promise<string | null>;
+}
+
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+const r2 = (x: number) => Math.round(x * 100) / 100;
+
+const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent);
+const standalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as { standalone?: boolean }).standalone === true;
+
+function read(): Saved {
+  try {
+    const v = JSON.parse(localStorage.getItem(LS_KEY) ?? 'null') as Saved | null;
+    if (v) return { ...v, prefs: { ...DEFAULT_PUSH_PREFS, ...v.prefs } };
+  } catch {
+    /* nada */
+  }
+  return { on: false, prefs: { ...DEFAULT_PUSH_PREFS }, lon: null, lat: null, place: null };
+}
+
+const b64ToBytes = (b: string) => Uint8Array.from(atob(b.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((b.length + 3) % 4)), (c) => c.charCodeAt(0));
+const bytesToB64 = (a: ArrayBuffer | null) => (a ? btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : '');
+
+export class AvisosCelu {
+  private ctx: AvisosCeluCtx;
+  private s = read();
+  private btn: HTMLButtonElement;
+  private dlg: HTMLDivElement;
+  private msg = '';
+  private busy = false;
+
+  constructor(ctx: AvisosCeluCtx, before: HTMLElement) {
+    this.ctx = ctx;
+    this.btn = document.createElement('button');
+    this.btn.type = 'button';
+    this.btn.className = 'iconbtn bell';
+    this.btn.title = 'Avisos al celu';
+    this.btn.setAttribute('aria-label', 'Avisos al celu: tormentas, rayos, ACP y alertas de tu zona');
+    this.btn.innerHTML = `<svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><i class="bell-dot"></i>`;
+    before.before(this.btn);
+    this.btn.addEventListener('click', () => this.open(true));
+
+    this.dlg = document.createElement('div');
+    this.dlg.className = 'ropts';
+    this.dlg.setAttribute('role', 'dialog');
+    this.dlg.setAttribute('aria-modal', 'true');
+    this.dlg.setAttribute('aria-label', 'Avisos al celu');
+    this.dlg.hidden = true;
+    document.body.append(this.dlg);
+    this.dlg.addEventListener('click', (e) => void this.onClick(e));
+    this.dlg.addEventListener('change', (e) => void this.onChange(e));
+    this.paintBtn();
+    if (supported()) void navigator.serviceWorker.register('/sw.js').catch(() => {});
+    if (this.s.on) void this.resync();
+  }
+
+  private save() {
+    localStorage.setItem(LS_KEY, JSON.stringify(this.s));
+    this.paintBtn();
+  }
+
+  private paintBtn() {
+    this.btn.classList.toggle('on', this.s.on);
+  }
+
+  open(on: boolean) {
+    this.dlg.hidden = !on;
+    if (on) this.render();
+  }
+
+  private render() {
+    const p = this.s.prefs;
+    const sw = (k: 'acp' | 'alertas' | 'rayos', t: string, h: string) =>
+      `<label class="pc-row"><span><b>${t}</b><span class="muted small">${h}</span></span><input type="checkbox" class="switch" data-pc="${k}" ${p[k] ? 'checked' : ''}></label>`;
+    const tor = (v: PushPrefs['tormentas'], l: string) => `<button type="button" data-pt="${v}" aria-pressed="${p.tormentas === v}">${l}</button>`;
+    let body: string;
+    if (!supported())
+      body = isIos() && !standalone()
+        ? `<p class="pc-note">En iPhone los avisos funcionan con Nubento en la pantalla de inicio: tocá <b>Compartir</b> → <b>Agregar a inicio</b>, abrí Nubento desde ese ícono y prendelos acá.</p>`
+        : `<p class="pc-note">Este navegador no puede recibir notificaciones. Probá con Chrome, Edge, Firefox o Safari actualizados.</p>`;
+    else if (Notification.permission === 'denied')
+      body = `<p class="pc-note">Las notificaciones están bloqueadas para Nubento. Habilitalas en los permisos del sitio (el candado al lado de la dirección) y volvé acá.</p>`;
+    else
+      body = `
+      <div class="pc-main">
+        <div>
+          <b>${this.s.on ? 'Prendidos' : 'Apagados'}</b>
+          <span class="muted small">${this.s.on && this.s.lat !== null ? `Para ${esc(this.s.place ?? `${this.s.lat.toFixed(2)}, ${this.s.lon!.toFixed(2)}`)}` : 'Te avisamos aunque no tengas la web abierta.'}</span>
+        </div>
+        <button type="button" class="pc-big ${this.s.on ? 'off' : ''}" data-pa="${this.s.on ? 'off' : 'on'}" ${this.busy ? 'disabled' : ''}>${this.busy ? '…' : this.s.on ? 'Apagar' : 'Prender avisos'}</button>
+      </div>
+      ${this.s.on ? `<div class="pc-actions"><button type="button" class="link" data-pa="here">📍 Usar dónde estoy ahora</button><button type="button" class="link" data-pa="test">Mandarme una de prueba</button></div>` : ''}
+      <h3 class="sec">Qué te avisamos</h3>
+      ${sw('acp', 'ACP del SMN', 'Avisos a muy corto plazo que tocan tu zona, y cada actualización.')}
+      ${sw('alertas', 'Alertas del SMN', 'Amarilla, naranja o roja para tu zona.')}
+      <div class="pc-row"><span><b>Tormentas que se acercan</b><span class="muted small">Del satélite y los rayos: a 40 km o menos, o si viene hacia vos y llegaría en 90 min. Con velocidad, hora estimada y señales de tormenta severa.</span></span></div>
+      <div class="pc-seg" role="group" aria-label="Qué tormentas">${tor('todas', 'Todas')}${tor('fuertes', 'Solo fuertes')}${tor('no', 'Ninguna')}</div>
+      ${sw('rayos', 'Rayos cerca', 'Si cae un rayo a 16 km o menos, y cuando pasan 30 min sin rayos cerca.')}
+      <p class="muted small">Tu ubicación se guarda redondeada (~1 km), cifrada, solo para avisarte. Si apagás los avisos, se borra.</p>`;
+    this.dlg.innerHTML = `<div class="sheet" role="document">
+      <div class="sheet-head"><h2>🔔 Avisos al celu</h2><button type="button" class="link" data-pa="close">Cerrar</button></div>
+      ${body}${this.msg ? `<p class="pc-msg">${esc(this.msg)}</p>` : ''}
+    </div>`;
+  }
+
+  private async onClick(e: Event) {
+    const t = e.target as HTMLElement;
+    if (t === this.dlg) return this.open(false);
+    const a = t.closest<HTMLElement>('[data-pa]')?.dataset.pa;
+    const pt = t.closest<HTMLElement>('[data-pt]')?.dataset.pt as PushPrefs['tormentas'] | undefined;
+    if (a === 'close') return this.open(false);
+    if (pt) {
+      this.s.prefs.tormentas = pt;
+      this.save();
+      this.render();
+      if (this.s.on) void this.send();
+      return;
+    }
+    if (!a || this.busy) return;
+    this.busy = true;
+    this.msg = '';
+    this.render();
+    try {
+      if (a === 'on') await this.turnOn();
+      if (a === 'off') await this.turnOff();
+      if (a === 'here') await this.useHere();
+      if (a === 'test') await this.test();
+    } catch (err) {
+      this.msg = (err as Error).message || 'No se pudo';
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+
+  private async onChange(e: Event) {
+    const el = e.target as HTMLInputElement;
+    const k = el.dataset.pc as 'acp' | 'alertas' | 'rayos' | undefined;
+    if (!k) return;
+    this.s.prefs[k] = el.checked;
+    this.save();
+    if (this.s.on) await this.send().catch(() => {});
+  }
+
+  private async key(): Promise<PushStatus> {
+    const r = await fetch('/api/push/clave');
+    if (!r.ok) throw new Error('El servidor no tiene los avisos disponibles ahora');
+    return (await r.json()) as PushStatus;
+  }
+
+  private async subscription(force = false): Promise<PushSubscription> {
+    const reg = await navigator.serviceWorker.register('/sw.js');
+    await navigator.serviceWorker.ready;
+    const { clave } = await this.key();
+    let sub = await reg.pushManager.getSubscription();
+    // Otra clave del servidor: hay que suscribirse de nuevo.
+    if (sub && (force || bytesToB64(sub.options.applicationServerKey) !== clave)) {
+      await sub.unsubscribe().catch(() => {});
+      sub = null;
+    }
+    return sub ?? reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(clave) });
+  }
+
+  private async send(sub?: PushSubscription) {
+    if (this.s.lat === null || this.s.lon === null) return;
+    sub ??= await this.subscription();
+    const r = await fetch('/api/push/alta', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ sub: sub.toJSON(), lon: r2(this.s.lon), lat: r2(this.s.lat), prefs: this.s.prefs }),
+    });
+    const j = (await r.json().catch(() => ({}))) as { error?: string; nuevo?: boolean };
+    if (!r.ok) throw new Error(j.error ?? 'El servidor no aceptó la suscripción');
+    return j;
+  }
+
+  private async where(fresh: boolean) {
+    const p = (!fresh && this.ctx.loc()) || (await this.ctx.locate());
+    if (!p) throw new Error('Necesitamos tu ubicación para saber qué avisarte. Tocá «Mi ubicación» y permití el acceso.');
+    this.s.lon = r2(p.lon);
+    this.s.lat = r2(p.lat);
+    this.s.place = await this.ctx.placeName(p).catch(() => null);
+  }
+
+  private async turnOn() {
+    if ((await Notification.requestPermission()) !== 'granted') throw new Error('Sin permiso para notificaciones no te podemos avisar.');
+    await this.where(false);
+    const j = await this.send();
+    this.s.on = true;
+    this.save();
+    if (j?.nuevo) await this.test().catch(() => {});
+    this.msg = 'Listo: te van a llegar los avisos aunque cierres la web.';
+  }
+
+  private async turnOff() {
+    const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+    const sub = await reg?.pushManager.getSubscription();
+    if (sub) {
+      await fetch('/api/push/baja', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
+      await sub.unsubscribe().catch(() => {});
+    }
+    this.s.on = false;
+    this.s.lon = this.s.lat = null;
+    this.s.place = null;
+    this.save();
+  }
+
+  private async useHere() {
+    await this.where(true);
+    await this.send();
+    this.save();
+    this.msg = `Ahora los avisos son para ${this.s.place ?? 'donde estás'}.`;
+  }
+
+  private async test() {
+    const sub = await this.subscription();
+    const r = await fetch('/api/push/prueba', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint }) });
+    const j = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+    if (!j.ok) throw new Error(j.error ?? 'No salió la de prueba');
+    this.msg = 'Te mandamos una de prueba: tendría que llegarte en unos segundos.';
+  }
+
+  /** Al abrir la web: volver a mandar la suscripción (el servidor pudo perderla o cambiar de clave). */
+  private async resync() {
+    try {
+      if (!supported() || Notification.permission !== 'granted') return;
+      await this.send();
+    } catch {
+      /* se reintenta la próxima vez */
+    }
+  }
+}

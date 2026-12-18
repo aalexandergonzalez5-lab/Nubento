@@ -24,7 +24,8 @@
  *    los feeds vencidos, con un tope de espera para no pasarse del tiempo de la función.
  */
 import { createHash } from 'node:crypto';
-import type { WarningsResponse } from '../shared/warnings.ts';
+import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
+import { PushService } from './push/index.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
@@ -59,6 +60,8 @@ export interface ApiOptions {
   editor?: { clave?: string; store?: EditorStore };
   /** Dónde guardar el respaldo de grupos del SMN publicados con error (ver respaldo.ts). Sin esto, no hay respaldo. */
   respaldo?: TextFile | null;
+  /** Notificaciones al celu: dónde guardar las suscripciones (cifradas). Sin esto, apagadas. */
+  push?: { file: TextFile; secret?: string; url: string; selfUrl?: string } | null;
 }
 
 export interface Api {
@@ -115,12 +118,61 @@ export function createApi(opts: ApiOptions): Api {
     historial: () => respaldo?.historial ?? [],
   });
 
+  /** Lo último publicado (para las notificaciones). */
+  let lastFeatures: WarningFeature[] = [];
+  // ---------- notificaciones al celu ----------
+  let glmAt = 0;
+  const glmFresh = async () => {
+    if (Date.now() - glmAt < 60_000) return;
+    glmAt = Date.now();
+    await glm.refresh(Date.now(), 30);
+  };
+  const push = opts.push
+    ? new PushService({
+        file: opts.push.file,
+        secret: opts.push.secret,
+        url: opts.push.url,
+        features: () => lastFeatures,
+        storms: async () => {
+          const wait = (p: Promise<unknown>, ms: number) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+          await wait(Promise.all([sat.refresh(), gfs.get(), glmFresh(), satDsi.refresh(Date.now())]), 30_000);
+          return satStorms.get(null).storms;
+        },
+        near: async (lon, lat) => {
+          await glmFresh();
+          return glm.near(lon, lat);
+        },
+        log: (m) => console.log(m),
+      })
+    : null;
+  if (push && opts.polling) push.start(opts.push?.selfUrl);
+
+  async function pushRoute(req: Request, path: string): Promise<Response> {
+    if (!push) return json({ error: 'Las notificaciones no están disponibles en este servidor' }, 503);
+    if (path === '/api/push/clave' && req.method === 'GET') return json(push.status(), 200, { 'cache-control': 'no-store' });
+    if (req.method !== 'POST') return new Response(null, { status: 405 });
+    let body: Record<string, unknown>;
+    try {
+      body = (await req.json()) as Record<string, unknown>;
+    } catch {
+      return json({ error: 'Pedido inválido' }, 400);
+    }
+    if (path === '/api/push/alta') {
+      const r = await push.subscribe(body);
+      return json(r, 'error' in r ? 400 : 200, { 'cache-control': 'no-store' });
+    }
+    if (path === '/api/push/baja') return json(await push.unsubscribe(body.endpoint), 200, { 'cache-control': 'no-store' });
+    if (path === '/api/push/prueba') return json(await push.test(body.endpoint), 200, { 'cache-control': 'no-store' });
+    return new Response(null, { status: 404 });
+  }
+
   function rebuild() {
     // No publicar un snapshot parcial: esperar a que cada feed haya terminado su primer intento.
     if (!feeds.every((f) => f.status.lastSuccess || f.status.error)) return;
     // ACP primero: son los más urgentes y se dibujan arriba.
     // Después, lo cargado a mano en el editor de alertas (marcado como manual).
     const features = [...feeds.flatMap((f) => f.features), ...editor.features()].map((f, i) => ({ ...f, id: i }));
+    lastFeatures = features;
     const body: WarningsResponse = {
       generatedAt: new Date().toISOString(),
       license: 'Avisos: Servicio Meteorológico Nacional (SMN) de Argentina, CC BY 4.0',
@@ -345,6 +397,7 @@ export function createApi(opts: ApiOptions): Api {
       const url = new URL(req.url);
       const path = url.pathname;
       if (path.startsWith('/api/priv/')) return editor.handle(req);
+      if (path.startsWith('/api/push/')) return pushRoute(req, path);
       if (req.method !== 'GET' && req.method !== 'HEAD') return path.startsWith('/api/') ? new Response(null, { status: 405 }) : null;
       if (path === '/api/radar' || path.startsWith('/api/radar/')) return radarRoute(url);
       if (path === '/api/warnings') return warnings(req);

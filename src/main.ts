@@ -1,3 +1,4 @@
+import { AvisosCelu } from './ui/avisos-celu.ts';
 // MapLibre (≈1 MB) se carga de forma dinámica: el panel con los avisos aparece
 // sin esperar a que el navegador descargue y compile el motor del mapa.
 import { NearLightningChip } from './ui/rayos-cerca.ts';
@@ -259,10 +260,24 @@ function readSavedLoc(): { lon: number; lat: number } | null {
   }
 }
 
+/** Quien espera la ubicación (la campanita de avisos). */
+let locateWaiters: ((p: { lon: number; lat: number } | null) => void)[] = [];
+const locateDone = (p: { lon: number; lat: number } | null) => {
+  for (const w of locateWaiters) w(p);
+  locateWaiters = [];
+};
+function locateAsync(): Promise<{ lon: number; lat: number } | null> {
+  return new Promise((r) => {
+    locateWaiters.push(r);
+    locate();
+  });
+}
+
 function locate() {
   if (!('geolocation' in navigator)) {
     state.error = 'Este navegador no permite obtener la ubicación.';
     render();
+    locateDone(null);
     return;
   }
   state.locating = true;
@@ -281,9 +296,11 @@ function locate() {
       userMarker.setLngLat([state.user.lon, state.user.lat]).addTo(map);
       map.easeTo({ center: [state.user.lon, state.user.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
       render();
+      locateDone(state.user);
     },
     (err) => {
       state.locating = false;
+      locateDone(null);
       state.error = err.code === err.PERMISSION_DENIED ? 'Permiso de ubicación denegado. Podés tocar el mapa para consultar un lugar.' : 'No se pudo obtener la ubicación.';
       render();
     },
@@ -385,6 +402,20 @@ function welcome() {
 }
 
 ajustesBtn.addEventListener('click', () => openAjustes(true));
+
+// Avisos al celu: la campanita, a la vista al lado de los ajustes.
+new AvisosCelu(
+  {
+    loc: () => state.user,
+    locate: locateAsync,
+    placeName: async (p) => {
+      const r = await fetch(`/api/lugar?lat=${p.lat.toFixed(2)}&lon=${p.lon.toFixed(2)}`);
+      const l = ((await r.json()) as { lugar: { nombre: string; provincia: string } | null }).lugar;
+      return l ? (l.provincia === 'Ciudad Autónoma de Buenos Aires' ? l.nombre : `${l.nombre}, ${l.provincia}`) : null;
+    },
+  },
+  ajustesBtn,
+);
 ajustesDlg.addEventListener('click', (e) => {
   const t = e.target as HTMLElement;
   if (t === ajustesDlg) return openAjustes(false);

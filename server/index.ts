@@ -31,7 +31,15 @@ const radarSim = process.argv.includes('--radar-simulado') || process.env.NUBENT
 const radarUpstream = radarSim ? (await import('./providers/webmet/simulacion.ts')).simulatedUpstream() : httpUpstream();
 
 // Respaldo de grupos del SMN publicados con error: en GitHub si hay NUBENTO_GH_TOKEN (sobrevive a que Render duerma).
-const api = createApi({ fetcher, radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json') });
+const api = createApi({ fetcher, radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),
+  // Notificaciones al celu. El secreto: NUBENTO_PUSH_SECRETO o, si no está, uno de los que ya tiene el servidor.
+  push: {
+    file: textFileFromEnv('avisos/suscripciones.bin'),
+    secret: process.env.NUBENTO_PUSH_SECRETO || process.env.NUBENTO_GH_TOKEN || process.env.NUBENTO_PRIV_CLAVE,
+    url: process.env.RENDER_EXTERNAL_URL || 'https://nubento.onrender.com',
+    selfUrl: process.env.RENDER_EXTERNAL_URL,
+  },
+});
 
 const brotli = (b: Uint8Array) => brotliCompressSync(b, { params: { [zc.BROTLI_PARAM_QUALITY]: 6 } });
 
