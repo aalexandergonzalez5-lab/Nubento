@@ -26,7 +26,7 @@ import type { SatRainInfo } from '../../shared/lluvia-sat.ts';
 import { PTYPE_WORD } from '../../shared/tipo-precip.ts';
 import { TOP_CLASSES, TopsLayer } from './topes-layer.ts';
 import { fmtKm, HAIL_SIZES, HailCores, meshText, POH_CLASSES, pohWord, type HailClass } from './poh-layer.ts';
-import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
+import { ageClassesFor, boltSvg, DENS_CLASSES, fmt, Lightning, type LightningStats } from './rayos.ts';
 import { infoBtn, infoText, installInfo, optCol, optRow } from '../ui/info.ts';
 import { accWord, divWord, fmtMm, fmtRate, HAIL_CAP_DBZ, hailWord, ROT_MIN_DBZ, ROT_RANGE, rotWord, HAIL_MIN_DBZ, HDR_RANGE, logPos, rainRate, rateWord, RR_MIN, ZR_PARAMS } from './derivados.ts';
 import { FRAME_MS, loadOptions, saveOptions, traceOf, type RadarOptions } from './options.ts';
@@ -737,6 +737,8 @@ export class RadarController {
     }
     const lf = this.opts.megarrayos ? this.largos?.near(lng, lat) : null;
     if (lf) out.push({ ...longFlashText(lf, this.largos!.data?.latest ?? null, this.largos!.data?.megaKm), warn: lf.km >= (this.largos!.data?.megaKm ?? 100) });
+    const dn = this.rayosOn ? this.rayos?.densAt(lng, lat) : null;
+    if (dn != null) out.push({ k: 'Densidad de rayos', v: `${dn}`, sub: `en este cuadro de ~10 km · ${this.opts.rayosMin} min`, warn: dn >= 30 });
     if (ctx?.rayos) {
       const { n, windowMin: w, lastMin } = ctx.rayos;
       out.push({ k: 'Rayos a 10 km', v: n ? `${n}` : 'Ninguno', sub: n ? `en ${w} min · último hace ${Math.max(1, Math.round(lastMin ?? 0))} min` : `en los últimos ${w} min`, warn: n >= 10 });
@@ -1075,6 +1077,7 @@ export class RadarController {
     else this.apply();
     if (k === 'rayosMin' || k === 'rayosTiempo' || k === 'minutes') this.rayos?.kick();
     if (k === 'rayosGuardar') this.rayos?.retentionChanged();
+    if (k === 'rayosDensidad') this.rayos?.render();
     // La opacidad mientras se arrastra no cambia nada del panel: no se lo rearma (sería 60 veces por segundo).
     if (!rerender) return;
     this.renderDialog();
@@ -1106,7 +1109,12 @@ export class RadarController {
         if (q.slice(2) !== this.opts.product) this.setOption('product', q.slice(2) as RadarProductId);
         else this.renderQuick();
       } else if (q === 'rayos' || q === 'nowcast' || q === 'topes' || q === 'satelite' || q === 'lluviaSat' || q === 'tormentasSat' || q === 'capeSat' || q === 'megarrayos' || q === 'enabled') this.setOption(q, !this.opts[q]);
-      else if (q === 'split:next') this.setOption('split', (o2[(o2.indexOf(this.opts.split) + 1) % o2.length]) as RadarOptions['split']);
+      else if (q === 'rayosDensidad') {
+        // Prender la densidad prende los rayos; apagarla vuelve a cada rayo.
+        const on = !(this.opts.rayos && this.opts.rayosDensidad);
+        if (on && !this.opts.rayos) this.setOption('rayos', true, false);
+        this.setOption('rayosDensidad', on);
+      } else if (q === 'split:next') this.setOption('split', (o2[(o2.indexOf(this.opts.split) + 1) % o2.length]) as RadarOptions['split']);
       else if (q?.startsWith('split:')) this.setOption('split', Number(q.slice(6)) as RadarOptions['split']);
       else if (q?.startsWith('estilo:')) {
         // Elegir cómo se ven las nubes las prende.
@@ -1367,7 +1375,7 @@ export class RadarController {
     const ps = this.info?.products ?? [];
     if (!host || !ps.length) return;
     const o = this.opts;
-    const key = `${o.enabled}|${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}|${o.satEstilo}|${o.lluviaSat}|${o.tormentasSat}|${o.capeSat}|${o.megarrayos}|${o.rayos}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}`;
+    const key = `${o.enabled}|${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}|${o.satEstilo}|${o.lluviaSat}|${o.tormentasSat}|${o.capeSat}|${o.megarrayos}|${o.rayos}|${o.rayosDensidad}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}`;
     if (key === this.quickKey) return;
     // Conservar adónde se deslizó cada fila.
     const scroll = [...host.querySelectorAll<HTMLElement>('.qstrip')].map((e) => e.scrollLeft);
@@ -1380,6 +1388,7 @@ export class RadarController {
       t('enabled', o.enabled, 'Radar', grad(['#22c55e', '#facc15', '#ef4444', '#a21caf']), 'Lo que ven los radares (WebMet · OHMC)'),
       t('satelite', o.satelite, 'Satélite', grad(IR_ENH_STOPS.map(([, c]) => c)), 'Nubes del GOES-19'),
       t('rayos', o.rayos, 'Rayos', '#fde047', 'Rayos del satélite, casi en vivo'),
+      t('rayosDensidad', o.rayos && o.rayosDensidad, 'Densidad de rayos', grad(DENS_CLASSES.map((c) => c.color)), 'Cuántos rayos cayeron en cada cuadro de ~10 km: dónde está más activo'),
       t('megarrayos', o.megarrayos, 'Megarrayos', grad(['#ffffff', '#67e8f9', '#3b82f6']), 'Rayos de 100 km o más: tocá uno para verlo como fue'),
       t('tormentasSat', o.tormentasSat, 'Tormentas en vivo', OT_COLOR_RAYOS, 'Cada tormenta por satélite y rayos, con sus señales de tormenta severa: tocá una para ver su ficha'),
       t('lluviaSat', o.lluviaSat, 'Lluvia satélite', grad(['#60a5fa', '#22c55e', '#facc15', '#ef4444']), 'Lluvia estimada donde no llega el radar'),
@@ -1823,11 +1832,17 @@ class RadarLegend {
               ray?.noData
                 ? ` · <span class="muted">sin datos a las ${hhmm(ray.ref)} (solo la última hora, o lo guardado)</span>`
                 : ray ? ` · <b>${fmt(ray.inView)}</b> en pantalla${ray.live ? '' : ` · ${hhmm(ray.ref)}`}` : ''
-            }</span>${ageClassesFor(o.rayosMin)
-              .map((c) => `<span>${o.rayosSimbolo === 'rayo' ? boltSvg(c.color, 13) : `<i style="background:${c.color}"></i>`}${c.label}</span>`)
-              .join('')}${infoBtn('l-ray', 'los rayos')}</div>${infoText(
+            }</span>${
+              o.rayosDensidad
+                ? `<span class="muted">por cuadro de ~10 km:</span>${DENS_CLASSES.map((c) => `<span><i style="background:${c.color}"></i>${c.label}</span>`).join('')}`
+                : ageClassesFor(o.rayosMin)
+                    .map((c) => `<span>${o.rayosSimbolo === 'rayo' ? boltSvg(c.color, 13) : `<i style="background:${c.color}"></i>`}${c.label}</span>`)
+                    .join('')
+            }${infoBtn('l-ray', 'los rayos')}</div>${infoText(
               'l-ray',
-              'Rayos detectados por el satélite GOES-19 (NOAA), entre nubes y a tierra, con ubicación aproximada (±10 km). El color es la antigüedad. El satélite no distingue rayos positivos de negativos. Más opciones en Radar → Rayos.',
+              o.rayosDensidad
+                ? `Densidad: cuántos rayos detectó el satélite GOES-19 (NOAA) en cada cuadro de 0,1° (~10 km de lado) en los últimos ${o.rayosMin} min. Son rayos contados (observados), entre nubes y a tierra; el cuadro es del tamaño del píxel del sensor (8-14 km), así que no hay más detalle que ese. Tocá un cuadro para ver el número.`
+                : 'Rayos detectados por el satélite GOES-19 (NOAA), entre nubes y a tierra, con ubicación aproximada (±10 km). El color es la antigüedad. El satélite no distingue rayos positivos de negativos. Más opciones en Radar → Rayos.',
             )}`
           : '';
     // Radar apagado: solo las referencias de lo que sí se ve (satélite, rayos).

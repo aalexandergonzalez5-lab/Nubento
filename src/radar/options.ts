@@ -109,6 +109,8 @@ export interface RadarOptions {
   rayosTam: 'chico' | 'normal' | 'grande' | 'enorme';
   /** Destello (anillo que se agranda) sobre los rayos de menos de 1 minuto. */
   rayosDestello: boolean;
+  /** Densidad: en vez de cada rayo, cuántos cayeron en cada cuadro de 0,1° (~10 km) en la ventana. */
+  rayosDensidad: boolean;
   /** 'radar': al animar el radar, los rayos muestran la misma hora que el cuadro. 'ahora': siempre los últimos. */
   rayosTiempo: 'radar' | 'ahora';
   /** Horas de rayos que se guardan en este navegador para el historial (0 = no guardar; lo viejo se borra solo). */
@@ -164,6 +166,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   rayosSimbolo: 'rayo',
   rayosTam: 'normal',
   rayosDestello: true,
+  rayosDensidad: false,
   rayosTiempo: 'radar',
   rayosGuardar: 6,
 };
@@ -200,7 +203,7 @@ export function loadOptions(): RadarOptions {
     if (o.split !== 1 && o.split !== 2 && o.split !== 4) o.split = DEFAULT_OPTIONS.split;
     o.splitProducts = DEFAULT_OPTIONS.splitProducts.map((d, i) => (Array.isArray(o.splitProducts) && PRODUCT_IDS.includes(o.splitProducts[i]) ? o.splitProducts[i] : d));
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas', 'topes', 'satelite', 'lluviaSat', 'tormentasSat', 'capeSat', 'megarrayos'] as const) o[k] = Boolean(o[k] ?? DEFAULT_OPTIONS[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas', 'topes', 'satelite', 'lluviaSat', 'tormentasSat', 'capeSat', 'megarrayos', 'rayosDensidad'] as const) o[k] = Boolean(o[k] ?? DEFAULT_OPTIONS[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

@@ -9,7 +9,7 @@ import type { LightningResponse } from '../../../shared/rayos.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { parseGlm, type Flash, type GlmData, type Groups } from './parse.ts';
 import { longFlashes, MEGA_KM, type LongFlash } from './largos.ts';
-import type { LongFlashesResponse } from '../../../shared/rayos.ts';
+import { SAFE_KM, type LongFlashesResponse, type NearLightning } from '../../../shared/rayos.ts';
 
 export const GLM_BUCKET = 'https://noaa-goes19.s3.amazonaws.com';
 const PREFIX = 'GLM-L2-LCFA';
@@ -210,6 +210,33 @@ export class GlmFeed {
     };
     this.largos = { key, at: now, body };
     return body;
+  }
+
+  /**
+   * Rayos cerca de un punto en la última media hora: el más cercano y los que cayeron a 16 km o menos (10 millas: el
+   * Servicio Meteorológico de EE.UU. dice que un rayo puede caer hasta a esa distancia de la tormenta, más o menos
+   * hasta donde se oye el trueno). null en `flashes` si falta parte de la media hora (no se puede decir «no hubo»).
+   */
+  near(lon: number, lat: number): NearLightning {
+    const latest = this.latest();
+    const from = latest - 30 * 60_000;
+    const fl = latest ? this.flashesBetween(from, latest) : null;
+    const cos = Math.cos((lat * Math.PI) / 180);
+    let best: NearLightning['nearest'] = null, n16 = 0, last16 = -Infinity;
+    for (const x of fl ?? []) {
+      const km = Math.hypot((x.lon - lon) * 111.32 * cos, (x.lat - lat) * 111.32);
+      if (!best || km < best.km) best = { km: Math.round(km * 10) / 10, minAgo: Math.round((latest - x.t) / 6000) / 10, lon: Math.round(x.lon * 100) / 100, lat: Math.round(x.lat * 100) / 100 };
+      if (km <= SAFE_KM) {
+        n16++;
+        if (x.t > last16) last16 = x.t;
+      }
+    }
+    return {
+      latest: latest ? new Date(latest).toISOString() : null,
+      complete: !!fl,
+      nearest: best,
+      within: n16 ? { km: SAFE_KM, n: n16, lastMin: Math.round((latest - last16) / 6000) / 10 } : null,
+    };
   }
 
   /** Rayos de los últimos `windowMin` minutos, contados desde el fin del último archivo leído. */

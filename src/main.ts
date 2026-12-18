@@ -1,5 +1,6 @@
 // MapLibre (≈1 MB) se carga de forma dinámica: el panel con los avisos aparece
 // sin esperar a que el navegador descargue y compile el motor del mapa.
+import { NearLightningChip } from './ui/rayos-cerca.ts';
 import type { IControl, LngLat, Map as MlMap, MapMouseEvent, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 busca su worker junto a su propio módulo; con Vite hay que indicarlo explícitamente.
@@ -246,6 +247,8 @@ function placeProbe() {
 }
 
 // ---------- ubicación ----------
+/** Aviso de rayos cerca de tu ubicación (cuando la compartís). */
+let nearRay: NearLightningChip | null = null;
 function readSavedLoc(): { lon: number; lat: number } | null {
   try {
     const v = JSON.parse(localStorage.getItem(LS.loc) ?? 'null');
@@ -271,6 +274,8 @@ function locate() {
       placeProbe();
       // Se guarda redondeada (~1 km) solo en este dispositivo, para abrir más rápido la próxima vez.
       localStorage.setItem(LS.loc, JSON.stringify({ lon: +state.user.lon.toFixed(2), lat: +state.user.lat.toFixed(2) }));
+      nearRay ??= new NearLightningChip(map);
+      nearRay.setUser(state.user);
       if (!userMarker) userMarker = new ml.Marker({ element: dotEl('user-dot', 'Tu ubicación') });
       userMarker.setLngLat([state.user.lon, state.user.lat]).addTo(map);
       map.easeTo({ center: [state.user.lon, state.user.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });

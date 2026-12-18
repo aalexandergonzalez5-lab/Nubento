@@ -18,6 +18,20 @@ const L_BOLT = 'nb-rayos-bolt';
 const L_DOT = 'nb-rayos-dot';
 const L_RING = 'nb-rayos-ring';
 const IMG = 'nb-rayo';
+const SRC_D = 'nb-rayos-dens';
+const L_DENS = 'nb-rayos-dens';
+/** Tamaño del cuadro de la densidad (grados): ~10 km, del orden del píxel del GLM (8-14 km). */
+export const DENS_DEG = 0.1;
+/** Rayos por cuadro en la ventana: cortes de color (de pocos a muchos). */
+export const DENS_CLASSES = [
+  { min: 1, color: '#1e3a8a', label: '1-2' },
+  { min: 3, color: '#2563eb', label: '3-9' },
+  { min: 10, color: '#22c55e', label: '10-29' },
+  { min: 30, color: '#facc15', label: '30-99' },
+  { min: 100, color: '#f97316', label: '100-299' },
+  { min: 300, color: '#dc2626', label: '300+' },
+] as const;
+const densColor = () => ['step', ['get', 'n'], ...DENS_CLASSES.flatMap((c, i) => (i === 0 ? [c.color] : [c.min, c.color]))] as never;
 const MIN = 60_000;
 /** El satélite publica cada 20 s; se pide cada 30 s mientras se ven. */
 const POLL_MS = 30_000;
@@ -77,6 +91,8 @@ export class Lightning {
   private timer: number | undefined;
   private fetching = false;
   status: SourceStatus | null = null;
+  /** Rayos por cuadro de densidad (clave x*10000+y en cuadros de 0,1°). */
+  private dens = new Map<number, number>();
   /** Nota del servidor (p. ej. recorte por cantidad). */
   note: string | null = null;
   /** Hora del cuadro del radar que se está mirando (null: el último, o sea ahora). */
@@ -114,7 +130,18 @@ export class Lightning {
     const dark = document.documentElement.dataset.theme === 'oscuro';
     const edge = dark ? '#020617' : '#111827';
     if (!this.map.getSource(SRC)) this.map.addSource(SRC, { type: 'geojson', data: this.geojson(), attribution: 'Rayos: NOAA GOES-19 (GLM)' });
-    for (const id of [L_RING, L_BOLT, L_DOT]) if (this.map.getLayer(id)) this.map.removeLayer(id);
+    if (!this.map.getSource(SRC_D)) this.map.addSource(SRC_D, { type: 'geojson', data: this.densGeojson() });
+    for (const id of [L_DENS, L_RING, L_BOLT, L_DOT]) if (this.map.getLayer(id)) this.map.removeLayer(id);
+    this.map.addLayer(
+      {
+        id: L_DENS,
+        type: 'fill',
+        source: SRC_D,
+        layout: { visibility: 'none' },
+        paint: { 'fill-color': densColor(), 'fill-opacity': 0.72, 'fill-outline-color': 'rgba(0,0,0,0.25)' },
+      },
+      beforeId,
+    );
     if (!this.map.hasImage(IMG)) this.map.addImage(IMG, boltImage(), { pixelRatio: 2, sdf: true });
     this.map.addLayer(
       {
@@ -165,8 +192,11 @@ export class Lightning {
     // Chiquitos por defecto: ~7 px alejado, ~11 px de cerca (× el tamaño elegido).
     this.map.setLayoutProperty(L_BOLT, 'icon-size', ['interpolate', ['linear'], ['zoom'], 3, 0.6 * s, 9, s] as never);
     this.map.setPaintProperty(L_DOT, 'circle-radius', ['interpolate', ['linear'], ['zoom'], 3, 1.4 * s, 9, 2.6 * s] as never);
-    this.map.setLayoutProperty(L_BOLT, 'visibility', this.active && o.rayosSimbolo === 'rayo' ? 'visible' : 'none');
-    this.map.setLayoutProperty(L_DOT, 'visibility', this.active && o.rayosSimbolo === 'punto' ? 'visible' : 'none');
+    // Con la densidad, los cuadros reemplazan a cada rayo (si no, se tapan).
+    const each = this.active && !o.rayosDensidad;
+    this.map.setLayoutProperty(L_BOLT, 'visibility', each && o.rayosSimbolo === 'rayo' ? 'visible' : 'none');
+    this.map.setLayoutProperty(L_DOT, 'visibility', each && o.rayosSimbolo === 'punto' ? 'visible' : 'none');
+    this.map.setLayoutProperty(L_DENS, 'visibility', this.active && o.rayosDensidad ? 'visible' : 'none');
     this.pulse();
   }
 
@@ -253,7 +283,8 @@ export class Lightning {
     this.version++;
     this.statsCache = null;
     (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
-    this.pulse();
+    (this.map.getSource(SRC_D) as GeoJSONSource | undefined)?.setData(this.densGeojson());
+    this.configure();
     if (!this.chip.hidden) this.renderChip();
     this.onUpdate();
   }
@@ -273,6 +304,44 @@ export class Lightning {
     }
     this.freshCount = live ? fresh : 0;
     return { type: 'FeatureCollection' as const, features };
+  }
+
+  /** Cuadros de 0,1° con cuántos rayos cayeron en la ventana (solo si la densidad está prendida). */
+  private densGeojson() {
+    this.dens.clear();
+    const features: { type: 'Feature'; properties: { n: number }; geometry: { type: 'Polygon'; coordinates: [number, number][][] } }[] = [];
+    if (!this.opts().rayosDensidad || !this.store.latest) return { type: 'FeatureCollection' as const, features };
+    const { ref } = this.refInfo();
+    const k = 1 / DENS_DEG;
+    this.store.each(ref - this.opts().rayosMin * MIN, ref, (lon, lat) => {
+      const key = Math.floor(lon * k) * 10000 + Math.floor(lat * k);
+      this.dens.set(key, (this.dens.get(key) ?? 0) + 1);
+    });
+    for (const [key, n] of this.dens) {
+      // Claves con negativos: se recupera x,y redondeando.
+      const x = Math.round(key / 10000);
+      const y = key - x * 10000;
+      const w = x * DENS_DEG;
+      const s = y * DENS_DEG;
+      const e = w + DENS_DEG;
+      const nn = s + DENS_DEG;
+      features.push({ type: 'Feature', properties: { n }, geometry: { type: 'Polygon', coordinates: [[[w, s], [e, s], [e, nn], [w, nn], [w, s]]] } });
+    }
+    return { type: 'FeatureCollection' as const, features };
+  }
+
+  /** Rayos en el cuadro de densidad de ese punto (null = densidad apagada). */
+  densAt(lon: number, lat: number): number | null {
+    if (!this.active || !this.opts().rayosDensidad) return null;
+    const k = 1 / DENS_DEG;
+    return this.dens.get(Math.floor(lon * k) * 10000 + Math.floor(lat * k)) ?? 0;
+  }
+
+  /** Cuadro más cargado en pantalla (para la referencia). */
+  densMax(): number {
+    let m = 0;
+    for (const n of this.dens.values()) if (n > m) m = n;
+    return m;
   }
 
   // ---------- destello de los rayos nuevos ----------

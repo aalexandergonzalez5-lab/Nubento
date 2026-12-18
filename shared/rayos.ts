@@ -56,3 +56,21 @@ export interface LongFlashesResponse {
   best: (LongFlashMark & { since: string }) | null;
   source: SourceStatus;
 }
+
+/**
+ * Distancia de seguridad (km): un rayo puede caer hasta a ~10 millas (16 km) de la tormenta, más o menos hasta donde se
+ * oye el trueno; quedarse a cubierto hasta 30 min después del último trueno (Servicio Meteorológico Nacional de
+ * EE.UU., NWS: weather.gov/safety/lightning).
+ */
+export const SAFE_KM = 16;
+export const SAFE_WAIT_MIN = 30;
+
+export interface NearLightning {
+  latest: string | null;
+  /** Se tiene toda la media hora sin huecos. */
+  complete: boolean;
+  /** El rayo más cercano de la última media hora. */
+  nearest: { km: number; minAgo: number; lon: number; lat: number } | null;
+  /** Los que cayeron a SAFE_KM o menos (null: ninguno). */
+  within: { km: number; n: number; lastMin: number } | null;
+}

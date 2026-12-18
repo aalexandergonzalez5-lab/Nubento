@@ -782,3 +782,18 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .ts-list { list-style: none; padding-left: 0; }
 .ts-list .lf-li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; width: 100%; padding: 2px 0; }
 .ts-list .ts-dot { margin-right: 2px; flex: none; }
+
+/* Rayos cerca de tu ubicación */
+.near-ray {
+  position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--rbar-b, 200px) + 8px); z-index: 4;
+  display: flex; flex-direction: column; gap: 1px; align-items: flex-start; text-align: left; width: max-content; max-width: min(400px, calc(100% - 24px));
+  background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; padding: 5px 11px; font: inherit; font-size: 12px;
+  box-shadow: var(--shadow); cursor: pointer;
+}
+.near-ray b { font-size: 13px; }
+.near-ray span { color: var(--muted); }
+.near-ray.danger { border-color: #ef4444; background: color-mix(in srgb, #ef4444 12%, var(--bg)); }
+.near-ray.danger b { color: #dc2626; }
+:root[data-theme='oscuro'] .near-ray.danger b { color: #f87171; }
+.near-ray .nr-tip { color: var(--fg); margin-top: 2px; }
+.near-ray .nr-tip b { font-size: 12px; color: inherit; }

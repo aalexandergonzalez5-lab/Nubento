@@ -350,6 +350,13 @@ export function createApi(opts: ApiOptions): Api {
       if (path === '/api/warnings') return warnings(req);
       if (path === '/api/lugar') return lugar(url);
       if (path === '/api/rayos') return rayos(url);
+      if (path === '/api/rayos/cerca') {
+        // Rayos cerca de un punto (la ubicación del usuario, redondeada a ~1 km; no se guarda).
+        const lon = Math.round(Number(url.searchParams.get('lon')) * 100) / 100, lat = Math.round(Number(url.searchParams.get('lat')) * 100) / 100;
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) return json({ error: 'lat/lon inválidos' }, 400);
+        await Promise.race([glm.refresh(Date.now(), 30), new Promise((r) => setTimeout(r, waitBudgetMs))]);
+        return json(glm.near(lon, lat), 200, { 'cache-control': 'public, max-age=20' });
+      }
       if (path === '/api/rayos/largos') {
         // Rayos largos y megarrayos (100 km o más) de la última media hora.
         await Promise.race([glm.refresh(Date.now(), 30), new Promise((r) => setTimeout(r, waitBudgetMs))]);
