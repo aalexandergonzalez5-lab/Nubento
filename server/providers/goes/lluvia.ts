@@ -1,0 +1,198 @@
+/**
+ * Lluvia estimada por satélite (ver shared/lluvia-sat.ts): cada 20 min se compara la imagen infrarroja con la
+ * lluvia de todos los radares a la misma hora, y con las comparaciones de la última hora se arma la curva
+ * temperatura → mm/h. Se pinta solo donde no llega ningún radar (donde hay radar, manda el radar).
+ *
+ * Se calcula a pedido (si nadie mira la capa, no se le pide nada a WebMet) y con teselas de radar de poco detalle.
+ */
+import type { GridSpec } from '../../../shared/satelite.ts';
+import { SAT_GRID, satCode, satTemp } from '../../../shared/satelite.ts';
+import { addPairs, emptyHist, mergeHists, pmmCurve, wetCells, type RainHist, type SatRainInfo } from '../../../shared/lluvia-sat.ts';
+import { NUBENTO_PALETTES } from '../../../src/radar/paletas.ts';
+import { encodePngRgba } from '../webmet/png.ts';
+import { bilinear, sample, type GoesSat } from './index.ts';
+
+export interface RainSource {
+  rainGrid(t: number, g: GridSpec): Promise<{ grid: Float32Array; radars: string[]; cover: Uint8Array }>;
+}
+
+/** Cada cuánto se compara con los radares (minutos de imagen). */
+const EVERY_MIN = 20;
+/** Comparaciones que se juntan: la última hora. */
+const WINDOW_MIN = 65;
+/** El disco completo se barre de norte a sur en 10 min: Argentina pasa ~6–9 min después del inicio. */
+const SCAN_OFFSET_MS = 7.5 * 60_000;
+/** Atraso con que WebMet publica los barridos (más el barrido del satélite sobre Argentina). */
+const RADAR_LAG_MS = 20 * 60_000;
+/** Lluvia mínima sobre los radares para calibrar: ~1500 celdas (~10 000 km²) con 1 mm/h o más. */
+const MIN_WET = 1500;
+/** Lo mínimo que se pinta. */
+export const MIN_MM = 0.5;
+const MAX_TILE_BYTES = 12 * 1024 * 1024;
+
+const STOPS = NUBENTO_PALETTES.find((p) => p.id === 'nb-lluvia')!.stops;
+/** Color de la paleta «Nubento · Lluvia» (por escalones, como la leyenda). */
+function rrColor(r: number): [number, number, number] {
+  let c = STOPS[0].c;
+  for (const s of STOPS) if (r >= s.v) c = s.c;
+  return [c[0], c[1], c[2]];
+}
+
+interface Snap {
+  frameTime: number;
+  hist: RainHist;
+  radars: string[];
+  cover: Uint8Array;
+}
+
+export class SatRain {
+  private sat: GoesSat;
+  private radar: RainSource;
+  private snaps = new Map<string, Snap>();
+  /** Imágenes para las que no hubo radar: no se reintentan. */
+  private failed = new Set<string>();
+  private curve: Float32Array | null = null;
+  private version = 0;
+  private running: Promise<void> | null = null;
+  private tiles = new Map<string, Buffer>();
+  private tileBytes = 0;
+  info: SatRainInfo = { ok: false, reason: 'calibrando con los radares…', calibratedAt: null, radars: [], wetCells: 0, minMm: MIN_MM, onsetC: null, points: [] };
+
+  constructor(sat: GoesSat, radar: RainSource) {
+    this.sat = sat;
+    this.radar = radar;
+  }
+
+  /** Compara la imagen más nueva con los radares, si pasaron 20 min desde la última comparación. */
+  update(now = Date.now()): Promise<void> {
+    if (this.running) return this.running;
+    // WebMet publica los barridos con ~10–15 min de atraso: se compara la imagen más nueva cuyo momento sobre
+    // Argentina ya tenga radar (empezada hace 20 min o más) y que no haya fallado antes.
+    const last = Math.max(-Infinity, ...[...this.snaps.values()].map((s) => s.frameTime));
+    const cand = this.sat
+      .frames()
+      .frames.map((x) => x.id)
+      .reverse()
+      .find((k) => {
+        const t = this.sat.irFrame(k)?.time ?? Infinity;
+        return t <= now - RADAR_LAG_MS && !this.failed.has(k);
+      });
+    const id = cand ?? null;
+    const f = id ? this.sat.irFrame(id) : null;
+    if (!id || !f) return Promise.resolve();
+    if (f.time - last < EVERY_MIN * 60_000 - 1000) return Promise.resolve();
+    this.running = (async () => {
+      try {
+        const { grid, radars, cover } = await this.radar.rainGrid(f.time + SCAN_OFFSET_MS, SAT_GRID);
+        if (!radars.length) {
+          this.failed.add(id);
+          throw new Error('ningún radar tiene un barrido a esa hora');
+        }
+        const hist = emptyHist();
+        addPairs(hist, f.ir, grid);
+        this.snaps.set(id, { frameTime: f.time, hist, radars, cover });
+        for (const [k, s] of this.snaps) if (f.time - s.frameTime > WINDOW_MIN * 60_000) this.snaps.delete(k);
+        this.recompute(f.time);
+      } catch (e) {
+        if (!this.curve) this.info = { ...this.info, ok: false, reason: `no se pudo comparar con los radares (${(e as Error).message})` };
+      }
+    })().finally(() => (this.running = null));
+    return this.running;
+  }
+
+  private recompute(at: number) {
+    const snaps = [...this.snaps.values()].sort((a, b) => a.frameTime - b.frameTime);
+    const h = mergeHists(snaps.map((s) => s.hist));
+    const wet = wetCells(h, 1);
+    const radars = snaps[snaps.length - 1].radars;
+    if (wet < MIN_WET) {
+      this.curve = null;
+      this.info = { ok: false, reason: 'casi no llueve donde miran los radares: no hay con qué calibrar', calibratedAt: new Date(at).toISOString(), radars, wetCells: wet, minMm: MIN_MM, onsetC: null, points: [] };
+      return;
+    }
+    const curve = pmmCurve(h);
+    let onset: number | null = null;
+    for (let c = 255; c >= 1; c--)
+      if (curve[c] >= MIN_MM) {
+        onset = Math.round(satTemp(c) - 273.15);
+        break;
+      }
+    this.curve = curve;
+    this.version++;
+    this.tiles.clear();
+    this.tileBytes = 0;
+    this.info = { ok: true, reason: null, calibratedAt: new Date(at).toISOString(), radars, wetCells: wet, minMm: MIN_MM, onsetC: onset, points: [-30, -40, -50, -60, -70].map((c) => [c, Math.round(curve[satCode(c + 273.15)] * 10) / 10] as [number, number]) };
+  }
+
+  private rateAt(code: number): number {
+    const c = this.curve!;
+    if (!(code > 0)) return 0;
+    const i = Math.floor(code), f = code - i;
+    return i >= 255 ? c[255] : c[i] * (1 - f) + c[i + 1] * f;
+  }
+
+  private cover(): Uint8Array | null {
+    let best: Snap | null = null;
+    for (const s of this.snaps.values()) if (!best || s.frameTime > best.frameTime) best = s;
+    return best?.cover ?? null;
+  }
+
+  /** mm/h estimados en un punto (null: sin estimación, o hay radar ahí). */
+  value(id: string, lon: number, lat: number): number | null {
+    const f = this.sat.irFrame(id);
+    if (!f || !this.curve) return null;
+    const g = SAT_GRID;
+    const i = Math.floor((lon - g.w) / g.step), j = Math.floor((g.n - lat) / g.step);
+    if (i < 0 || j < 0 || i >= g.W || j >= g.H) return null;
+    if (this.cover()?.[j * g.W + i]) return null;
+    const r = this.rateAt(sample(f.ir, g, lon, lat));
+    return Math.round(r * 10) / 10;
+  }
+
+  /** Tesela PNG (256 px) de la lluvia estimada. 404: no hay imagen o calibración; 204: fuera de la zona. */
+  tile(id: string, z: number, x: number, y: number): { status: number; body: Buffer | null } {
+    const f = this.sat.irFrame(id);
+    if (!f || !this.curve) return { status: 404, body: null };
+    const key = `${this.version}/${id}/${z}/${x}/${y}`;
+    const hit = this.tiles.get(key);
+    if (hit) return { status: 200, body: hit };
+    const S = 256, n = 2 ** z, R = SAT_GRID;
+    const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
+    const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI;
+    if (lon1 < R.w || lon0 > R.e || latOf(S) > R.n || latOf(0) < R.s) return { status: 204, body: null };
+    const cover = this.cover();
+    const out = new Uint8Array(S * S * 4);
+    for (let py = 0; py < S; py++) {
+      const lat = latOf(py + 0.5);
+      if (lat > R.n || lat < R.s) continue;
+      const j = Math.floor((R.n - lat) / R.step);
+      for (let px = 0; px < S; px++) {
+        const lon = lon0 + ((px + 0.5) / S) * (lon1 - lon0);
+        if (lon < R.w || lon > R.e) continue;
+        if (cover?.[j * R.W + Math.floor((lon - R.w) / R.step)]) continue;
+        const r = this.rateAt(bilinear(f.ir, R, lon, lat));
+        if (r < MIN_MM) continue;
+        const [cr, cg, cb] = rrColor(r);
+        const o = (py * S + px) * 4;
+        out[o] = cr;
+        out[o + 1] = cg;
+        out[o + 2] = cb;
+        out[o + 3] = 230;
+      }
+    }
+    const body = encodePngRgba(S, S, out);
+    this.tiles.set(key, body);
+    this.tileBytes += body.length;
+    for (const [k, v] of this.tiles) {
+      if (this.tileBytes <= MAX_TILE_BYTES) break;
+      this.tiles.delete(k);
+      this.tileBytes -= v.length;
+    }
+    return { status: 200, body };
+  }
+
+  /** Versión de la curva: va en la dirección de las teselas para que el navegador no use una vieja. */
+  get curveVersion() {
+    return this.version;
+  }
+}

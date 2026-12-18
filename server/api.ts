@@ -10,6 +10,7 @@
  *   GET /api/radar/cuadros?radares=RMA1,RMA2&producto=colmax&filtro=1 → barridos recientes (RadarFramesResponse)
  *   GET /api/radar/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
  *   GET /api/satelite/cuadros · /api/satelite/teselas/nubes/{id}/{z}/{x}/{y}.png?tema=claro|oscuro · /api/satelite/punto?id=&lon=&lat=
+ *   GET /api/satelite/lluvia (calibración con los radares) · /api/satelite/teselas/lluvia/{id}/{z}/{x}/{y}.png?v=
  *       → nubes del satélite GOES-19 (canal 13)
  *   GET /api/radar/topes?radares=RMA1,RMA2 → núcleos y topes del OHMC (volumen completo) de los últimos minutos,
  *                                            con granizo estimado por núcleo (POH, MESH aprox.; isotermas del GFS)
@@ -26,6 +27,7 @@ import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, type GlmUpstream } from './providers/glm/index.ts';
 import { GoesSat } from './providers/goes/index.ts';
+import { SatRain } from './providers/goes/lluvia.ts';
 import { GfsIsotherms, type GfsUpstream } from './providers/gfs/index.ts';
 import { addHail } from './estimar-granizo.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
@@ -57,7 +59,7 @@ export interface Api {
   handle(req: Request): Promise<Response | null>;
 }
 
-const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes|lluvia)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 const TILE_RE = /^\/api\/radar\/teselas\/([a-z][a-z0-9]{1,15})\/(\d{1,12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 
 /**
@@ -82,6 +84,7 @@ export function createApi(opts: ApiOptions): Api {
   const radar = new WebMet(opts.radarUpstream);
   const glm = new GlmFeed(opts.glmUpstream);
   const sat = opts.abi ?? new GoesSat();
+  const satRain = new SatRain(sat, radar);
   const gfs = new GfsIsotherms(opts.gfsUpstream);
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
@@ -236,16 +239,22 @@ export function createApi(opts: ApiOptions): Api {
       const body = sat.frames();
       return json(body, body.frames.length ? 200 : 502, body.frames.length ? { 'cache-control': 'public, max-age=60', ...cdn(60, 60) } : { 'cache-control': 'no-store' });
     }
+    if (path === '/api/satelite/lluvia') {
+      // Primero la imagen; después la comparación con los radares (la primera vez tarda: ~50 teselas de radar).
+      await Promise.race([sat.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
+      await Promise.race([satRain.update(), new Promise((r) => setTimeout(r, 25_000))]);
+      return json({ ...satRain.info, v: satRain.curveVersion }, 200, { 'cache-control': 'public, max-age=60' });
+    }
     if (path === '/api/satelite/punto') {
       const q = url.searchParams;
-      const v = sat.value(q.get('id') ?? '', Number(q.get('lon')), Number(q.get('lat')));
-      return json({ tC: v }, 200, { 'cache-control': 'public, max-age=600' });
+      const id = q.get('id') ?? '', lon = Number(q.get('lon')), lat = Number(q.get('lat'));
+      return json({ tC: sat.value(id, lon, lat), rr: satRain.value(id, lon, lat) }, 200, { 'cache-control': 'public, max-age=120' });
     }
     const m = SAT_TILE_RE.exec(path);
     if (m) {
       const [z, x, y] = m.slice(3).map(Number);
       if (z > 10 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
-      const t = sat.tile('nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
+      const t = m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y) : sat.tile('nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
       if (t.status === 204) return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
       if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
       return new Response(new Uint8Array(t.body), { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, immutable' } });

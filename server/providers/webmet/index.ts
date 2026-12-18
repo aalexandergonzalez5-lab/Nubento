@@ -10,6 +10,7 @@
  * Ver docs/fuentes-webmet.md: desde IPs de datacenter WebMet responde 403.
  */
 import { HISTORY_MIN } from '../../../shared/radar.ts';
+import type { GridSpec } from '../../../shared/satelite.ts';
 import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarLegend, RadarProduct, RadarRange, RadarSite, RadarTopsResponse, StormCore, StormCoresRecord } from '../../../shared/radar.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { parseCogs, parseColormap, parseRadars, parseTopsFeatures, parseTopsList, type CogStyle } from './parse.ts';
@@ -663,6 +664,89 @@ export class WebMet {
    * (GET /tops-cores y /tops-cores/{id}/features, como el visor de WebMet). La lista se pide como mucho cada 90 s
    * por grupo de radares; los núcleos de cada registro no cambian y se guardan.
    */
+  /**
+   * Lluvia de todos los radares (mm/h, Z‑R convectiva con tope de granizo, como «Lluvia») cerca de la hora `t`,
+   * pasada a una grilla regular en grados: para calibrar la lluvia estimada por satélite. NaN = ningún radar mira
+   * ahí; 0 = el radar mira y no llueve. Solo hasta `maxKm` de cada radar (lejos el haz pasa alto y subestima).
+   * Usa teselas de poco detalle (zoom 5, ~5 km): ~50 pedidos para los 21 radares.
+   */
+  async rainGrid(t: number, g: GridSpec, maxKm = 200, tolMin = 5): Promise<{ grid: Float32Array; radars: string[]; cover: Uint8Array }> {
+    const Z = 5, S = 256;
+    const sites = await this.radars();
+    const dbzh = productById('dbzh')!;
+    const legend = await this.legend(dbzh, dbzh.encode);
+    if (!legend) throw new Error('sin paleta de reflectividad');
+    const lookup = colorLookup(legend.colors);
+    const n = legend.colors.length - 1;
+    const dbzOf = (i: number) => legend.vmin + (i / n) * (legend.vmax - legend.vmin);
+    const rate = new Float32Array(legend.colors.length).map((_, i) => (dbzOf(i) < ACC_MIN_DBZ ? 0 : rainRate(dbzOf(i), 'conv', true)));
+    // El barrido más cercano a `t` de cada radar (de a 8 radares por consulta, como el visor).
+    const codes = sites.map((r) => r.code);
+    const lists: RadarFrame[] = [];
+    for (let i = 0; i < codes.length; i += MAX_RADARS_PER_REQUEST) lists.push(...(await this.framesFor(codes.slice(i, i + MAX_RADARS_PER_REQUEST), 'dbzh', true)).frames);
+    const grid = new Float32Array(g.W * g.H).fill(NaN);
+    const cover = new Uint8Array(g.W * g.H);
+    const used: string[] = [];
+    const world = S * 2 ** Z;
+    const gx = (lon: number) => ((lon + 180) / 360) * world;
+    const gy = (lat: number) => {
+      const sin = Math.sin((lat * Math.PI) / 180);
+      return (0.5 - Math.log((1 + sin) / (1 - sin)) / (4 * Math.PI)) * world;
+    };
+    await Promise.all(
+      sites.map(async (site) => {
+        let f: RadarFrame | null = null;
+        for (const c of lists) if (c.radar === site.code && Math.abs(Date.parse(c.time) - t) <= tolMin * 60_000 && (!f || Math.abs(Date.parse(c.time) - t) < Math.abs(Date.parse(f.time) - t))) f = c;
+        if (!f) return;
+        const [W, Sb, E, N] = f.bbox;
+        const tx0 = Math.floor(gx(W) / S), tx1 = Math.floor(gx(E) / S), ty0 = Math.floor(gy(N) / S), ty1 = Math.floor(gy(Sb) / S);
+        const tiles = new Map<string, Float32Array | null>();
+        const jobs: Promise<void>[] = [];
+        for (let x = tx0; x <= tx1; x++)
+          for (let y = ty0; y <= ty1; y++)
+            jobs.push(
+              this.tile('dbzh', f.id, Z, x, y).then((r) => {
+                if (r.status === 404 || r.status === 204) return void tiles.set(`${x}/${y}`, null); // sin eco
+                const img = r.status === 200 && r.body ? decodePngRgba(r.body) : null;
+                if (!img || img.width !== S || img.height !== S) throw new Error('tesela de radar ilegible');
+                const dbz = new Float32Array(S * S).fill(NaN);
+                for (let i = 0, j = 0; i < S * S; i++, j += 4) if (img.rgba[j + 3] >= 128) dbz[i] = dbzOf(lookup((img.rgba[j] << 16) | (img.rgba[j + 1] << 8) | img.rgba[j + 2]));
+                // Mismo filtro de interferencias y ruido que los acumulados.
+                dropStreaks(dbz, S, S, tileGeom(f!, Z, x, y, S));
+                const rr = new Float32Array(S * S);
+                for (let i = 0; i < S * S; i++) if (!Number.isNaN(dbz[i])) rr[i] = rate[Math.round(((dbz[i] - legend.vmin) / (legend.vmax - legend.vmin)) * n)] ?? 0;
+                tiles.set(`${x}/${y}`, rr);
+              }),
+            );
+        // Si falla alguna tesela, ese radar no entra (mejor sin dato que un cero falso).
+        if ((await Promise.allSettled(jobs)).some((j) => j.status === 'rejected')) return;
+        used.push(site.code);
+        const kLat = 111.2, kLon = 111.2 * Math.cos((site.lat * Math.PI) / 180);
+        const dLat = site.rangeKm / kLat, dLon = site.rangeKm / kLon;
+        const j0 = Math.max(0, Math.floor((g.n - (site.lat + dLat)) / g.step)), j1 = Math.min(g.H - 1, Math.ceil((g.n - (site.lat - dLat)) / g.step));
+        const i0 = Math.max(0, Math.floor((site.lon - dLon - g.w) / g.step)), i1 = Math.min(g.W - 1, Math.ceil((site.lon + dLon - g.w) / g.step));
+        for (let j = j0; j <= j1; j++) {
+          const lat = g.n - (j + 0.5) * g.step;
+          const py = gy(lat);
+          for (let i = i0; i <= i1; i++) {
+            const lon = g.w + (i + 0.5) * g.step;
+            const d = Math.hypot((lat - site.lat) * kLat, (lon - site.lon) * kLon);
+            if (d > site.rangeKm) continue;
+            const k = j * g.W + i;
+            // Cobertura (para no tapar al radar con la estimación): todo el alcance.
+            cover[k] = 1;
+            if (d > maxKm || d < 5) continue;
+            const px = gx(lon);
+            const tl = tiles.get(`${Math.floor(px / S)}/${Math.floor(py / S)}`);
+            const v = tl ? tl[(Math.floor(py) % S) * S + (Math.floor(px) % S)] : 0;
+            if (!(grid[k] >= v)) grid[k] = v;
+          }
+        }
+      }),
+    );
+    return { grid, radars: used.sort(), cover };
+  }
+
   async topes(codes: string[]): Promise<RadarTopsResponse> {
     const known = new Set((await this.radars().catch(() => [])).map((r) => r.code));
     const wanted = [...new Set(codes)].filter((c) => known.has(c)).sort().slice(0, MAX_RADARS_PER_REQUEST);

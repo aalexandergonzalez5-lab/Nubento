@@ -442,6 +442,22 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
   el atardecer no se vea oscuro.
 - **Teselas "nubes"**: de día el visible, de noche el infrarrojo; en el amanecer y el atardecer se mezclan según la
   altura del sol (todo visible con el sol a más de ~10°). Tema oscuro: nubes blancas; claro: gris pizarra.
-- **Lluvia estimada por satélite**: pendiente. El producto de NOAA (RRQPE) se dejó de publicar en noviembre de 2026
-  y el reemplazo es por suscripción. Idea: calibrar infrarrojo → lluvia con nuestros radares en tiempo real
-  (emparejar distribuciones) y usarlo donde no llega el radar, marcado como estimado.
+- **Lluvia estimada por satélite** — 🟡 estimado (Capas → Lluvia por satélite). NOAA dejó de publicar su producto
+  abierto (RRQPE) en noviembre de 2026 y el reemplazo es por suscripción, así que se calcula acá:
+  - **Calibración en vivo** (`server/providers/goes/lluvia.ts`, `shared/lluvia-sat.ts`): cada 20 min se toma una
+    imagen infrarroja y la lluvia de todos los radares a la misma hora. El disco se barre de norte a sur, así que
+    Argentina pasa ~7,5 min después del inicio. Se usa Z 0,5° filtrada, Z‑R convectiva con tope de granizo, hasta
+    200 km de cada radar. Las teselas son de zoom 5 (~5 km, ~50 pedidos a WebMet por comparación) y solo se piden
+    mientras alguien mira la capa. Como WebMet publica con 10–15 min de atraso, se compara una imagen de hace
+    ≥ 20 min.
+  - **Emparejamiento de distribuciones** (probability matching, la idea de Calheiros y Zawadzki, 1987, para
+    calibrar Z‑R): donde miran los radares, las nubes ordenadas de la más fría a la más cálida reciben las lluvias
+    ordenadas de mayor a menor. Se juntan las comparaciones de la última hora. No hay coeficientes fijos: qué parte
+    llueve y cuánto salen de los radares de ese momento.
+  - **Sin lluvia sobre los radares** (menos de ~1500 celdas con ≥ 1 mm/h) no hay estimación, y la capa lo dice.
+  - **Se pinta** desde 0,5 mm/h y solo fuera del alcance de los radares que respondieron (donde hay radar, manda el
+    radar). Misma paleta que «Lluvia» del radar.
+  - **Límites**: el satélite ve el tope de la nube, no la lluvia. Los yunques de cirros fríos pueden dar lluvia
+    donde no hay, y la lluvia de nubes bajas y cálidas no se ve. Es una curva para todo el país, sin corrección de
+    paralaje (un tope de 12 km aparece corrido hacia el sur ~9 km en el norte del país, ~11 km a −35° y ~16 km en Patagonia). Sirve para ver dónde hay tormentas fuera del
+    radar, no para medir milímetros.

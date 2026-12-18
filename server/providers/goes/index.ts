@@ -202,6 +202,19 @@ export class GoesSat {
     return { generatedAt: new Date().toISOString(), frames, status: this.status };
   }
 
+  /** El infrarrojo de una imagen (códigos de satCode en SAT_GRID) y su hora. */
+  irFrame(id: string): { time: number; ir: Uint8Array } | null {
+    const f = this.data.get(id);
+    return f ? { time: f.time, ir: f.ir } : null;
+  }
+
+  /** La imagen más nueva que ya está bajada. */
+  newest(): string | null {
+    let best: string | null = null, t = -Infinity;
+    for (const [id, f] of this.data) if (f.time > t) (t = f.time), (best = id);
+    return best;
+  }
+
   /** Temperatura del tope (°C) en un punto, o null fuera de la zona o sin dato. */
   value(id: string, lon: number, lat: number): number | null {
     const g = this.data.get(id)?.ir;
@@ -273,13 +286,13 @@ export class GoesSat {
 }
 
 /** Código de la celda que contiene el punto (0 = sin dato). */
-function sample(g: Uint8Array, s: GridSpec, lon: number, lat: number): number {
+export function sample(g: Uint8Array, s: GridSpec, lon: number, lat: number): number {
   const i = Math.floor((lon - s.w) / s.step), j = Math.floor((s.n - lat) / s.step);
   return i < 0 || j < 0 || i >= s.W || j >= s.H ? 0 : g[j * s.W + i];
 }
 
 /** Código interpolado entre las 4 celdas vecinas (si falta alguna, la más cercana con dato). */
-function bilinear(g: Uint8Array, s: GridSpec, lon: number, lat: number): number {
+export function bilinear(g: Uint8Array, s: GridSpec, lon: number, lat: number): number {
   const fi = (lon - s.w) / s.step - 0.5, fj = (s.n - lat) / s.step - 0.5;
   const i0 = Math.floor(fi), j0 = Math.floor(fj);
   if (i0 < 0 || j0 < 0 || i0 + 1 >= s.W || j0 + 1 >= s.H) return sample(g, s, lon, lat);

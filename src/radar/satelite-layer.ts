@@ -1,18 +1,25 @@
 /**
- * Capa de nubes del satélite GOES-19: de día el canal visible (las nubes como en una foto), de noche el infrarrojo
+ * Capas del satélite GOES-19 (nubes y lluvia estimada).
+ *
+ * Nubes: de día el canal visible (las nubes como en una foto), de noche el infrarrojo
  * (por temperatura del tope). Una fuente raster por imagen (cada 10 min), debajo del radar. En tema claro las nubes
  * van en gris pizarra (blancas no se verían). Se muestra la imagen del momento del radar (la última que empezó antes o hasta 5 min después). Para
  * animar no se recargan teselas: las imágenes quedan cargadas y se cambia la opacidad.
+ *
+ * Lluvia estimada: las mismas imágenes, pintadas en mm/h con la curva calibrada con los radares (ver
+ * shared/lluvia-sat.ts). Va encima de las nubes y debajo del radar, y solo donde no llega ningún radar.
  */
 import type { Map as MlMap } from 'maplibre-gl';
 import { IR_STOPS, irWord, type SatFrame, type SatFramesResponse } from '../../shared/satelite.ts';
+import type { SatRainInfo } from '../../shared/lluvia-sat.ts';
+import { logPos } from './derivados.ts';
+import { NUBENTO_PALETTES } from './paletas.ts';
 
-const ANCHOR = 'nb-sat-anchor';
+export type SatKind = 'nubes' | 'lluvia';
+
 /** El radar va debajo de esto (ver layers.ts): el satélite, debajo del radar. */
 const RADAR_ABOVE = ['nb-alert-line'];
-const OPACITY = 0.85;
 const REFRESH_MS = 120_000;
-const src = (id: string) => `nb-sat-${id}`;
 
 export class SatLayer {
   private map: MlMap;
@@ -25,6 +32,11 @@ export class SatLayer {
   private lastFetch = 0;
   private fetching: Promise<void> | null = null;
   private values = new Map<string, number | null>();
+  private kind: SatKind;
+  private anchor: string;
+  private src: (id: string) => string;
+  /** Lluvia: estado de la calibración con los radares. */
+  rain: SatRainInfo | null = null;
   /** Tema y visible con que se armó cada fuente: si cambian, se rehace. */
   private keyOf = new Map<string, string>();
   /** Las otras imágenes (para animar) se piden unos segundos después de la que se ve: primero lo importante. */
@@ -32,9 +44,12 @@ export class SatLayer {
   private warmTimer: ReturnType<typeof setTimeout> | null = null;
   error: string | null = null;
 
-  constructor(map: MlMap, onUpdate: () => void) {
+  constructor(map: MlMap, onUpdate: () => void, kind: SatKind = 'nubes') {
     this.map = map;
     this.onUpdate = onUpdate;
+    this.kind = kind;
+    this.anchor = kind === 'nubes' ? 'nb-sat-anchor' : 'nb-satrr-anchor';
+    this.src = kind === 'nubes' ? (id) => `nb-sat-${id}` : (id) => `nb-satrr-${id}`;
     setInterval(() => {
       if (this.visible && !document.hidden) void this.load();
     }, REFRESH_MS);
@@ -45,9 +60,9 @@ export class SatLayer {
     this.shown.clear();
     this.keyOf.clear();
     this.visibleId = null;
-    if (!this.map.getLayer(ANCHOR)) {
+    if (!this.map.getLayer(this.anchor)) {
       const before = RADAR_ABOVE.find((l) => this.map.getLayer(l)) ?? fallbackBeforeId;
-      this.map.addLayer({ id: ANCHOR, type: 'background', layout: { visibility: 'none' }, paint: { 'background-opacity': 0 } }, before);
+      this.map.addLayer({ id: this.anchor, type: 'background', layout: { visibility: 'none' }, paint: { 'background-opacity': 0 } }, before);
     }
     this.sync();
   }
@@ -76,6 +91,11 @@ export class SatLayer {
         const r = await fetch('/api/satelite/cuadros');
         const j = (await r.json()) as SatFramesResponse;
         if (!j.frames?.length) throw new Error(j.status?.error ?? `el servidor respondió ${r.status}`);
+        if (this.kind === 'lluvia') {
+          this.rain = (await (await fetch('/api/satelite/lluvia')).json()) as SatRainInfo;
+          // Todavía sin calibrar (el servidor recién arranca o espera radar): volver a mirar pronto.
+          if (!this.rain.ok && !this.rain.calibratedAt) setTimeout(() => this.visible && void this.load(), 30_000);
+        }
         this.frames = j.frames;
         this.error = null;
         // Mientras el servidor completa las 2 h, volver a mirar pronto.
@@ -90,16 +110,18 @@ export class SatLayer {
   }
 
   private sync() {
-    if (!this.map.getLayer(ANCHOR)) return;
-    const cur = this.visible ? this.current() : null;
-    const want = !this.visible ? [] : this.warm ? this.frames : cur ? [cur] : [];
+    if (!this.map.getLayer(this.anchor)) return;
+    const src = this.src;
+    // Lluvia sin calibrar (no hay lluvia sobre los radares, por ejemplo): no se pinta nada.
+    const cur = this.visible && (this.kind === 'nubes' || this.rain?.ok) ? this.current() : null;
+    const want = !cur ? [] : this.warm ? this.frames : [cur];
     if (cur && !this.warm && !this.warmTimer)
       this.warmTimer = setTimeout(() => {
         this.warm = true;
         this.sync();
       }, 4000);
     const tema = document.documentElement.dataset.theme === 'claro' ? 'claro' : 'oscuro';
-    const keyFor = (f: SatFrame) => `${tema}${f.vis ? '&v=1' : ''}`;
+    const keyFor = (f: SatFrame) => (this.kind === 'lluvia' ? `v=${this.rain?.v ?? 0}` : `tema=${tema}${f.vis ? '&v=1' : ''}`);
     const ids = new Map(want.map((f) => [f.id, keyFor(f)]));
     for (const id of [...this.shown]) {
       if (ids.get(id) === this.keyOf.get(id)) continue;
@@ -111,28 +133,29 @@ export class SatLayer {
     }
     for (const f of want) {
       if (this.shown.has(f.id)) continue;
+      const rr = this.kind === 'lluvia';
       this.map.addSource(src(f.id), {
         type: 'raster',
-        // `v=1` cuando ya hay visible: la tesela cambia y no tiene que salir la vieja del caché.
-        tiles: [`/api/satelite/teselas/nubes/${f.id}/{z}/{x}/{y}.png?tema=${keyFor(f)}`],
+        // Nubes: `v=1` cuando ya hay visible. Lluvia: versión de la calibración. Así no sale una tesela vieja del caché.
+        tiles: [`/api/satelite/teselas/${this.kind}/${f.id}/{z}/{x}/{y}.png?${keyFor(f)}`],
         tileSize: 256,
-        // El visible es de ~1,2 km: más zoom no agrega detalle.
-        maxzoom: 8,
+        // El visible es de ~1,2 km y el infrarrojo de ~2,5 km: más zoom no agrega detalle.
+        maxzoom: rr ? 7 : 8,
         bounds: [-76, -56, -52, -20],
-        attribution: 'Nubes: NOAA GOES-19',
+        attribution: rr ? 'Lluvia estimada: NOAA GOES-19 calibrado con radares SINARAME' : 'Nubes: NOAA GOES-19',
       });
-      this.map.addLayer({ id: src(f.id), type: 'raster', source: src(f.id), paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, ANCHOR);
+      this.map.addLayer({ id: src(f.id), type: 'raster', source: src(f.id), paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': rr ? 'nearest' : 'linear' } }, this.anchor);
       this.shown.add(f.id);
       this.keyOf.set(f.id, keyFor(f));
     }
     const id = cur?.id ?? null;
     if (id === this.visibleId) return;
     if (this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', 0);
-    if (id) this.map.setPaintProperty(src(id), 'raster-opacity', OPACITY);
+    if (id) this.map.setPaintProperty(src(id), 'raster-opacity', this.kind === 'nubes' ? 0.85 : 0.9);
     this.visibleId = id;
   }
 
-  /** Temperatura del tope en un punto (°C) de la imagen a la vista: undefined mientras se pide. */
+  /** Nubes: temperatura del tope (°C). Lluvia: mm/h estimados (null: hay radar o no hay estimación). Undefined mientras se pide. */
   valueAt(lng: number, lat: number): number | null | undefined {
     const f = this.current();
     if (!f) return undefined;
@@ -141,8 +164,8 @@ export class SatLayer {
     this.values.set(key, undefined as unknown as null);
     void fetch(`/api/satelite/punto?id=${f.id}&lon=${lng.toFixed(3)}&lat=${lat.toFixed(3)}`)
       .then((r) => r.json())
-      .then((j: { tC: number | null }) => {
-        this.values.set(key, j.tC);
+      .then((j: { tC: number | null; rr?: number | null }) => {
+        this.values.set(key, this.kind === 'nubes' ? j.tC : (j.rr ?? null));
         if (this.values.size > 200) this.values.delete(this.values.keys().next().value!);
         this.onUpdate();
       })
@@ -167,6 +190,28 @@ export function satLegendHtml(when: string, vis = false): string {
   return `<div class="rl-sat"><div class="rl-title"><span class="rl-t">Nubes · °C del tope <span class="muted">(GOES-19${when ? ` · ${when}` : ''})</span></span></div><div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div><div class="rl-ticks">${ticks
     .map((c) => `<span style="left:${pos(c).toFixed(1)}%">${c}</span>`)
     .join('')}</div><div class="rl-words"><span style="left:${pos(-5)}%">bajas</span><span style="left:${pos(-55)}%;transform:translateX(-100%)">altas, de tormenta</span></div></div>`;
+}
+
+/** Leyenda de la lluvia estimada por satélite: escala en mm/h (misma paleta que «Lluvia» del radar) y estado. */
+export function satRainLegendHtml(info: SatRainInfo | null, when: string): string {
+  const head = `<div class="rl-title"><span class="rl-t">Lluvia por satélite · mm/h <span class="muted">(estimada${when ? ` · ${when}` : ''})</span></span></div>`;
+  if (!info) return `<div class="rl-sat">${head}<div class="rl-words rl-static">Calibrando con los radares…</div></div>`;
+  if (!info.ok) return `<div class="rl-sat">${head}<div class="rl-words rl-static">Sin estimación: ${info.reason ?? 'sin datos'}.</div></div>`;
+  const lo = info.minMm, hi = 150;
+  const stops = NUBENTO_PALETTES.find((p) => p.id === 'nb-lluvia')!.stops.filter((s) => s.v <= hi);
+  const pos = (v: number) => Math.max(0, logPos(Math.max(v, lo), lo, hi)) * 100;
+  // Por escalones, como se pinta.
+  const grad = stops
+    .map((s, i) => {
+      const a = pos(s.v), b = i + 1 < stops.length ? pos(stops[i + 1].v) : 100;
+      const c = `rgb(${s.c[0]},${s.c[1]},${s.c[2]})`;
+      return `${c} ${a.toFixed(1)}%,${c} ${b.toFixed(1)}%`;
+    })
+    .join(',');
+  const ticks = [1, 5, 20, 50, 100];
+  return `<div class="rl-sat">${head}<div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div><div class="rl-ticks">${ticks
+    .map((v) => `<span style="left:${pos(v).toFixed(1)}%">${v}</span>`)
+    .join('')}</div><div class="rl-words rl-static">Solo donde no llega el radar. Calibrada con ${info.radars.length} radares (${info.calibratedAt ? new Date(info.calibratedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'}).</div></div>`;
 }
 
 export { irWord };

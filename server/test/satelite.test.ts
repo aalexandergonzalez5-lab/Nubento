@@ -56,3 +56,31 @@ test('nubes: de noche sale el infrarrojo, de día el visible, por tema', async (
   assert.equal(s.tile('nubes', f[0].id, 5, 0, 0, 'oscuro').status, 204);
   assert.equal(s.tile('nubes', 'nada', 5, 10, 18, 'oscuro').status, 404);
 });
+
+test('lluvia por satélite: lo más frío se lleva la lluvia más fuerte, y lo cálido queda seco', async () => {
+  const { addPairs, emptyHist, pmmCurve, wetCells, rbOf, rbMid } = await import('../../shared/lluvia-sat.ts');
+  // 100 celdas: 10 muy frías (−70 °C), 20 frías (−50 °C), 70 cálidas (+10 °C). Radar: 10 con 30 mm/h, 20 con 3 mm/h, 70 secas.
+  const ir = new Uint8Array(100), rain = new Float32Array(100);
+  for (let k = 0; k < 100; k++) {
+    ir[k] = satCode(k < 10 ? 203 : k < 30 ? 223 : 283);
+    // La lluvia en otro orden (el emparejamiento no mira dónde, solo cuánto).
+    rain[(k * 37) % 100] = k < 10 ? 30 : k < 30 ? 3 : 0;
+  }
+  const h = emptyHist();
+  assert.equal(addPairs(h, ir, rain), 100);
+  assert.equal(wetCells(h, 1), 30);
+  const c = pmmCurve(h);
+  const near = (a: number, b: number) => Math.abs(a - b) / b < 0.06;
+  assert.ok(near(c[satCode(203)], 30), `−70 °C → ${c[satCode(203)]}`);
+  assert.ok(near(c[satCode(223)], 3), `−50 °C → ${c[satCode(223)]}`);
+  assert.equal(c[satCode(283)], 0);
+  // Más frío que lo visto: el valor del más frío (no se extrapola); entre medio, interpolado y en orden.
+  assert.equal(c[satCode(190)], c[satCode(203)]);
+  const mid = c[satCode(213)];
+  assert.ok(mid < c[satCode(203)] && mid > c[satCode(223)]);
+  // Celdas sin radar (NaN) no cuentan.
+  rain[0] = NaN;
+  assert.equal(addPairs(emptyHist(), ir, rain), 99);
+  assert.equal(rbOf(0.05), -1);
+  assert.ok(near(rbMid(rbOf(10)), 10));
+});
