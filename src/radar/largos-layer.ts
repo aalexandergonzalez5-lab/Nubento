@@ -16,6 +16,17 @@ const L_LINE = 'nb-largos-line';
 const L_END = 'nb-largos-end';
 const L_TXT = 'nb-largos-txt';
 const LAYERS = [L_HALO, L_LINE, L_END, L_TXT];
+const PLAY_SRC = 'nb-largos-play';
+const L_PLAY_GLOW = 'nb-largos-play-glow';
+const L_PLAY_LINE = 'nb-largos-play-line';
+const L_PLAY_HEAD = 'nb-largos-play-head';
+const PLAY_LAYERS = [L_PLAY_GLOW, L_PLAY_LINE, L_PLAY_HEAD];
+/** Velocidades de la repetición: el rayo dura unos segundos; en lento se ve cómo avanza. */
+const SPEEDS = [
+  { k: 'lento', f: 0.25, label: 'Lento ×¼' },
+  { k: 'medio', f: 0.5, label: '×½' },
+  { k: 'real', f: 1, label: 'Real' },
+] as const;
 const REFRESH_MS = 60_000;
 export const LARGO_COLORS = ['#ffffff', '#67e8f9', '#3b82f6'] as const;
 
@@ -28,6 +39,10 @@ export class LongFlashLayer {
   error: string | null = null;
   private loading = false;
   private last = 0;
+  /** Repetición en curso (null: ninguna). */
+  private play: { f: LongFlashMark; dur: number; t0: number; speed: number; raf: number; done: boolean } | null = null;
+  private speed = 0.5;
+  private box: HTMLDivElement | null = null;
 
   constructor(map: MlMap, onUpdate: () => void) {
     this.map = map;
@@ -35,6 +50,113 @@ export class LongFlashLayer {
     setInterval(() => {
       if (this.visible && !document.hidden) void this.load();
     }, REFRESH_MS);
+    // Tocar un rayo largo lo repite como fue.
+    map.on('click', (e) => {
+      if (!this.visible) return;
+      const km = Math.max(6, 25 * 2 ** (6 - map.getZoom()));
+      const f = this.near(e.lngLat.lng, e.lngLat.lat, Math.min(km, 40));
+      if (f) this.replay(f);
+    });
+    // Los de la lista de la leyenda también: va hasta el rayo y lo repite.
+    document.addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest<HTMLElement>('[data-lf]');
+      if (!el) return;
+      const f = this.shown()[Number(el.dataset.lf)];
+      if (!f) return;
+      const [w, s, ea, n] = bbox(f);
+      const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--rbar-b')) || 200;
+      // Arriba queda lugar para el cartel de la repetición; abajo, para la hoja.
+      map.fitBounds([w, s, ea, n], { padding: { top: top + 150, bottom: 220, left: 30, right: 30 }, maxZoom: 8, duration: 700 });
+      setTimeout(() => this.replay(f), 720);
+    });
+  }
+
+  /** Repite un rayo largo: se dibuja de a poco, en el orden en que se iluminó cada pedazo. */
+  replay(f: LongFlashMark) {
+    this.stopPlay(false);
+    const pts = f.pts ?? [];
+    const edges = f.edges ?? [];
+    if (!pts.length) return;
+    const dur = Math.max(0.05, pts.reduce((m, p) => Math.max(m, p[2]), 0));
+    const features = [
+      ...edges.map(([i, j]) => ({ type: 'Feature', properties: { tt: Math.max(pts[i][2], pts[j][2]), p: Math.max(pts[i][2], pts[j][2]) / dur }, geometry: { type: 'LineString', coordinates: [[pts[i][0], pts[i][1]], [pts[j][0], pts[j][1]]] } })),
+      ...pts.map((p) => ({ type: 'Feature', properties: { tt: p[2] }, geometry: { type: 'Point', coordinates: [p[0], p[1]] } })),
+    ];
+    (this.map.getSource(PLAY_SRC) as { setData(d: unknown): void } | undefined)?.setData({ type: 'FeatureCollection', features });
+    for (const id of PLAY_LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', 'visible');
+    // Los demás rayos, atenuados mientras tanto.
+    if (this.map.getLayer(L_LINE)) this.map.setPaintProperty(L_LINE, 'line-opacity', 0.18);
+    if (this.map.getLayer(L_HALO)) this.map.setPaintProperty(L_HALO, 'line-opacity', 0.1);
+    this.play = { f, dur, t0: performance.now(), speed: this.speed, raf: 0, done: false };
+    this.showBox();
+    const tick = () => {
+      const pl = this.play;
+      if (!pl) return;
+      const sec = Math.min(pl.dur, ((performance.now() - pl.t0) / 1000) * pl.speed);
+      this.setProgress(sec, pl.dur);
+      if (sec < pl.dur) pl.raf = requestAnimationFrame(tick);
+      else {
+        pl.done = true;
+        this.updateBox(sec);
+      }
+    };
+    this.play.raf = requestAnimationFrame(tick);
+  }
+
+  private setProgress(sec: number, dur: number) {
+    if (this.map.getLayer(L_PLAY_LINE)) {
+      const f = ['all', ['==', ['geometry-type'], 'LineString'], ['<=', ['get', 'tt'], sec]] as never;
+      this.map.setFilter(L_PLAY_LINE, f);
+      this.map.setFilter(L_PLAY_GLOW, f);
+      // La punta: lo que se iluminó en el último 12 % del rayo.
+      this.map.setFilter(L_PLAY_HEAD, ['all', ['==', ['geometry-type'], 'Point'], ['<=', ['get', 'tt'], sec], ['>', ['get', 'tt'], sec - Math.max(0.08, dur * 0.12)]] as never);
+    }
+    this.updateBox(sec);
+  }
+
+  private stopPlay(restore = true) {
+    if (this.play) cancelAnimationFrame(this.play.raf);
+    this.play = null;
+    for (const id of PLAY_LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', 'none');
+    if (restore) {
+      if (this.map.getLayer(L_LINE)) this.map.setPaintProperty(L_LINE, 'line-opacity', ['case', ['==', ['get', 'mega'], 1], 1, 0.7] as never);
+      if (this.map.getLayer(L_HALO)) this.map.setPaintProperty(L_HALO, 'line-opacity', ['case', ['==', ['get', 'mega'], 1], 0.55, 0.3] as never);
+      this.box?.remove();
+      this.box = null;
+    }
+  }
+
+  /** Cartel de la repetición: largo, segundo por segundo, repetir y velocidad. */
+  private showBox() {
+    if (!this.box) {
+      this.box = document.createElement('div');
+      this.box.className = 'lf-play';
+      this.box.addEventListener('click', (e) => {
+        const a = (e.target as HTMLElement).closest<HTMLElement>('[data-lp]')?.dataset.lp;
+        if (!a) return;
+        e.stopPropagation();
+        if (a === 'x') return this.stopPlay();
+        if (a === 'again' && this.play) return this.replay(this.play.f);
+        const sp = SPEEDS.find((x) => x.k === a);
+        if (sp) {
+          this.speed = sp.f;
+          if (this.play) this.replay(this.play.f);
+        }
+      });
+      this.map.getContainer().append(this.box);
+    }
+    this.updateBox(0);
+  }
+
+  private updateBox(sec: number) {
+    const pl = this.play;
+    if (!this.box || !pl) return;
+    const f = pl.f;
+    const mega = f.km >= (this.data?.megaKm ?? 100);
+    const pct = Math.round((sec / pl.dur) * 100);
+    this.box.innerHTML = `<div class="lf-h"><b>${mega ? 'Megarrayo' : 'Rayo largo'} · ${Math.round(f.km)} km</b><button type="button" data-lp="x" aria-label="Cerrar">✕</button></div><div class="lf-s">${n1(sec)} de ${n1(pl.dur)} s · empezó a las ${hhmm(Date.parse(f.t))}${f.parts > 1 ? ` · ${f.parts} tramos del satélite unidos` : ''}</div><div class="lf-bar"><i style="width:${pct}%"></i></div><div class="lf-b"><button type="button" data-lp="again">${pl.done ? '↻ Repetir' : '▶ Desde el inicio'}</button>${SPEEDS.map(
+      (x) => `<button type="button" data-lp="${x.k}" aria-pressed="${x.f === pl.speed}">${x.label}</button>`,
+    ).join('')}</div>`;
   }
 
   attach(beforeId: string | undefined) {
@@ -88,12 +210,27 @@ export class LongFlashLayer {
       },
       paint: { 'text-color': '#ffffff', 'text-halo-color': '#3b0764', 'text-halo-width': 1.6 },
     });
+    // Repetición de un rayo: encima de todo, con brillo y una punta que avanza.
+    if (!this.map.getSource(PLAY_SRC)) this.map.addSource(PLAY_SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    for (const id of PLAY_LAYERS) if (this.map.getLayer(id)) this.map.removeLayer(id);
+    const hide = ['==', ['get', 'tt'], -1] as never;
+    this.map.addLayer({ id: L_PLAY_GLOW, type: 'line', source: PLAY_SRC, filter: hide, layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#93c5fd', 'line-width': 9, 'line-blur': 6, 'line-opacity': 0.7 } });
+    this.map.addLayer({
+      id: L_PLAY_LINE,
+      type: 'line',
+      source: PLAY_SRC,
+      filter: hide,
+      layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['interpolate', ['linear'], ['get', 'p'], 0, LARGO_COLORS[0], 0.5, LARGO_COLORS[1], 1, LARGO_COLORS[2]] as never, 'line-width': 3 },
+    });
+    this.map.addLayer({ id: L_PLAY_HEAD, type: 'circle', source: PLAY_SRC, filter: hide, layout: { visibility: 'none' }, paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-blur': 0.4, 'circle-stroke-color': '#60a5fa', 'circle-stroke-width': 2 } });
     this.sync();
   }
 
   /** Prender o apagar; `t`: hora del cuadro del radar (null = en vivo). Se muestran los rayos de la media hora hasta ahí. */
   show(on: boolean, t: number | null) {
     const was = this.visible;
+    if (!on && this.play) this.stopPlay();
     this.visible = on;
     this.time = t;
     if (on && (!was || Date.now() - this.last > REFRESH_MS)) void this.load();
@@ -163,7 +300,19 @@ export class LongFlashLayer {
   }
 }
 
-const n1 = (x: number) => x.toLocaleString('es-AR', { maximumFractionDigits: 1 });
+const n1 = (x: number) => x.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+function bbox(f: LongFlashMark): [number, number, number, number] {
+  const ps = f.pts?.length ? f.pts : [[f.a[0], f.a[1], 0], [f.b[0], f.b[1], 0]];
+  let w = 180, s = 90, e = -180, n = -90;
+  for (const [x, y] of ps) {
+    w = Math.min(w, x);
+    e = Math.max(e, x);
+    s = Math.min(s, y);
+    n = Math.max(n, y);
+  }
+  return [w, s, e, n];
+}
 
 /** Texto de un rayo largo para la lectura del punto. */
 export function longFlashText(f: LongFlashMark, latest: string | null, megaKm = 100): { k: string; v: string; sub: string } {
@@ -184,7 +333,7 @@ export function longFlashLegendHtml(l: LongFlashLayer): string {
   const grad = `linear-gradient(90deg,${LARGO_COLORS.join(',')})`;
   const top = fl
     .slice(0, 3)
-    .map((f) => `<li><b>${Math.round(f.km)} km</b> · ${n1(f.s)} s · ${hhmm(Date.parse(f.t))}</li>`)
+    .map((f, i) => `<li><button type="button" class="lf-li" data-lf="${i}"><b>${Math.round(f.km)} km</b> · ${n1(f.s)} s · ${hhmm(Date.parse(f.t))} <span>▶ ver</span></button></li>`)
     .join('');
   const best = d?.best
     ? `<div class="rl-words rl-static">Más largo de hoy: <b>${Math.round(d.best.km)} km</b> · ${n1(d.best.s)} s · ${hhmm(Date.parse(d.best.t))}${
@@ -194,5 +343,5 @@ export function longFlashLegendHtml(l: LongFlashLayer): string {
   const state = !d ? (l.error ? `Sin datos: ${l.error}.` : 'Buscando…') : fl.length ? `${nMega ? `${nMega} megarrayo${nMega > 1 ? 's' : ''}` : 'Ningún megarrayo'} en la última media hora${fl.length > nMega ? `; los más finos son de 50 a ${mega} km` : ''}.` : 'Ningún rayo de 50 km o más en la última media hora.';
   return `<div class="rl-sat"><div class="rl-title"><span class="rl-t">Megarrayos <span class="muted">(rayos de ${mega} km o más · GLM)</span></span></div><div class="rl-bar" style="background:${grad}"></div><div class="rl-words"><span style="left:0;transform:none">empieza</span><span style="left:100%;transform:translateX(-100%)">termina</span></div><div class="rl-words rl-static">${state}</div>${
     top ? `<ul class="rl-list">${top}</ul>` : ''
-  }${best}<div class="rl-words rl-static">Largo: la mayor distancia entre dos puntos de luz del mismo rayo, como mide la OMM sus récords. El satélite corta los rayos largos en pedazos y acá se vuelven a unir (Peterson y otros 2020). La forma es aproximada.</div></div>`;
+  }${best}<div class="rl-words rl-static">Tocá un rayo (o uno de la lista) para verlo como fue. Largo: la mayor distancia entre dos puntos de luz del mismo rayo, como mide la OMM sus récords. El satélite corta los rayos largos en pedazos y acá se vuelven a unir (Peterson y otros 2020). La forma es aproximada.</div></div>`;
 }

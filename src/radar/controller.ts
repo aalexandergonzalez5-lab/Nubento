@@ -18,7 +18,7 @@ import { SatLayer, irWord, satLegendHtml, satRainLegendHtml, type SatStyle } fro
 import { IR_ENH_STOPS, wvWord } from '../../shared/satelite.ts';
 import { CapeLayer, capeLegendHtml } from './cape-layer.ts';
 import { liWord, type DsiInfo } from '../../shared/inestabilidad.ts';
-import { SatTopsLayer, otLegendHtml } from './topes-sat-layer.ts';
+import { OT_COLOR_RAYOS, SatTopsLayer, otLegendHtml } from './topes-sat-layer.ts';
 import { mixWord, satHeadline, stormClass, stormWhy, type PointCtx } from './mezcla.ts';
 import { otHeightKm } from '../../shared/topes.ts';
 import type { SatRainInfo } from '../../shared/lluvia-sat.ts';
@@ -1080,6 +1080,7 @@ export class RadarController {
         this.setOption('minutes', HISTORY_MIN[(i + 1) % HISTORY_MIN.length]);
       }
       const q = (e.target as HTMLElement).closest<HTMLElement>('[data-q]')?.dataset.q;
+      const o2 = [1, 2, 4];
       if (q === 'open:prod' || q === 'open:capas' || q === 'open:sat') this.toggleQuick(q.slice(5) as 'prod' | 'capas' | 'sat');
       else if (q === 'opts') {
         this.toggleQuick(null);
@@ -1091,6 +1092,7 @@ export class RadarController {
         if (q.slice(2) !== this.opts.product) this.setOption('product', q.slice(2) as RadarProductId);
         else this.renderQuick();
       } else if (q === 'rayos' || q === 'nowcast' || q === 'topes' || q === 'satelite' || q === 'lluviaSat' || q === 'tormentasSat' || q === 'capeSat' || q === 'megarrayos' || q === 'enabled') this.setOption(q, !this.opts[q]);
+      else if (q === 'split:next') this.setOption('split', (o2[(o2.indexOf(this.opts.split) + 1) % o2.length]) as RadarOptions['split']);
       else if (q?.startsWith('split:')) this.setOption('split', Number(q.slice(6)) as RadarOptions['split']);
       else if (q?.startsWith('estilo:')) {
         // Elegir cómo se ven las nubes las prende.
@@ -1342,71 +1344,61 @@ export class RadarController {
   }
 
   /**
-   * Debajo de la barra, solo dos botones: el producto (con su miniatura) y las capas. Cada uno despliega su menú:
-   * así la pantalla queda limpia y lo demás está a un toque. Se rearma solo si cambió algo.
+   * Debajo de la barra, todo a la vista (nada escondido en menús): una fila deslizable con cada capa, que se prende o
+   * apaga con un toque, y otra con los productos del radar (miniatura con tu paleta) y cómo se ven las nubes.
+   * Se rearma solo si cambió algo.
    */
   private renderQuick() {
     const host = this.bar.querySelector<HTMLElement>('.rquick');
     const ps = this.info?.products ?? [];
     if (!host || !ps.length) return;
     const o = this.opts;
-    const key = `${o.enabled}|${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}|${o.satEstilo}|${o.lluviaSat}|${o.tormentasSat}|${o.capeSat}|${o.megarrayos}|${o.rayos}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}|${this.quickOpen}`;
+    const key = `${o.enabled}|${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}|${o.satEstilo}|${o.lluviaSat}|${o.tormentasSat}|${o.capeSat}|${o.megarrayos}|${o.rayos}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}`;
     if (key === this.quickKey) return;
+    // Conservar adónde se deslizó cada fila.
+    const scroll = [...host.querySelectorAll<HTMLElement>('.qstrip')].map((e) => e.scrollLeft);
     this.quickKey = key;
-    const p = ps.find((x) => x.id === o.product) ?? ps[0];
     const thumb = (x: RadarProduct, w: number, h: number) => previewUrl(x, selectedPalette(x, o.palettes[familyOf(x.id)]), w, h);
-    const caret = '<svg class="qcaret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-    // Lo que no tiene botón propio arriba (radar, satélite, rayos y alertas sí).
-    const nLayers = [o.nowcast, o.topes, o.split > 1].filter(Boolean).length;
-    const nSat = [o.satelite, o.lluviaSat, o.tormentasSat, o.capeSat, o.megarrayos].filter(Boolean).length;
-    const satSwatch = `<i class="qsw-sat" style="background:linear-gradient(90deg,${IR_ENH_STOPS.map(([, c]) => c).join(',')})"></i>`;
-    const layersIcon = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 3 2 8l10 5 10-5zm-7.6 8.6L2 13l10 5 10-5-2.4-1.4L12 15.4zm0 4L2 17l10 5 10-5-2.4-1.4L12 19.4z"/></svg>';
-    let panel = '';
-    if (this.quickOpen === 'prod')
-      panel = `<div class="qpanel" role="group" aria-label="Producto de radar"><div class="qprods">${ps
-        .map(
-          (x) => `<button type="button" class="pcard" data-q="p:${x.id}" aria-pressed="${x.id === o.product}" title="${esc(x.name)}"><img src="${thumb(x, 72, 44)}" alt="" width="72" height="44"><span class="pc-n">${esc(x.short)}${
-            x.derived ? '<i class="pc-est">calc.</i>' : ''
-          }</span></button>`,
+    const grad = (cs: readonly string[]) => `linear-gradient(90deg,${cs.join(',')})`;
+    const t = (k: string, on: boolean, label: string, sw: string, title: string) =>
+      `<button type="button" class="qt" data-q="${k}" aria-pressed="${on}" title="${esc(title)}"><i class="qt-sw" style="background:${sw}"></i>${label}</button>`;
+    const layers = [
+      t('enabled', o.enabled, 'Radar', grad(['#22c55e', '#facc15', '#ef4444', '#a21caf']), 'Lo que ven los radares (WebMet · OHMC)'),
+      t('satelite', o.satelite, 'Satélite', grad(IR_ENH_STOPS.map(([, c]) => c)), 'Nubes del GOES-19'),
+      t('rayos', o.rayos, 'Rayos', '#fde047', 'Rayos del satélite, casi en vivo'),
+      t('megarrayos', o.megarrayos, 'Megarrayos', grad(['#ffffff', '#67e8f9', '#3b82f6']), 'Rayos de 100 km o más: tocá uno para verlo como fue'),
+      t('tormentasSat', o.tormentasSat, 'Tormentas fuertes', OT_COLOR_RAYOS, 'Topes que sobresalen, U/V fría y rayos (satélite)'),
+      t('lluviaSat', o.lluviaSat, 'Lluvia satélite', grad(['#60a5fa', '#22c55e', '#facc15', '#ef4444']), 'Lluvia estimada donde no llega el radar'),
+      t('capeSat', o.capeSat, 'Inestabilidad', grad(['#fde68a', '#f97316', '#b91c1c']), 'CAPE medido por el satélite'),
+      t('nowcast', o.nowcast, 'Seguimiento', '#22d3ee', 'Hacia dónde va cada tormenta (estimado)'),
+      t('topes', o.topes, 'Topes', '#94a3b8', 'Hasta qué altura sube cada tormenta (OHMC)'),
+      t('alertas', this.alertsShown, 'Alertas', grad(['#facc15', '#fb923c', '#ef4444']), 'Alertas del SMN en el mapa'),
+      t('split:next', o.split > 1, o.split > 1 ? `Dividida ×${o.split}` : 'Dividir', '#64748b', 'Pantalla dividida: 1, 2 o 4 productos a la vez'),
+      `<button type="button" class="qt qt-more" data-q="opts" title="Todas las opciones">Más ajustes</button>`,
+    ].join('');
+    const prods = o.enabled
+      ? ps
+          .map(
+            (x) =>
+              `<button type="button" class="qp" data-q="p:${x.id}" aria-pressed="${x.id === o.product}" title="${esc(x.name)}"><img src="${thumb(x, 36, 22)}" alt="" width="30" height="18">${esc(x.short)}${x.derived ? '<i class="pc-est">calc.</i>' : ''}</button>`,
+          )
+          .join('')
+      : '';
+    const styles = o.satelite
+      ? (
+          [
+            ['foto', 'Nubes'],
+            ['color', 'Temperatura'],
+            ['vapor', 'Vapor'],
+          ] as const
         )
-        .join('')}</div><p class="muted small">Miniaturas: una tormenta de ejemplo con tu paleta, no datos reales. «calc.»: calculado por Nubento.</p></div>`;
-    const row = (k: string, on: boolean, label: string, help: string) =>
-      `<button type="button" class="qrow" data-q="${k}" aria-pressed="${on}"><span><strong>${label}</strong><span class="muted">${help}</span></span><i class="qsw" aria-hidden="true"></i></button>`;
-    const grp = (t: string) => `<div class="qgrp">${t}</div>`;
-    if (this.quickOpen === 'sat')
-      // Parámetros del satélite: se pueden prender juntos (las nubes debajo, la lluvia y los topes encima).
-      panel = `<div class="qpanel" role="group" aria-label="Parámetros del satélite">${grp('Satélite GOES-19 · cada 10 min')}${row('satelite', o.satelite, 'Imagen del satélite', 'Nubes, temperatura del tope o vapor de agua')}<div class="qsplit"><span><strong>Qué mostrar</strong><span class="muted">${
-        o.satEstilo === 'color' ? 'Temperatura del tope de las nubes en °C (infrarrojo)' : o.satEstilo === 'vapor' ? 'Humedad en altura: seco oscuro, húmedo blanco y azul' : 'Foto de día, infrarrojo en grises de noche'
-      }</span></span><div class="seg" role="group">${(
-        [
-          ['foto', 'Nubes'],
-          ['color', 'Temperatura'],
-          ['vapor', 'Vapor'],
-        ] as const
-      )
-        .map(([v, l]) => `<button type="button" data-q="estilo:${v}" aria-pressed="${o.satEstilo === v}">${l}</button>`)
-        .join('')}</div></div>${row('lluviaSat', o.lluviaSat, 'Lluvia estimada', 'mm/h donde no llega el radar (con el radar apagado, en todos lados); nieve y hielo según el GFS')}${row(
-        'tormentasSat',
-        o.tormentasSat,
-        'Tormentas fuertes · señal de granizo',
-        'Topes que sobresalen del yunque, U/V fría y rayos',
-      )}${row('megarrayos', o.megarrayos, 'Megarrayos', 'Recorrido de los rayos de 100 km o más, la última media hora')}${row('capeSat', o.capeSat, 'Inestabilidad (CAPE)', 'Energía para tormentas, medida por el satélite donde está despejado')}<p class="muted small">El satélite no mide el granizo: marca dónde hay corrientes ascendentes capaces de sostenerlo. Su tamaño estimado sale del radar (producto Granizo). Al tocar el mapa se juntan radar, rayos y satélite.</p></div>`;
-    else if (this.quickOpen === 'capas') {
-      panel = `<div class="qpanel" role="group" aria-label="Capas">${grp('Radar')}${row('enabled', o.enabled, 'Radar', 'Lo que ven los radares (WebMet · OHMC)')}${row('nowcast', o.nowcast, 'Seguimiento', 'Hacia dónde va cada tormenta (estimado)')}${row(
-        'topes',
-        o.topes,
-        'Topes',
-        'Hasta qué altura sube cada tormenta (OHMC)',
-      )}<div class="qsplit"><span><strong>Pantalla dividida</strong><span class="muted">Varios productos a la vez</span></span><div class="seg" role="group">${[1, 2, 4]
-        .map((n) => `<button type="button" data-q="split:${n}" aria-pressed="${o.split === n}">${n === 1 ? 'No' : n}</button>`)
-        .join('')}</div></div>${grp('Rayos y alertas')}${row('rayos', o.rayos, 'Rayos', 'Satélite GOES-19, casi en vivo')}${row('alertas', this.alertsShown, 'Alertas del SMN', 'Amarilla, naranja y roja en el mapa')}<button type="button" class="qmore" data-q="opts">Todas las opciones…</button></div>`;
-    }
-    // Lo principal, a la vista: un toque prende o apaga cada cosa.
-    const chip = (k: string, on: boolean, label: string) => `<button type="button" class="qchip" data-q="${k}" aria-pressed="${on}">${label}</button>`;
-    const chips = `<div class="qchips" role="group" aria-label="Qué mostrar en el mapa">${chip('enabled', o.enabled, 'Radar')}${chip('satelite', o.satelite, 'Satélite')}${chip('rayos', o.rayos, 'Rayos')}${chip('alertas', this.alertsShown, 'Alertas')}</div>`;
-    host.innerHTML = `${chips}<button type="button" class="qbig${o.enabled ? '' : ' qoff'}" data-q="open:prod" aria-expanded="${this.quickOpen === 'prod'}"><img src="${thumb(p, 36, 22)}" alt="" width="30" height="18">${esc(
-      p.short,
-    )}${caret}</button><button type="button" class="qbig" data-q="open:sat" aria-expanded="${this.quickOpen === 'sat'}">${satSwatch}Satélite${nSat ? `<b class="qn">${nSat}</b>` : ''}${caret}</button><button type="button" class="qbig" data-q="open:capas" aria-expanded="${this.quickOpen === 'capas'}">${layersIcon}Capas${nLayers ? `<b class="qn">${nLayers}</b>` : ''}${caret}</button>${panel}`;
+          .map(([v, l]) => `<button type="button" class="qp qp-sat" data-q="estilo:${v}" aria-pressed="${o.satEstilo === v}">${l}</button>`)
+          .join('')
+      : '';
+    host.innerHTML = `<div class="qstrip" role="group" aria-label="Capas: un toque prende o apaga">${layers}</div>${
+      prods || styles ? `<div class="qstrip qstrip-2" role="group" aria-label="Producto del radar y estilo del satélite">${styles}${styles && prods ? '<span class="qsep"></span>' : ''}${prods}</div>` : ''
+    }`;
+    host.querySelectorAll<HTMLElement>('.qstrip').forEach((e, i) => (e.scrollLeft = scroll[i] ?? 0));
   }
 
   private render() {

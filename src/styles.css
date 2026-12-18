@@ -709,3 +709,53 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .ref-min .rl-list { display: none; }
 /* Muestra de colores del botón «Satélite». */
 .qsw-sat { display: block; width: 24px; height: 14px; border-radius: 4px; margin-left: 2px; }
+
+/* ---------- todo a la vista: filas deslizables de capas y productos ---------- */
+.rquick { flex-direction: column; flex-wrap: nowrap; gap: 5px; }
+.qstrip {
+  display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity;
+  /* Se desvanece en el borde derecho: se nota que hay más para deslizar. */
+  mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent);
+  padding-right: 18px;
+}
+.qstrip::-webkit-scrollbar { display: none; }
+.qt, .qp {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--border); background: var(--bg-2); color: var(--muted);
+  border-radius: 999px; padding: 5px 11px 5px 6px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  scroll-snap-align: start; transition: background .12s, border-color .12s, color .12s, transform .08s;
+}
+.qt:active, .qp:active { transform: scale(.95); }
+.qt-sw { width: 14px; height: 14px; border-radius: 50%; opacity: .45; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.qt[aria-pressed='true'] { color: var(--fg); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--bg-2)); }
+.qt[aria-pressed='true'] .qt-sw { opacity: 1; }
+.qt-more { padding-left: 11px; color: var(--accent); }
+.qp { padding: 3px 10px 3px 4px; font-size: 12px; }
+.qp img { width: 30px; height: 18px; border-radius: 4px; display: block; }
+.qp-sat { padding-left: 10px; }
+.qp[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme='oscuro'] .qp[aria-pressed='true'] { color: #0f172a; }
+.qp .pc-est { font-style: normal; font-size: 10px; opacity: .8; }
+/* Las capas, todas a la vista (en varias filas); solo los productos del radar se deslizan. */
+.qstrip:not(.qstrip-2) { flex-wrap: wrap; overflow: visible; mask-image: none; -webkit-mask-image: none; padding-right: 0; gap: 4px; }
+.qstrip:not(.qstrip-2) .qt { padding: 4px 9px 4px 5px; font-size: 12px; gap: 5px; }
+.qstrip:not(.qstrip-2) .qt-sw { width: 12px; height: 12px; }
+.rquick { min-width: 0; max-width: 100%; } .qstrip { min-width: 0; max-width: 100%; }
+
+/* Repetición de un megarrayo */
+.lf-play {
+  position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--rbar-b, 200px) + 8px); z-index: 5; width: min(340px, calc(100% - 24px));
+  background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(6px); border: 1px solid var(--border); border-radius: 14px;
+  padding: 9px 11px; box-shadow: 0 6px 20px rgba(0,0,0,.25); font-size: 12.5px; color: var(--fg);
+}
+.lf-h { display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+.lf-h button { border: 0; background: none; color: var(--muted); font-size: 15px; cursor: pointer; padding: 2px 4px; }
+.lf-s { color: var(--muted); margin: 2px 0 6px; font-variant-numeric: tabular-nums; }
+.lf-bar { height: 5px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.lf-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ffffff, #67e8f9, #3b82f6); }
+.lf-b { display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap; }
+.lf-b button { border: 1px solid var(--border); background: var(--bg-2); color: var(--fg); border-radius: 999px; padding: 4px 10px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.lf-b button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme='oscuro'] .lf-b button[aria-pressed='true'] { color: #0f172a; }
+.lf-li { border: 0; background: none; padding: 1px 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
+.lf-li span { color: var(--accent); font-weight: 600; margin-left: 4px; }
+.legends { max-height: calc(100dvh - var(--rbar-b, 200px) - var(--sheet-peek, 120px) - 20px); overflow-y: auto; overscroll-behavior: contain; }
