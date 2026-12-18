@@ -18,7 +18,8 @@ const sq = (id: string, lon: number, lat: number, sent: string, prov = 'X'): War
 });
 const link = (ts: string, g: string, n: number) => `https://ssl.smn.gob.ar/feeds/CAP/xml_generados/CAP_${ts}_${g}_alertas_alertas_${n}.xml`;
 const mem = (): TextFile & { last: string | null } => {
-  const f = { persistente: true, donde: 'memoria', last: null as string | null, read: async () => f.last, write: async (t: string) => void (f.last = t) };
+  const f = { persistente: true, donde: 'memoria', last: null as string | null, read: async () => f.last, write: async (t: string) => void (f.last = t),
+    readBytes: async () => (f.last === null ? null : Buffer.from(f.last)), writeBytes: async (b: Buffer) => void (f.last = b.toString()) };
   return f;
 };
 

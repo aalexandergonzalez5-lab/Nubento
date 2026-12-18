@@ -13,6 +13,9 @@ export interface TextFile {
   /** null: todavía no existe. */
   read(): Promise<string | null>;
   write(text: string, mensaje: string): Promise<void>;
+  /** Lo mismo, en bytes (archivos binarios). */
+  readBytes(): Promise<Buffer | null>;
+  writeBytes(b: Buffer, mensaje: string): Promise<void>;
 }
 
 export interface GithubOpts {
@@ -36,12 +39,21 @@ export function githubFile(opts: GithubOpts): TextFile {
   const call = (url: string, init: RequestInit = {}) =>
     f(url, { ...init, headers: { ...headers, ...(init.body ? { 'content-type': 'application/json' } : {}) }, signal: AbortSignal.timeout(15_000) });
 
-  async function readSha(): Promise<{ text: string | null; sha?: string }> {
+  async function readSha(): Promise<{ bytes: Buffer | null; sha?: string }> {
     const r = await call(`${api}/contents/${opts.path}?ref=${encodeURIComponent(opts.branch)}`);
-    if (r.status === 404) return { text: null };
+    if (r.status === 404) return { bytes: null };
     if (!r.ok) throw new Error(`GitHub respondió ${r.status} al leer`);
-    const j = (await r.json()) as { content: string; sha: string };
-    return { text: Buffer.from(j.content, 'base64').toString('utf8'), sha: j.sha };
+    const j = (await r.json()) as { content: string; sha: string; size?: number; encoding?: string };
+    // Más de 1 MB: la API no manda el contenido en el JSON; se pide crudo.
+    if (!j.content && (j.size ?? 0) > 0) {
+      const raw = await f(`${api}/contents/${opts.path}?ref=${encodeURIComponent(opts.branch)}`, {
+        headers: { ...headers, accept: 'application/vnd.github.raw' },
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (!raw.ok) throw new Error(`GitHub respondió ${raw.status} al leer`);
+      return { bytes: Buffer.from(await raw.arrayBuffer()), sha: j.sha };
+    }
+    return { bytes: Buffer.from(j.content, 'base64'), sha: j.sha };
   }
 
   async function createBranch() {
@@ -59,15 +71,21 @@ export function githubFile(opts: GithubOpts): TextFile {
     persistente: true,
     donde: `GitHub, rama "${opts.branch}" del repositorio`,
     async read() {
-      const r = await readSha();
-      sha = r.sha;
-      return r.text;
+      return (await this.readBytes())?.toString('utf8') ?? null;
     },
     async write(text, mensaje) {
+      await this.writeBytes(Buffer.from(text), mensaje);
+    },
+    async readBytes() {
+      const r = await readSha();
+      sha = r.sha;
+      return r.bytes;
+    },
+    async writeBytes(bytes, mensaje) {
       const put = () =>
         call(`${api}/contents/${opts.path}`, {
           method: 'PUT',
-          body: JSON.stringify({ message: mensaje, content: Buffer.from(text).toString('base64'), branch: opts.branch, ...(sha ? { sha } : {}) }),
+          body: JSON.stringify({ message: mensaje, content: bytes.toString('base64'), branch: opts.branch, ...(sha ? { sha } : {}) }),
         });
       let r = await put();
       if (r.status === 404 || r.status === 422) {
@@ -91,14 +109,20 @@ export function localFile(path: string): TextFile {
     persistente: false,
     donde: 'archivo temporal del servidor (se pierde si Render se reinicia o se duerme)',
     async read() {
+      return (await this.readBytes())?.toString('utf8') ?? null;
+    },
+    async write(text) {
+      await writeFile(path, text);
+    },
+    async readBytes() {
       try {
-        return await readFile(path, 'utf8');
+        return await readFile(path);
       } catch {
         return null;
       }
     },
-    async write(text) {
-      await writeFile(path, text);
+    async writeBytes(b) {
+      await writeFile(path, b);
     },
   };
 }

@@ -7,6 +7,7 @@ import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../.
 import { cellOf, N } from './region.ts';
 import type { ModelSource, StepFields } from './fuentes.ts';
 import { SUP_CAPE, WET_CAPE, WET_MM } from '../../../shared/modelos.ts';
+import type { SavedRun } from './guardado.ts';
 
 const AR_OFFSET_MS = -3 * 3600_000;
 const CHECK_MS = 20 * 60_000;
@@ -124,6 +125,9 @@ export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Pro
 /** Quién hace la cuenta pesada (en el servidor: un proceso aparte con prioridad baja, ver proc.ts). */
 export type RunComputer = (src: ModelSource, run: Date) => Promise<DayGrid[]>;
 
+/** Dónde se guarda la última corrida de cada modelo (para no recalcular al despertar). */
+export type RunStorage = (id: ModelId) => { load(): Promise<SavedRun | null>; save(r: SavedRun, mensaje: string): Promise<void> };
+
 export class ModelStore {
   private data = new Map<ModelId, RunData>();
   private errors = new Map<ModelId, string>();
@@ -132,16 +136,41 @@ export class ModelStore {
   private sources: ModelSource[];
   private log: (m: string) => void;
   private compute: RunComputer;
+  private storage: RunStorage | null;
+  /** Se terminó de leer lo guardado (antes de eso no se calcula nada). */
+  private loaded: Promise<void> = Promise.resolve();
 
-  constructor(sources: ModelSource[], log: (m: string) => void = () => {}, compute: RunComputer = (s, r) => computeRun(s, r)) {
+  constructor(sources: ModelSource[], log: (m: string) => void = () => {}, compute: RunComputer = (s, r) => computeRun(s, r), storage: RunStorage | null = null) {
     this.sources = sources;
     this.log = log;
     this.compute = compute;
+    this.storage = storage;
+  }
+
+  /** Lee las corridas guardadas (si hay): la página tiene pronóstico enseguida aunque el servidor recién despierte. */
+  async loadSaved() {
+    if (!this.storage) return;
+    await Promise.all(
+      this.sources.map(async (s) => {
+        try {
+          const r = await this.storage!(s.id).load();
+          if (r && !this.data.has(s.id)) {
+            this.data.set(s.id, r);
+            this.log(`modelos: ${s.name} ${r.run.toISOString()} leído de lo guardado`);
+          }
+        } catch (e) {
+          this.log(`modelos: no se pudo leer lo guardado de ${s.name} (${(e as Error).message})`);
+        }
+      }),
+    );
   }
 
   /** Arranca el chequeo periódico (uno por vez, para no cargar el servidor). */
   start(delayMs = START_DELAY_MS) {
+    // Lo guardado se lee enseguida (es liviano); la cuenta pesada espera.
+    this.loaded = this.loadSaved();
     const tick = async () => {
+      await this.loaded;
       for (const s of this.sources) await this.refresh(s).catch(() => {});
     };
     const t = setTimeout(() => {
@@ -166,6 +195,10 @@ export class ModelStore {
       const days = await this.compute(src, run);
       this.data.set(src.id, { run, days });
       this.errors.delete(src.id);
+      if (this.storage)
+        void this.storage(src.id)
+          .save({ run, days }, `modelos: ${src.name} ${run.toISOString()}`)
+          .catch((e) => this.log(`modelos: no se pudo guardar ${src.name} (${(e as Error).message})`));
       this.log(`modelos: ${src.name} ${run.toISOString()} listo en ${Math.round((Date.now() - t0) / 1000)} s`);
     } catch (e) {
       this.errors.set(src.id, (e as Error).message);

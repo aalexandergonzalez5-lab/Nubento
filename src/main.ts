@@ -423,8 +423,9 @@ function renderAjustes() {
   if (!ajustesDlg.hidden) ajustesDlg.innerHTML = ajustesView(prefs, state.theme);
 }
 
-function welcome() {
+function welcome(soloLugar = false) {
   showBienvenida($('welcome'), {
+    soloLugar,
     locate: locateAsync,
     setPlace: (l) => {
       localStorage.setItem(LS_LUGAR, JSON.stringify({ lon: +l.lon.toFixed(2), lat: +l.lat.toFixed(2) }));
@@ -665,6 +666,12 @@ panelBody.addEventListener('click', (e) => {
   if (!t) return;
   const action = t.dataset.action;
   if (action === 'locate') locate();
+  if (action === 'change-place') welcome(true);
+  if (action === 'use-point' && state.probe) {
+    const p = state.probe;
+    localStorage.setItem(LS_LUGAR, JSON.stringify({ lon: +p.lon.toFixed(2), lat: +p.lat.toFixed(2) }));
+    applyUser(p, false);
+  }
   if (action === 'clear-point') {
     state.probe = null;
     placeProbe();

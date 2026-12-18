@@ -88,7 +88,11 @@ honesta, se muestra en cuántos modelos aparece cada señal.
     tormenta, WINDEX) de 93 km/h o más.
   - *Ambiente para tormentas severas*: además SHIP mayor a 4 o ráfaga (del modelo o WINDEX) de 121 km/h o más.
 - **Resumen de la mañana** (celu): de 8 a 12, una vez por día, solo si el nivel es «fuertes» o más, o si al menos 2
-  modelos dan lluvia con inestabilidad.
+  modelos dan lluvia con inestabilidad. Arriba va lo de mayor potencial («Mayor potencial: SUPERCELDAS, PROB. ALTA»,
+  solo si es media o alta) y debajo una tablita con cuadraditos por probabilidad (🟨 baja, 🟧 media, 🟥 alta):
+  tormentas, granizo grande, ráfagas de tormenta (con el WINDEX de acuerdo entre modelos en km/h), superceldas y
+  viento fuerte del modelo; después la lluvia de acuerdo entre modelos y la hora de más energía. Probabilidad = cuántos
+  modelos muestran la señal (la misma cuenta que la pestaña Inicio, `dayProbs` en `shared/modelos.ts`).
 
 ## Buscador de localidades (bienvenida)
 
@@ -96,6 +100,9 @@ Localidades censales del INDEC por la API Georef (CC BY 4.0),
 <https://infra.datos.gob.ar/catalog/modernizacion/dataset/7/distribution/7.27/download/localidades-censales.json>,
 guardadas en `server/data/localidades.json` (nombre, provincia, departamento, coordenadas). La búsqueda se hace en
 nuestro servidor (`/api/buscar`): lo que se escribe no va a ningún otro servicio.
+
+El mismo buscador se abre con «Cambiar» al lado de «Tu ubicación». Busca localidades, no calles: para un lugar
+exacto se toca el mapa y «Usar como mi ubicación» (se guarda redondeado a ~1 km, solo en el dispositivo).
 
 ## Carga en el servidor
 
@@ -105,6 +112,11 @@ Pensado para el servidor gratis (0,1 CPU, 512 MB):
 - La cuenta corre en un proceso aparte con prioridad mínima (`correr.ts` y `proc.ts`), que se abre cuando hay una
   corrida nueva, devuelve el resumen por día y se cierra (libera toda la memoria). Mientras tanto la página se
   atiende primero. Arranca 90 s después de que se prende el servidor.
+- Cada corrida calculada se guarda (rama `datos-priv` de GitHub, `modelos/<id>.bin`; sin token, en `data/`) y se lee
+  al arrancar. Así, cuando el servidor gratis se duerme o se publica una versión nueva, el pronóstico está al toque
+  en vez de recalcularse 15-20 min. Formato propio (`guardado.ts`): cada campo en enteros de 16 bits con una escala
+  fija (por ejemplo CAPE en J/kg enteros, SHIP en centésimos), diferencia con la celda anterior y brotli; unos
+  0,8-0,9 MB por modelo. Mientras no hay nada, la página dice «Calculando el pronóstico» y vuelve a preguntar al minuto.
 - El decodificador CCSDS lee de a 32 bits y en las grillas regulares (ECMWF) para en la última fila que hace falta.
 
 Medido en este entorno (con red): ECMWF unos 27 s por corrida, GFS unos 16 s e ICON unos 67 s, casi todo bajando

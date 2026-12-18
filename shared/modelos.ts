@@ -162,3 +162,34 @@ export function dayLevel(days: ModelDay[]): { level: DayLevel; wet: number; of: 
   }
   return { level, wet, of: days.length };
 }
+
+/** Lluvia del día que cuenta como «llueve» (criterio de Nubento): 1 mm o más. */
+export const RAIN_MM = 1;
+
+/** Cuántos modelos (de los que dan el dato) muestran algo ese día, y la probabilidad en palabras. */
+export type Prob = { n: number; of: number; c: Chance };
+
+/**
+ * Probabilidades del día por peligro (criterio de Nubento: cuántos modelos lo muestran, ver chanceOf). Granizo,
+ * ráfagas y superceldas cuentan solo en un modelo que además da tormentas ese día.
+ */
+export function dayProbs(ds: ModelDay[]) {
+  const p = (f: (d: ModelDay, s: ReturnType<typeof daySignals>) => boolean, need: (d: ModelDay) => boolean = () => true): Prob => {
+    const has = ds.filter(need);
+    const n = has.filter((d) => f(d, daySignals(d))).length;
+    return { n, of: has.length, c: chanceOf(n, has.length) };
+  };
+  return {
+    cd: consensusDay(ds),
+    storm: p((_, s) => s.wet),
+    hail: p((_, s) => s.wet && s.ship1, (d) => d.ship !== null),
+    hail4: p((_, s) => s.wet && s.ship4, (d) => d.ship !== null),
+    gust: p((_, s) => s.wet && s.gust),
+    gust2: p((_, s) => s.wet && s.gustSig),
+    // Ráfagas que podría dar una tormenta (WINDEX): solo ECMWF y GFS (los que tienen niveles; el ICON no).
+    sgust: p((_, s) => s.wet && s.stormGust, (d) => d.lr75 !== null),
+    sgust2: p((_, s) => s.wet && s.stormGustSig, (d) => d.lr75 !== null),
+    sup: p((_, s) => s.wet && s.sup),
+    rain: p((d) => (d.precip ?? 0) >= RAIN_MM),
+  };
+}

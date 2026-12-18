@@ -6,12 +6,13 @@
  */
 import {
   GUST_SEVERE_MS, GUST_SIG_MS, KT_MS, LEVEL_TEXT, LR_DRY, LR_STABLE, SHIP_FAVORABLE, SHIP_VERY_HIGH, SUP_CAPE, SUP_SHEAR_MS,
-  CHANCE_TEXT, chanceOf, consensus, consensusDay, dayLevel, daySignals, type Chance, type DayLevel, type ModelDay, type ModelPoint, type ModelsPointResponse,
+  CHANCE_TEXT, chanceOf, consensus, consensusDay, dayLevel, dayProbs, daySignals, type DayLevel, type Prob, type ModelDay, type ModelPoint, type ModelsPointResponse,
 } from '../../shared/modelos.ts';
 import { infoBtn, infoText } from './info.ts';
 import { esc } from './panel.ts';
 
 const TTL_MS = 10 * 60_000;
+const RETRY_MS = 60_000;
 const KT = 1.943844;
 
 const dec = (x: number, d: number) => x.toFixed(d).replace('.', ',');
@@ -52,7 +53,11 @@ export class ModelsCard {
     fetch(`/api/modelos/punto?lon=${lon.toFixed(2)}&lat=${lat.toFixed(2)}`)
       .then(async (r) => {
         if (!r.ok) throw new Error(r.status === 404 ? 'Este servidor no tiene los modelos' : `HTTP ${r.status}`);
-        this.cache.set(k, { at: Date.now(), data: (await r.json()) as ModelsPointResponse, error: null });
+        const data = (await r.json()) as ModelsPointResponse;
+        // Si el servidor todavía está calculando, se vuelve a preguntar en un minuto en vez de en 10.
+        const empty = !data.models.some((m) => m.days.length);
+        this.cache.set(k, { at: empty ? Date.now() - TTL_MS + RETRY_MS : Date.now(), data, error: null });
+        if (empty) setTimeout(() => this.onUpdate(), RETRY_MS + 500);
       })
       .catch((e) => this.cache.set(k, { at: Date.now(), data: null, error: (e as Error).message }))
       .finally(() => {
@@ -329,37 +334,15 @@ const STORM = (cls: string) =>
 const meter = (n: number, max = 3) =>
   `<span class="mh-m" aria-hidden="true">${Array.from({ length: max }, (_, i) => `<i${i < n ? ` class="on r${n}"` : ''}></i>`).join('')}</span>`;
 
-/** Lluvia del día que cuenta como «llueve» (criterio de Nubento): 1 mm o más. */
-const RAIN_MM = 1;
-
-/** Cuántos modelos (de los que dan el dato) muestran algo ese día, y la probabilidad en palabras. */
-type Prob = { n: number; of: number; c: Chance };
-
-function probs(ds: ModelDay[]) {
-  const p = (f: (d: ModelDay, s: ReturnType<typeof daySignals>) => boolean, need: (d: ModelDay) => boolean = () => true): Prob => {
-    const has = ds.filter(need);
-    const n = has.filter((d) => f(d, daySignals(d))).length;
-    return { n, of: has.length, c: chanceOf(n, has.length) };
-  };
-  // Granizo, ráfagas y rotación solo cuentan en un modelo que además da tormentas ese día.
-  return {
-    cd: consensusDay(ds),
-    storm: p((_, s) => s.wet),
-    hail: p((_, s) => s.wet && s.ship1, (d) => d.ship !== null),
-    hail4: p((_, s) => s.wet && s.ship4, (d) => d.ship !== null),
-    gust: p((_, s) => s.wet && s.gust),
-    gust2: p((_, s) => s.wet && s.gustSig),
-    // Ráfagas que podría dar una tormenta (WINDEX): solo ECMWF y GFS (los que tienen niveles).
-    sgust: p((_, s) => s.wet && s.stormGust, (d) => d.lr75 !== null),
-    sgust2: p((_, s) => s.wet && s.stormGustSig, (d) => d.lr75 !== null),
-    sup: p((_, s) => s.wet && s.sup),
-    rain: p((d) => (d.precip ?? 0) >= RAIN_MM),
-  };
-}
-
 function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
   const ok = r.models.filter((m) => m.days.length);
-  if (!ok.length) return `<div class="rcard mh"><div class="rc-st"><span>Próximos días</span></div><p class="muted small">Todavía no hay pronóstico cargado (los modelos se actualizan dos veces por día).</p></div>`;
+  if (!ok.length) {
+    const busy = r.models.some((m) => m.error === 'Bajando la corrida…');
+    const msg = busy
+      ? 'Calculando el pronóstico con los 3 modelos: tarda unos minutos. Se actualiza solo.'
+      : 'Todavía no hay pronóstico cargado (los modelos se actualizan dos veces por día).';
+    return `<div class="rcard mh"><div class="rc-st"><span>Próximos días</span></div><p class="muted small">${msg}</p></div>`;
+  }
   const dates = [...new Set(ok.flatMap((m) => m.days.map((d) => d.date)))].sort().slice(0, 3);
   const i = Math.min(dayIdx, dates.length - 1);
   const dsOf = (dt: string) => r.models.flatMap((m) => m.days.filter((x) => x.date === dt));
@@ -387,7 +370,7 @@ function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
   const bestTxt = lv[best].level >= 1 ? `<p class="mh-best ${LEVEL_CLS[lv[best].level]}">Mayor potencial: <b>${dayWord(best, dates[best]).toLowerCase()}</b> · ${LEVEL_TEXT[lv[best].level].toLowerCase()}</p>` : '<p class="mh-best l0">Sin tormentas a la vista en los próximos días.</p>';
 
   const ds = dsOf(dates[i]);
-  const k = probs(ds);
+  const k = dayProbs(ds);
   const L = lv[i];
   const probTxt = (x: Prob) => `Prob. ${CHANCE_TEXT[x.c].toLowerCase()}`;
   const byTxt = (x: Prob) => (x.of ? `${inN(x.n, x.of)}` : 'sin dato');

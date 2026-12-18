@@ -17,7 +17,7 @@ import type { SatSignal, SatStorm } from '../../shared/tormentas-sat.ts';
 import { SAFE_KM, SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
 import type { PushPayload, PushPrefs } from '../../shared/avisos-push.ts';
 import { activeAt, warningsAtPoint } from '../../src/warnings/logic.ts';
-import { daySignals, dayLevel, LEVEL_TEXT, type ModelDay, type ModelsPointResponse } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, dayLevel, dayProbs, KT_MS, LEVEL_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
 
 export const STORM_NEAR_KM = 40;
 export const STORM_ETA_MIN = 90;
@@ -52,40 +52,45 @@ export function wantsSummary(mem: PushMemory, now: number) {
 }
 
 const fmt = (x: number, d = 0) => x.toFixed(d).replace('.', ',');
-const range = (xs: number[], d = 0, unit = '') => {
-  const a = Math.min(...xs), b = Math.max(...xs);
-  return `${fmt(a, d) === fmt(b, d) ? fmt(a, d) : `${fmt(a, d)} a ${fmt(b, d)}`}${unit}`;
-};
+/** Cuadraditos de color por probabilidad (la «tablita» del aviso): 🟨 baja, 🟧 media, 🟥 alta. */
+const bar = (c: Chance) => (['⬜⬜⬜', '🟨⬜⬜', '🟧🟧⬜', '🟥🟥🟥'] as const)[c];
 
-/** El resumen del día para el celu, o null si ningún modelo muestra señales (no se manda nada). */
-export function summaryPayload(r: ModelsPointResponse, date: string, url: string): PushPayload | null {
-  const ms = r.models
-    .map((m) => ({ m, d: m.days.find((x) => x.date === date) }))
-    .filter((x): x is { m: (typeof r.models)[number]; d: ModelDay } => !!x.d);
-  if (!ms.length) return null;
-  const sg = ms.map((x) => ({ ...x, s: daySignals(x.d) }));
-  const names = (f: (x: (typeof sg)[number]) => boolean) => sg.filter(f).map((x) => x.m.name);
-  const ship1 = names((x) => x.s.ship1), sup = names((x) => x.s.sup), wet = names((x) => x.s.wet);
-  const gust = names((x) => x.s.gust), stormGust = names((x) => x.s.wet && x.s.stormGust);
-  const { level } = dayLevel(ms.map((x) => x.d));
+/**
+ * El resumen del día para el celu, o null si no hay nada para avisar. Arriba lo de mayor potencial; después una
+ * línea por peligro con la probabilidad (cuántos modelos lo muestran, ver dayProbs) y el valor de acuerdo entre modelos.
+ */
+export function summaryPayload(r: ModelsPointResponse, date: string, url: string, place?: string | null): PushPayload | null {
+  const ds = r.models.flatMap((m) => m.days.filter((x) => x.date === date));
+  if (!ds.length) return null;
+  const { level, wet } = dayLevel(ds);
   // Se avisa con ambiente para tormentas fuertes, o si al menos 2 modelos dan tormentas.
-  if (level < 2 && wet.length < 2) return null;
+  if (level < 2 && wet < 2) return null;
+  const k = dayProbs(ds);
+  const cd = k.cd;
   const icon = level >= 3 ? '⛈️' : level === 2 ? '🌩️' : '🌦️';
-  const title = `${icon} Hoy: ${LEVEL_TEXT[level].toLowerCase()} en tu zona`;
-  const parts: string[] = [];
-  const ships = sg.filter((x) => x.d.ship !== null).map((x) => x.d.ship!);
-  if (ship1.length) parts.push(`SHIP ${range(ships, 1)} (${ship1.join(', ')}; más de 1 favorece granizo de 5 cm o más, según el SPC).`);
-  if (sup.length) parts.push(`Ambiente de superceldas en ${sup.join(', ')}.`);
-  if (gust.length) parts.push(`Ráfagas de tormenta severa (93 km/h o más) en ${gust.join(', ')}.`);
-  if (stormGust.length) parts.push(`Las tormentas podrían dar ráfagas de 93 km/h o más (WINDEX) en ${stormGust.join(', ')}.`);
-  const capes = sg.filter((x) => x.d.cape !== null).map((x) => x.d.cape!);
-  if (capes.length) parts.push(`CAPE hasta ${Math.round(Math.max(...capes))} J/kg.`);
-  const gusts = sg.filter((x) => x.d.gust !== null).map((x) => x.d.gust! * 3.6);
-  if (gusts.length) parts.push(`Ráfaga máx. ${range(gusts, 0, ' km/h')}.`);
-  const rain = sg.filter((x) => x.d.precip !== null).map((x) => x.d.precip!);
-  if (rain.length) parts.push(`Lluvia ${range(rain, rain.some((v) => v < 10) ? 1 : 0, ' mm')}.`);
-  parts.push(`Tormentas en ${wet.length} de ${ms.length} modelos. Es pronóstico, no observación.`);
-  return { title, body: parts.join(' '), tag: 'resumen-modelos', url };
+  const title = `${icon} ${place ? `${place} hoy` : 'Hoy'}: ${LEVEL_TEXT[level].toLowerCase()}`;
+  const pr = (c: Chance) => CHANCE_TEXT[c].toLowerCase();
+  const kmh = cd.windex === null ? null : Math.round(cd.windex * KT_MS * 3.6);
+  const rows: { c: Chance; name: string; extra?: string }[] = [
+    { c: k.hail.c, name: 'Granizo grande' },
+    { c: k.sgust.c, name: 'Ráfagas de tormenta', extra: kmh ? ` · hasta ≈${kmh} km/h` : '' },
+    { c: k.sup.c, name: 'Superceldas' },
+    { c: k.gust.c, name: 'Viento fuerte' },
+  ]
+    .filter((x) => x.c > 0)
+    .sort((a, b) => b.c - a.c);
+  const top = rows[0];
+  const lines = [
+    ...(top && top.c >= 2 ? [`Mayor potencial: ${top.name.toUpperCase()}, PROB. ${pr(top.c).toUpperCase()}`] : []),
+    `${bar(k.storm.c)} Tormentas: prob. ${pr(k.storm.c)}`,
+    ...rows.map((x) => `${bar(x.c)} ${x.name}: prob. ${pr(x.c)}${x.extra ?? ''}`),
+  ];
+  const extra: string[] = [];
+  if (cd.precip !== null && cd.precip >= 0.5) extra.push(`Lluvia ≈${fmt(cd.precip, cd.precip < 10 ? 1 : 0)} mm`);
+  if (wet && cd.peakHour !== null) extra.push(`más energía cerca de las ${cd.peakHour} h`);
+  if (extra.length) lines.push(extra.join(' · '));
+  lines.push(`Pronóstico de ${ds.length} modelos (no observación). Tocá para ver el detalle.`);
+  return { title, body: lines.join('\n'), tag: 'resumen-modelos', url };
 }
 
 const R = 6371;

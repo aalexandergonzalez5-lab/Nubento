@@ -65,3 +65,28 @@ test('acuerdo entre modelos: mediana (o promedio de dos) y nivel del día', asyn
   assert.equal(dayLevel([day({ ship: 3 }), day({ ship: 1.3 }), day({ ship: 0.6 })]).level, 2);
   assert.deepEqual([chanceOf(0, 3), chanceOf(1, 3), chanceOf(2, 3), chanceOf(3, 3), chanceOf(1, 2)], [0, 1, 2, 3, 2]);
 });
+
+test('modelos: lo guardado vuelve igual (redondeado) y se usa al arrancar sin recalcular', async () => {
+  const { encodeRun, decodeRun } = await import('../providers/modelos/guardado.ts');
+  const { ModelStore, addStep } = await import('../providers/modelos/index.ts');
+  const { N, cellOf } = await import('../providers/modelos/region.ts');
+  const fill = (v: number) => new Float32Array(N).fill(v);
+  const days: import('../providers/modelos/index.ts').DayGrid[] = [];
+  addStep(days, Date.parse('2026-12-18T18:00:00Z'), { cape: fill(1234.4), ship: fill(1.234), shear: fill(21.26), gust: fill(9.94), precip: fill(3), fzl: fill(4012), lr75: fill(7.1), shear01: null, pwat: fill(33.3), t2: fill(28.27), windex: null }, fill(0), null);
+  const run = new Date('2026-12-18T12:00:00Z');
+  const back = decodeRun(encodeRun({ run, days }))!;
+  assert.equal(back.run.toISOString(), run.toISOString());
+  const c = cellOf(-60.6, -32.9);
+  assert.equal(back.days[0].cape[c], 1234);
+  assert.ok(Math.abs(back.days[0].ship![c] - 1.23) < 1e-6);
+  assert.equal(back.days[0].shear01, null);
+  assert.ok(Math.abs(back.days[0].tmax[c] - 28.3) < 1e-4);
+  // Al arrancar se lee lo guardado: el punto tiene datos sin haber calculado nada.
+  let computed = 0;
+  const src = { id: 'gfs', name: 'GFS', capeKind: 'MU', steps: [], everyH: 12, latestRun: async () => run, step: async () => { throw new Error('no'); } } as unknown as import('../providers/modelos/fuentes.ts').ModelSource;
+  const store = new ModelStore([src], () => {}, async () => { computed++; return []; }, () => ({ load: async () => back, save: async () => {} }));
+  await store.loadSaved();
+  const p = store.point(-60.6, -32.9, Date.parse('2026-12-18T19:00:00Z'));
+  assert.equal(p.models[0].days[0].cape, 1234);
+  assert.equal(computed, 0);
+});

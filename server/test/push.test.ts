@@ -61,7 +61,8 @@ test('solo se manda a servicios de notificaciones conocidos', () => {
 
 test('suscripciones: se guardan cifradas y se leen con el mismo secreto', async () => {
   let saved = null as string | null;
-  const file: TextFile = { persistente: true, donde: 'mem', read: async () => saved, write: async (t) => void (saved = t) };
+  const file: TextFile = { persistente: true, donde: 'mem', read: async () => saved, write: async (t) => void (saved = t),
+    readBytes: async () => (saved === null ? null : Buffer.from(saved)), writeBytes: async (b) => void (saved = b.toString()) };
   const deps = { file, secret: 'secreto-de-prueba', url: 'https://x', features: () => [], storms: async () => null, near: async () => null };
   const a = new PushService(deps);
   const r = await a.subscribe({ sub: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'k', auth: 'a' } }, lon: -58.4567, lat: -34.6111 });
@@ -98,7 +99,10 @@ test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', a
   // Con lluvia en uno y SHIP > 1: ambiente para tormentas fuertes.
   const p = summaryPayload(resp([day({ ship: 1.6, precip: 4 }), day({}), day({ ship: null })]), '2026-12-18', 'u')!;
   assert.match(p.title, /tormentas fuertes/);
-  assert.match(p.body, /SHIP 0,5 a 1,6 \(ECMWF;/);
+  assert.match(p.body, /^Mayor potencial: GRANIZO GRANDE, PROB\. MEDIA\n/);
+  assert.match(p.body, /🟨⬜⬜ Tormentas: prob\. baja\n🟧🟧⬜ Granizo grande: prob\. media\n/);
+  assert.match(p.body, /más energía cerca de las 18 h/);
+  assert.doesNotMatch(p.body, /Lluvia/);
 
   // 07:59 hora argentina: todavía no. 08:30: sí, una sola vez.
   const mem = emptyMemory();

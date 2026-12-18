@@ -117,7 +117,7 @@ abbr { text-decoration: underline dotted; cursor: help; }
 a { color: var(--accent); }
 
 .point { margin-top: 2px; }
-.point.empty { display: flex; align-items: center; gap: 10px; padding: 10px 0 2px; font-size: 13px; line-height: 1.3; }
+.point.empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 0 2px; font-size: 13px; line-height: 1.3; }
 .locbtn {
   flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--accent); color: var(--accent);
   background: none; padding: 7px 12px; border-radius: 999px; font-weight: 600; font-size: 13.5px; cursor: pointer;
@@ -129,6 +129,9 @@ a { color: var(--accent); }
 .empty-msg { font-size: 13.5px; padding: 10px 12px; border-radius: 12px; background: var(--bg-2); margin: 0; }
 .point-head { display: flex; align-items: baseline; justify-content: space-between; }
 .point-head h2 { margin-top: 4px; }
+.point-head { gap: 10px; }
+.ph-acts { display: inline-flex; gap: 12px; flex: none; }
+.point.empty .muted { flex-basis: 100%; }
 .primary { border: 0; background: var(--accent); color: #fff; padding: 11px 18px; border-radius: 12px; font-weight: 600; cursor: pointer; width: 100%; max-width: 360px; }
 :root[data-theme='oscuro'] .primary { color: #0f172a; }
 .primary:disabled { opacity: 0.7; }

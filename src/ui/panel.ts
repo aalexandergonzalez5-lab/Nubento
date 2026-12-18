@@ -269,6 +269,7 @@ function pointCard(m: PanelModel) {
         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z" fill="currentColor"/></svg>
         ${m.locating ? 'Buscando…' : 'Mi ubicación'}
       </button>
+      <button class="locbtn alt" type="button" data-action="change-place">Buscar localidad</button>
       <span class="muted">o tocá el mapa para ver qué hay en un lugar.</span>
     </section>`;
   }
@@ -295,7 +296,11 @@ function pointCard(m: PanelModel) {
   <section class="point">
     <div class="point-head">
       <h2>${esc(p.label)}${p.place ? `<span class="place">${esc(p.place)}</span>` : ''}</h2>
-      ${p.isUser ? '' : '<button class="link" type="button" data-action="clear-point">Quitar</button>'}
+      ${
+        p.isUser
+          ? '<button class="link" type="button" data-action="change-place">Cambiar</button>'
+          : '<span class="ph-acts"><button class="link" type="button" data-action="use-point">Usar como mi ubicación</button><button class="link" type="button" data-action="clear-point">Quitar</button></span>'
+      }
     </div>
     ${head}
     ${onlyAcp ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya se ve en el radar.</p>` : ''}

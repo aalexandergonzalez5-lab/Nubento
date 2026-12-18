@@ -18,6 +18,7 @@ import { createApi } from './api.ts';
 import { textFileFromEnv } from './github-file.ts';
 import { ModelStore } from './providers/modelos/index.ts';
 import { runInChild } from './providers/modelos/correr.ts';
+import { runFile } from './providers/modelos/guardado.ts';
 import { ecmwf, gfs, httpNet, icon } from './providers/modelos/fuentes.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -36,7 +37,9 @@ const radarUpstream = radarSim ? (await import('./providers/webmet/simulacion.ts
 // Respaldo de grupos del SMN publicados con error: en GitHub si hay NUBENTO_GH_TOKEN (sobrevive a que Render duerma).
 const api = createApi({ fetcher, radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),
   // Pronóstico de tormentas de los modelos (en segundo plano). Sin datos de prueba: se apaga con fixtures.
-  modelos: fixtures ? null : new ModelStore([ecmwf(httpNet()), gfs(httpNet()), icon(httpNet())], (m) => console.log(m), runInChild),
+  modelos: fixtures
+    ? null
+    : new ModelStore([ecmwf(httpNet()), gfs(httpNet()), icon(httpNet())], (m) => console.log(m), runInChild, (id) => runFile(textFileFromEnv(`modelos/${id}.bin`))),
   // Notificaciones al celu. El secreto: NUBENTO_PUSH_SECRETO o, si no está, uno de los que ya tiene el servidor.
   push: {
     file: textFileFromEnv('avisos/suscripciones.bin'),
