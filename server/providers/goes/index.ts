@@ -11,7 +11,8 @@ import { cosZenith } from '../../../shared/sol.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { encodePngRgba } from '../webmet/png.ts';
 import { errorText, fileTimes, httpGlm, listKeys, type GlmUpstream } from '../glm/index.ts';
-import { parseC01, parseC13 } from './abi.ts';
+import { fork, type ChildProcess } from 'node:child_process';
+import { setPriority } from 'node:os';
 
 export const ABI_BUCKET = 'https://noaa-goes19.s3.amazonaws.com';
 const PRODUCT = 'ABI-L2-CMIPF';
@@ -21,7 +22,48 @@ const KEEP = 13;
 const KEEP_VIS = 7;
 /** Más seguido no hay nada nuevo (una imagen cada 10 min, publicada ~10 min después de empezar). */
 const MIN_REFRESH_MS = 60_000;
-const MAX_TILE_BYTES = 32 * 1024 * 1024;
+const MAX_TILE_BYTES = 16 * 1024 * 1024;
+
+/** Baja y lee un archivo del ABI (url, hora de la imagen) → grilla en bytes. */
+export type AbiReader = (url: string, t: number) => Promise<Uint8Array>;
+
+/**
+ * Lectores que corren en un proceso aparte con prioridad baja (ver abi-proc.ts): el radar no se traba y la memoria
+ * se libera cuando el proceso termina (se cierra solo a los 60 s sin trabajo y se vuelve a abrir al necesitarlo).
+ */
+export function abiProcess(): { ir: AbiReader; vis: AbiReader } {
+  let child: ChildProcess | null = null;
+  let seq = 0;
+  const waiting = new Map<number, { ok: (d: Uint8Array) => void; fail: (e: Error) => void }>();
+  const start = () => {
+    const c = fork(new URL('./abi-proc.ts', import.meta.url), [], { serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    try {
+      setPriority(c.pid!, 19);
+    } catch {
+      /* sin permiso: igual anda */
+    }
+    c.on('message', (m: { id: number; data?: Uint8Array; error?: string }) => {
+      const w = waiting.get(m.id);
+      waiting.delete(m.id);
+      if (m.data) w?.ok(new Uint8Array(m.data));
+      else w?.fail(new Error(m.error ?? 'error al leer la imagen'));
+    });
+    c.on('exit', () => {
+      if (child === c) child = null;
+      for (const w of waiting.values()) w.fail(new Error('se cerró el lector de imágenes'));
+      waiting.clear();
+    });
+    return c;
+  };
+  const run = (band: 'C01' | 'C13'): AbiReader => (url, t) =>
+    new Promise((ok, fail) => {
+      child ??= start();
+      const id = ++seq;
+      waiting.set(id, { ok, fail });
+      child.send({ id, band, url, t });
+    });
+  return { ir: run('C13'), vis: run('C01') };
+}
 
 export type SatTheme = 'claro' | 'oscuro';
 export type SatLayerKind = 'nubes';
@@ -59,8 +101,8 @@ interface Frame {
 
 export class GoesSat {
   private up: GlmUpstream;
-  private parseIr: (b: Uint8Array) => Promise<Uint8Array>;
-  private parseVis: (b: Uint8Array, t: number) => Promise<Uint8Array>;
+  private readIr: AbiReader;
+  private readVis: AbiReader;
   private data = new Map<string, Frame>();
   private visKeys = new Map<string, string>();
   private tiles = new Map<string, Buffer>();
@@ -80,10 +122,10 @@ export class GoesSat {
     note: null,
   };
 
-  constructor(up: GlmUpstream = httpGlm(), parseIr = parseC13, parseVis = parseC01) {
+  constructor(up: GlmUpstream = httpGlm(), readers: { ir: AbiReader; vis: AbiReader } = abiProcess()) {
     this.up = up;
-    this.parseIr = parseIr;
-    this.parseVis = parseVis;
+    this.readIr = readers.ir;
+    this.readVis = readers.vis;
   }
 
   /**
@@ -136,7 +178,7 @@ export class GoesSat {
 
   private async loadIr(key: string) {
     if (this.data.has(frameId(key))) return;
-    const ir = await this.parseIr(await this.up.bytes(`${ABI_BUCKET}/${key}`));
+    const ir = await this.readIr(`${ABI_BUCKET}/${key}`, fileTimes(key)!.start);
     this.data.set(frameId(key), { time: fileTimes(key)!.start, ir });
   }
 
@@ -147,7 +189,7 @@ export class GoesSat {
     const g = VIS_GRID;
     const pts = [[g.n, g.w], [g.n, g.e], [g.s, g.w], [g.s, g.e], [(g.n + g.s) / 2, (g.w + g.e) / 2]];
     if (!pts.some(([la, lo]) => cosZenith(la, lo, f.time) > 0.05)) return;
-    f.vis = await this.parseVis(await this.up.bytes(`${ABI_BUCKET}/${key}`), f.time);
+    f.vis = await this.readVis(`${ABI_BUCKET}/${key}`, f.time);
     // Las teselas de esta imagen hechas solo con infrarrojo ya no sirven.
     for (const k of [...this.tiles.keys()]) if (k.includes(`/${id}/`)) this.tiles.delete(k);
   }

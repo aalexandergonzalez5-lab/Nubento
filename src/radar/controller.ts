@@ -12,6 +12,7 @@ import { NOWCAST_DBZ, Nowcaster, trackText, type NowcastTrack } from './nowcast-
 import { headingShort } from './nowcast.ts';
 import { coresForFrames, groupAt, groupCores, stormMotion, type StormMotion } from './nucleos.ts';
 import { card, num, section, type Tile } from './lectura.ts';
+import { cosZenith } from '../../shared/sol.ts';
 import { SatLayer, irWord, satLegendHtml } from './satelite-layer.ts';
 import { TOP_CLASSES, TopsLayer } from './topes-layer.ts';
 import { fmtKm, HAIL_SIZES, HailCores, meshText, POH_CLASSES, pohWord, type HailClass } from './poh-layer.ts';
@@ -770,7 +771,10 @@ export class RadarController {
   private satNote(): { when: string; vis: boolean } | null {
     if (!this.sat || !this.opts.enabled || !this.opts.satelite) return null;
     const f = this.sat.current();
-    return { when: f ? hhmm(Date.parse(f.time)) : this.sat.error ? 'sin datos' : 'cargando…', vis: !!f?.vis };
+    // «Foto» solo si es de día en el centro de lo que se mira (de noche el servidor pinta el infrarrojo).
+    const c = this.map.getCenter();
+    const vis = !!f?.vis && cosZenith(c.lat, c.lng, Date.parse(f.time)) > 0.05;
+    return { when: f ? hhmm(Date.parse(f.time)) : this.sat.error ? 'sin datos' : 'cargando…', vis };
   }
 
   private satTile(lng: number, lat: number): Tile | null {
@@ -1164,7 +1168,7 @@ export class RadarController {
     const ps = this.info?.products ?? [];
     if (!host || !ps.length) return;
     const o = this.opts;
-    const key = `${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.rayos}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}|${this.quickOpen}`;
+    const key = `${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}|${o.rayos}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}|${this.quickOpen}`;
     if (key === this.quickKey) return;
     this.quickKey = key;
     const p = ps.find((x) => x.id === o.product) ?? ps[0];

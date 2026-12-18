@@ -39,7 +39,7 @@ test('nubes: de noche sale el infrarrojo, de día el visible, por tema', async (
   const ir = new Uint8Array(SAT_GRID.W * SAT_GRID.H).fill(satCode(213));
   const vis = new Uint8Array(VIS_GRID.W * VIS_GRID.H).fill(visCode(0.9));
   let visCalls = 0;
-  const s = new GoesSat(up, async () => ir, async () => (visCalls++, vis));
+  const s = new GoesSat(up, { ir: async () => ir, vis: async () => (visCalls++, vis) });
   await s.refresh(Date.UTC(2026, 11, 17, 17, 30));
   // Espera a que se baje lo de atrás (la imagen de las 3 UTC, de noche: sin visible).
   for (let i = 0; i < 20 && s.frames().frames.length < 2; i++) await new Promise((r) => setTimeout(r, 5));

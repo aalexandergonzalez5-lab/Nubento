@@ -7,6 +7,8 @@
  * con las fórmulas de la Guía de Usuario de Productos de GOES‑R (PUG, vol. 5, sección 4.2.8): de latitud y longitud
  * al ángulo de barrido (x, y) del satélite.
  */
+import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SAT_GRID, VIS_GRID, satCode, visCode, type GridSpec } from '../../../shared/satelite.ts';
@@ -91,13 +93,43 @@ const indexCache = new Map<string, Int32Array>();
 let seq = 0;
 
 /**
+ * Índice grilla → píxel del disco. Calcularlo cuesta ~1 s de CPU (5,5 millones de puntos del visible): se guarda en
+ * memoria y en un archivo temporal, así un proceso nuevo no lo recalcula.
+ */
+function cachedIndex(p: GeoProj, xa: Axis, ya: Axis, g: GridSpec): Int32Array {
+  const key = JSON.stringify([p, xa, ya, g]);
+  let idx = indexCache.get(key);
+  if (idx) return idx;
+  const file = join(tmpdir(), `nubento-abi-idx-${createHash('sha1').update(key).digest('hex').slice(0, 16)}.bin`);
+  try {
+    const b = readFileSync(file);
+    if (b.length === g.W * g.H * 4) idx = new Int32Array(b.buffer, b.byteOffset, g.W * g.H);
+  } catch {
+    /* no está todavía */
+  }
+  if (!idx) {
+    idx = gridIndex(p, xa, ya, g);
+    try {
+      writeFileSync(file, idx);
+    } catch {
+      /* sin disco: se recalcula la próxima vez */
+    }
+  }
+  if (indexCache.size > 3) indexCache.delete(indexCache.keys().next().value!);
+  indexCache.set(key, idx);
+  return idx;
+}
+
+/**
  * Lee la variable CMI de un archivo del ABI (temperatura en K o reflectancia) en las celdas de la grilla `g`
  * (NaN sin dato). Solo se descomprime el rectángulo del disco que cubre la grilla.
  */
-export async function readCmi(buf: Uint8Array, g: GridSpec): Promise<Float32Array> {
+export async function readCmi(src: Uint8Array | string, g: GridSpec): Promise<Float32Array> {
   const { File, FS } = await h5();
-  const path = join(tmpdir(), `nubento-abi-${process.pid}-${++seq}.nc`);
-  FS.writeFile(path, buf);
+  // Un archivo ya en disco se abre directo (h5wasm lee del disco solo los bloques que hacen falta).
+  const own = typeof src !== 'string';
+  const path = own ? join(tmpdir(), `nubento-abi-${process.pid}-${++seq}.nc`) : src;
+  if (own) FS.writeFile(path, src);
   let f: H5File | null = null;
   try {
     f = new File(path, 'r');
@@ -114,13 +146,7 @@ export async function readCmi(buf: Uint8Array, g: GridSpec): Promise<Float32Arra
     if (![p.H, p.req, p.rpol, p.lon0].every(Number.isFinite)) throw new Error('proyección incompleta');
     const xa: Axis = { scale: num(xv.attrs.scale_factor?.value, NaN), offset: num(xv.attrs.add_offset?.value, NaN), n: xv.shape[0] };
     const ya: Axis = { scale: num(yv.attrs.scale_factor?.value, NaN), offset: num(yv.attrs.add_offset?.value, NaN), n: yv.shape[0] };
-    const key = JSON.stringify([p, xa, ya, g]);
-    let idx = indexCache.get(key);
-    if (!idx) {
-      idx = gridIndex(p, xa, ya, g);
-      if (indexCache.size > 3) indexCache.delete(indexCache.keys().next().value!);
-      indexCache.set(key, idx);
-    }
+    const idx = cachedIndex(p, xa, ya, g);
     // Rectángulo del disco que hace falta.
     let r0 = Infinity, r1 = -1, c0 = Infinity, c1 = -1;
     for (const k of idx) {
@@ -133,33 +159,40 @@ export async function readCmi(buf: Uint8Array, g: GridSpec): Promise<Float32Arra
     }
     const out = new Float32Array(g.W * g.H).fill(NaN);
     if (r1 < 0) return out;
-    const raw = cmi.slice([[r0, r1 + 1], [c0, c1 + 1]]);
     const cw = c1 + 1 - c0;
     const ca = cmi.attrs;
     const scale = num(ca.scale_factor?.value, 1), offset = num(ca.add_offset?.value, 0), fill = num(ca._FillValue?.value, -1);
     const unsigned = ca._Unsigned?.value === 'true';
-    for (let i = 0; i < idx.length; i++) {
-      const k = idx[i];
-      if (k < 0) continue;
-      const r = Math.floor(k / xa.n), c = k - r * xa.n;
-      let v = raw[(r - r0) * cw + (c - c0)];
-      if (v === fill) continue;
-      if (unsigned && v < 0) v += 65536;
-      out[i] = v * scale + offset;
+    // De a franjas de filas: así la memoria del lector no crece con todo el rectángulo de una vez.
+    const STRIP = 768;
+    for (let s0 = r0; s0 <= r1; s0 += STRIP) {
+      const s1 = Math.min(r1 + 1, s0 + STRIP);
+      const raw = cmi.slice([[s0, s1], [c0, c1 + 1]]);
+      for (let i = 0; i < idx.length; i++) {
+        const k = idx[i];
+        if (k < 0) continue;
+        const r = Math.floor(k / xa.n);
+        if (r < s0 || r >= s1) continue;
+        let v = raw[(r - s0) * cw + (k - r * xa.n - c0)];
+        if (v === fill) continue;
+        if (unsigned && v < 0) v += 65536;
+        out[i] = v * scale + offset;
+      }
     }
     return out;
   } finally {
     f?.close();
-    try {
-      FS.unlink(path);
-    } catch {
-      /* ya no está */
-    }
+    if (own)
+      try {
+        FS.unlink(path);
+      } catch {
+        /* ya no está */
+      }
   }
 }
 
 /** Canal 13: temperatura del tope en un byte (satCode), en la grilla SAT_GRID. */
-export async function parseC13(buf: Uint8Array): Promise<Uint8Array> {
+export async function parseC13(buf: Uint8Array | string): Promise<Uint8Array> {
   const v = await readCmi(buf, SAT_GRID);
   const out = new Uint8Array(v.length);
   for (let i = 0; i < v.length; i++) out[i] = satCode(v[i]);
@@ -171,7 +204,7 @@ export async function parseC13(buf: Uint8Array): Promise<Uint8Array> {
  * del sol (el archivo trae albedo × cos θ: sin esto, a la tarde todo se ve oscuro). De noche (sol a menos de ~3°
  * sobre el horizonte), 0.
  */
-export async function parseC01(buf: Uint8Array, t: number): Promise<Uint8Array> {
+export async function parseC01(buf: Uint8Array | string, t: number): Promise<Uint8Array> {
   const g = VIS_GRID;
   const v = await readCmi(buf, g);
   const out = new Uint8Array(v.length);

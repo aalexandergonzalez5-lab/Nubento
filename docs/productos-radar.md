@@ -434,6 +434,10 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
 - **Servidor**: baja cada archivo una vez, recorta Argentina y lo guarda en un byte por punto (infrarrojo cada
   0,025°, visible cada 0,0125°). Navegación con las fórmulas de la guía de usuario del GOES-R (PUG). Visible solo
   para la última hora y solo si es de día en alguna parte de la zona.
+- **Proceso aparte** (`server/providers/goes/abi-proc.ts`): leer una imagen visible lleva ~1 s de CPU y ~170 MB.
+  En el servidor chico eso trababa el radar, así que corre en otro proceso con prioridad baja. Baja el archivo
+  directo al disco, lo lee por franjas y se cierra a los 60 s sin trabajo (libera la memoria). El índice grilla →
+  píxel se guarda en un archivo temporal para no recalcularlo.
 - **Visible**: el archivo trae reflectancia × cos(ángulo del sol); se divide por el coseno (mínimo 0,25) para que
   el atardecer no se vea oscuro.
 - **Teselas "nubes"**: de día el visible, de noche el infrarrojo; en el amanecer y el atardecer se mezclan según la
