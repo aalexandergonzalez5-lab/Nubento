@@ -68,16 +68,31 @@ export interface IsoGrid {
   tlow: Float32Array;
   /** Temperatura de la tropopausa (K): para los topes que sobresalen (shared/topes.ts). */
   ttrop: Float32Array;
+  /** Viento en 250 hPa (m/s, hacia el este y hacia el norte): para buscar la U fría (shared/topes.ts). NaN si falta. */
+  u250: Float32Array;
+  v250: Float32Array;
 }
 
-/** Temperatura de la tropopausa (K) interpolada en un punto; NaN fuera del recorte. */
-export function tropAt(g: IsoGrid, lon: number, lat: number): number {
+/** Valor interpolado de un campo de la grilla; NaN fuera del recorte. */
+function fieldAt(g: IsoGrid, a: Float32Array, lon: number, lat: number): number {
   const x = (lon - g.west) / g.step;
   const y = (g.north - lat) / g.step;
   if (!(x >= 0 && y >= 0 && x <= g.ni - 1 && y <= g.nj - 1)) return NaN;
   const i = Math.min(Math.floor(x), g.ni - 2), j = Math.min(Math.floor(y), g.nj - 2);
-  const fx = x - i, fy = y - j, k = j * g.ni + i, a = g.ttrop;
+  const fx = x - i, fy = y - j, k = j * g.ni + i;
   return (a[k] * (1 - fx) + a[k + 1] * fx) * (1 - fy) + (a[k + g.ni] * (1 - fx) + a[k + g.ni + 1] * fx) * fy;
+}
+
+/** Viento en 250 hPa (m/s) en un punto; null si no se sabe. */
+export function wind250At(g: IsoGrid, lon: number, lat: number): { u: number; v: number } | null {
+  if (!g.u250 || !g.v250) return null;
+  const u = fieldAt(g, g.u250, lon, lat), v = fieldAt(g, g.v250, lon, lat);
+  return Number.isFinite(u) && Number.isFinite(v) ? { u, v } : null;
+}
+
+/** Temperatura de la tropopausa (K) interpolada en un punto; NaN fuera del recorte. */
+export function tropAt(g: IsoGrid, lon: number, lat: number): number {
+  return fieldAt(g, g.ttrop, lon, lat);
 }
 
 /** Energías del perfil interpoladas en un punto (para decidir el tipo de precipitación); null fuera del recorte. */
@@ -212,6 +227,11 @@ export class GfsIsotherms {
     // La tropopausa (topes que sobresalen) es opcional: si falta, el granizo y el tipo de precipitación siguen.
     const tl = idx.find((x) => x.name === 'TMP:tropopause');
     if (tl && tl.end >= 0) lines.push({ ...tl, name: 'TMP:tropopause' });
+    // El viento en 250 hPa (U fría) también es opcional.
+    for (const n of ['UGRD:250 mb', 'VGRD:250 mb']) {
+      const l = idx.find((x) => x.name === n);
+      if (l && l.end >= 0) lines.push({ ...l, name: n });
+    }
     // Juntar campos contiguos en un solo pedido.
     const sorted = [...lines].sort((a, b) => a.start - b.start);
     const ranges: { start: number; end: number }[] = [];
@@ -248,6 +268,8 @@ export class GfsIsotherms {
     const t2 = fields.get('TMP:2 m above ground')!;
     const trop = fields.get('TMP:tropopause');
     const ttrop = new Float32Array(ni * nj).fill(NaN);
+    const uf = fields.get('UGRD:250 mb'), vf = fields.get('VGRD:250 mb');
+    const u250 = new Float32Array(ni * nj).fill(NaN), v250 = new Float32Array(ni * nj).fill(NaN);
     const surfw = new Float32Array(ni * nj), areape = new Float32Array(ni * nj), areane = new Float32Array(ni * nj), tlow = new Float32Array(ni * nj);
     for (let j = 0; j < nj; j++) {
       for (let i = 0; i < ni; i++) {
@@ -257,6 +279,10 @@ export class GfsIsotherms {
         const g = Math.max(0, pick(fields.get('HGT:surface')!, lon, lat));
         ground[k] = g;
         if (trop) ttrop[k] = pick(trop, lon, lat);
+        if (uf && vf) {
+          u250[k] = pick(uf, lon, lat);
+          v250[k] = pick(vf, lon, lat);
+        }
         // Bajo el terreno la isoterma no existe: se usa el terreno (helada en superficie).
         h0[k] = Math.max(g, pick(ref, lon, lat));
         const hs = hgt.map((f) => pick(f, lon, lat));
@@ -294,6 +320,8 @@ export class GfsIsotherms {
       areane,
       tlow,
       ttrop,
+      u250,
+      v250,
     };
   }
 }

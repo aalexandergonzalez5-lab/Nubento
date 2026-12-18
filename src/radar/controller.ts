@@ -701,6 +701,7 @@ export class RadarController {
     if (ctx?.ot) {
       const [a, b] = otHeightKm(ctx.ot);
       out.push({ k: 'Tope saliente', v: `${Math.round(ctx.ot.btK - 273.15)} °C`, sub: `~${num(a, 1)}–${num(b, 1)} km sobre el yunque · a ${ctx.ot.km} km`, warn: true });
+      if (ctx.ot.uv) out.push({ k: 'U/V fría', v: 'Sí', sub: `zona ${Math.round(ctx.ot.uv.diffK)} °C más cálida a ${Math.round(ctx.ot.uv.km)} km del tope`, warn: true });
     }
     if (ctx?.rayos) {
       const { n, windowMin: w, lastMin } = ctx.rayos;

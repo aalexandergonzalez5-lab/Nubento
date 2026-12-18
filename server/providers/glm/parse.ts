@@ -17,8 +17,8 @@ export interface Flash {
   energyFj: number;
 }
 
-/** Zona que interesa: Argentina, Uruguay y alrededores (el resto del disco no se guarda). */
-export const REGION = { w: -76, s: -56, e: -52, n: -20 } as const;
+/** Zona que interesa: Argentina, Chile, Uruguay, Paraguay y el sur de Brasil (el resto del disco no se guarda). */
+export const REGION = { w: -76, s: -56, e: -47, n: -18 } as const;
 
 type H5 = { File: new (path: string, mode: string) => H5File; FS: { writeFile(p: string, d: Uint8Array): void; unlink(p: string): void } };
 interface H5Dataset {

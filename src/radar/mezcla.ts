@@ -18,7 +18,7 @@ export interface PointCtx {
   /** Rayos a menos de 10 km en los últimos `windowMin` min (null: no hay datos de rayos de esa hora). */
   rayos: { n: number; windowMin: number; lastMin: number | null } | null;
   /** Tope que sobresale a menos de 15 km. */
-  ot: { btK: number; anvilK: number; flashes: number | null; km: number } | null;
+  ot: { btK: number; anvilK: number; flashes: number | null; km: number; uv: { diffK: number; km: number } | null } | null;
 }
 
 export type StormClass = 'tormenta' | 'fuerte' | null;
@@ -38,6 +38,8 @@ export function stormWhy(ctx: PointCtx): string[] {
   if (ctx.rayos && ctx.rayos.n > 0)
     out.push(`Tormenta: ${ctx.rayos.n} ${ctx.rayos.n === 1 ? 'rayo' : 'rayos'} a menos de 10 km en los últimos ${ctx.rayos.windowMin} min (satélite GOES-19, ±10 km).`);
   if (ctx.ot) out.push(`Fuerte: tope que sobresale del yunque a ${ctx.ot.km} km (${C(ctx.ot.btK)} °C, ${Math.round(ctx.ot.anvilK - ctx.ot.btK)} °C más frío que el yunque; método de Bedka y otros 2010): corriente ascendente muy intensa, la que sostiene el granizo.`);
+  if (ctx.ot?.uv)
+    out.push(`U/V fría: zona ${Math.round(ctx.ot.uv.diffK)} °C más cálida que el tope a ${Math.round(ctx.ot.uv.km)} km, viento abajo y rodeada de yunque frío. En EE.UU., el 76 % de las tormentas con esta señal detectada dieron tiempo severo (granizo grande, viento fuerte o tornado).`);
   return out;
 }
 
@@ -61,6 +63,7 @@ export function satHeadline(ctx: PointCtx | null): { value: string; word: string
   const cls = stormClass(ctx);
   if (cls) {
     const bits = [ctx.rayos && ctx.rayos.n > 0 ? `${ctx.rayos.n} rayos en ${ctx.rayos.windowMin} min` : '', ctx.tC !== null ? `tope ${Math.round(ctx.tC)} °C` : ''].filter(Boolean);
+    if (ctx.ot?.uv) bits.unshift('U fría');
     return { value: cls === 'fuerte' ? 'Tormenta fuerte' : 'Tormenta', word: bits.join(' · '), notes: stormWhy(ctx) };
   }
   if (ctx.tC === null) return null;

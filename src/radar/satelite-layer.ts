@@ -10,7 +10,7 @@
  * shared/lluvia-sat.ts). Va encima de las nubes y debajo del radar, y solo donde no llega ningún radar.
  */
 import type { Map as MlMap } from 'maplibre-gl';
-import { IR_ENH_STOPS, IR_STOPS, irWord, type SatFrame, type SatFramesResponse } from '../../shared/satelite.ts';
+import { IR_ENH_STOPS, IR_STOPS, irWord, SAT_REGION, type SatFrame, type SatFramesResponse } from '../../shared/satelite.ts';
 import type { SatRainInfo } from '../../shared/lluvia-sat.ts';
 import { PTYPE_STOPS, type PrecipType } from '../../shared/tipo-precip.ts';
 import { logPos } from './derivados.ts';
@@ -157,7 +157,7 @@ export class SatLayer {
         // Más zoom no agrega detalle: nubes hasta 7 (~1 km por píxel), lluvia hasta 6 (~2 km, como el infrarrojo).
         // Más cerca se amplían las mismas teselas: muchos menos pedidos.
         maxzoom: rr ? 6 : 7,
-        bounds: [-76, -56, -52, -20],
+        bounds: [SAT_REGION.w, SAT_REGION.s, SAT_REGION.e, SAT_REGION.n],
         attribution: rr ? 'Lluvia estimada: NOAA GOES-19 calibrado con radares SINARAME' : 'Nubes: NOAA GOES-19',
       });
       this.map.addLayer({ id: src(f.id), type: 'raster', source: src(f.id), paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': rr ? 'nearest' : 'linear' } }, this.anchor);

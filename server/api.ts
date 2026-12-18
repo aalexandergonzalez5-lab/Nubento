@@ -284,12 +284,12 @@ export function createApi(opts: ApiOptions): Api {
         const last = near.reduce((m, x) => Math.max(m, x.t), 0);
         rayos = { n: near.length, windowMin: 15, lastMin: last ? Math.round((end - last) / 6000) / 10 : null };
       }
-      let ot: { btK: number; anvilK: number; flashes: number | null; km: number } | null = null;
+      let ot: { btK: number; anvilK: number; flashes: number | null; km: number; uv: { diffK: number; km: number } | null } | null = null;
       if (id) {
         const cos = Math.cos((lat * Math.PI) / 180);
         for (const x of satTops.get(id).tops) {
           const km = Math.hypot((x.lon - lon) * 111.32 * cos, (x.lat - lat) * 111.32);
-          if (km <= 15 && (!ot || km < ot.km)) ot = { btK: x.btK, anvilK: x.anvilK, flashes: x.flashes, km: Math.round(km) };
+          if (km <= 15 && (!ot || km < ot.km)) ot = { btK: x.btK, anvilK: x.anvilK, flashes: x.flashes, km: Math.round(km), uv: x.uv ? { diffK: x.uv.diffK, km: x.uv.km } : null };
         }
       }
       return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, rr: id ? satRain.value(id, lon, lat) : null, tipo: satRain.typeAt(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });

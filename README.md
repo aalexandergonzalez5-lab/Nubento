@@ -115,7 +115,9 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
   tormentas fuertes. Al tocar el mapa se juntan radar, rayos y satélite: con rayos cerca dice «Tormenta» aunque
   el radar vea lluvia débil.
 - **Tormentas fuertes por satélite** (Satélite → Tormentas fuertes): topes que sobresalen del yunque (método de Bedka y
-  otros 2010, con la tropopausa del GFS) y sus rayos del GLM. Anda también donde no hay radar.
+  otros 2010, con la tropopausa del GFS) y sus rayos del GLM, más la U/V fría (zona cálida viento abajo del tope,
+  con el viento de 250 hPa; guía de EUMETSAT). Anda también donde no hay radar: Argentina, Chile, Uruguay, Paraguay
+  y el sur de Brasil.
 - **Mosaico de radares**: donde se pisan dos radares se combinan píxel por píxel (valor más alto o radar más
   cercano, a elección; velocidad y ZDR siempre el más cercano) en vez de superponer capas.
 - **Movimiento estimado de las tormentas** (nowcasting): línea punteada hacia dónde iría cada tormenta si sigue

@@ -16,7 +16,7 @@ test('lectura mezclada: con rayos cerca es tormenta aunque el radar la vea débi
 });
 
 test('lectura mezclada: tope que sobresale la hace tormenta fuerte; «tormenta» no se repite', () => {
-  const ctx = { ...base, rayos: { n: 300, windowMin: 15, lastMin: 0 }, ot: { btK: 197.8, anvilK: 206.6, flashes: 300, km: 4 } };
+  const ctx = { ...base, rayos: { n: 300, windowMin: 15, lastMin: 0 }, ot: { btK: 197.8, anvilK: 206.6, flashes: 300, km: 4, uv: null } };
   assert.equal(stormClass(ctx), 'fuerte');
   assert.equal(mixWord('lluvia intensa, tormenta', 50, ctx).word, 'Tormenta fuerte · lluvia intensa');
   // Sin radar: lo grande es la tormenta.

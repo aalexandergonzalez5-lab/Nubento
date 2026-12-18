@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SAT_GRID, satCode, type GridSpec } from '../../shared/satelite.ts';
-import { findOvershootingTops, otHeightKm } from '../../shared/topes.ts';
+import { findColdUV, findOvershootingTops, otHeightKm } from '../../shared/topes.ts';
 import { countNear, SatTops } from '../providers/goes/topes.ts';
 
 // Grilla chica: 2° × 2° alrededor de (-63, -33), celdas de 0,025°.
@@ -58,7 +58,7 @@ test('topes por satélite: rayos a menos de 10 km de cada tope; sin rayos de esa
   const t0 = Date.UTC(2026, 11, 18, 2, 10);
   const sat = { irFrame: () => ({ time: t0, ir }), newest: () => '20263520210' };
   const n = 9, z = new Float32Array(n);
-  const gfs = { run: 'r', valid: 'v', west: -64, north: -32, step: 1, ni: 3, nj: 3, h0: z, hm20: z, ground: z, surfw: z, areape: z, areane: z, tlow: z, ttrop: new Float32Array(n).fill(206) };
+  const gfs = { run: 'r', valid: 'v', west: -64, north: -32, step: 1, ni: 3, nj: 3, h0: z, hm20: z, ground: z, surfw: z, areape: z, areane: z, tlow: z, ttrop: new Float32Array(n).fill(206), u250: new Float32Array(n).fill(NaN), v250: new Float32Array(n).fill(NaN) };
   const scan = t0 + 7.5 * 60_000;
   const flashes = [
     { lon: -63.02, lat: -33.02, t: scan, energyFj: 1 },
@@ -75,4 +75,41 @@ test('topes por satélite: rayos a menos de 10 km de cada tope; sin rayos de esa
   assert.equal(s.get().tops[0].flashes, null);
   assert.equal(new SatTops(sat, () => null, glm).get().reason, 'falta la tropopausa del modelo (GFS)');
   assert.equal(countNear(flashes, -63, -33, 10), 2);
+});
+
+/** Yunque con tope frío en (-63, -33) y una zona cálida de 3×3 celdas a `km` hacia el este. */
+function uvScene(anvil: number, warm: number, km: number): Uint8Array {
+  const ir = scene(anvil, [[-63, -33, 198]]);
+  const lon = -63 + km / (111.32 * Math.cos((33 * Math.PI) / 180));
+  const ci = Math.floor((lon - G0.w) / G0.step), cj = Math.floor((G0.n + 33) / G0.step);
+  for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) ir[(cj + dj) * G0.W + ci + di] = satCode(warm);
+  return ir;
+}
+
+test('U/V fría (Bedka 2010 / EUMETSAT): zona ≥ 10 K más cálida que el tope, ≤ 225 K, viento abajo y a ≤ 35 km', () => {
+  const top = { lon: -63, lat: -33, btK: 198 };
+  const east = { u: 30, v: 0 };
+  // Zona de 214 K a 20 km al este con viento hacia el este: sí.
+  const uv = findColdUV(top, uvScene(206, 214, 20), G0, east);
+  assert.ok(uv, 'tenía que encontrarla');
+  assert.ok(Math.abs(uv.km - 20) < 3 && uv.diffK >= 15, JSON.stringify(uv));
+  // Viento hacia el oeste: la zona queda viento arriba, no cuenta.
+  assert.equal(findColdUV(top, uvScene(206, 214, 20), G0, { u: -30, v: 0 }), null);
+  // Viento hacia el norte: 90° de diferencia (más de 45°), no cuenta.
+  assert.equal(findColdUV(top, uvScene(206, 214, 20), G0, { u: 0, v: 30 }), null);
+  // Solo 6 K más cálida que el tope (yunque más frío todavía alrededor): no alcanza los 10 K.
+  assert.equal(findColdUV(top, uvScene(196, 204, 20), G0, east), null);
+  // Zona de 230 K: más de 225 K (no es yunque).
+  assert.equal(findColdUV(top, uvScene(206, 230, 20), G0, east), null);
+  // A 45 km: más lejos que 35 km.
+  assert.equal(findColdUV(top, uvScene(206, 214, 45), G0, east), null);
+  // Sin viento del modelo no se busca.
+  assert.equal(findColdUV(top, uvScene(206, 214, 20), G0, null), null);
+});
+
+test('U/V fría: una zona cálida en el borde del yunque no cuenta', () => {
+  // Yunque de 40 km de radio: a 36 km del centro la zona tiene cielo despejado al lado.
+  const top = { lon: -63, lat: -33, btK: 198 };
+  const ir = uvScene(206, 214, 34);
+  assert.equal(findColdUV(top, ir, G0, { u: 30, v: 0 }), null);
 });

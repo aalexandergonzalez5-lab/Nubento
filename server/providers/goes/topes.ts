@@ -1,13 +1,14 @@
 /**
  * Tormentas fuertes vistas por satélite: topes que sobresalen (shared/topes.ts, Bedka y otros 2010) en cada imagen
- * infrarroja del GOES-19, con la tropopausa del GFS y los rayos del GLM a menos de 10 km. Anda en todo el recorte
+ * infrarroja del GOES-19, con la tropopausa del GFS y los rayos del GLM a menos de 10 km; junto a cada tope se busca
+ * la U/V fría (zona cálida viento abajo, con el viento en 250 hPa del GFS). Anda en todo el recorte
  * del satélite, también donde no hay radar (Chile, Uruguay, Paraguay, sur de Brasil).
  *
  * Cuesta poco (se miran solo los píxeles ≤ 215 K) y se guarda por imagen y corrida del GFS.
  */
 import { SAT_GRID } from '../../../shared/satelite.ts';
-import { findOvershootingTops, OT_FLASH_KM, type OtMark, type OtResponse, type OvershootingTop } from '../../../shared/topes.ts';
-import { tropAt, type IsoGrid } from '../gfs/index.ts';
+import { findColdUV, findOvershootingTops, OT_FLASH_KM, type ColdUV, type OtMark, type OtResponse, type OvershootingTop } from '../../../shared/topes.ts';
+import { tropAt, wind250At, type IsoGrid } from '../gfs/index.ts';
 import type { Flash } from '../glm/parse.ts';
 
 /** Argentina se barre ~7,5 min después del inicio de la imagen. */
@@ -24,7 +25,7 @@ export interface TopsLightning {
 }
 
 export class SatTops {
-  private cache = new Map<string, OvershootingTop[]>();
+  private cache = new Map<string, (OvershootingTop & { uv: ColdUV | null })[]>();
   private sat: TopsSat;
   private gfs: () => IsoGrid | null;
   private glm: TopsLightning;
@@ -48,7 +49,7 @@ export class SatTops {
     const key = `${fid}|${g.run}|${g.valid}`;
     let tops = this.cache.get(key);
     if (!tops) {
-      tops = findOvershootingTops(f.ir, SAT_GRID, (lon, lat) => tropAt(g, lon, lat));
+      tops = findOvershootingTops(f.ir, SAT_GRID, (lon, lat) => tropAt(g, lon, lat)).map((t) => ({ ...t, uv: findColdUV(t, f.ir, SAT_GRID, wind250At(g, t.lon, t.lat)) }));
       this.cache.set(key, tops);
       while (this.cache.size > 16) this.cache.delete(this.cache.keys().next().value!);
     }

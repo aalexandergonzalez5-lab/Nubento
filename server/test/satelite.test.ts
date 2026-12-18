@@ -113,7 +113,7 @@ test('lluvia por satélite: donde el GFS dice nieve, se pinta con los colores de
     },
   };
   const n = 46 * 36, z = new Float32Array(n);
-  const gfs = { run: 'r', valid: 'v', west: -80, north: -15, step: 1, ni: 36, nj: 46, h0: z, hm20: z, ground: z, surfw: new Float32Array(n), areape: z, areane: z, tlow: new Float32Array(n).fill(265), ttrop: z };
+  const gfs = { run: 'r', valid: 'v', west: -80, north: -15, step: 1, ni: 36, nj: 46, h0: z, hm20: z, ground: z, surfw: new Float32Array(n), areape: z, areane: z, tlow: new Float32Array(n).fill(265), ttrop: z, u250: z, v250: z };
   const r = new SatRain(sat, radar, () => gfs);
   await r.update(Date.UTC(2026, 11, 18, 11, 0));
   assert.equal(r.info.ok, true, r.info.reason ?? '');

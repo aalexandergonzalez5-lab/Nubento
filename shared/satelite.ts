@@ -7,8 +7,8 @@
  */
 import type { SourceStatus } from './warnings.ts';
 
-/** Zona que se guarda: Argentina, Uruguay, Chile y alrededores. */
-export const SAT_REGION = { w: -76, s: -56, e: -52, n: -20 } as const;
+/** Zona que se guarda: Argentina, Chile, Uruguay, Paraguay (hasta un poco al norte) y el sur de Brasil (RS, SC, PR). */
+export const SAT_REGION = { w: -76, s: -56, e: -47, n: -18 } as const;
 /** Paso de la grilla (grados): ~2,5 km, como el canal 13 sobre Argentina (2 km en el centro del disco). */
 export const SAT_STEP = 0.025;
 export const SAT_W = Math.round((SAT_REGION.e - SAT_REGION.w) / SAT_STEP);

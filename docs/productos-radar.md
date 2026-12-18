@@ -379,6 +379,8 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
 
 **Guías y algoritmos**
 - Bedka y otros (2010), topes que sobresalen: https://www.ssec.wisc.edu/~jasono/papers/bedka_jamc_feb2010.pdf
+- EUMETSAT CWG, guía de buenas prácticas 2014 (U/V fría, anillo frío; secciones 4.4 y 4.5): https://cwg.eumetsat.int/res/pdf/BP-EUMETSAT_20140612.pdf
+- EUMETSAT CWG, topes que sobresalen y V realzada: https://cwg.eumetsat.int/overshooting-top-and-enhanced-v-detections/
 - Bourgouin (2000), método de tipo de precipitación, código de NOAA: https://github.com/NOAA-EMC/UPP/blob/develop/sorc/ncep_post.fd/CALWXT_BOURG.f
 - MRMS Products Guide (NOAA WDTD): https://vlab.noaa.gov/web/wdtd/mrms-products-guide/
 - MRMS Rotation Tracks: https://vlab.noaa.gov/web/wdtd/-/rotation-tracks
@@ -507,6 +509,47 @@ Paraguay, sur de Brasil), así que sirve para cuando Nubento se extienda a la re
   Nuestra grilla es de ~2,5 km (el canal 13 tiene 2 km en el centro del disco y algo más sobre Argentina), sin
   corrección de paralaje (ver nubes). La tropopausa sale de un pronóstico de 1°. Indica dónde hay una corriente
   ascendente muy fuerte, no confirma granizo ni viento en superficie.
+
+### U o V fría (enhanced-V) y anillo frío — 🟢 calculado de datos observados
+
+Con los topes prendidos, un segundo anillo violeta y una línea punteada marcan los topes con U/V fría.
+
+- **Qué es**: el tope que sobresale frena el viento de arriba, que lo rodea; los "brazos" fríos forman una U o V
+  abierta viento abajo y encierran una zona más cálida (o un anillo cerrado, el «cold ring»). Al par tope frío +
+  zona cálida se le dice «anvil thermal couplet» (ATC).
+- **Método** (`findColdUV` en `shared/topes.ts`): el objetivo de Bedka y otros (2010) tal como lo describe la guía
+  de buenas prácticas del Convection Working Group de EUMETSAT (BP-EUMETSAT 2014, sección 4.5), con sus números:
+  - se parte de los topes que sobresalen;
+  - la zona cálida se busca a menos de 35 km del tope y a ±45° de la dirección del viento en 250 hPa (GFS,
+    campos `UGRD/VGRD:250 mb`);
+  - el tope tiene que ser al menos 10 K más frío que el promedio de 3×3 píxeles de la zona cálida;
+  - la zona cálida tiene que tener 225 K o menos (es yunque, no cielo despejado);
+  - controles espaciales para que sea una zona cálida rodeada de yunque frío y no el borde del yunque. **La guía no
+    da estos números**, así que son de Nubento: el promedio 3×3 tiene que ser el más cálido de su entorno de 5×5 y,
+    en 16 direcciones a 8 km (como el yunque del tope), todo tiene que ser yunque (≤ 225 K) y en promedio más frío.
+- **Qué tan bien anda** (EE.UU., AVHRR/MODIS, 415 casos de Brunner y otros 2007): detecta ~53 % de las U/V frías
+  con 20 % de falsas alarmas; el 76 % de las tormentas con U/V detectada dieron tiempo severo (contra 62 % de las
+  que no se detectaron). La causa principal de no detectarla es no encontrar el tope; las falsas alarmas vienen de
+  zonas cálidas entre yunques vecinos. Brunner y otros (2007) vieron que con tope ≤ 205 K y diferencia ≥ 7 K más del
+  90 % dio tiempo severo (veranos 2003–2004).
+- **Límites**: esas cifras son de EE.UU. y con otros satélites; acá no hay validación propia todavía. Con píxeles de
+  ~2,5 km la V se ve peor que en las imágenes de 1 km (la guía lo aclara). Es una señal de tormenta severa, no
+  confirma granizo, viento ni tornado.
+
+### Zona que cubre el satélite
+
+Infrarrojo, visible y rayos del GOES-19: de 76° O a 47° O y de 56° S a 18° S. Entra toda Argentina, Chile hasta
+Aysén/Magallanes, Uruguay, Paraguay entero (un poco más al norte de su límite) y el sur de Brasil (Rio Grande do
+Sul, Santa Catarina y Paraná), justo la parte del corredor de tormentas donde no hay radares públicos.
+
+### Lo que se investigó y no se agregó todavía
+
+- **Enfriamiento rápido del tope** (UW-CIMSS, Sieglaff y otros 2011; Cintineo y otros 2013): los trabajos dan
+  distribuciones de ritmos de enfriamiento, no un umbral único verificable en el texto, así que no se puso.
+- **Índices de estabilidad del GOES-19** (CAPE, LI; producto DSI de NOAA): solo con cielo despejado y ~3 MB cada
+  10 min; queda para más adelante.
+- **Pluma de cirros sobre el yunque (AACP)**: muy buena señal (Bedka y otros 2018), pero la detección automática
+  publicada usa aprendizaje automático o el canal visible; no hay un método con números que se pueda copiar.
 
 ## Parámetros del satélite (botón «Satélite»)
 
