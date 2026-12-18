@@ -701,13 +701,15 @@ export class WebMet {
         if (!f) return;
         const [W, Sb, E, N] = f.bbox;
         const tx0 = Math.floor(gx(W) / S), tx1 = Math.floor(gx(E) / S), ty0 = Math.floor(gy(N) / S), ty1 = Math.floor(gy(Sb) / S);
-        const tiles = new Map<string, Float32Array | null>();
+        // Teselas del radar en una tabla (fila × columna): buscarlas con un texto por celda costaba la mitad del cálculo.
+        const tw = tx1 - tx0 + 1;
+        const tiles: (Float32Array | null)[] = new Array(tw * (ty1 - ty0 + 1)).fill(null);
         const jobs: Promise<void>[] = [];
         for (let x = tx0; x <= tx1; x++)
           for (let y = ty0; y <= ty1; y++)
             jobs.push(
               this.tile('dbzh', f.id, Z, x, y).then((r) => {
-                if (r.status === 404 || r.status === 204) return void tiles.set(`${x}/${y}`, null); // sin eco
+                if (r.status === 404 || r.status === 204) return; // sin eco
                 const img = r.status === 200 && r.body ? decodePngRgba(r.body) : null;
                 if (!img || img.width !== S || img.height !== S) throw new Error('tesela de radar ilegible');
                 const dbz = new Float32Array(S * S).fill(NaN);
@@ -716,7 +718,7 @@ export class WebMet {
                 dropStreaks(dbz, S, S, tileGeom(f!, Z, x, y, S));
                 const rr = new Float32Array(S * S);
                 for (let i = 0; i < S * S; i++) if (!Number.isNaN(dbz[i])) rr[i] = rate[Math.round(((dbz[i] - legend.vmin) / (legend.vmax - legend.vmin)) * n)] ?? 0;
-                tiles.set(`${x}/${y}`, rr);
+                tiles[(y - ty0) * tw + (x - tx0)] = rr;
               }),
             );
         // Si falla alguna tesela, ese radar no entra (mejor sin dato que un cero falso).
@@ -726,20 +728,27 @@ export class WebMet {
         const dLat = site.rangeKm / kLat, dLon = site.rangeKm / kLon;
         const j0 = Math.max(0, Math.floor((g.n - (site.lat + dLat)) / g.step)), j1 = Math.min(g.H - 1, Math.ceil((g.n - (site.lat - dLat)) / g.step));
         const i0 = Math.max(0, Math.floor((site.lon - dLon - g.w) / g.step)), i1 = Math.min(g.W - 1, Math.ceil((site.lon + dLon - g.w) / g.step));
+        // Columna de cada celda en el mundo de teselas (igual para todas las filas).
+        const pxs = new Int32Array(i1 - i0 + 1);
+        for (let i = i0; i <= i1; i++) pxs[i - i0] = Math.floor(gx(g.w + (i + 0.5) * g.step));
+        const r2 = site.rangeKm * site.rangeKm, max2 = maxKm * maxKm;
         for (let j = j0; j <= j1; j++) {
           const lat = g.n - (j + 0.5) * g.step;
-          const py = gy(lat);
+          const py = Math.floor(gy(lat));
+          const trow = Math.floor(py / S) - ty0, prow = (py % S) * S;
+          const dy2 = ((lat - site.lat) * kLat) ** 2;
           for (let i = i0; i <= i1; i++) {
-            const lon = g.w + (i + 0.5) * g.step;
-            const d = Math.hypot((lat - site.lat) * kLat, (lon - site.lon) * kLon);
-            if (d > site.rangeKm) continue;
+            const dx = (g.w + (i + 0.5) * g.step - site.lon) * kLon;
+            const d2 = dx * dx + dy2;
+            if (d2 > r2) continue;
             const k = j * g.W + i;
             // Cobertura (para no tapar al radar con la estimación): todo el alcance.
             cover[k] = 1;
-            if (d > maxKm || d < 5) continue;
-            const px = gx(lon);
-            const tl = tiles.get(`${Math.floor(px / S)}/${Math.floor(py / S)}`);
-            const v = tl ? tl[(Math.floor(py) % S) * S + (Math.floor(px) % S)] : 0;
+            if (d2 > max2 || d2 < 25) continue;
+            const px = pxs[i - i0];
+            const tc = Math.floor(px / S) - tx0;
+            const tl = trow >= 0 && tc >= 0 && tc < tw ? tiles[trow * tw + tc] : null;
+            const v = tl ? tl[prow + (px % S)] : 0;
             if (!(grid[k] >= v)) grid[k] = v;
           }
         }

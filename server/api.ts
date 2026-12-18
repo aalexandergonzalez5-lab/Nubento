@@ -250,6 +250,12 @@ export function createApi(opts: ApiOptions): Api {
       const vapor = url.searchParams.get('vapor') === '1';
       await Promise.race([vapor ? sat.wantVapor() : sat.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
       const body = sat.frames();
+      // Alguien mira el satélite: la lluvia estimada se calibra de fondo (sin esperarla), así al prenderla o tocar
+      // un punto ya está. Es la misma comparación de cada 20 min que se hacía recién al pedir la capa.
+      if (body.frames.length) {
+        void satRain.update().catch(() => undefined);
+        void gfs.get().catch(() => undefined);
+      }
       const age = vapor ? 30 : 60;
       return json(body, body.frames.length ? 200 : 502, body.frames.length ? { 'cache-control': `public, max-age=${age}`, ...cdn(age, age) } : { 'cache-control': 'no-store' });
     }

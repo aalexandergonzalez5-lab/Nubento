@@ -109,13 +109,15 @@ export class SatLayer {
     this.fetching ??= (async () => {
       this.lastFetch = Date.now();
       try {
+        // Lluvia: la calibración se pide a la vez que las imágenes (antes, una después de la otra).
+        const rainP = this.kind === 'lluvia' ? fetch('/api/satelite/lluvia').then((x) => x.json() as Promise<SatRainInfo>) : null;
         const r = await fetch(`/api/satelite/cuadros${this.vapor() ? '?vapor=1' : ''}`);
         const j = (await r.json()) as SatFramesResponse;
         if (!j.frames?.length) throw new Error(j.status?.error ?? `el servidor respondió ${r.status}`);
-        if (this.kind === 'lluvia') {
-          this.rain = (await (await fetch('/api/satelite/lluvia')).json()) as SatRainInfo;
+        if (rainP) {
+          this.rain = await rainP;
           // Todavía sin calibrar (el servidor recién arranca o espera radar): volver a mirar pronto.
-          if (!this.rain.ok && !this.rain.calibratedAt) setTimeout(() => this.visible && void this.load(), 30_000);
+          if (!this.rain.ok && !this.rain.calibratedAt) setTimeout(() => this.visible && void this.load(), 10_000);
         }
         this.frames = j.frames;
         this.error = null;
