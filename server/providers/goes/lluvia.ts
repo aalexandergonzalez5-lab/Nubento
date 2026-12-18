@@ -1,7 +1,8 @@
 /**
  * Lluvia estimada por satélite (ver shared/lluvia-sat.ts): cada 20 min se compara la imagen infrarroja con la
  * lluvia de todos los radares a la misma hora, y con las comparaciones de la última hora se arma la curva
- * temperatura → mm/h. Se pinta solo donde no llega ningún radar (donde hay radar, manda el radar).
+ * temperatura → mm/h. Se pinta solo donde no llega ningún radar (donde hay radar, manda el radar), salvo que el radar
+ * esté apagado: ahí se pinta en todos lados (`todo=1`).
  *
  * Se calcula a pedido (si nadie mira la capa, no se le pide nada a WebMet) y con teselas de radar de poco detalle.
  */
@@ -161,13 +162,13 @@ export class SatRain {
   }
 
   /** mm/h estimados en un punto (null: sin estimación, o hay radar ahí). */
-  value(id: string, lon: number, lat: number): number | null {
+  value(id: string, lon: number, lat: number, everywhere = false): number | null {
     const f = this.sat.irFrame(id);
     if (!f || !this.curve) return null;
     const g = SAT_GRID;
     const i = Math.floor((lon - g.w) / g.step), j = Math.floor((g.n - lat) / g.step);
     if (i < 0 || j < 0 || i >= g.W || j >= g.H) return null;
-    if (this.cover()?.[j * g.W + i]) return null;
+    if (!everywhere && this.cover()?.[j * g.W + i]) return null;
     const r = this.rateAt(sample(f.ir, g, lon, lat));
     return Math.round(r * 10) / 10;
   }
@@ -180,18 +181,18 @@ export class SatRain {
   }
 
   /** Tesela PNG (256 px) de la lluvia estimada. 404: no hay imagen o calibración; 204: fuera de la zona. */
-  tile(id: string, z: number, x: number, y: number): { status: number; body: Buffer | null } {
+  tile(id: string, z: number, x: number, y: number, everywhere = false): { status: number; body: Buffer | null } {
     const f = this.sat.irFrame(id);
     if (!f || !this.curve) return { status: 404, body: null };
     const gfs = this.gfs();
-    const key = `${this.version}/${gfs?.run ?? '-'}${gfs?.valid ?? ''}/${id}/${z}/${x}/${y}`;
+    const key = `${this.version}/${gfs?.run ?? '-'}${gfs?.valid ?? ''}/${id}/${z}/${x}/${y}${everywhere ? '/t' : ''}`;
     const hit = this.tiles.get(key);
     if (hit) return { status: 200, body: hit };
     const S = 256, n = 2 ** z, R = SAT_GRID;
     const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
     const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI;
     if (lon1 < R.w || lon0 > R.e || latOf(S) > R.n || latOf(0) < R.s) return { status: 204, body: null };
-    const cover = this.cover();
+    const cover = everywhere ? null : this.cover();
     const out = new Uint8Array(S * S);
     for (let py = 0; py < S; py++) {
       const lat = latOf(py + 0.5);

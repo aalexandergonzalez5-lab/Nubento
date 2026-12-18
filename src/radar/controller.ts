@@ -424,7 +424,7 @@ export class RadarController {
   private applyRayos() {
     const cs = this.slots[this.index];
     this.sat?.show(Boolean(this.opts.satelite), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null, this.opts.satEstilo);
-    this.satRr?.show(Boolean(this.opts.lluviaSat), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null);
+    this.satRr?.show(Boolean(this.opts.lluviaSat), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null, undefined, !this.opts.enabled);
     this.satOt?.show(Boolean(this.opts.tormentasSat), cs && this.index < this.slots.length - 1 ? cs.time : null);
     this.cape?.show(Boolean(this.opts.capeSat));
     const r = this.rayos;
@@ -900,10 +900,10 @@ export class RadarController {
   }
 
   /** Leyenda de la lluvia por satélite (null: capa apagada). */
-  private satRrNote(): { info: SatRainInfo | null; when: string } | null {
+  private satRrNote(): { info: SatRainInfo | null; when: string; everywhere: boolean } | null {
     if (!this.satRr || !this.opts.lluviaSat) return null;
     const f = this.satRr.current();
-    return { info: this.satRr.rain, when: f ? hhmm(Date.parse(f.time)) : '' };
+    return { info: this.satRr.rain, when: f ? hhmm(Date.parse(f.time)) : '', everywhere: !this.opts.enabled };
   }
 
   /** Lluvia estimada por satélite en el punto tocado (solo donde no hay radar). */
@@ -912,12 +912,12 @@ export class RadarController {
     const v = this.satRr.valueAt(lng, lat);
     if (v === undefined) return { k: 'Lluvia por satélite', v: '…', sub: 'estimada' };
     if (v === null) return null;
-    if (v < this.satRr.rain.minMm) return { k: 'Precipitación por satélite', v: 'Nada', sub: 'estimada, sin radar acá' };
+    if (v < this.satRr.rain.minMm) return { k: 'Precipitación por satélite', v: 'Nada', sub: this.opts.enabled ? 'estimada, sin radar acá' : 'estimada' };
     const tipo = this.satRr.typeAt(lng, lat) ?? 'lluvia';
     // Nieve y demás: los mm/h son de agua (lo que daría derretida).
     return tipo === 'lluvia'
-      ? { k: 'Lluvia por satélite', v: `~${fmtRate(v)} mm/h`, sub: `${rateWord(v)} · estimada, sin radar acá`, warn: v >= 10 }
-      : { k: 'Precipitación por satélite', v: PTYPE_WORD[tipo], sub: `~${fmtRate(v)} mm/h de agua · estimada, sin radar acá`, warn: true };
+      ? { k: 'Lluvia por satélite', v: `~${fmtRate(v)} mm/h`, sub: `${rateWord(v)} · estimada${this.opts.enabled ? ', sin radar acá' : ''}`, warn: v >= 10 }
+      : { k: 'Precipitación por satélite', v: PTYPE_WORD[tipo], sub: `~${fmtRate(v)} mm/h de agua · estimada${this.opts.enabled ? ', sin radar acá' : ''}`, warn: true };
   }
 
 
@@ -997,7 +997,7 @@ export class RadarController {
     // Los rayos acompañan al cuadro (si se eligió «con el radar»).
     this.rayos?.setRadarTime(this.index < this.slots.length - 1 ? cur.time : null);
     this.sat?.show(Boolean(this.opts.satelite), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null, this.opts.satEstilo);
-    this.satRr?.show(Boolean(this.opts.lluviaSat), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null);
+    this.satRr?.show(Boolean(this.opts.lluviaSat), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null, undefined, !this.opts.enabled);
     this.satOt?.show(Boolean(this.opts.tormentasSat), this.index < this.slots.length - 1 ? cur.time : null);
     this.cape?.show(Boolean(this.opts.capeSat));
     // La hora de la imagen del satélite en la referencia acompaña a la animación.
@@ -1370,7 +1370,7 @@ export class RadarController {
         ] as const
       )
         .map(([v, l]) => `<button type="button" data-q="estilo:${v}" aria-pressed="${o.satEstilo === v}">${l}</button>`)
-        .join('')}</div></div>${row('lluviaSat', o.lluviaSat, 'Lluvia estimada', 'mm/h donde no llega el radar; nieve y hielo según el GFS')}${row(
+        .join('')}</div></div>${row('lluviaSat', o.lluviaSat, 'Lluvia estimada', 'mm/h donde no llega el radar (con el radar apagado, en todos lados); nieve y hielo según el GFS')}${row(
         'tormentasSat',
         o.tormentasSat,
         'Tormentas fuertes · señal de granizo',
@@ -1763,7 +1763,7 @@ class RadarLegend {
   /** Nubes del satélite: hora de la imagen y si es la foto visible (null: capa apagada). */
   sat: { when: string; vis: boolean; style: SatStyle } | null = null;
   /** Lluvia por satélite: estado de la calibración (null: capa apagada). */
-  satRr: { info: SatRainInfo | null; when: string } | null = null;
+  satRr: { info: SatRainInfo | null; when: string; everywhere: boolean } | null = null;
   /** Tormentas fuertes por satélite (null: capa apagada). */
   ot: { r: ReturnType<SatTopsLayer['current']>; when: string } | null = null;
   /** Inestabilidad del satélite (null: capa apagada). */
@@ -1777,7 +1777,7 @@ class RadarLegend {
   private extras() {
     if (this.ot !== null) this.el.insertAdjacentHTML('beforeend', otLegendHtml(this.ot.r, this.ot.when));
     if (this.cape !== null) this.el.insertAdjacentHTML('beforeend', capeLegendHtml(this.cape.info, this.cape.when, this.cape.error));
-    if (this.satRr !== null) this.el.insertAdjacentHTML('beforeend', satRainLegendHtml(this.satRr.info, this.satRr.when));
+    if (this.satRr !== null) this.el.insertAdjacentHTML('beforeend', satRainLegendHtml(this.satRr.info, this.satRr.when, this.satRr.everywhere));
     if (this.sat !== null) this.el.insertAdjacentHTML('beforeend', satLegendHtml(this.sat.when, this.sat.vis, this.sat.style));
   }
 

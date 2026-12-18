@@ -75,7 +75,14 @@ export class SatLayer {
   }
 
   /** Prender o apagar; `t`: hora del cuadro del radar (null = lo último). */
-  show(on: boolean, t: number | null, since: number | null = null, style: SatStyle = this.style) {
+  /** Lluvia: con el radar apagado se pinta en todos lados (si no, donde hay radar quedaba vacío y parecía roto). */
+  everywhere = false;
+
+  show(on: boolean, t: number | null, since: number | null = null, style: SatStyle = this.style, everywhere = this.everywhere) {
+    if (everywhere !== this.everywhere) {
+      this.everywhere = everywhere;
+      this.values.clear();
+    }
     const toVapor = style === 'vapor' && this.style !== 'vapor';
     this.style = style;
     // El vapor de agua el servidor lo baja recién cuando alguien lo pide.
@@ -153,7 +160,7 @@ export class SatLayer {
     const vapor = this.vapor();
     const path = color ? 'topes' : vapor ? 'vapor' : this.kind;
     const keyFor = (f: SatFrame) =>
-      this.kind === 'lluvia' ? `v=${this.rain?.v ?? 0}&g=${this.rain?.gfs?.valid ? Date.parse(this.rain.gfs.valid) / 3600_000 : 0}` : color ? 'c=2' : vapor ? 'w=1' : `tema=${tema}${f.vis ? '&v=1' : ''}`;
+      this.kind === 'lluvia' ? `v=${this.rain?.v ?? 0}&g=${this.rain?.gfs?.valid ? Date.parse(this.rain.gfs.valid) / 3600_000 : 0}${this.everywhere ? '&todo=1' : ''}` : color ? 'c=2' : vapor ? 'w=1' : `tema=${tema}${f.vis ? '&v=1' : ''}`;
     const ids = new Map(want.map((f) => [f.id, keyFor(f)]));
     for (const id of [...this.shown]) {
       if (ids.get(id) === this.keyOf.get(id)) continue;
@@ -208,7 +215,7 @@ export class SatLayer {
     const key = `${f.id}/${lng.toFixed(3)}/${lat.toFixed(3)}`;
     if (this.values.has(key)) return this.values.get(key);
     this.values.set(key, undefined as unknown as null);
-    void fetch(`/api/satelite/punto?id=${f.id}&lon=${lng.toFixed(3)}&lat=${lat.toFixed(3)}`)
+    void fetch(`/api/satelite/punto?id=${f.id}&lon=${lng.toFixed(3)}&lat=${lat.toFixed(3)}${this.everywhere ? '&todo=1' : ''}`)
       .then((r) => r.json())
       .then((j: { tC: number | null; wvC?: number | null; rr?: number | null; tipo?: PrecipType | null }) => {
         this.values.set(key, this.kind === 'nubes' ? j.tC : (j.rr ?? null));
@@ -260,7 +267,7 @@ export function satLegendHtml(when: string, vis = false, style: SatStyle = 'foto
 }
 
 /** Leyenda de la lluvia estimada por satélite: escala en mm/h (misma paleta que «Lluvia» del radar) y estado. */
-export function satRainLegendHtml(info: SatRainInfo | null, when: string): string {
+export function satRainLegendHtml(info: SatRainInfo | null, when: string, everywhere = false): string {
   const head = `<div class="rl-title"><span class="rl-t">Lluvia por satélite · mm/h <span class="muted">(estimada${when ? ` · ${when}` : ''})</span></span></div>`;
   if (!info) return `<div class="rl-sat">${head}<div class="rl-words rl-static">Calibrando con los radares…</div></div>`;
   if (!info.ok) return `<div class="rl-sat">${head}<div class="rl-words rl-static">Sin estimación: ${info.reason ?? 'sin datos'}.</div></div>`;
@@ -286,7 +293,7 @@ export function satRainLegendHtml(info: SatRainInfo | null, when: string): strin
     ] as [Exclude<PrecipType, 'lluvia'>, string][]
   )
     .map(([t, l]) => `<span><i style="background:linear-gradient(90deg,${PTYPE_STOPS[t].map(([, c]) => c).join(',')})"></i>${l}</span>`)
-    .join('')}</div><div class="rl-words rl-static">Solo donde no llega el radar. Nieve, aguanieve y hielo según la temperatura del modelo GFS; en mm/h de agua. Calibrada con ${info.radars.length} radares (${info.calibratedAt ? new Date(info.calibratedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'}).</div></div>`;
+    .join('')}</div><div class="rl-words rl-static">${everywhere ? 'Radar apagado: se pinta en todos lados. Con el radar prendido, solo donde el radar no llega.' : 'Solo donde no llega el radar (ahí manda el radar). Si apagás el radar, se pinta en todos lados.'} Nieve, aguanieve y hielo según la temperatura del modelo GFS; en mm/h de agua. Calibrada con ${info.radars.length} radares (${info.calibratedAt ? new Date(info.calibratedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'}).</div></div>`;
 }
 
 export { irWord };

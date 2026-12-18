@@ -312,13 +312,13 @@ export function createApi(opts: ApiOptions): Api {
           if (km <= 15 && (!ot || km < ot.km)) ot = { btK: x.btK, anvilK: x.anvilK, flashes: x.flashes, km: Math.round(km), uv: x.uv ? { diffK: x.uv.diffK, km: x.uv.km } : null };
         }
       }
-      return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, wvC: id ? sat.vaporValue(id, lon, lat) : null, dsi: now - t < 35 * 60_000 ? satDsi.value(lon, lat) : null, tend: id ? sat.topTrend(id, lon, lat) : null, rr: id ? satRain.value(id, lon, lat) : null, tipo: satRain.typeAt(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });
+      return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, wvC: id ? sat.vaporValue(id, lon, lat) : null, dsi: now - t < 35 * 60_000 ? satDsi.value(lon, lat) : null, tend: id ? sat.topTrend(id, lon, lat) : null, rr: id ? satRain.value(id, lon, lat, q.get('todo') === '1') : null, tipo: satRain.typeAt(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });
     }
     const m = SAT_TILE_RE.exec(path);
     if (m) {
       const [z, x, y] = m.slice(3).map(Number);
       if (z > 10 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
-      const t = m[1] === 'cape' ? satDsi.tile(m[2], z, x, y) : m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y) : sat.tile(m[1] === 'topes' || m[1] === 'vapor' ? m[1] : 'nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
+      const t = m[1] === 'cape' ? satDsi.tile(m[2], z, x, y) : m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y, url.searchParams.get('todo') === '1') : sat.tile(m[1] === 'topes' || m[1] === 'vapor' ? m[1] : 'nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
       if (t.status === 204) return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
       if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
       return new Response(new Uint8Array(t.body), { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, immutable' } });
