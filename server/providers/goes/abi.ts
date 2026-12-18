@@ -125,6 +125,11 @@ function cachedIndex(p: GeoProj, xa: Axis, ya: Axis, g: GridSpec): Int32Array {
  * (NaN sin dato). Solo se descomprime el rectángulo del disco que cubre la grilla.
  */
 export async function readCmi(src: Uint8Array | string, g: GridSpec): Promise<Float32Array> {
+  return (await readVars(src, g, ['CMI']))[0];
+}
+
+/** Como readCmi, para varias variables del mismo archivo (p. ej. CAPE, LI y su control de calidad del DSI). */
+export async function readVars(src: Uint8Array | string, g: GridSpec, names: string[]): Promise<Float32Array[]> {
   const { File, FS } = await h5();
   // Un archivo ya en disco se abre directo (h5wasm lee del disco solo los bloques que hacen falta).
   const own = typeof src !== 'string';
@@ -134,8 +139,9 @@ export async function readCmi(src: Uint8Array | string, g: GridSpec): Promise<Fl
   try {
     f = new File(path, 'r');
     const proj = f.get('goes_imager_projection');
-    const xv = f.get('x'), yv = f.get('y'), cmi = f.get('CMI');
-    if (!proj || !xv || !yv || !cmi) throw new Error('faltan variables en el archivo');
+    const xv = f.get('x'), yv = f.get('y');
+    const vars = names.map((n) => f!.get(n));
+    if (!proj || !xv || !yv || vars.some((v) => !v)) throw new Error('faltan variables en el archivo');
     const pa = proj.attrs;
     const p: GeoProj = {
       H: num(pa.perspective_point_height?.value, NaN) + num(pa.semi_major_axis?.value, NaN),
@@ -157,29 +163,32 @@ export async function readCmi(src: Uint8Array | string, g: GridSpec): Promise<Fl
       if (c < c0) c0 = c;
       if (c > c1) c1 = c;
     }
-    const out = new Float32Array(g.W * g.H).fill(NaN);
-    if (r1 < 0) return out;
+    const outs = names.map(() => new Float32Array(g.W * g.H).fill(NaN));
+    if (r1 < 0) return outs;
     const cw = c1 + 1 - c0;
-    const ca = cmi.attrs;
-    const scale = num(ca.scale_factor?.value, 1), offset = num(ca.add_offset?.value, 0), fill = num(ca._FillValue?.value, -1);
-    const unsigned = ca._Unsigned?.value === 'true';
-    // De a franjas de filas: así la memoria del lector no crece con todo el rectángulo de una vez.
-    const STRIP = 768;
-    for (let s0 = r0; s0 <= r1; s0 += STRIP) {
-      const s1 = Math.min(r1 + 1, s0 + STRIP);
-      const raw = cmi.slice([[s0, s1], [c0, c1 + 1]]);
-      for (let i = 0; i < idx.length; i++) {
-        const k = idx[i];
-        if (k < 0) continue;
-        const r = Math.floor(k / xa.n);
-        if (r < s0 || r >= s1) continue;
-        let v = raw[(r - s0) * cw + (k - r * xa.n - c0)];
-        if (v === fill) continue;
-        if (unsigned && v < 0) v += 65536;
-        out[i] = v * scale + offset;
+    vars.forEach((cmi, vi) => {
+      const out = outs[vi];
+      const ca = cmi!.attrs;
+      const scale = num(ca.scale_factor?.value, 1), offset = num(ca.add_offset?.value, 0), fill = num(ca._FillValue?.value, -1);
+      const unsigned = ca._Unsigned?.value === 'true';
+      // De a franjas de filas: así la memoria del lector no crece con todo el rectángulo de una vez.
+      const STRIP = 768;
+      for (let s0 = r0; s0 <= r1; s0 += STRIP) {
+        const s1 = Math.min(r1 + 1, s0 + STRIP);
+        const raw = cmi!.slice([[s0, s1], [c0, c1 + 1]]);
+        for (let i = 0; i < idx.length; i++) {
+          const k = idx[i];
+          if (k < 0) continue;
+          const r = Math.floor(k / xa.n);
+          if (r < s0 || r >= s1) continue;
+          let v = raw[(r - s0) * cw + (k - r * xa.n - c0)];
+          if (v === fill) continue;
+          if (unsigned && v < 0) v += 65536;
+          out[i] = v * scale + offset;
+        }
       }
-    }
-    return out;
+    });
+    return outs;
   } finally {
     f?.close();
     if (own)
@@ -219,4 +228,24 @@ export async function parseC01(buf: Uint8Array | string, t: number): Promise<Uin
     }
   }
   return out;
+}
+
+/** Grilla de los índices de estabilidad: 0,1° (~10 km, como el producto DSI). */
+export const DSI_GRID: GridSpec = { ...SAT_GRID, step: 0.1, W: Math.round((SAT_GRID.e - SAT_GRID.w) / 0.1), H: Math.round((SAT_GRID.n - SAT_GRID.s) / 0.1) };
+
+/**
+ * Índices de estabilidad del ABI (producto DSIF de NOAA, solo cielo despejado): CAPE (J/kg) y LI (K) en DSI_GRID,
+ * NaN donde no hay dato o el control de calidad lo marca inválido (se aceptan «bueno» y «degradado» por ángulo).
+ * Devuelve los dos arreglos uno detrás del otro, como bytes (para mandarlos entre procesos).
+ */
+export async function parseDsi(src: Uint8Array | string): Promise<Uint8Array> {
+  const [cape, li, q] = await readVars(src, DSI_GRID, ['CAPE', 'LI', 'DQF_Overall']);
+  const n = cape.length;
+  const out = new Float32Array(2 * n).fill(NaN);
+  for (let i = 0; i < n; i++) {
+    if (!(q[i] === 0 || q[i] === 2 || q[i] === 3)) continue;
+    out[i] = cape[i];
+    out[n + i] = li[i];
+  }
+  return new Uint8Array(out.buffer);
 }

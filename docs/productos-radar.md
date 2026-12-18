@@ -542,14 +542,36 @@ Infrarrojo, visible y rayos del GOES-19: de 76° O a 47° O y de 56° S a 18° S
 Aysén/Magallanes, Uruguay, Paraguay entero (un poco más al norte de su límite) y el sur de Brasil (Rio Grande do
 Sul, Santa Catarina y Paraná), justo la parte del corredor de tormentas donde no hay radares públicos.
 
-### Lo que se investigó y no se agregó todavía
+### Inestabilidad (CAPE y LI) — 🟢 producto oficial de NOAA
 
-- **Enfriamiento rápido del tope** (UW-CIMSS, Sieglaff y otros 2011; Cintineo y otros 2013): los trabajos dan
-  distribuciones de ritmos de enfriamiento, no un umbral único verificable en el texto, así que no se puso.
-- **Índices de estabilidad del GOES-19** (CAPE, LI; producto DSI de NOAA): solo con cielo despejado y ~3 MB cada
-  10 min; queda para más adelante.
-- **Pluma de cirros sobre el yunque (AACP)**: muy buena señal (Bedka y otros 2018), pero la detección automática
-  publicada usa aprendizaje automático o el canal visible; no hay un método con números que se pueda copiar.
+Satélite → Inestabilidad (CAPE). Producto **ABI-L2-DSIF** de NOAA («Derived Stability Indices»), cada 10 min,
+~10 km, **solo con cielo despejado** (control de calidad del archivo: se usan «bueno» y «degradado por ángulo»; el
+resto, sobre todo nubes, queda sin dato). NOAA saca perfiles de temperatura y humedad de los canales infrarrojos del
+ABI con el GFS de punto de partida y de ahí calcula CAPE, LI, TT, KI y SI.
+
+- **CAPE** (J/kg): energía de una burbuja que sube. Capa en el mapa (escala 100–4000+; lo poco casi transparente).
+- **LI** (K): temperatura en 500 hPa del aire menos la de la burbuja. Negativo = inestable. En la tarjeta del punto
+  con palabras orientativas (> 0 estable, 0 a −3 algo inestable, −3 a −6 inestable, < −6 muy inestable).
+- Se baja (3 MB) solo cuando alguien mira la capa o toca el mapa; se guarda la imagen más nueva.
+- Es el "combustible": no dice si se va a disparar una tormenta ni mide el viento (cizalladura).
+- Ficha de NOAA: https://www.goes-r.gov/products/baseline-derived-stability-indices.html
+
+### Tope que se enfría — 🟢 medido (sin umbral de severidad)
+
+Al tocar el mapa: «Tope de nube, cambio» = promedio del infrarrojo en un cuadrado de ~10 km en esta imagen menos el
+de la anterior (10 min antes). Es la idea del método «de caja» de UW-CIMSS (Sieglaff y otros, en la guía de
+EUMETSAT 2014, sección 3.2): enfriarse = la nube crece. **Límites**: la guía aclara que hace falta lógica compleja
+para separar el enfriamiento real del que produce el movimiento de las nubes, así que con tormentas que se mueven
+rápido el número puede engañar. No se marca "severo" con ningún valor: el umbral que se cita en la literatura
+(Roberts y Rutledge 2003) no se pudo leer en la fuente original (la revista de la AMS bloquea las descargas
+automáticas), así que no se usa.
+
+### Lo que se investigó y no se agregó
+
+- **Pluma de cirros sobre el yunque (AACP)**: muy buena señal de tiempo severo (Bedka y otros 2018), pero en el
+  trabajo que se pudo leer (Homeyer, McAuliffe y Bedka 2017, J. Atmos. Sci.) las plumas se identifican **a ojo**
+  (sombras en el visible, textura y que son "más cálidas que el yunque"), sin un umbral numérico. La U/V fría ya
+  marca parte de eso (zona cálida viento abajo del tope). Si aparece un método objetivo publicado, se suma.
 
 ## Parámetros del satélite (botón «Satélite»)
 

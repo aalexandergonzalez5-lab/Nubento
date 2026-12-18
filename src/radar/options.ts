@@ -58,6 +58,8 @@ export interface RadarOptions {
   lluviaSat: boolean;
   /** Tormentas fuertes por satélite: topes que sobresalen (Bedka y otros 2010) y sus rayos. */
   tormentasSat: boolean;
+  /** Inestabilidad del satélite (CAPE del GOES-19, cielo despejado). */
+  capeSat: boolean;
   /** Nubes: foto de día e infrarrojo en grises de noche, o topes fríos en colores (infrarrojo realzado). */
   satEstilo: 'foto' | 'color' | 'vapor';
   /** Granizo: marcar solo donde además hay eco fuerte (Z ≥ 45 dBZ). Evita falsas señales por calibración de ZDR. */
@@ -136,6 +138,7 @@ export const DEFAULT_OPTIONS: RadarOptions = {
   satelite: false,
   lluviaSat: false,
   tormentasSat: false,
+  capeSat: false,
   satEstilo: 'foto',
   granizoEco: true,
   granizoFondo: true,
@@ -194,7 +197,7 @@ export function loadOptions(): RadarOptions {
     if (o.split !== 1 && o.split !== 2 && o.split !== 4) o.split = DEFAULT_OPTIONS.split;
     o.splitProducts = DEFAULT_OPTIONS.splitProducts.map((d, i) => (Array.isArray(o.splitProducts) && PRODUCT_IDS.includes(o.splitProducts[i]) ? o.splitProducts[i] : d));
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas', 'topes', 'satelite', 'lluviaSat', 'tormentasSat'] as const) o[k] = Boolean(o[k] ?? DEFAULT_OPTIONS[k]);
+    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas', 'topes', 'satelite', 'lluviaSat', 'tormentasSat', 'capeSat'] as const) o[k] = Boolean(o[k] ?? DEFAULT_OPTIONS[k]);
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };

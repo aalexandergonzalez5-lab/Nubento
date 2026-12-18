@@ -15,6 +15,10 @@ export interface PointCtx {
   tC: number | null;
   /** Vapor de agua (°C, canal 9); solo si alguien lo está mirando (el servidor lo baja a pedido). */
   wvC?: number | null;
+  /** CAPE (J/kg) y LI (K) del GOES-19 en el punto (solo cielo despejado). */
+  dsi?: { cape: number; li: number; time: string } | null;
+  /** Cambio del tope (°C) en los últimos `minutes` min: negativo = se enfría (la nube crece). */
+  tend?: { dC: number; minutes: number; nowC: number } | null;
   rr: number | null;
   tipo: PrecipType | null;
   /** Rayos a menos de 10 km en los últimos `windowMin` min (null: no hay datos de rayos de esa hora). */

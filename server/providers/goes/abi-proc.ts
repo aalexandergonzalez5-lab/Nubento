@@ -12,11 +12,11 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
-import { parseC01, parseC13 } from './abi.ts';
+import { parseC01, parseC13, parseDsi } from './abi.ts';
 
 interface Job {
   id: number;
-  band: 'C01' | 'C09' | 'C13';
+  band: 'C01' | 'C09' | 'C13' | 'DSI';
   url: string;
   t: number;
 }
@@ -45,7 +45,7 @@ process.on('message', (job: Job) => {
     const path = join(tmpdir(), `nubento-abi-dl-${process.pid}-${job.id}.nc`);
     try {
       await download(job.url, path);
-      const data = job.band === 'C01' ? await parseC01(path, job.t) : await parseC13(path);
+      const data = job.band === 'C01' ? await parseC01(path, job.t) : job.band === 'DSI' ? await parseDsi(path) : await parseC13(path);
       process.send!({ id: job.id, data });
     } catch (e) {
       process.send!({ id: job.id, error: (e as Error).message || String(e) });

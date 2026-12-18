@@ -36,7 +36,13 @@ export type AbiReader = (url: string, t: number) => Promise<Uint8Array>;
  * Lectores que corren en un proceso aparte con prioridad baja (ver abi-proc.ts): el radar no se traba y la memoria
  * se libera cuando el proceso termina (se cierra solo a los 60 s sin trabajo y se vuelve a abrir al necesitarlo).
  */
-export function abiProcess(): { ir: AbiReader; vis: AbiReader; wv: AbiReader } {
+type AbiReaders = { ir: AbiReader; vis: AbiReader; wv: AbiReader; dsi: AbiReader };
+let sharedReaders: AbiReaders | null = null;
+/** Un solo proceso lector para todo (nubes, vapor, estabilidad): se pide de a un archivo. */
+export function abiProcess(): AbiReaders {
+  return (sharedReaders ??= startAbiProcess());
+}
+function startAbiProcess(): AbiReaders {
   let child: ChildProcess | null = null;
   let seq = 0;
   const waiting = new Map<number, { ok: (d: Uint8Array) => void; fail: (e: Error) => void }>();
@@ -60,14 +66,14 @@ export function abiProcess(): { ir: AbiReader; vis: AbiReader; wv: AbiReader } {
     });
     return c;
   };
-  const run = (band: 'C01' | 'C09' | 'C13'): AbiReader => (url, t) =>
+  const run = (band: 'C01' | 'C09' | 'C13' | 'DSI'): AbiReader => (url, t) =>
     new Promise((ok, fail) => {
       child ??= start();
       const id = ++seq;
       waiting.set(id, { ok, fail });
       child.send({ id, band, url, t });
     });
-  return { ir: run('C13'), vis: run('C01'), wv: run('C09') };
+  return { ir: run('C13'), vis: run('C01'), wv: run('C09'), dsi: run('DSI') };
 }
 
 export type SatTheme = 'claro' | 'oscuro';
@@ -256,6 +262,38 @@ export class GoesSat {
     const f = this.data.get(id), key = this.wvKeys.get(id);
     if (!f || f.wv || !key) return;
     f.wv = await this.readWv(`${ABI_BUCKET}/${key}`, f.time);
+  }
+
+  /**
+   * Cambio del tope en un punto: promedio del infrarrojo en un cuadrado de ~`km` de lado en esta imagen menos el de
+   * la anterior (10 min antes), como el método «de caja» de UW-CIMSS (Sieglaff y otros). Negativo = se enfría
+   * (la nube crece). null si falta alguna imagen o no hay nube fría (más cálido que 0 °C) en el cuadrado.
+   */
+  topTrend(id: string, lon: number, lat: number, km = 10): { dC: number; minutes: number; nowC: number } | null {
+    const cur = this.data.get(id);
+    if (!cur) return null;
+    let prev: Frame | null = null;
+    for (const f of this.data.values()) if (f.time < cur.time && f.time >= cur.time - 11 * 60_000 && (!prev || f.time > prev.time)) prev = f;
+    if (!prev) return null;
+    const g = SAT_GRID;
+    const half = km / 2;
+    const dj = Math.max(1, Math.round(half / (111.32 * g.step))), di = Math.max(1, Math.round(half / (111.32 * Math.cos((lat * Math.PI) / 180) * g.step)));
+    const ci = Math.floor((lon - g.w) / g.step), cj = Math.floor((g.n - lat) / g.step);
+    const mean = (a: Uint8Array) => {
+      let s = 0, n = 0;
+      for (let j = cj - dj; j <= cj + dj; j++)
+        for (let i = ci - di; i <= ci + di; i++) {
+          if (i < 0 || j < 0 || i >= g.W || j >= g.H) continue;
+          const c = a[j * g.W + i];
+          if (!c) return NaN;
+          s += satTemp(c);
+          n++;
+        }
+      return n ? s / n - 273.15 : NaN;
+    };
+    const a = mean(cur.ir), b = mean(prev.ir);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a > 0) return null;
+    return { dC: Math.round((a - b) * 10) / 10, minutes: Math.round((cur.time - prev.time) / 60_000), nowC: Math.round(a * 10) / 10 };
   }
 
   /** Vapor de agua (°C, canal 9) en un punto, o null. */

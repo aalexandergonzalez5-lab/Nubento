@@ -11,6 +11,7 @@
  *   GET /api/radar/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
  *   GET /api/satelite/cuadros · /api/satelite/teselas/nubes/{id}/{z}/{x}/{y}.png?tema=claro|oscuro · /api/satelite/punto?id=&lon=&lat=
  *   GET /api/satelite/topes?id= (topes que sobresalen y sus rayos)
+ *   GET /api/satelite/inestabilidad · /api/satelite/teselas/cape/{id}/{z}/{x}/{y}.png (CAPE y LI del GOES-19, cielo despejado)
  *   GET /api/satelite/cuadros?vapor=1 · /api/satelite/teselas/{topes|vapor}/{id}/{z}/{x}/{y}.png (temperatura, vapor de agua)
  *   GET /api/satelite/lluvia (calibración con los radares) · /api/satelite/teselas/lluvia/{id}/{z}/{x}/{y}.png?v=
  *       → nubes del satélite GOES-19 (canal 13)
@@ -27,9 +28,10 @@ import type { WarningsResponse } from '../shared/warnings.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
-import { GlmFeed, type GlmUpstream } from './providers/glm/index.ts';
+import { GlmFeed, httpGlm, type GlmUpstream } from './providers/glm/index.ts';
 import { countNear, SatTops } from './providers/goes/topes.ts';
-import { GoesSat } from './providers/goes/index.ts';
+import { abiProcess, GoesSat } from './providers/goes/index.ts';
+import { SatDsi } from './providers/goes/dsi.ts';
 import { SatRain } from './providers/goes/lluvia.ts';
 import { GfsIsotherms, type GfsUpstream } from './providers/gfs/index.ts';
 import { addHail } from './estimar-granizo.ts';
@@ -45,6 +47,7 @@ export interface ApiOptions {
   glmUpstream?: GlmUpstream;
   /** Para pruebas: imágenes del satélite sin red. */
   abi?: GoesSat;
+  dsi?: SatDsi;
   /** Isotermas del GFS (para estimar granizo por tormenta); por defecto, el bucket público de NOAA. */
   gfsUpstream?: GfsUpstream;
   /** true: sondeo continuo (proceso persistente). false: actualización a pedido (serverless). */
@@ -62,7 +65,7 @@ export interface Api {
   handle(req: Request): Promise<Response | null>;
 }
 
-const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes|lluvia|topes|vapor)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes|lluvia|topes|vapor|cape)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 const TILE_RE = /^\/api\/radar\/teselas\/([a-z][a-z0-9]{1,15})\/(\d{1,12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 
 /**
@@ -92,6 +95,8 @@ export function createApi(opts: ApiOptions): Api {
   const satRain = new SatRain(sat, radar, () => gfs.current());
   // Tormentas fuertes: topes que sobresalen (tropopausa del GFS) y rayos del GLM.
   const satTops = new SatTops(sat, () => gfs.current(), glm);
+  // Inestabilidad (CAPE, LI) del GOES-19: se baja solo mientras alguien la mira.
+  const satDsi = opts.dsi ?? new SatDsi(opts.glmUpstream ?? httpGlm(), abiProcess().dsi);
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
   let snap: { json: string; etag: string } | null = null;
@@ -255,6 +260,11 @@ export function createApi(opts: ApiOptions): Api {
       const g = gfs.current();
       return json({ ...satRain.info, v: satRain.curveVersion, gfs: g ? { run: g.run, valid: g.valid } : null }, 200, { 'cache-control': 'public, max-age=60' });
     }
+    if (path === '/api/satelite/inestabilidad') {
+      await Promise.race([satDsi.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
+      const body = satDsi.info();
+      return json(body, body.id ? 200 : 502, body.id ? { 'cache-control': 'public, max-age=60' } : { 'cache-control': 'no-store' });
+    }
     if (path === '/api/satelite/topes') {
       const id = url.searchParams.get('id');
       const wait = (p: Promise<unknown>, ms: number) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
@@ -272,7 +282,7 @@ export function createApi(opts: ApiOptions): Api {
       const t = Math.min(now, Number(q.get('t')) || now);
       void gfs.get();
       // Rayos: solo hay de la última media hora.
-      if (now - t < 35 * 60_000) await Promise.race([glm.refresh(now, 15), new Promise((r) => setTimeout(r, 4000))]);
+      if (now - t < 35 * 60_000) await Promise.race([Promise.all([glm.refresh(now, 15), satDsi.refresh(now)]), new Promise((r) => setTimeout(r, 4000))]);
       let id = q.get('id') ?? '';
       if (!/^\d{11}$/.test(id)) {
         const fs = sat.frames().frames;
@@ -296,13 +306,13 @@ export function createApi(opts: ApiOptions): Api {
           if (km <= 15 && (!ot || km < ot.km)) ot = { btK: x.btK, anvilK: x.anvilK, flashes: x.flashes, km: Math.round(km), uv: x.uv ? { diffK: x.uv.diffK, km: x.uv.km } : null };
         }
       }
-      return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, wvC: id ? sat.vaporValue(id, lon, lat) : null, rr: id ? satRain.value(id, lon, lat) : null, tipo: satRain.typeAt(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });
+      return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, wvC: id ? sat.vaporValue(id, lon, lat) : null, dsi: now - t < 35 * 60_000 ? satDsi.value(lon, lat) : null, tend: id ? sat.topTrend(id, lon, lat) : null, rr: id ? satRain.value(id, lon, lat) : null, tipo: satRain.typeAt(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });
     }
     const m = SAT_TILE_RE.exec(path);
     if (m) {
       const [z, x, y] = m.slice(3).map(Number);
       if (z > 10 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
-      const t = m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y) : sat.tile(m[1] === 'topes' || m[1] === 'vapor' ? m[1] : 'nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
+      const t = m[1] === 'cape' ? satDsi.tile(m[2], z, x, y) : m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y) : sat.tile(m[1] === 'topes' || m[1] === 'vapor' ? m[1] : 'nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
       if (t.status === 204) return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
       if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
       return new Response(new Uint8Array(t.body), { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, immutable' } });

@@ -111,7 +111,8 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
   debajo del radar. Ver `docs/productos-radar.md`.
 - **Lluvia por satélite** (Capas → Lluvia por satélite): estimada con el infrarrojo y calibrada en vivo con los
   radares; se pinta solo donde no llega ningún radar. Nieve, aguanieve y hielo según el perfil del GFS (Bourgouin 2000).
-- **Parámetros del satélite** (botón Satélite): nubes en foto, temperatura del tope en colores o vapor de agua (canal 9), lluvia estimada y
+- **Parámetros del satélite** (botón Satélite): nubes en foto, temperatura del tope en colores o vapor de agua (canal 9),
+  inestabilidad (CAPE y LI oficiales de NOAA, con cielo despejado), cuánto se enfría el tope al tocar, lluvia estimada y
   tormentas fuertes. Al tocar el mapa se juntan radar, rayos y satélite: con rayos cerca dice «Tormenta» aunque
   el radar vea lluvia débil.
 - **Tormentas fuertes por satélite** (Satélite → Tormentas fuertes): topes que sobresalen del yunque (método de Bedka y
