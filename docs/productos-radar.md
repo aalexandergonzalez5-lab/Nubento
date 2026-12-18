@@ -378,7 +378,7 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
 ## Enlaces
 
 **Guías y algoritmos**
-
+- Bourgouin (2000), método de tipo de precipitación, código de NOAA: https://github.com/NOAA-EMC/UPP/blob/develop/sorc/ncep_post.fd/CALWXT_BOURG.f
 - MRMS Products Guide (NOAA WDTD): https://vlab.noaa.gov/web/wdtd/mrms-products-guide/
 - MRMS Rotation Tracks: https://vlab.noaa.gov/web/wdtd/-/rotation-tracks
 - Mahalik et al. 2019 (LLSD): https://repository.library.noaa.gov/view/noaa/25111
@@ -464,3 +464,17 @@ Todo lo derivado va **etiquetado como estimado**. Cada producto nuevo sería una
     donde no hay, y la lluvia de nubes bajas y cálidas no se ve. Es una curva para todo el país, sin corrección de
     paralaje (un tope de 12 km aparece corrido hacia el sur ~9 km en el norte del país, ~11 km a −35° y ~16 km en Patagonia). Sirve para ver dónde hay tormentas fuera del
     radar, no para medir milímetros.
+  - **Tipo de precipitación** (lluvia, nieve, aguanieve, hielo, lluvia engelante) — 🟡 esperado por el modelo
+    (`shared/tipo-precip.ts`, `server/providers/gfs/index.ts`). Ni el radar ni el satélite distinguen nieve de
+    lluvia, así que se usa el perfil de temperatura del GFS 1° (2 m + niveles de 1000 a 250 hPa) con el método de
+    Bourgouin (2000, *Weather and Forecasting* 15:583–592), copiado del código operativo de NOAA
+    (`CALWXT_BOURG.f` en NOAA-EMC/UPP). Se calculan las áreas de energía de las capas cálidas (> 0 °C) y frías y
+    se decide con sus umbrales (5,6 y 13,2 J/kg en superficie; 66 + 0,66·área y 46 + 0,66·área para el hielo y la
+    lluvia engelante). Cuando el método queda «al azar» se muestra «aguanieve» o «hielo o engelante».
+    - En la capa de satélite cada tipo tiene su paleta: lluvia (la de siempre), nieve en blanco y lavanda,
+      aguanieve en rosas, hielo/engelante en ocres. La intensidad es en **mm/h de agua** (1 mm/h de agua ≈ 1 cm/h
+      de nieve, a grandes rasgos).
+    - Al tocar el radar (Z o lluvia ≥ 15 dBZ) se agrega el tipo si no es lluvia, con la nota de que lo dice el modelo.
+    - **Límites**: es lo que espera el modelo, no una medición. El GFS tiene el relieve suavizado (~100 km), así que
+      en la cordillera puede fallar el nivel de la nieve; no usamos los campos CRAIN/CSNOW del GFS porque solo
+      existen donde el modelo llueve.

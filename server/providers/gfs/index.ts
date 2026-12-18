@@ -9,12 +9,15 @@
  */
 
 import { decodeGrib2, type GribField } from './grib2.ts';
+import { ptypeAreas, type PtypeAreas } from '../../../shared/tipo-precip.ts';
 
 export const GFS_BUCKET = 'https://noaa-gfs-bdp-pds.s3.amazonaws.com';
 const UA = 'Nubento/0.1 (isotermas para estimar granizo; caché propia, pocos pedidos)';
 const TIMEOUT_MS = 20_000;
 /** Niveles de presión (hPa) donde se busca la isoterma de −20 °C. */
 const LEVELS = [850, 800, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250];
+/** Niveles bajos: para el tipo de precipitación hace falta el perfil cerca del suelo. */
+const LOW = [1000, 975, 950, 925, 900];
 /** Recorte: de 15° S a 60° S y de 80° O a 45° O. */
 const BOX = { north: -15, south: -60, west: -80, east: -45 };
 /** Cada cuánto mirar si hay un pronóstico más nuevo (el GFS tiene un paso cada 3 h). */
@@ -57,6 +60,22 @@ export interface IsoGrid {
   /** NaN donde no se encontró (no debería pasar en Argentina). */
   hm20: Float32Array;
   ground: Float32Array;
+  /** Tipo de precipitación (shared/tipo-precip.ts): energías del perfil (J/kg) y temperatura más baja (K). */
+  surfw: Float32Array;
+  areape: Float32Array;
+  areane: Float32Array;
+  tlow: Float32Array;
+}
+
+/** Energías del perfil interpoladas en un punto (para decidir el tipo de precipitación); null fuera del recorte. */
+export function ptypeAt(g: IsoGrid, lon: number, lat: number): PtypeAreas | null {
+  const x = (lon - g.west) / g.step;
+  const y = (g.north - lat) / g.step;
+  if (!(x >= 0 && y >= 0 && x <= g.ni - 1 && y <= g.nj - 1)) return null;
+  const i = Math.min(Math.floor(x), g.ni - 2), j = Math.min(Math.floor(y), g.nj - 2);
+  const fx = x - i, fy = y - j, k = j * g.ni + i;
+  const bil = (a: Float32Array) => (a[k] * (1 - fx) + a[k + 1] * fx) * (1 - fy) + (a[k + g.ni] * (1 - fx) + a[k + g.ni + 1] * fx) * fy;
+  return { surfw: bil(g.surfw), areape: bil(g.areape), areane: bil(g.areane), tlow: bil(g.tlow) };
 }
 
 export interface IsoPoint {
@@ -137,6 +156,11 @@ export class GfsIsotherms {
     this.now = now;
   }
 
+  /** La grilla que ya está en memoria, sin esperar (null si todavía no hay). */
+  current(): IsoGrid | null {
+    return this.grid;
+  }
+
   /** La grilla vigente (la baja o la renueva si hace falta); null si nunca se pudo bajar. */
   async get(): Promise<IsoGrid | null> {
     const wait = this.grid ? REFRESH_MS : RETRY_MS;
@@ -166,7 +190,7 @@ export class GfsIsotherms {
   }
 
   private async load(url: string, idx: IdxLine[], run: Date, fh: number): Promise<IsoGrid> {
-    const want = ['HGT:0C isotherm', 'HGT:surface', ...LEVELS.flatMap((p) => [`HGT:${p} mb`, `TMP:${p} mb`])];
+    const want = ['HGT:0C isotherm', 'HGT:surface', 'TMP:2 m above ground', ...[...LOW, ...LEVELS].flatMap((p) => [`HGT:${p} mb`, `TMP:${p} mb`])];
     const lines = want.map((n) => {
       const l = idx.find((x) => x.name === n);
       if (!l || l.end < 0) throw new Error(`falta ${n} en el GFS`);
@@ -202,6 +226,11 @@ export class GfsIsotherms {
     const ground = new Float32Array(ni * nj);
     const hgt = LEVELS.map((p) => fields.get(`HGT:${p} mb`)!);
     const tmp = LEVELS.map((p) => fields.get(`TMP:${p} mb`)!);
+    const all = [...LOW, ...LEVELS];
+    const hgtAll = all.map((p) => fields.get(`HGT:${p} mb`)!);
+    const tmpAll = all.map((p) => fields.get(`TMP:${p} mb`)!);
+    const t2 = fields.get('TMP:2 m above ground')!;
+    const surfw = new Float32Array(ni * nj), areape = new Float32Array(ni * nj), areane = new Float32Array(ni * nj), tlow = new Float32Array(ni * nj);
     for (let j = 0; j < nj; j++) {
       for (let i = 0; i < ni; i++) {
         const lon = BOX.west + i * step;
@@ -214,6 +243,20 @@ export class GfsIsotherms {
         const hs = hgt.map((f) => pick(f, lon, lat));
         const ts = tmp.map((f) => pick(f, lon, lat) - 273.15);
         hm20[k] = Math.max(h0[k], crossing(hs, ts, -20));
+        // Perfil para el tipo de precipitación: 2 m sobre el terreno y los niveles que quedan por encima.
+        const zs = [g + 2], tk = [pick(t2, lon, lat)];
+        hgtAll.forEach((f, n) => {
+          const zz = pick(f, lon, lat);
+          if (zz > zs[zs.length - 1]) {
+            zs.push(zz);
+            tk.push(pick(tmpAll[n], lon, lat));
+          }
+        });
+        const a = ptypeAreas(zs, tk);
+        surfw[k] = a.surfw;
+        areape[k] = a.areape;
+        areane[k] = a.areane;
+        tlow[k] = a.tlow;
       }
     }
     return {
@@ -227,6 +270,10 @@ export class GfsIsotherms {
       h0,
       hm20,
       ground,
+      surfw,
+      areape,
+      areane,
+      tlow,
     };
   }
 }

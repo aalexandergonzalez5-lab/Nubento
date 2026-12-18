@@ -9,6 +9,8 @@ import type { GridSpec } from '../../../shared/satelite.ts';
 import { SAT_GRID, satCode, satTemp } from '../../../shared/satelite.ts';
 import { addPairs, emptyHist, mergeHists, pmmCurve, wetCells, type RainHist, type SatRainInfo } from '../../../shared/lluvia-sat.ts';
 import { NUBENTO_PALETTES } from '../../../src/radar/paletas.ts';
+import { PTYPE_STOPS, ptypeOf, type PrecipType } from '../../../shared/tipo-precip.ts';
+import { ptypeAt, type IsoGrid } from '../gfs/index.ts';
 import { encodePngIndexed } from '../webmet/png.ts';
 import { bilinear, sample, type GoesSat } from './index.ts';
 
@@ -30,15 +32,30 @@ const MIN_WET = 1500;
 export const MIN_MM = 0.5;
 const MAX_TILE_BYTES = 12 * 1024 * 1024;
 
-const STOPS = NUBENTO_PALETTES.find((p) => p.id === 'nb-lluvia')!.stops;
-/** Escalón de la paleta «Nubento · Lluvia» (como la leyenda): índice 1… en la paleta del PNG; 0 = transparente. */
-function rrIndex(r: number): number {
-  let i = 0;
-  for (let k = 0; k < STOPS.length; k++) if (r >= STOPS[k].v) i = k;
-  return i + 1;
+/**
+ * Paleta del PNG: 0 transparente; después los escalones de cada tipo (lluvia: «Nubento · Lluvia», como la leyenda;
+ * nieve, aguanieve y hielo: shared/tipo-precip.ts).
+ */
+const hexRgb = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+const RAIN: [number, number[]][] = NUBENTO_PALETTES.find((p) => p.id === 'nb-lluvia')!.stops.map((s) => [s.v, [s.c[0], s.c[1], s.c[2]]]);
+const BY_TYPE: Record<PrecipType, [number, number[]][]> = {
+  lluvia: RAIN,
+  ...(Object.fromEntries(Object.entries(PTYPE_STOPS).map(([k, v]) => [k, v.map(([mm, h]) => [mm, hexRgb(h)])])) as Record<Exclude<PrecipType, 'lluvia'>, [number, number[]][]>),
+};
+const OFFSET = {} as Record<PrecipType, number>;
+const colors: number[][] = [[0, 0, 0, 0]];
+for (const t of Object.keys(BY_TYPE) as PrecipType[]) {
+  OFFSET[t] = colors.length;
+  for (const [, c] of BY_TYPE[t]) colors.push([...c, 230]);
 }
-const PNG_PALETTE = new Uint8Array((STOPS.length + 1) * 4);
-STOPS.forEach((s, k) => PNG_PALETTE.set([s.c[0], s.c[1], s.c[2], 230], (k + 1) * 4));
+const PNG_PALETTE = new Uint8Array(colors.flat());
+/** Índice en la paleta del PNG para una intensidad y un tipo. */
+function rrIndex(r: number, t: PrecipType): number {
+  const st = BY_TYPE[t];
+  let i = 0;
+  for (let k = 0; k < st.length; k++) if (r >= st[k][0]) i = k;
+  return OFFSET[t] + i;
+}
 
 interface Snap {
   frameTime: number;
@@ -60,9 +77,13 @@ export class SatRain {
   private tileBytes = 0;
   info: SatRainInfo = { ok: false, reason: 'calibrando con los radares…', calibratedAt: null, radars: [], wetCells: 0, minMm: MIN_MM, onsetC: null, points: [] };
 
-  constructor(sat: GoesSat, radar: RainSource) {
+  /** Perfil de temperatura del GFS (tipo de precipitación); null mientras no se bajó: todo como lluvia. */
+  private gfs: () => IsoGrid | null;
+
+  constructor(sat: GoesSat, radar: RainSource, gfs: () => IsoGrid | null = () => null) {
     this.sat = sat;
     this.radar = radar;
+    this.gfs = gfs;
   }
 
   /** Compara la imagen más nueva con los radares, si pasaron 20 min desde la última comparación. */
@@ -151,11 +172,19 @@ export class SatRain {
     return Math.round(r * 10) / 10;
   }
 
+  /** Tipo de precipitación en un punto según el perfil del GFS (null: todavía sin GFS o fuera de la zona). */
+  typeAt(lon: number, lat: number): PrecipType | null {
+    const g = this.gfs();
+    const a = g ? ptypeAt(g, lon, lat) : null;
+    return a ? ptypeOf(a) : null;
+  }
+
   /** Tesela PNG (256 px) de la lluvia estimada. 404: no hay imagen o calibración; 204: fuera de la zona. */
   tile(id: string, z: number, x: number, y: number): { status: number; body: Buffer | null } {
     const f = this.sat.irFrame(id);
     if (!f || !this.curve) return { status: 404, body: null };
-    const key = `${this.version}/${id}/${z}/${x}/${y}`;
+    const gfs = this.gfs();
+    const key = `${this.version}/${gfs?.run ?? '-'}${gfs?.valid ?? ''}/${id}/${z}/${x}/${y}`;
     const hit = this.tiles.get(key);
     if (hit) return { status: 200, body: hit };
     const S = 256, n = 2 ** z, R = SAT_GRID;
@@ -174,7 +203,8 @@ export class SatRain {
         if (cover?.[j * R.W + Math.floor((lon - R.w) / R.step)]) continue;
         const r = this.rateAt(bilinear(f.ir, R, lon, lat));
         if (r < MIN_MM) continue;
-        out[py * S + px] = rrIndex(r);
+        const a = gfs ? ptypeAt(gfs, lon, lat) : null;
+        out[py * S + px] = rrIndex(r, a ? ptypeOf(a) : 'lluvia');
       }
     }
     const body = encodePngIndexed(S, S, out, PNG_PALETTE);

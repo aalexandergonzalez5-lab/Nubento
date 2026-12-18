@@ -93,3 +93,37 @@ test('nubes: busca en todas las horas, sin saltear ninguna', async () => {
   const hours = new Set(asked.filter((u) => u.includes('C13')).map((u) => /\/(\d{2})\/OR_/.exec(u)![1]));
   assert.deepEqual([...hours].sort(), ['00', '01', '02', '23']);
 });
+
+test('lluvia por satélite: donde el GFS dice nieve, se pinta con los colores de la nieve', async () => {
+  const { SatRain } = await import('../providers/goes/lluvia.ts');
+  const { decodePngRgba } = await import('../providers/webmet/png.ts');
+  const key = (n: number) => `ABI-L2-CMIPF/2026/352/${String(n).padStart(2, '0')}/OR_ABI-L2-CMIPF-M6C13_G19_s2026352${String(n).padStart(2, '0')}00213_e2026352${String(n).padStart(2, '0')}09522_c2026352${String(n).padStart(2, '0')}10000.nc`;
+  const up = { text: async (u: string) => (u.includes('C13') ? `<Key>${key(10)}</Key>` : ''), bytes: async () => new Uint8Array() };
+  // Mitad de la zona con topes a −65 °C, mitad despejada.
+  const ir = new Uint8Array(SAT_GRID.W * SAT_GRID.H);
+  for (let k = 0; k < ir.length; k++) ir[k] = satCode(k % SAT_GRID.W < SAT_GRID.W / 2 ? 208 : 290);
+  const sat = new GoesSat(up, { ir: async () => ir, vis: async () => new Uint8Array() });
+  await sat.refresh(Date.UTC(2026, 11, 18, 11, 0));
+  // Radar: llueve 5 mm/h justo donde el tope está frío (en la parte que «mira»).
+  const radar = {
+    rainGrid: async () => {
+      const grid = new Float32Array(ir.length).fill(NaN);
+      for (let k = 0; k < ir.length; k += 7) grid[k] = ir[k] === satCode(208) ? 5 : 0;
+      return { grid, radars: ['RMA1'], cover: new Uint8Array(ir.length) };
+    },
+  };
+  const n = 46 * 36, z = new Float32Array(n);
+  const gfs = { run: 'r', valid: 'v', west: -80, north: -15, step: 1, ni: 36, nj: 46, h0: z, hm20: z, ground: z, surfw: new Float32Array(n), areape: z, areane: z, tlow: new Float32Array(n).fill(265) };
+  const r = new SatRain(sat, radar, () => gfs);
+  await r.update(Date.UTC(2026, 11, 18, 11, 0));
+  assert.equal(r.info.ok, true, r.info.reason ?? '');
+  assert.equal(r.typeAt(-70, -40), 'nieve');
+  const t = r.tile('20263521000', 4, 4, 9);
+  assert.equal(t.status, 200);
+  const img = decodePngRgba(t.body!)!;
+  // Algún píxel pintado y todos en tonos de nieve (blancos/lavandas: más azul que verde, nada de rojo fuerte solo).
+  const px: number[][] = [];
+  for (let i = 0; i < img.rgba.length; i += 4) if (img.rgba[i + 3]) px.push([img.rgba[i], img.rgba[i + 1], img.rgba[i + 2]]);
+  assert.ok(px.length > 100);
+  assert.ok(px.every(([rr, gg, bb]) => bb >= gg && bb >= 180 && rr >= 80), JSON.stringify(px[0]));
+});

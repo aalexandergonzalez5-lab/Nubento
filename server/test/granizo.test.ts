@@ -65,6 +65,10 @@ test('núcleos del OHMC: cada uno con su contorno, y el granizo estimado con iso
     h0: new Float32Array(n).fill(4000),
     hm20: new Float32Array(n).fill(7200),
     ground: new Float32Array(n).fill(20),
+    surfw: new Float32Array(n),
+    areape: new Float32Array(n),
+    areane: new Float32Array(n),
+    tlow: new Float32Array(n),
   };
   assert.deepEqual(isoAt(grid, -60.4, -34), { h0: 4000, hm20: 7200, ground: 20 });
   assert.equal(isoAt(grid, -40, -34), null);

@@ -15,6 +15,7 @@ import { card, num, section, type Tile } from './lectura.ts';
 import { cosZenith } from '../../shared/sol.ts';
 import { SatLayer, irWord, satLegendHtml, satRainLegendHtml } from './satelite-layer.ts';
 import type { SatRainInfo } from '../../shared/lluvia-sat.ts';
+import { PTYPE_WORD, type PrecipType } from '../../shared/tipo-precip.ts';
 import { TOP_CLASSES, TopsLayer } from './topes-layer.ts';
 import { fmtKm, HAIL_SIZES, HailCores, meshText, POH_CLASSES, pohWord, type HailClass } from './poh-layer.ts';
 import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
@@ -721,6 +722,10 @@ export class RadarController {
         : { value: String(Math.round(Math.abs(v))), unit: 'm/s', word: `${v > 0 ? 'se aleja del radar' : 'se acerca al radar'}${rel}`, est: Boolean(rel) };
     }
     else o = { value: num(v, 1), unit: 'dB', word: 'ZDR' };
+    // Si no es lluvia (nieve, aguanieve, hielo), decirlo: tipo según el perfil de temperatura del GFS.
+    const tipo = (fam === 'z' || fam === 'rr') && v !== null && v >= 15 ? await this.ptypeAt(lng, lat) : null;
+    const otherType = tipo && tipo !== 'lluvia' ? tipo : null;
+    if (otherType) o = { ...o, word: `${PTYPE_WORD[otherType]}${o.word ? ` · ${o.word.replace(/^lluvia /, '')}` : ''}`, est: true };
     return card({
       kick: kick(best.f),
       ...o,
@@ -732,9 +737,26 @@ export class RadarController {
         `${esc(p.short)}: ${p.derived ? 'calculado por Nubento del' : 'observado en el'} barrido de las ${hhmm(Date.parse(best.f.time))} del radar ${radarTxt(best.f)} (WebMet · OHMC). ${best.blockKm ? '' : 'Valor de la celda (~1 km).'}`,
         p.derived?.kind === 'srv' ? `Velocidad relativa a la tormenta: ${esc(this.motionText())}${this.motion ? ` (mediana de ${this.motion.n} desplazamientos de núcleos del OHMC, ${hhmm(this.motion.from)}–${hhmm(this.motion.to)})` : ''}.` : '',
         this.rayosOn && this.rayos?.store.latest ? 'Rayos cerca: satélite GOES-19 (NOAA), ubicación aproximada, ±10 km.' : '',
+        otherType ? 'Tipo de precipitación: según el perfil de temperatura del modelo GFS (método de Bourgouin, 2000, el de NOAA). Es lo que espera el modelo, no una medición.' : '',
       ],
       open,
     });
+  }
+
+  private ptypes = new Map<string, Promise<PrecipType | null>>();
+  /** Tipo de precipitación en un punto (perfil del GFS, en el servidor), con caché cada ~0,1°. */
+  private ptypeAt(lng: number, lat: number): Promise<PrecipType | null> {
+    const k = `${lng.toFixed(1)}/${lat.toFixed(1)}`;
+    let p = this.ptypes.get(k);
+    if (!p) {
+      p = fetch(`/api/satelite/punto?lon=${lng.toFixed(2)}&lat=${lat.toFixed(2)}`)
+        .then((r) => r.json())
+        .then((j: { tipo?: PrecipType | null }) => j.tipo ?? null)
+        .catch(() => null);
+      this.ptypes.set(k, p);
+      if (this.ptypes.size > 100) this.ptypes.delete(this.ptypes.keys().next().value!);
+    }
+    return p;
   }
 
   /** Si el «Detalle y fuentes» de la tarjeta quedó abierto (se mantiene al redibujar). */
@@ -801,7 +823,12 @@ export class RadarController {
     const v = this.satRr.valueAt(lng, lat);
     if (v === undefined) return { k: 'Lluvia por satélite', v: '…', sub: 'estimada' };
     if (v === null) return null;
-    return v < this.satRr.rain.minMm ? { k: 'Lluvia por satélite', v: 'Sin lluvia', sub: 'estimada, sin radar acá' } : { k: 'Lluvia por satélite', v: `~${fmtRate(v)} mm/h`, sub: `${rateWord(v)} · estimada, sin radar acá`, warn: v >= 10 };
+    if (v < this.satRr.rain.minMm) return { k: 'Precipitación por satélite', v: 'Nada', sub: 'estimada, sin radar acá' };
+    const tipo = this.satRr.typeAt(lng, lat) ?? 'lluvia';
+    // Nieve y demás: los mm/h son de agua (lo que daría derretida).
+    return tipo === 'lluvia'
+      ? { k: 'Lluvia por satélite', v: `~${fmtRate(v)} mm/h`, sub: `${rateWord(v)} · estimada, sin radar acá`, warn: v >= 10 }
+      : { k: 'Precipitación por satélite', v: PTYPE_WORD[tipo], sub: `~${fmtRate(v)} mm/h de agua · estimada, sin radar acá`, warn: true };
   }
 
   private satTile(lng: number, lat: number): Tile | null {

@@ -688,3 +688,7 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 :root[data-theme='oscuro'] .rpane-cross { color: #f8fafc; filter: drop-shadow(0 0 1.5px #000); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .rl-words.rl-static { height: auto; font-size: 11px; opacity: .8; }
+.rl-types { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; margin-top: 4px; }
+.rl-types span { display: inline-flex; align-items: center; gap: 4px; }
+.rl-types i { display: inline-block; width: 22px; height: 8px; border-radius: 2px; }
+.ref-min .rl-types { display: none; }

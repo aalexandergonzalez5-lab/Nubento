@@ -12,6 +12,7 @@
 import type { Map as MlMap } from 'maplibre-gl';
 import { IR_STOPS, irWord, type SatFrame, type SatFramesResponse } from '../../shared/satelite.ts';
 import type { SatRainInfo } from '../../shared/lluvia-sat.ts';
+import { PTYPE_STOPS, type PrecipType } from '../../shared/tipo-precip.ts';
 import { logPos } from './derivados.ts';
 import { NUBENTO_PALETTES } from './paletas.ts';
 
@@ -34,6 +35,7 @@ export class SatLayer {
   private lastFetch = 0;
   private fetching: Promise<void> | null = null;
   private values = new Map<string, number | null>();
+  private types = new Map<string, PrecipType | null>();
   private kind: SatKind;
   private anchor: string;
   private src: (id: string) => string;
@@ -128,7 +130,8 @@ export class SatLayer {
         this.sync();
       }, 4000);
     const tema = document.documentElement.dataset.theme === 'claro' ? 'claro' : 'oscuro';
-    const keyFor = (f: SatFrame) => (this.kind === 'lluvia' ? `v=${this.rain?.v ?? 0}` : `tema=${tema}${f.vis ? '&v=1' : ''}`);
+    // Lluvia: versión de la calibración y corrida del GFS (el tipo, lluvia o nieve, sale de ahí).
+    const keyFor = (f: SatFrame) => (this.kind === 'lluvia' ? `v=${this.rain?.v ?? 0}&g=${this.rain?.gfs?.valid ? Date.parse(this.rain.gfs.valid) / 3600_000 : 0}` : `tema=${tema}${f.vis ? '&v=1' : ''}`);
     const ids = new Map(want.map((f) => [f.id, keyFor(f)]));
     for (const id of [...this.shown]) {
       if (ids.get(id) === this.keyOf.get(id)) continue;
@@ -163,6 +166,12 @@ export class SatLayer {
     this.visibleId = id;
   }
 
+  /** Tipo de precipitación del último pedido de ese punto (lluvia por satélite). */
+  typeAt(lng: number, lat: number): PrecipType | null {
+    const f = this.current();
+    return f ? (this.types.get(`${f.id}/${lng.toFixed(3)}/${lat.toFixed(3)}`) ?? null) : null;
+  }
+
   /** Nubes: temperatura del tope (°C). Lluvia: mm/h estimados (null: hay radar o no hay estimación). Undefined mientras se pide. */
   valueAt(lng: number, lat: number): number | null | undefined {
     const f = this.current();
@@ -172,8 +181,10 @@ export class SatLayer {
     this.values.set(key, undefined as unknown as null);
     void fetch(`/api/satelite/punto?id=${f.id}&lon=${lng.toFixed(3)}&lat=${lat.toFixed(3)}`)
       .then((r) => r.json())
-      .then((j: { tC: number | null; rr?: number | null }) => {
+      .then((j: { tC: number | null; rr?: number | null; tipo?: PrecipType | null }) => {
         this.values.set(key, this.kind === 'nubes' ? j.tC : (j.rr ?? null));
+        this.types.set(key, j.tipo ?? null);
+        if (this.types.size > 200) this.types.delete(this.types.keys().next().value!);
         if (this.values.size > 200) this.values.delete(this.values.keys().next().value!);
         this.onUpdate();
       })
@@ -219,7 +230,15 @@ export function satRainLegendHtml(info: SatRainInfo | null, when: string): strin
   const ticks = [1, 5, 20, 50, 100];
   return `<div class="rl-sat">${head}<div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div><div class="rl-ticks">${ticks
     .map((v) => `<span style="left:${pos(v).toFixed(1)}%">${v}</span>`)
-    .join('')}</div><div class="rl-words rl-static">Solo donde no llega el radar. Calibrada con ${info.radars.length} radares (${info.calibratedAt ? new Date(info.calibratedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'}).</div></div>`;
+    .join('')}</div><div class="rl-types">${(
+    [
+      ['nieve', 'Nieve'],
+      ['aguanieve', 'Aguanieve'],
+      ['hielo', 'Hielo / engelante'],
+    ] as [Exclude<PrecipType, 'lluvia'>, string][]
+  )
+    .map(([t, l]) => `<span><i style="background:linear-gradient(90deg,${PTYPE_STOPS[t].map(([, c]) => c).join(',')})"></i>${l}</span>`)
+    .join('')}</div><div class="rl-words rl-static">Solo donde no llega el radar. Nieve, aguanieve y hielo según la temperatura del modelo GFS; en mm/h de agua. Calibrada con ${info.radars.length} radares (${info.calibratedAt ? new Date(info.calibratedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'}).</div></div>`;
 }
 
 export { irWord };

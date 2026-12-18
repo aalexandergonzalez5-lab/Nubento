@@ -84,8 +84,9 @@ export function createApi(opts: ApiOptions): Api {
   const radar = new WebMet(opts.radarUpstream);
   const glm = new GlmFeed(opts.glmUpstream);
   const sat = opts.abi ?? new GoesSat();
-  const satRain = new SatRain(sat, radar);
   const gfs = new GfsIsotherms(opts.gfsUpstream);
+  // Lluvia por satélite: el tipo (lluvia, nieve…) sale del perfil de temperatura del GFS.
+  const satRain = new SatRain(sat, radar, () => gfs.current());
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
   let snap: { json: string; etag: string } | null = null;
@@ -242,13 +243,15 @@ export function createApi(opts: ApiOptions): Api {
     if (path === '/api/satelite/lluvia') {
       // Primero la imagen; después la comparación con los radares (la primera vez tarda: ~50 teselas de radar).
       await Promise.race([sat.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
-      await Promise.race([satRain.update(), new Promise((r) => setTimeout(r, 25_000))]);
-      return json({ ...satRain.info, v: satRain.curveVersion }, 200, { 'cache-control': 'public, max-age=60' });
+      await Promise.race([Promise.all([satRain.update(), gfs.get()]), new Promise((r) => setTimeout(r, 25_000))]);
+      const g = gfs.current();
+      return json({ ...satRain.info, v: satRain.curveVersion, gfs: g ? { run: g.run, valid: g.valid } : null }, 200, { 'cache-control': 'public, max-age=60' });
     }
     if (path === '/api/satelite/punto') {
       const q = url.searchParams;
       const id = q.get('id') ?? '', lon = Number(q.get('lon')), lat = Number(q.get('lat'));
-      return json({ tC: sat.value(id, lon, lat), rr: satRain.value(id, lon, lat) }, 200, { 'cache-control': 'public, max-age=120' });
+      void gfs.get();
+      return json({ tC: sat.value(id, lon, lat), rr: satRain.value(id, lon, lat), tipo: satRain.typeAt(lon, lat) }, 200, { 'cache-control': 'public, max-age=120' });
     }
     const m = SAT_TILE_RE.exec(path);
     if (m) {

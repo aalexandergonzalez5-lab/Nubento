@@ -115,4 +115,6 @@ export interface SatRainInfo {
   points: [number, number][];
   /** Versión de la curva (va en la dirección de las teselas). Solo en la respuesta de la API. */
   v?: number;
+  /** Corrida del GFS usada para el tipo (lluvia, nieve…). Solo en la respuesta de la API. */
+  gfs?: { run: string; valid: string } | null;
 }
