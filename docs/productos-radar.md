@@ -562,6 +562,17 @@ granizo. Se pueden prender juntos y andan con el radar apagado.
 - **Granizo**: el satélite no lo mide. Lo que da es la señal de una corriente ascendente capaz de sostenerlo (topes
   que sobresalen). El tamaño estimado sale del radar (producto Granizo: HDR, POH y MESH).
 
+- **Qué mostrar** (Nubes · Temperatura · Vapor), un toque:
+  - **Nubes**: foto visible de día, infrarrojo en grises de noche.
+  - **Temperatura del tope** (canal 13, 10,3 µm): la temperatura de brillo en °C con una escala continua de colores
+    debajo de −30 °C (grises arriba). Más frío = tope más alto. Es el mismo dato, solo otra paleta.
+  - **Vapor de agua** (canal 9, 6,9 µm, «vapor de niveles medios»): temperatura de brillo de la capa húmeda más
+    alta. Oscuro/naranja = aire seco en altura; blanco/celeste/azul = húmedo o nubes altas. Se ve aunque no haya
+    nubes (frentes, ondas, chorro, entrada de aire seco). El servidor lo baja (17 MB por imagen) **solo mientras
+    alguien lo mira** y guarda la última hora. Las palabras de la tarjeta («aire seco en altura», etc.) son una
+    guía cualitativa, no umbrales publicados.
+  - Al tocar el mapa: «Tope de nube» y, si se está mirando el vapor, «Vapor de agua» en °C.
+
 ## Lectura del punto con todo junto — 🟢
 
 Al tocar el mapa se mezclan el radar, los rayos y el satélite (`src/radar/mezcla.ts`, servidor en

@@ -47,6 +47,8 @@ export interface SatFrame {
   time: string;
   /** true si ya tiene el visible (de día): las nubes se ven como en una foto. */
   vis?: boolean;
+  /** true si ya tiene el vapor de agua (canal 9). */
+  wv?: boolean;
 }
 
 export interface SatFramesResponse {
@@ -91,8 +93,8 @@ export function irColor(c: number): [number, number, number, number] {
 }
 
 /**
- * Infrarrojo realzado («topes en colores»): lo más cálido que −30 °C en grises como el infrarrojo común, y los topes
- * fríos de las tormentas en colores, cada 10 °C, para ver de un vistazo dónde están las más altas. Es solo una paleta
+ * Temperatura del tope en colores: lo más cálido que −30 °C en grises como el infrarrojo común, y de −30 °C para
+ * abajo una escala continua de colores, para ver de un vistazo dónde están las nubes más altas. Es solo una paleta
  * (los datos son los mismos del canal 13).
  */
 export const IR_ENH_STOPS: [number, string][] = [
@@ -105,13 +107,56 @@ export const IR_ENH_STOPS: [number, string][] = [
   [-90, '#f5d0fe'],
 ];
 
-/** Color RGBA del infrarrojo realzado para una temperatura (°C): escalones de 10 °C bajo −30 °C. */
+/** Interpola un color entre escalones [°C, color] (de más cálido a más frío). */
+function ramp(s: [number, string][], c: number, alpha: number): [number, number, number, number] {
+  if (c >= s[0][0]) {
+    const p = hex(s[0][1]);
+    return [p[0], p[1], p[2], alpha];
+  }
+  for (let i = 1; i < s.length; i++) {
+    if (c >= s[i][0]) {
+      const f = (s[i - 1][0] - c) / (s[i - 1][0] - s[i][0]);
+      const p = hex(s[i - 1][1]), q = hex(s[i][1]);
+      return [Math.round(p[0] + (q[0] - p[0]) * f), Math.round(p[1] + (q[1] - p[1]) * f), Math.round(p[2] + (q[2] - p[2]) * f), alpha];
+    }
+  }
+  const p = hex(s[s.length - 1][1]);
+  return [p[0], p[1], p[2], alpha];
+}
+
+/** Color RGBA de la temperatura del tope (°C): grises arriba de −30 °C y colores continuos debajo. */
 export function irEnhanced(c: number): [number, number, number, number] {
   if (!(c <= IR_ENH_STOPS[0][0])) return irColor(c);
-  let col = IR_ENH_STOPS[0][1];
-  for (const [t, h] of IR_ENH_STOPS) if (c <= t) col = h;
-  const p = hex(col);
-  return [p[0], p[1], p[2], 235];
+  return ramp(IR_ENH_STOPS, c, 235);
+}
+
+/**
+ * Vapor de agua (canal 9, 6,9 µm, niveles medios): el satélite ve la temperatura de la capa húmeda más alta. Cálido
+ * (marrón, naranja) = aire seco en niveles medios y altos; frío (blanco, celeste, azul) = húmedo en altura o nubes
+ * altas. Sirve para ver las ondas, el chorro y la entrada de aire seco aunque no haya nubes.
+ */
+export const WV_STOPS: [number, string][] = [
+  [-10, '#451a03'],
+  [-20, '#b45309'],
+  [-28, '#57534e'],
+  [-38, '#a8a29e'],
+  [-48, '#f5f5f4'],
+  [-58, '#7dd3fc'],
+  [-68, '#2563eb'],
+  [-78, '#a21caf'],
+];
+
+export function wvColor(c: number): [number, number, number, number] {
+  return ramp(WV_STOPS, c, 215);
+}
+
+/** Palabras para el vapor de agua (°C del canal 9). */
+export function wvWord(c: number): string {
+  if (c > -20) return 'aire muy seco en altura';
+  if (c > -30) return 'aire seco en altura';
+  if (c > -45) return 'algo de humedad en niveles medios';
+  if (c > -60) return 'húmedo en altura o nubes altas';
+  return 'muy húmedo en altura o topes de tormenta';
 }
 
 /** Palabras para una temperatura de tope (°C). */

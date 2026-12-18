@@ -191,7 +191,7 @@ export async function readCmi(src: Uint8Array | string, g: GridSpec): Promise<Fl
   }
 }
 
-/** Canal 13: temperatura del tope en un byte (satCode), en la grilla SAT_GRID. */
+/** Canal 13 (o 9, vapor de agua): temperatura de brillo en un byte (satCode), en la grilla SAT_GRID. */
 export async function parseC13(buf: Uint8Array | string): Promise<Uint8Array> {
   const v = await readCmi(buf, SAT_GRID);
   const out = new Uint8Array(v.length);

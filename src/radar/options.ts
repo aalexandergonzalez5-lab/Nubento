@@ -59,7 +59,7 @@ export interface RadarOptions {
   /** Tormentas fuertes por satélite: topes que sobresalen (Bedka y otros 2010) y sus rayos. */
   tormentasSat: boolean;
   /** Nubes: foto de día e infrarrojo en grises de noche, o topes fríos en colores (infrarrojo realzado). */
-  satEstilo: 'foto' | 'color';
+  satEstilo: 'foto' | 'color' | 'vapor';
   /** Granizo: marcar solo donde además hay eco fuerte (Z ≥ 45 dBZ). Evita falsas señales por calibración de ZDR. */
   granizoEco: boolean;
   /** Granizo: la reflectividad en gris debajo, para ver dónde está la tormenta. */
@@ -180,7 +180,7 @@ export function loadOptions(): RadarOptions {
     if (!['barras', 'zona', 'linea', 'ambas'].includes(o.nowcastStyle)) o.nowcastStyle = DEFAULT_OPTIONS.nowcastStyle;
     if (![5, 15, 30, 60].includes(o.rayosMin)) o.rayosMin = DEFAULT_OPTIONS.rayosMin;
     if (o.rayosSimbolo !== 'rayo' && o.rayosSimbolo !== 'punto') o.rayosSimbolo = DEFAULT_OPTIONS.rayosSimbolo;
-    if (o.satEstilo !== 'foto' && o.satEstilo !== 'color') o.satEstilo = DEFAULT_OPTIONS.satEstilo;
+    if (o.satEstilo !== 'foto' && o.satEstilo !== 'color' && o.satEstilo !== 'vapor') o.satEstilo = DEFAULT_OPTIONS.satEstilo;
     if (!['chico', 'normal', 'grande', 'enorme'].includes(o.rayosTam)) o.rayosTam = DEFAULT_OPTIONS.rayosTam;
     if (o.rayosTiempo !== 'radar' && o.rayosTiempo !== 'ahora') o.rayosTiempo = DEFAULT_OPTIONS.rayosTiempo;
     if (![0, 1, 6, 24].includes(o.rayosGuardar)) o.rayosGuardar = DEFAULT_OPTIONS.rayosGuardar;

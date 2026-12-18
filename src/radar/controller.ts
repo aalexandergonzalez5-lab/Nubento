@@ -13,8 +13,8 @@ import { headingShort } from './nowcast.ts';
 import { coresForFrames, groupAt, groupCores, stormMotion, type StormMotion } from './nucleos.ts';
 import { card, num, section, type Tile } from './lectura.ts';
 import { cosZenith } from '../../shared/sol.ts';
-import { SatLayer, irWord, satLegendHtml, satRainLegendHtml } from './satelite-layer.ts';
-import { IR_ENH_STOPS } from '../../shared/satelite.ts';
+import { SatLayer, irWord, satLegendHtml, satRainLegendHtml, type SatStyle } from './satelite-layer.ts';
+import { IR_ENH_STOPS, wvWord } from '../../shared/satelite.ts';
 import { SatTopsLayer, otLegendHtml } from './topes-sat-layer.ts';
 import { mixWord, satHeadline, stormClass, stormWhy, type PointCtx } from './mezcla.ts';
 import { otHeightKm } from '../../shared/topes.ts';
@@ -710,6 +710,7 @@ export class RadarController {
     const rr = this.satRrTile(lng, lat);
     if (rr) out.push(rr);
     if (ctx?.tC !== null && ctx?.tC !== undefined) out.push({ k: 'Tope de nube', v: `${Math.round(ctx.tC)} °C`, sub: irWord(ctx.tC), warn: ctx.tC <= -65 });
+    if (ctx?.wvC !== null && ctx?.wvC !== undefined) out.push({ k: 'Vapor de agua', v: `${Math.round(ctx.wvC)} °C`, sub: wvWord(ctx.wvC) });
     return out;
   }
 
@@ -869,14 +870,15 @@ export class RadarController {
 
   /** Rayos cerca del punto tocado (observado por satélite). */
   /** Nota de la leyenda de nubes (null: capa apagada). */
-  private satNote(): { when: string; vis: boolean; color: boolean } | null {
+  private satNote(): { when: string; vis: boolean; style: SatStyle } | null {
     if (!this.sat || !this.opts.satelite) return null;
     const f = this.sat.current();
     // «Foto» solo si es de día en el centro de lo que se mira (de noche el servidor pinta el infrarrojo).
     const c = this.map.getCenter();
     const vis = !!f?.vis && cosZenith(c.lat, c.lng, Date.parse(f.time)) > 0.05;
-    const color = this.opts.satEstilo === 'color';
-    return { when: f ? hhmm(Date.parse(f.time)) : this.sat.error ? 'sin datos' : 'cargando…', vis: vis && !color, color };
+    const style = this.opts.satEstilo;
+    const when = f ? hhmm(Date.parse(f.time)) : this.sat.error ? 'sin datos' : style === 'vapor' ? 'bajando…' : 'cargando…';
+    return { when, vis: vis && style === 'foto', style };
   }
 
   /** Leyenda de la lluvia por satélite (null: capa apagada). */
@@ -1331,12 +1333,13 @@ export class RadarController {
     const grp = (t: string) => `<div class="qgrp">${t}</div>`;
     if (this.quickOpen === 'sat')
       // Parámetros del satélite: se pueden prender juntos (las nubes debajo, la lluvia y los topes encima).
-      panel = `<div class="qpanel" role="group" aria-label="Parámetros del satélite">${grp('Satélite GOES-19 · cada 10 min')}${row('satelite', o.satelite, 'Nubes', 'Dónde hay nubes y qué tan altas')}<div class="qsplit"><span><strong>Cómo se ven</strong><span class="muted">${
-        o.satEstilo === 'color' ? 'Topes fríos en colores, cada 10 °C (infrarrojo)' : 'Foto de día, infrarrojo en grises de noche'
+      panel = `<div class="qpanel" role="group" aria-label="Parámetros del satélite">${grp('Satélite GOES-19 · cada 10 min')}${row('satelite', o.satelite, 'Imagen del satélite', 'Nubes, temperatura del tope o vapor de agua')}<div class="qsplit"><span><strong>Qué mostrar</strong><span class="muted">${
+        o.satEstilo === 'color' ? 'Temperatura del tope de las nubes en °C (infrarrojo)' : o.satEstilo === 'vapor' ? 'Humedad en altura: seco oscuro, húmedo blanco y azul' : 'Foto de día, infrarrojo en grises de noche'
       }</span></span><div class="seg" role="group">${(
         [
-          ['foto', 'Foto'],
-          ['color', 'Colores'],
+          ['foto', 'Nubes'],
+          ['color', 'Temperatura'],
+          ['vapor', 'Vapor'],
         ] as const
       )
         .map(([v, l]) => `<button type="button" data-q="estilo:${v}" aria-pressed="${o.satEstilo === v}">${l}</button>`)
@@ -1731,7 +1734,7 @@ class RadarLegend {
   /** SRV: qué movimiento se restó (lo pone el controlador antes de update). */
   srvNote = '';
   /** Nubes del satélite: hora de la imagen y si es la foto visible (null: capa apagada). */
-  sat: { when: string; vis: boolean; color: boolean } | null = null;
+  sat: { when: string; vis: boolean; style: SatStyle } | null = null;
   /** Lluvia por satélite: estado de la calibración (null: capa apagada). */
   satRr: { info: SatRainInfo | null; when: string } | null = null;
   /** Tormentas fuertes por satélite (null: capa apagada). */
@@ -1745,7 +1748,7 @@ class RadarLegend {
   private extras() {
     if (this.ot !== null) this.el.insertAdjacentHTML('beforeend', otLegendHtml(this.ot.r, this.ot.when));
     if (this.satRr !== null) this.el.insertAdjacentHTML('beforeend', satRainLegendHtml(this.satRr.info, this.satRr.when));
-    if (this.sat !== null) this.el.insertAdjacentHTML('beforeend', satLegendHtml(this.sat.when, this.sat.vis, this.sat.color));
+    if (this.sat !== null) this.el.insertAdjacentHTML('beforeend', satLegendHtml(this.sat.when, this.sat.vis, this.sat.style));
   }
 
   update(

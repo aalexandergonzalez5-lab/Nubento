@@ -127,3 +127,30 @@ test('lluvia por satélite: donde el GFS dice nieve, se pinta con los colores de
   assert.ok(px.length > 100);
   assert.ok(px.every(([rr, gg, bb]) => bb >= gg && bb >= 180 && rr >= 80), JSON.stringify(px[0]));
 });
+
+test('vapor de agua: se baja solo cuando alguien lo pide, y pinta seco y húmedo distinto', async () => {
+  const key = (b: string, n: number, h = String(n).padStart(2, '0')) => `ABI-L2-CMIPF/2026/351/${h}/OR_ABI-L2-CMIPF-M6${b}_G19_s2026351${h}00213_e2026351${h}09522_c2026351${h}10000.nc`;
+  const asked: string[] = [];
+  const up = { text: async (u: string) => (asked.push(u), u.includes('C09') ? `<Key>${key('C09', 3)}</Key>` : u.includes('C13') ? `<Key>${key('C13', 3)}</Key>` : ''), bytes: async () => new Uint8Array() };
+  const ir = new Uint8Array(SAT_GRID.W * SAT_GRID.H).fill(satCode(280));
+  // Mitad oeste seca (−15 °C), mitad este húmeda (−60 °C).
+  const wv = new Uint8Array(ir.length);
+  for (let k = 0; k < wv.length; k++) wv[k] = satCode(k % SAT_GRID.W < SAT_GRID.W / 2 ? 258 : 213);
+  let wvCalls = 0;
+  const s = new GoesSat(up, { ir: async () => ir, vis: async () => new Uint8Array(), wv: async () => (wvCalls++, wv) });
+  const t = Date.UTC(2026, 11, 17, 3, 30);
+  await s.refresh(t);
+  assert.equal(wvCalls, 0, 'sin pedirlo no se baja');
+  assert.ok(!asked.some((u) => u.includes('C09')));
+  const id = s.frames().frames[0].id;
+  assert.equal(s.tile('vapor', id, 5, 10, 18, 'oscuro').status, 404);
+  await s.wantVapor(t + 1000);
+  assert.equal(wvCalls, 1);
+  assert.equal(s.frames().frames[0].wv, true);
+  assert.ok(Math.abs(s.vaporValue(id, -74, -30)! + 15) < 0.5);
+  assert.ok(Math.abs(s.vaporValue(id, -50, -30)! + 60) < 0.5);
+  const dry = s.tile('vapor', id, 6, 18, 37, 'oscuro'), wet = s.tile('vapor', id, 6, 23, 37, 'oscuro');
+  assert.equal(dry.status, 200);
+  assert.equal(wet.status, 200);
+  assert.notDeepEqual(dry.body, wet.body);
+});

@@ -3,10 +3,12 @@
  * disco completo cada 10 min).
  *  - Canal 13 (infrarrojo, ~24 MB): temperatura del tope de las nubes, de día y de noche. Base para estimar lluvia.
  *  - Canal 1 (visible azul, ~74 MB): cómo se ven las nubes de día. Solo de día y solo la última hora.
+ *  - Canal 9 (vapor de agua de niveles medios, 6,9 µm, ~17 MB): humedad en altura. Solo la última hora y solo
+ *    mientras alguien lo mira.
  * Se bajan a pedido (nadie mirando = ningún pedido), de a uno, y de cada uno se guarda solo la grilla de Argentina.
  * Al navegador le llegan teselas PNG ya pintadas y el valor de un punto.
  */
-import { IR_ENH_STOPS, SAT_GRID, VIS_GRID, irColor, irEnhanced, satTemp, visBright, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
+import { SAT_GRID, VIS_GRID, irColor, irEnhanced, satTemp, visBright, wvColor, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
 import { cosZenith } from '../../../shared/sol.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { encodePngIndexed } from '../webmet/png.ts';
@@ -20,6 +22,9 @@ const PRODUCT = 'ABI-L2-CMIPF';
 const KEEP = 13;
 /** Visibles: la última hora (pesan 3 veces más y solo sirven de día). */
 const KEEP_VIS = 7;
+/** Vapor de agua: la última hora, y solo si alguien lo pidió en los últimos 15 min. */
+const KEEP_WV = 7;
+const WV_WANT_MS = 15 * 60_000;
 /** Más seguido no hay nada nuevo (una imagen cada 10 min, publicada ~10 min después de empezar). */
 const MIN_REFRESH_MS = 60_000;
 const MAX_TILE_BYTES = 16 * 1024 * 1024;
@@ -31,7 +36,7 @@ export type AbiReader = (url: string, t: number) => Promise<Uint8Array>;
  * Lectores que corren en un proceso aparte con prioridad baja (ver abi-proc.ts): el radar no se traba y la memoria
  * se libera cuando el proceso termina (se cierra solo a los 60 s sin trabajo y se vuelve a abrir al necesitarlo).
  */
-export function abiProcess(): { ir: AbiReader; vis: AbiReader } {
+export function abiProcess(): { ir: AbiReader; vis: AbiReader; wv: AbiReader } {
   let child: ChildProcess | null = null;
   let seq = 0;
   const waiting = new Map<number, { ok: (d: Uint8Array) => void; fail: (e: Error) => void }>();
@@ -55,23 +60,23 @@ export function abiProcess(): { ir: AbiReader; vis: AbiReader } {
     });
     return c;
   };
-  const run = (band: 'C01' | 'C13'): AbiReader => (url, t) =>
+  const run = (band: 'C01' | 'C09' | 'C13'): AbiReader => (url, t) =>
     new Promise((ok, fail) => {
       child ??= start();
       const id = ++seq;
       waiting.set(id, { ok, fail });
       child.send({ id, band, url, t });
     });
-  return { ir: run('C13'), vis: run('C01') };
+  return { ir: run('C13'), vis: run('C01'), wv: run('C09') };
 }
 
 export type SatTheme = 'claro' | 'oscuro';
-export type SatLayerKind = 'nubes' | 'topes';
+export type SatLayerKind = 'nubes' | 'topes' | 'vapor';
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
 /** Carpeta de una hora de un canal: ABI-L2-CMIPF/2026/351/23/OR_ABI-L2-CMIPF-M6C13 */
-export function cmiPrefix(ms: number, band: 'C01' | 'C13'): string {
+export function cmiPrefix(ms: number, band: 'C01' | 'C09' | 'C13'): string {
   const d = new Date(ms);
   const doy = Math.floor((ms - Date.UTC(d.getUTCFullYear(), 0, 1)) / 86_400_000) + 1;
   return `${PRODUCT}/${d.getUTCFullYear()}/${pad(doy, 3)}/${pad(d.getUTCHours())}/OR_${PRODUCT}-M6${band}`;
@@ -124,12 +129,17 @@ interface Frame {
   time: number;
   ir: Uint8Array;
   vis?: Uint8Array;
+  /** Canal 9 (vapor de agua), códigos de satCode en SAT_GRID. */
+  wv?: Uint8Array;
 }
 
 export class GoesSat {
   private up: GlmUpstream;
   private readIr: AbiReader;
   private readVis: AbiReader;
+  private readWv: AbiReader;
+  private wvKeys = new Map<string, string>();
+  private wantWv = 0;
   private data = new Map<string, Frame>();
   private visKeys = new Map<string, string>();
   private tiles = new Map<string, Buffer>();
@@ -149,10 +159,20 @@ export class GoesSat {
     note: null,
   };
 
-  constructor(up: GlmUpstream = httpGlm(), readers: { ir: AbiReader; vis: AbiReader } = abiProcess()) {
+  constructor(up: GlmUpstream = httpGlm(), readers: { ir: AbiReader; vis: AbiReader; wv?: AbiReader } = abiProcess()) {
     this.up = up;
     this.readIr = readers.ir;
     this.readVis = readers.vis;
+    this.readWv = readers.wv ?? (() => Promise.reject(new Error('sin lector de vapor de agua')));
+  }
+
+  /** Alguien mira el vapor de agua: se baja en los próximos refrescos (y la imagen más nueva ya mismo). */
+  wantVapor(now = Date.now()): Promise<void> {
+    const first = now - this.wantWv > WV_WANT_MS;
+    this.wantWv = now;
+    if (!first) return Promise.resolve();
+    this.lastRefresh = 0;
+    return this.refresh(now);
   }
 
   /**
@@ -167,7 +187,7 @@ export class GoesSat {
     return this.inflight;
   }
 
-  private async list(now: number, band: 'C01' | 'C13', n: number): Promise<string[]> {
+  private async list(now: number, band: 'C01' | 'C09' | 'C13', n: number): Promise<string[]> {
     // Una carpeta por hora, sin saltear ninguna: la actual y las 3 anteriores (13 imágenes = 2 h, más el atraso).
     const prefixes = [...new Set([0, 1, 2, 3].map((h) => cmiPrefix(now - h * 3600_000, band)))];
     const lists = await Promise.all(prefixes.map((p) => this.up.text(`${ABI_BUCKET}/?list-type=2&prefix=${p}`)));
@@ -180,13 +200,21 @@ export class GoesSat {
   private async doRefresh(now: number) {
     this.status.lastAttempt = new Date(now).toISOString();
     try {
-      const [irKeys, visKeys] = await Promise.all([this.list(now, 'C13', KEEP), this.list(now, 'C01', KEEP_VIS).catch(() => [] as string[])]);
+      const vapor = now - this.wantWv <= WV_WANT_MS;
+      const [irKeys, visKeys, wvKeys] = await Promise.all([
+        this.list(now, 'C13', KEEP),
+        this.list(now, 'C01', KEEP_VIS).catch(() => [] as string[]),
+        vapor ? this.list(now, 'C09', KEEP_WV).catch(() => [] as string[]) : Promise.resolve([] as string[]),
+      ]);
       if (!irKeys.length) throw new Error('El satélite no publicó imágenes en las últimas horas');
       const want = new Set(irKeys.map(frameId));
       for (const id of [...this.data.keys()]) if (!want.has(id)) this.data.delete(id);
       this.visKeys = new Map(visKeys.map((k) => [frameId(k), k]));
+      if (vapor) this.wvKeys = new Map(wvKeys.map((k) => [frameId(k), k]));
       const todo = irKeys.filter((k) => !this.data.has(frameId(k)));
       if (todo.length) await this.loadIr(todo[0]);
+      // El vapor de agua más nuevo (17 MB, se lee rápido) sí se espera si alguien lo está mirando.
+      if (vapor) await this.loadWv(frameId(irKeys[0])).catch(() => undefined);
       // El visible (74 MB) no se espera: primero se muestra con el infrarrojo y la foto llega después.
       const newest = frameId(irKeys[0]);
       if (!this.backfill)
@@ -194,6 +222,7 @@ export class GoesSat {
           await this.loadVis(newest).catch(() => undefined);
           for (const k of todo.slice(1)) await this.loadIr(k).catch(() => undefined);
           for (const id of this.visKeys.keys()) await this.loadVis(id).catch(() => undefined);
+          if (Date.now() - this.wantWv <= WV_WANT_MS) for (const id of this.wvKeys.keys()) await this.loadWv(id).catch(() => undefined);
         })().finally(() => (this.backfill = null));
       this.status.ok = true;
       this.status.error = null;
@@ -223,10 +252,24 @@ export class GoesSat {
     for (const k of [...this.tiles.keys()]) if (k.includes(`/${id}/`)) this.tiles.delete(k);
   }
 
+  private async loadWv(id: string) {
+    const f = this.data.get(id), key = this.wvKeys.get(id);
+    if (!f || f.wv || !key) return;
+    f.wv = await this.readWv(`${ABI_BUCKET}/${key}`, f.time);
+  }
+
+  /** Vapor de agua (°C, canal 9) en un punto, o null. */
+  vaporValue(id: string, lon: number, lat: number): number | null {
+    const g = this.data.get(id)?.wv;
+    if (!g) return null;
+    const v = sample(g, SAT_GRID, lon, lat);
+    return v ? Math.round((satTemp(v) - 273.15) * 10) / 10 : null;
+  }
+
   frames(): SatFramesResponse {
     const frames: SatFrame[] = [...this.data.entries()]
       .sort((a, b) => a[1].time - b[1].time)
-      .map(([id, f]) => ({ id, time: new Date(f.time).toISOString(), vis: !!f.vis }));
+      .map(([id, f]) => ({ id, time: new Date(f.time).toISOString(), vis: !!f.vis, wv: !!f.wv }));
     this.status.items = frames.length;
     return { generatedAt: new Date().toISOString(), frames, status: this.status };
   }
@@ -267,7 +310,8 @@ export class GoesSat {
     const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
     const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI;
     if (lon1 < R.w || lon0 > R.e || latOf(S) > R.n || latOf(0) < R.s) return { status: 204, body: null };
-    if (kind === 'topes') return this.store(key, enhancedTile(f.ir, z, x, y));
+    if (kind === 'topes') return this.store(key, enhancedTile(f.ir, z, x, y, 'ir'));
+    if (kind === 'vapor') return f.wv ? this.store(key, enhancedTile(f.wv, z, x, y, 'wv')) : { status: 404, body: null };
     // 16 tonos × 16 opacidades en una paleta: la tesela pesa varias veces menos y a la vista es lo mismo.
     const pal = cloudPalette(theme);
     const out = new Uint8Array(S * S);
@@ -328,20 +372,21 @@ export class GoesSat {
 }
 
 /**
- * Paleta del infrarrojo realzado: pocos colores (16 grises para lo cálido y un color por escalón de 10 °C), así la
- * tesela comprime bien. `ENH_IDX[código]` es el índice de la paleta.
+ * Paletas indexadas: temperatura del tope (infrarrojo) y vapor de agua. Los colores se redondean (cada ~2 °C y 16
+ * niveles de gris), así la tesela comprime bien y a la vista es lo mismo. `idx[código]` es el índice de la paleta.
  */
-let enh: { pal: Uint8Array; idx: Uint8Array } | null = null;
-function enhanced(): { pal: Uint8Array; idx: Uint8Array } {
-  if (enh) return enh;
+const enhCache = new Map<'ir' | 'wv', { pal: Uint8Array; idx: Uint8Array }>();
+function enhanced(which: 'ir' | 'wv'): { pal: Uint8Array; idx: Uint8Array } {
+  const hit = enhCache.get(which);
+  if (hit) return hit;
+  const color = which === 'ir' ? irEnhanced : wvColor;
   const colors: number[][] = [[0, 0, 0, 0]];
   const seen = new Map<string, number>([['0,0,0,0', 0]]);
   const idx = new Uint8Array(256);
   for (let code = 1; code < 256; code++) {
-    const c = satTemp(code) - 273.15;
-    let rgba = irEnhanced(c);
-    // Lo cálido (grises): se redondea a 16 niveles de opacidad y tono.
-    if (c > IR_ENH_STOPS[0][0]) rgba = rgba.map((v) => Math.round(v / 17) * 17) as typeof rgba;
+    // Cada 2 °C (los códigos van de a 0,7 K): pocas entradas en la paleta.
+    const c = Math.round((satTemp(code) - 273.15) / 2) * 2;
+    const rgba = color(c).map((v) => Math.round(v / 17) * 17);
     const k = rgba.join(',');
     let i = seen.get(k);
     if (i === undefined) seen.set(k, (i = colors.push(rgba) - 1));
@@ -349,13 +394,15 @@ function enhanced(): { pal: Uint8Array; idx: Uint8Array } {
   }
   const pal = new Uint8Array(colors.length * 4);
   colors.forEach((c, i) => pal.set(c, i * 4));
-  return (enh = { pal, idx });
+  const r = { pal, idx };
+  enhCache.set(which, r);
+  return r;
 }
 
-/** Tesela del infrarrojo realzado (siempre infrarrojo, de día y de noche). */
-function enhancedTile(ir: Uint8Array, z: number, x: number, y: number): Buffer {
+/** Tesela de temperatura del tope (infrarrojo) o de vapor de agua: siempre igual, de día y de noche. */
+function enhancedTile(ir: Uint8Array, z: number, x: number, y: number, which: 'ir' | 'wv'): Buffer {
   const S = 256, n = 2 ** z, R = SAT_GRID;
-  const { pal, idx } = enhanced();
+  const { pal, idx } = enhanced(which);
   const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
   const out = new Uint8Array(S * S);
   for (let py = 0; py < S; py++) {

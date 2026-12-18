@@ -11,6 +11,7 @@
  *   GET /api/radar/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
  *   GET /api/satelite/cuadros · /api/satelite/teselas/nubes/{id}/{z}/{x}/{y}.png?tema=claro|oscuro · /api/satelite/punto?id=&lon=&lat=
  *   GET /api/satelite/topes?id= (topes que sobresalen y sus rayos)
+ *   GET /api/satelite/cuadros?vapor=1 · /api/satelite/teselas/{topes|vapor}/{id}/{z}/{x}/{y}.png (temperatura, vapor de agua)
  *   GET /api/satelite/lluvia (calibración con los radares) · /api/satelite/teselas/lluvia/{id}/{z}/{x}/{y}.png?v=
  *       → nubes del satélite GOES-19 (canal 13)
  *   GET /api/radar/topes?radares=RMA1,RMA2 → núcleos y topes del OHMC (volumen completo) de los últimos minutos,
@@ -61,7 +62,7 @@ export interface Api {
   handle(req: Request): Promise<Response | null>;
 }
 
-const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes|lluvia|topes)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes|lluvia|topes|vapor)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 const TILE_RE = /^\/api\/radar\/teselas\/([a-z][a-z0-9]{1,15})\/(\d{1,12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 
 /**
@@ -240,9 +241,12 @@ export function createApi(opts: ApiOptions): Api {
   async function satelite(url: URL): Promise<Response> {
     const path = url.pathname;
     if (path === '/api/satelite/cuadros') {
-      await Promise.race([sat.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
+      // ?vapor=1: quien pide también mira el vapor de agua (se baja solo mientras alguien lo mira).
+      const vapor = url.searchParams.get('vapor') === '1';
+      await Promise.race([vapor ? sat.wantVapor() : sat.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
       const body = sat.frames();
-      return json(body, body.frames.length ? 200 : 502, body.frames.length ? { 'cache-control': 'public, max-age=60', ...cdn(60, 60) } : { 'cache-control': 'no-store' });
+      const age = vapor ? 30 : 60;
+      return json(body, body.frames.length ? 200 : 502, body.frames.length ? { 'cache-control': `public, max-age=${age}`, ...cdn(age, age) } : { 'cache-control': 'no-store' });
     }
     if (path === '/api/satelite/lluvia') {
       // Primero la imagen; después la comparación con los radares (la primera vez tarda: ~50 teselas de radar).
@@ -292,13 +296,13 @@ export function createApi(opts: ApiOptions): Api {
           if (km <= 15 && (!ot || km < ot.km)) ot = { btK: x.btK, anvilK: x.anvilK, flashes: x.flashes, km: Math.round(km), uv: x.uv ? { diffK: x.uv.diffK, km: x.uv.km } : null };
         }
       }
-      return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, rr: id ? satRain.value(id, lon, lat) : null, tipo: satRain.typeAt(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });
+      return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, wvC: id ? sat.vaporValue(id, lon, lat) : null, rr: id ? satRain.value(id, lon, lat) : null, tipo: satRain.typeAt(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });
     }
     const m = SAT_TILE_RE.exec(path);
     if (m) {
       const [z, x, y] = m.slice(3).map(Number);
       if (z > 10 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
-      const t = m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y) : sat.tile(m[1] === 'topes' ? 'topes' : 'nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
+      const t = m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y) : sat.tile(m[1] === 'topes' || m[1] === 'vapor' ? m[1] : 'nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
       if (t.status === 204) return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
       if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
       return new Response(new Uint8Array(t.body), { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, immutable' } });

@@ -16,7 +16,7 @@ import { parseC01, parseC13 } from './abi.ts';
 
 interface Job {
   id: number;
-  band: 'C01' | 'C13';
+  band: 'C01' | 'C09' | 'C13';
   url: string;
   t: number;
 }
@@ -45,7 +45,7 @@ process.on('message', (job: Job) => {
     const path = join(tmpdir(), `nubento-abi-dl-${process.pid}-${job.id}.nc`);
     try {
       await download(job.url, path);
-      const data = job.band === 'C13' ? await parseC13(path) : await parseC01(path, job.t);
+      const data = job.band === 'C01' ? await parseC01(path, job.t) : await parseC13(path);
       process.send!({ id: job.id, data });
     } catch (e) {
       process.send!({ id: job.id, error: (e as Error).message || String(e) });

@@ -13,6 +13,8 @@ export interface PointCtx {
   frame: string | null;
   /** Temperatura del tope de la nube (°C). */
   tC: number | null;
+  /** Vapor de agua (°C, canal 9); solo si alguien lo está mirando (el servidor lo baja a pedido). */
+  wvC?: number | null;
   rr: number | null;
   tipo: PrecipType | null;
   /** Rayos a menos de 10 km en los últimos `windowMin` min (null: no hay datos de rayos de esa hora). */
