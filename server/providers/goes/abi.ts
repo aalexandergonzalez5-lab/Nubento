@@ -115,6 +115,8 @@ function cachedIndex(p: GeoProj, xa: Axis, ya: Axis, g: GridSpec): Int32Array {
       /* sin disco: se recalcula la próxima vez */
     }
   }
+  // El del visible (28 MB) no se guarda en memoria: se lee del archivo en cada imagen (cada 10 min), que es rápido.
+  if (idx.byteLength > 16 * 1024 * 1024) return idx;
   if (indexCache.size > 3) indexCache.delete(indexCache.keys().next().value!);
   indexCache.set(key, idx);
   return idx;
@@ -130,6 +132,17 @@ export async function readCmi(src: Uint8Array | string, g: GridSpec): Promise<Fl
 
 /** Como readCmi, para varias variables del mismo archivo (p. ej. CAPE, LI y su control de calidad del DSI). */
 export async function readVars(src: Uint8Array | string, g: GridSpec, names: string[]): Promise<Float32Array[]> {
+  const outs = names.map(() => new Float32Array(g.W * g.H).fill(NaN));
+  await readInto(src, g, names, (vi, i, v) => (outs[vi][i] = v));
+  return outs;
+}
+
+/**
+ * Lee las variables y entrega cada valor válido a `put` (variable, celda de la grilla, valor), sin armar una grilla
+ * de números intermedia: el visible ocupa 7 millones de celdas y esa grilla eran 28 MB más en el lector (con la
+ * zona ampliada, el lector y el servidor juntos pasaban los 512 MB del servidor).
+ */
+async function readInto(src: Uint8Array | string, g: GridSpec, names: string[], put: (vi: number, i: number, v: number) => void): Promise<void> {
   const { File, FS } = await h5();
   // Un archivo ya en disco se abre directo (h5wasm lee del disco solo los bloques que hacen falta).
   const own = typeof src !== 'string';
@@ -163,16 +176,14 @@ export async function readVars(src: Uint8Array | string, g: GridSpec, names: str
       if (c < c0) c0 = c;
       if (c > c1) c1 = c;
     }
-    const outs = names.map(() => new Float32Array(g.W * g.H).fill(NaN));
-    if (r1 < 0) return outs;
+    if (r1 < 0) return;
     const cw = c1 + 1 - c0;
     vars.forEach((cmi, vi) => {
-      const out = outs[vi];
       const ca = cmi!.attrs;
       const scale = num(ca.scale_factor?.value, 1), offset = num(ca.add_offset?.value, 0), fill = num(ca._FillValue?.value, -1);
       const unsigned = ca._Unsigned?.value === 'true';
       // De a franjas de filas: así la memoria del lector no crece con todo el rectángulo de una vez.
-      const STRIP = 768;
+      const STRIP = 256;
       for (let s0 = r0; s0 <= r1; s0 += STRIP) {
         const s1 = Math.min(r1 + 1, s0 + STRIP);
         const raw = cmi!.slice([[s0, s1], [c0, c1 + 1]]);
@@ -184,11 +195,10 @@ export async function readVars(src: Uint8Array | string, g: GridSpec, names: str
           let v = raw[(r - s0) * cw + (k - r * xa.n - c0)];
           if (v === fill) continue;
           if (unsigned && v < 0) v += 65536;
-          out[i] = v * scale + offset;
+          put(vi, i, v * scale + offset);
         }
       }
     });
-    return outs;
   } finally {
     f?.close();
     if (own)
@@ -202,9 +212,8 @@ export async function readVars(src: Uint8Array | string, g: GridSpec, names: str
 
 /** Canal 13 (o 9, vapor de agua): temperatura de brillo en un byte (satCode), en la grilla SAT_GRID. */
 export async function parseC13(buf: Uint8Array | string): Promise<Uint8Array> {
-  const v = await readCmi(buf, SAT_GRID);
-  const out = new Uint8Array(v.length);
-  for (let i = 0; i < v.length; i++) out[i] = satCode(v[i]);
+  const out = new Uint8Array(SAT_GRID.W * SAT_GRID.H).fill(satCode(NaN));
+  await readInto(buf, SAT_GRID, ['CMI'], (_, i, v) => (out[i] = satCode(v)));
   return out;
 }
 
@@ -215,18 +224,13 @@ export async function parseC13(buf: Uint8Array | string): Promise<Uint8Array> {
  */
 export async function parseC01(buf: Uint8Array | string, t: number): Promise<Uint8Array> {
   const g = VIS_GRID;
-  const v = await readCmi(buf, g);
-  const out = new Uint8Array(v.length);
-  for (let j = 0; j < g.H; j++) {
-    const lat = g.n - (j + 0.5) * g.step;
-    for (let i = 0; i < g.W; i++) {
-      const k = j * g.W + i;
-      if (Number.isNaN(v[k])) continue;
-      const cz = cosZenith(lat, g.w + (i + 0.5) * g.step, t);
-      if (cz < 0.05) continue;
-      out[k] = visCode(v[k] / Math.max(cz, 0.25));
-    }
-  }
+  const out = new Uint8Array(g.W * g.H);
+  await readInto(buf, g, ['CMI'], (_, k, v) => {
+    if (Number.isNaN(v)) return;
+    const j = Math.floor(k / g.W), i = k - j * g.W;
+    const cz = cosZenith(g.n - (j + 0.5) * g.step, g.w + (i + 0.5) * g.step, t);
+    if (cz >= 0.05) out[k] = visCode(v / Math.max(cz, 0.25));
+  });
   return out;
 }
 

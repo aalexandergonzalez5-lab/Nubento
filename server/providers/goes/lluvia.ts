@@ -30,7 +30,7 @@ const RADAR_LAG_MS = 20 * 60_000;
 const MIN_WET = 1500;
 /** Lo mínimo que se pinta. */
 export const MIN_MM = 0.5;
-const MAX_TILE_BYTES = 12 * 1024 * 1024;
+const MAX_TILE_BYTES = 8 * 1024 * 1024;
 
 /**
  * Paleta del PNG: 0 transparente; después los escalones de cada tipo (lluvia: «Nubento · Lluvia», como la leyenda;

@@ -1,7 +1,7 @@
 /**
  * Proceso aparte para las imágenes del ABI. Las baja al disco, las lee y devuelve la grilla de Argentina.
  *
- * Leer una imagen visible lleva ~1 s de CPU y ~300 MB de memoria (h5wasm no devuelve la memoria). En el servidor
+ * Leer una imagen visible lleva ~1 s de CPU y ~150 MB de memoria (Node + h5wasm, que no devuelve la memoria). En el servidor
  * chico (0,1 CPU, 512 MB) eso, en el proceso principal, trababa el radar. Acá corre con prioridad baja y se cierra
  * solo cuando no tiene trabajo, liberando toda la memoria.
  */
@@ -22,6 +22,8 @@ interface Job {
 }
 
 const IDLE_MS = 60_000;
+/** Pasado esto después de un archivo, el proceso se cierra (ver abajo). */
+const MAX_RSS = 160 * 1024 * 1024;
 const UA = 'Nubento/0.1 (visor de nubes; caché propia, pocos pedidos)';
 
 /** Baja el archivo directo al disco (no entero a la memoria: el visible pesa ~74 MB). */
@@ -39,6 +41,14 @@ const armIdle = () => {
 };
 armIdle();
 
+let closing = false;
+/** ¿Quedó grande? Antes se suelta lo del archivo leído, para medir lo que de verdad sigue ocupado. */
+const big = () => {
+  (globalThis as { gc?: () => void }).gc?.();
+  return (closing = process.memoryUsage().rss > MAX_RSS);
+};
+const reply = (m: object) => new Promise<void>((ok) => process.send!(m, () => ok()));
+
 process.on('message', (job: Job) => {
   if (idle) clearTimeout(idle);
   queue = queue.then(async () => {
@@ -46,12 +56,15 @@ process.on('message', (job: Job) => {
     try {
       await download(job.url, path);
       const data = job.band === 'C01' ? await parseC01(path, job.t) : job.band === 'DSI' ? await parseDsi(path) : await parseC13(path);
-      process.send!({ id: job.id, data });
+      await reply({ id: job.id, data, closing: big() });
     } catch (e) {
-      process.send!({ id: job.id, error: (e as Error).message || String(e) });
+      await reply({ id: job.id, error: (e as Error).message || String(e), closing: big() });
     } finally {
       await unlink(path).catch(() => undefined);
     }
+    // La memoria que ya agarró el proceso no vuelve al sistema aunque se libere: si quedó grande (pasa con el
+    // visible), se cierra ya (ya avisó con `closing`) y el servidor abre otro con el próximo archivo.
+    if (closing) process.exit(0);
     armIdle();
   });
 });

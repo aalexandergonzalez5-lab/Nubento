@@ -67,7 +67,8 @@ function tileGeom(f: RadarFrame, z: number, x: number, y: number, size: number):
   return { rx: gx - x * size, ry: gy - y * size, kmPx: (40075 * Math.cos((lat * Math.PI) / 180)) / world };
 }
 
-const MAX_TILE_BYTES = 48 * 1024 * 1024;
+// 24 MB: con el satélite ampliado, servidor + lector rozaban los 512 MB de Render (18/12/2026).
+const MAX_TILE_BYTES = 24 * 1024 * 1024;
 /** Sumas de acumulado guardadas para sumar de a poco (cada una ~1,2 MB). */
 const ACC_STATE_MAX = 24;
 const MAX_UPSTREAM = 10;

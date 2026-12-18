@@ -27,7 +27,7 @@ const KEEP_WV = 7;
 const WV_WANT_MS = 15 * 60_000;
 /** Más seguido no hay nada nuevo (una imagen cada 10 min, publicada ~10 min después de empezar). */
 const MIN_REFRESH_MS = 60_000;
-const MAX_TILE_BYTES = 16 * 1024 * 1024;
+const MAX_TILE_BYTES = 10 * 1024 * 1024;
 
 /** Baja y lee un archivo del ABI (url, hora de la imagen) → grilla en bytes. */
 export type AbiReader = (url: string, t: number) => Promise<Uint8Array>;
@@ -43,35 +43,60 @@ export function abiProcess(): AbiReaders {
   return (sharedReaders ??= startAbiProcess());
 }
 function startAbiProcess(): AbiReaders {
+  type Job = { id: number; band: 'C01' | 'C09' | 'C13' | 'DSI'; url: string; t: number; ok: (d: Uint8Array) => void; fail: (e: Error) => void };
   let child: ChildProcess | null = null;
   let seq = 0;
-  const waiting = new Map<number, { ok: (d: Uint8Array) => void; fail: (e: Error) => void }>();
+  /** Se manda un archivo por vez: el lector puede cerrarse después de cualquiera (ver abi-proc.ts) sin perder otros. */
+  const queue: Job[] = [];
+  let busy: Job | null = null;
+  /** El proceso que está leyendo `busy`. */
+  let busyChild: ChildProcess | null = null;
   const start = () => {
-    const c = fork(new URL('./abi-proc.ts', import.meta.url), [], { serialization: 'advanced', stdio: ['ignore', 'inherit', 'inherit', 'ipc'] });
+    const c = fork(new URL('./abi-proc.ts', import.meta.url), [], {
+      serialization: 'advanced',
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+      // gc a mano después de cada archivo; montón chico: este proceso solo guarda lo de un archivo a la vez.
+      execArgv: [...process.execArgv, '--expose-gc', '--max-old-space-size=96'],
+    });
     try {
       setPriority(c.pid!, 19);
     } catch {
       /* sin permiso: igual anda */
     }
-    c.on('message', (m: { id: number; data?: Uint8Array; error?: string }) => {
-      const w = waiting.get(m.id);
-      waiting.delete(m.id);
-      if (m.data) w?.ok(new Uint8Array(m.data));
-      else w?.fail(new Error(m.error ?? 'error al leer la imagen'));
+    c.on('message', (m: { id: number; data?: Uint8Array; error?: string; closing?: boolean }) => {
+      if (busyChild !== c || busy?.id !== m.id) return;
+      const w = busy;
+      busy = busyChild = null;
+      // Avisó que se cierra: el próximo archivo va a un proceso nuevo.
+      if (m.closing && child === c) child = null;
+      if (m.data) w.ok(m.data instanceof Uint8Array ? m.data : new Uint8Array(m.data));
+      else w.fail(new Error(m.error ?? 'error al leer la imagen'));
+      pump();
     });
     c.on('exit', () => {
       if (child === c) child = null;
-      for (const w of waiting.values()) w.fail(new Error('se cerró el lector de imágenes'));
-      waiting.clear();
+      // Solo si se cerró el que estaba leyendo (no el anterior, que ya avisó y terminó lo suyo).
+      if (busy && busyChild === c) {
+        const b = busy;
+        busy = busyChild = null;
+        b.fail(new Error('se cerró el lector de imágenes'));
+      }
+      pump();
     });
     return c;
   };
-  const run = (band: 'C01' | 'C09' | 'C13' | 'DSI'): AbiReader => (url, t) =>
+  const pump = () => {
+    if (busy || !queue.length) return;
+    busy = queue.shift()!;
+    child ??= start();
+    busyChild = child;
+    const { id, band, url, t } = busy;
+    child.send({ id, band, url, t });
+  };
+  const run = (band: Job['band']): AbiReader => (url, t) =>
     new Promise((ok, fail) => {
-      child ??= start();
-      const id = ++seq;
-      waiting.set(id, { ok, fail });
-      child.send({ id, band, url, t });
+      queue.push({ id: ++seq, band, url, t, ok, fail });
+      pump();
     });
   return { ir: run('C13'), vis: run('C01'), wv: run('C09'), dsi: run('DSI') };
 }
