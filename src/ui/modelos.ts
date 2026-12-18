@@ -6,7 +6,7 @@
  */
 import {
   GUST_SEVERE_MS, GUST_SIG_MS, LEVEL_TEXT, LR_DRY, LR_STABLE, SHIP_FAVORABLE, SHIP_VERY_HIGH, SUPERCELL_SHEAR_MS,
-  dayLevel, daySignals, type DayLevel, type ModelDay, type ModelPoint, type ModelsPointResponse,
+  CHANCE_TEXT, chanceOf, consensus, consensusDay, dayLevel, daySignals, type Chance, type DayLevel, type ModelDay, type ModelPoint, type ModelsPointResponse,
 } from '../../shared/modelos.ts';
 import { infoBtn, infoText } from './info.ts';
 import { esc } from './panel.ts';
@@ -29,7 +29,15 @@ export class ModelsCard {
   }
 
   /** Cambia el día si se tocó una de sus pestañas; devuelve true si el toque era suyo. */
+  /** Si se ve el detalle técnico (barras por modelo) debajo del resumen. */
+  expert = false;
+
   click(t: HTMLElement): boolean {
+    if (t.closest('[data-md-more]')) {
+      this.expert = !this.expert;
+      this.onUpdate();
+      return true;
+    }
     const b = t.closest<HTMLElement>('[data-md-day]');
     if (!b) return false;
     this.day = Number(b.dataset.mdDay) || 0;
@@ -53,14 +61,16 @@ export class ModelsCard {
       });
   }
 
-  /** HTML de la tarjeta para el punto (lo que haya en caché; si está vieja, pide de nuevo en segundo plano). */
-  html(lon: number, lat: number): string {
+  /** Resumen simple para la pestaña Inicio (y debajo, si se pide, el detalle técnico). */
+  homeHtml(lon: number, lat: number): string {
     const k = key(lon, lat);
     const c = this.cache.get(k);
     if (!c || Date.now() - c.at > TTL_MS) this.load(lon, lat);
-    if (!c) return shell('<p class="muted small">Cargando los modelos…</p>');
-    if (!c.data) return shell(`<p class="muted small">No se pudo cargar: ${esc(c.error ?? '')}</p>`);
-    return render(c.data, this.day);
+    const box = (body: string) => `<div class="rcard mh"><div class="rc-st"><span>Próximos días</span></div>${body}</div>`;
+    if (!c) return box('<p class="muted small">Cargando el pronóstico…</p>');
+    if (!c.data) return box(`<p class="muted small">No se pudo cargar: ${esc(c.error ?? '')}</p>`);
+    const simple = home(c.data, this.day, this.expert);
+    return simple + (this.expert ? render(c.data, this.day) : '');
   }
 }
 
@@ -101,6 +111,8 @@ const count = (ms: { m: ModelPoint; d: ModelDay }[], f: (d: ModelDay) => boolean
   const of = ms.filter((x) => need(x.d)).length;
   return { n: ms.filter((x) => need(x.d) && f(x.d)).length, of };
 };
+/** Valor de acuerdo entre modelos de una fila (mediana; con dos, promedio). */
+const agree = (ms: { m: ModelPoint; d: ModelDay }[], f: (d: ModelDay) => number | null) => consensus(ms.map((x) => f(x.d)));
 const inN = (n: number, of: number) => `${n} de ${of} modelo${of === 1 ? '' : 's'}`;
 
 const ROWS: Row[] = [
@@ -113,12 +125,14 @@ const ROWS: Row[] = [
     value: (d) => d.ship,
     fmt: (v) => dec(v, 1),
     verdict: (ms) => {
-      const hi = count(ms, (d) => d.ship! > SHIP_VERY_HIGH, (d) => d.ship !== null);
       const fav = count(ms, (d) => d.ship! > SHIP_FAVORABLE, (d) => d.ship !== null);
       if (!fav.of) return { text: 'Sin dato', cls: '' };
-      if (hi.n) return { text: `Granizo de 5 cm o más: ambiente muy favorable (${inN(hi.n, hi.of)})`, cls: 'top' };
-      if (fav.n) return { text: `Granizo de 5 cm o más: ambiente favorable (${inN(fav.n, fav.of)})`, cls: 'hi' };
-      return { text: 'Granizo de 5 cm o más: ambiente poco favorable (puede haber granizo más chico)', cls: '' };
+      const c = agree(ms, (d) => d.ship)!;
+      const n = `≈ ${dec(c, 1)} entre modelos`;
+      if (c > SHIP_VERY_HIGH) return { text: `${n}: ambiente muy favorable para granizo de 5 cm o más`, cls: 'top' };
+      if (c > SHIP_FAVORABLE) return { text: `${n}: ambiente favorable para granizo de 5 cm o más (${inN(fav.n, fav.of)} pasan 1)`, cls: 'hi' };
+      if (fav.n) return { text: `${n}: poco favorable; solo ${inN(fav.n, fav.of)} pasa 1`, cls: 'mid' };
+      return { text: `${n}: poco favorable para granizo grande (puede haber granizo más chico)`, cls: '' };
     },
     note: 'SHIP del SPC. Más de 1: ambiente favorable para granizo de 5 cm o más; cuando cae, suele llegar a 1,5–2. Más de 4: muy alto. No es el tamaño del granizo. ICON: sin dato (no publica el CAPE más inestable).',
   },
@@ -131,12 +145,13 @@ const ROWS: Row[] = [
     value: (d) => (d.gust === null ? null : d.gust * 3.6),
     fmt: (v) => `${Math.round(v)}`,
     verdict: (ms) => {
-      const sig = count(ms, (d) => (d.gust ?? 0) >= GUST_SIG_MS);
       const sev = count(ms, (d) => (d.gust ?? 0) >= GUST_SEVERE_MS);
-      const top = Math.max(...ms.map((x) => x.d.gust ?? 0)) * 3.6;
-      if (sig.n) return { text: `Ráfagas de 121 km/h o más (${inN(sig.n, sig.of)})`, cls: 'top' };
-      if (sev.n) return { text: `Ráfagas de tormenta severa, 93 km/h o más (${inN(sev.n, sev.of)})`, cls: 'hi' };
-      return { text: `Hasta ${Math.round(top)} km/h`, cls: '' };
+      const c = (agree(ms, (d) => d.gust) ?? 0) * 3.6;
+      const n = `≈ ${Math.round(c)} km/h entre modelos`;
+      if (c >= GUST_SIG_MS * 3.6) return { text: `${n}: ráfagas de tormenta severa significativa`, cls: 'top' };
+      if (c >= GUST_SEVERE_MS * 3.6) return { text: `${n}: ráfagas de tormenta severa`, cls: 'hi' };
+      if (sev.n) return { text: `${n}; ${inN(sev.n, sev.of)} llega a 93 km/h`, cls: 'mid' };
+      return { text: n, cls: '' };
     },
     note: 'Ráfaga más fuerte del día que da cada modelo, en km/h. Para el Servicio Meteorológico de EE.UU. una tormenta es severa con ráfagas de 93 km/h o más (58 mph), y severa significativa con 121 km/h o más (75 mph). Los modelos suavizan: en una tormenta real la ráfaga puede ser bastante mayor.',
   },
@@ -150,9 +165,11 @@ const ROWS: Row[] = [
     fmt: (v) => `${Math.round(v)}`,
     verdict: (ms) => {
       const sup = count(ms, (d) => daySignals(d).sup);
-      return sup.n
-        ? { text: `Viento en altura para superceldas con inestabilidad (${inN(sup.n, sup.of)})`, cls: 'hi' }
-        : { text: 'Poco viento en altura para superceldas', cls: '' };
+      const c = daySignals(consensusDay(ms.map((x) => x.d))).sup;
+      const kt = Math.round((agree(ms, (d) => d.shear) ?? 0) * KT);
+      if (c) return { text: `≈ ${kt} kt entre modelos: viento en altura para superceldas (${inN(sup.n, sup.of)})`, cls: 'hi' };
+      if (sup.n) return { text: `≈ ${kt} kt entre modelos; solo ${inN(sup.n, sup.of)} da ambiente de superceldas`, cls: 'mid' };
+      return { text: `≈ ${kt} kt entre modelos: poco viento en altura para superceldas`, cls: '' };
     },
     note: 'Cortante 0–6 km en nudos: cuánto cambia el viento entre el suelo y 6 km. Según el SPC, las superceldas suelen darse con 35–40 kt o más. Se cuenta solo si además hay CAPE de 100 J/kg o más.',
   },
@@ -168,9 +185,10 @@ const ROWS: Row[] = [
       const has = ms.filter((x) => x.d.shear01 !== null).length;
       if (!has) return { text: 'Sin dato', cls: '' };
       const tor = count(ms, (d) => daySignals(d).tor, (d) => d.shear01 !== null);
-      return tor.n
-        ? { text: `Viento cerca del suelo que favorece tornados en superceldas (${inN(tor.n, tor.of)})`, cls: 'hi' }
-        : { text: 'Sin señal de tornados', cls: '' };
+      const c = daySignals(consensusDay(ms.filter((x) => x.d.shear01 !== null).map((x) => x.d))).tor;
+      if (c) return { text: `Viento cerca del suelo que favorece tornados en superceldas (${inN(tor.n, tor.of)})`, cls: 'hi' };
+      if (tor.n) return { text: `Señal débil: solo ${inN(tor.n, tor.of)}`, cls: 'mid' };
+      return { text: 'Sin señal de tornados', cls: '' };
     },
     note: 'Cortante 0–1 km en nudos. Según el SPC, más de 15–20 kt favorece tornados en superceldas; solo se cuenta si además hay ambiente de superceldas. No es el índice de tornados del SPC (STP): ese necesita datos que estos modelos no publican. ICON: sin dato.',
   },
@@ -185,8 +203,9 @@ const ROWS: Row[] = [
     verdict: (ms) => {
       const rain = ms.map((x) => x.d.precip ?? 0);
       const pw = ms.map((x) => x.d.pwat).filter((x): x is number => x !== null);
-      const pwTxt = pw.length ? ` · agua en el aire hasta ${Math.round(Math.max(...pw))} mm` : '';
-      return { text: `${dec(Math.min(...rain), 0)} a ${dec(Math.max(...rain), 0)} mm${pwTxt}`, cls: '' };
+      const pwTxt = pw.length ? ` · agua en el aire ≈ ${Math.round(consensus(pw)!)} mm` : '';
+      const c = consensus(rain)!;
+      return { text: `≈ ${dec(c, c < 10 ? 1 : 0)} mm entre modelos (de ${dec(Math.min(...rain), 0)} a ${dec(Math.max(...rain), 0)})${pwTxt}`, cls: '' };
     },
     note: 'Lluvia total del día en el punto, en mm. «Agua en el aire» es el agua precipitable: toda el agua que hay en la columna de aire (mm); cuanta más, más lluvia puede dar una tormenta. Con lluvias intensas, mirá también las alertas del SMN.',
   },
@@ -200,9 +219,9 @@ const ROWS: Row[] = [
     fmt: (v) => `${Math.round(v)}`,
     verdict: (ms) => {
       const lr = ms.map((x) => x.d.lr75).filter((x): x is number => x !== null);
-      const lrMax = lr.length ? Math.max(...lr) : null;
+      const lrMax = consensus(lr);
       const lrTxt = lrMax === null ? '' : lrMax >= LR_DRY ? ' · aire muy inestable en altura' : lrMax >= LR_STABLE ? ' · aire en altura que favorece tormentas' : ' · aire estable en altura';
-      return { text: `CAPE hasta ${Math.round(Math.max(...ms.map((x) => x.d.cape ?? 0)))} J/kg${lrTxt}`, cls: '' };
+      return { text: `CAPE ≈ ${Math.round(agree(ms, (d) => d.cape) ?? 0)} J/kg entre modelos${lrTxt}`, cls: '' };
     },
     note: 'CAPE: energía que tiene el aire para subir y armar tormentas (J/kg); ECMWF y GFS dan la de la parcela más inestable (MU), ICON la de la capa baja (ML). «Aire en altura»: cuánto baja la temperatura entre 3 y 5,5 km (700–500 hPa): menos de 6 °C/km es estable y 9,8 o más es absolutamente inestable (SPC).',
   },
@@ -234,6 +253,9 @@ function gauge(r: Row, per: { m: ModelPoint; d: ModelDay | null }[]): string {
       return `<i class="mk mk-${m.id}" style="left:${p.toFixed(1)}%;top:${row * 9 - 3}px" title="${esc(m.name)}: ${r.fmt(x)}">${LETTER[m.id] ?? '?'}</i>`;
     })
     .join('');
+  // Línea del valor de acuerdo entre modelos.
+  const cv = consensus(have.map(({ d }) => r.value(d)));
+  const cMark = cv === null || have.filter(({ d }) => r.value(d) !== null).length < 2 ? '' : `<b class="mk-c" style="left:${Math.max(0, Math.min(100, ((cv - r.min) / (r.max - r.min)) * 100)).toFixed(1)}%" title="Acuerdo entre modelos: ${r.fmt(cv)}"></b>`;
   const nums = per
     .map(({ m, d }) => {
       const x = d ? r.value(d) : null;
@@ -244,7 +266,7 @@ function gauge(r: Row, per: { m: ModelPoint; d: ModelDay | null }[]): string {
   return `<div class="hz">
     <div class="hz-h"><strong>${r.label}</strong>${infoBtn(`md-${r.id}`, r.label)}</div>
     <div class="hz-v ${v.cls}">${v.text}</div>
-    <div class="hz-bar" style="background:${zoneBg(r)}">${marks}</div>
+    <div class="hz-bar" style="background:${zoneBg(r)}">${cMark}${marks}</div>
     <div class="hz-n">${nums}${unit ? `<em>${unit}</em>` : ''}</div>
     ${infoText(`md-${r.id}`, esc(r.note))}
   </div>`;
@@ -294,5 +316,107 @@ function render(r: ModelsPointResponse, dayIdx: number): string {
     </div>
     ${ROWS.map((row) => gauge(row, per)).join('')}
     ${missing.length ? `<p class="muted small">${missing.join(' · ')}</p>` : ''}
+  </div>`;
+}
+
+// ---------------------------------------------------------------- resumen simple (pestaña Inicio)
+
+const STORM = (cls: string) =>
+  `<svg class="mh-ic ${cls}" viewBox="0 0 32 32" aria-hidden="true"><path d="M9 21h14.5a5.5 5.5 0 0 0 .6-11A7.5 7.5 0 0 0 9.6 11.6 5 5 0 0 0 9 21z" fill="currentColor" opacity=".9"/>${
+    cls === 'l0' ? '' : '<path d="M17 19l-3.4 5.6h3l-1.8 5.2 5.4-7h-3.1l1.9-3.8z" fill="#fde047" stroke="#7c2d12" stroke-width=".8" stroke-linejoin="round"/>'
+  }</svg>`;
+
+const meter = (n: number, max = 3) =>
+  `<span class="mh-m" aria-hidden="true">${Array.from({ length: max }, (_, i) => `<i${i < n ? ` class="on r${n}"` : ''}></i>`).join('')}</span>`;
+
+/** Lluvia del día que cuenta como «llueve» (criterio de Nubento): 1 mm o más. */
+const RAIN_MM = 1;
+
+/** Cuántos modelos (de los que dan el dato) muestran algo ese día, y la probabilidad en palabras. */
+type Prob = { n: number; of: number; c: Chance };
+
+function probs(ds: ModelDay[]) {
+  const p = (f: (d: ModelDay, s: ReturnType<typeof daySignals>) => boolean, need: (d: ModelDay) => boolean = () => true): Prob => {
+    const has = ds.filter(need);
+    const n = has.filter((d) => f(d, daySignals(d))).length;
+    return { n, of: has.length, c: chanceOf(n, has.length) };
+  };
+  // Granizo, ráfagas y rotación solo cuentan en un modelo que además da tormentas ese día.
+  return {
+    cd: consensusDay(ds),
+    storm: p((_, s) => s.wet),
+    hail: p((_, s) => s.wet && s.ship1, (d) => d.ship !== null),
+    hail4: p((_, s) => s.wet && s.ship4, (d) => d.ship !== null),
+    gust: p((_, s) => s.wet && s.gust),
+    gust2: p((_, s) => s.wet && s.gustSig),
+    sup: p((_, s) => s.wet && s.sup),
+    tor: p((_, s) => s.wet && s.tor, (d) => d.shear01 !== null),
+    rain: p((d) => (d.precip ?? 0) >= RAIN_MM),
+  };
+}
+
+function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
+  const ok = r.models.filter((m) => m.days.length);
+  if (!ok.length) return `<div class="rcard mh"><div class="rc-st"><span>Próximos días</span></div><p class="muted small">Todavía no hay pronóstico cargado (los modelos se actualizan dos veces por día).</p></div>`;
+  const dates = [...new Set(ok.flatMap((m) => m.days.map((d) => d.date)))].sort().slice(0, 3);
+  const i = Math.min(dayIdx, dates.length - 1);
+  const dsOf = (dt: string) => r.models.flatMap((m) => m.days.filter((x) => x.date === dt));
+  const lv = dates.map((dt) => dayLevel(dsOf(dt)));
+  const deg = (x: number | null) => (x === null ? '–' : `${Math.round(x)}°`);
+  const cards = dates
+    .map((dt, j) => {
+      const ds = dsOf(dt);
+      const cd = consensusDay(ds);
+      const L = lv[j];
+      const ch = chanceOf(L.wet, L.of);
+      return `<button type="button" class="mh-d${j === i ? ' on' : ''}" data-md-day="${j}" aria-pressed="${j === i}">
+        <span class="mh-dn">${dayWord(j, dt)}</span>
+        ${STORM(LEVEL_CLS[L.level])}
+        <span class="mh-t"><b>${deg(cd.tmax)}</b> ${deg(cd.tmin)}</span>
+        <span class="mh-p ${LEVEL_CLS[L.level]}">${L.level ? `Prob. ${CHANCE_TEXT[ch].toLowerCase()}` : 'Sin tormentas'}</span>
+      </button>`;
+    })
+    .join('');
+  // El día con más potencial (el primero si empatan).
+  let best = 0;
+  lv.forEach((x, j) => {
+    if (x.level > lv[best].level || (x.level === lv[best].level && x.wet > lv[best].wet)) best = j;
+  });
+  const bestTxt = lv[best].level >= 1 ? `<p class="mh-best ${LEVEL_CLS[lv[best].level]}">Mayor potencial: <b>${dayWord(best, dates[best]).toLowerCase()}</b> · ${LEVEL_TEXT[lv[best].level].toLowerCase()}</p>` : '<p class="mh-best l0">Sin tormentas a la vista en los próximos días.</p>';
+
+  const ds = dsOf(dates[i]);
+  const k = probs(ds);
+  const L = lv[i];
+  const probTxt = (x: Prob) => `Prob. ${CHANCE_TEXT[x.c].toLowerCase()}`;
+  const byTxt = (x: Prob) => (x.of ? `${inN(x.n, x.of)}` : 'sin dato');
+  const sub = (label: string, x: Prob) =>
+    x.of ? `<li><span>${label}</span>${meter(x.c)}<b class="r${x.c}">${CHANCE_TEXT[x.c]}</b><em>${byTxt(x)}</em></li>` : '';
+  const row = (label: string, x: Prob, subs: string, help: string) =>
+    x.of
+      ? `<details class="mh-r">
+      <summary><span class="mh-rl">${label}</span>${meter(x.c)}<span class="mh-rv r${x.c}">${probTxt(x)}</span></summary>
+      <ul class="mh-sub">${subs}</ul>
+      <p>${help}</p>
+    </details>`
+      : '';
+  const cd = k.cd;
+  const rain = cd.precip;
+  return `<div class="rcard mh">
+    <div class="rc-st"><span>Próximos días</span>${infoBtn('mh-help', 'el resumen')}</div>
+    ${infoText(
+      'mh-help',
+      'Resumen de tres modelos de pronóstico (ECMWF, GFS e ICON). Cada número es el <b>acuerdo entre modelos</b> (el del medio; con dos, el promedio), no el más alto. La <b>probabilidad</b> sale de cuántos modelos lo muestran: ninguno, muy baja; menos de la mitad, baja; la mitad o más, media; todos, alta. Es un criterio de Nubento, no una probabilidad calculada. Tocá cada fila para ver el detalle. Los umbrales son los del SPC (Servicio Meteorológico de EE.UU.). Temperaturas aproximadas (de los pasos cada 3 o 6 h).',
+    )}
+    <div class="mh-days" role="group" aria-label="Día">${cards}</div>
+    ${bestTxt}
+    <div class="mh-sel ${LEVEL_CLS[L.level]}">
+      <strong>${dayWord(i, dates[i])}: ${LEVEL_TEXT[L.level].toLowerCase()}</strong>
+      ${row('Tormentas', k.storm, `${sub('Tormentas eléctricas', k.storm)}`, `Según cuántos modelos dan lluvia con energía para tormentas (CAPE de 100 J/kg o más) ese día. Energía de acuerdo entre modelos: ≈ ${Math.round(cd.cape ?? 0)} J/kg${k.storm.n && cd.peakHour !== null ? `, más cerca de las ${cd.peakHour} h` : ''}.`)}
+      ${row('Granizo', k.hail, `${sub('Granizo grande (5 cm o más)', k.hail)}${sub('Ambiente muy favorable', k.hail4)}`, `Ambiente para granizo de 5 cm o más según el índice SHIP del SPC (más de 1; muy favorable, más de 4). Acuerdo entre modelos: ${cd.ship === null ? '–' : dec(cd.ship, 1)}. No dice el tamaño exacto: puede caer granizo más chico igual. El ICON no lo da.`)}
+      ${row('Ráfagas', k.gust, `${sub('93 km/h o más (tormenta severa)', k.gust)}${sub('121 km/h o más', k.gust2)}`, `Umbrales de tormenta severa del Servicio Meteorológico de EE.UU. Acuerdo entre modelos: ≈ ${Math.round((cd.gust ?? 0) * 3.6)} km/h. Los modelos suavizan: dentro de una tormenta puede ser más.`)}
+      ${row('Superceldas y tornados', k.sup, `${sub('Superceldas (tormentas que rotan)', k.sup)}${sub('Tornados', k.tor)}`, 'Superceldas: mucho viento en altura (35 kt o más según el SPC) con energía. Tornados: además, viento que cambia cerca del suelo (más de 15 kt en el primer km). Es raro; no es el índice de tornados del SPC. El ICON no da el dato de tornados.')}
+      ${row('Lluvia', k.rain, `${sub('1 mm o más', k.rain)}`, `Lluvia del día de acuerdo entre modelos: ${rain === null ? '–' : `≈ ${dec(rain, rain < 10 ? 1 : 0)} mm`}.`)}
+    </div>
+    <button type="button" class="mh-more" data-md-more aria-expanded="${expert}">${expert ? 'Ocultar detalle técnico' : 'Ver detalle técnico (barras por modelo)'}</button>
   </div>`;
 }

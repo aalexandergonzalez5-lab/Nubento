@@ -48,6 +48,8 @@ del ICON vienen comprimidos con CCSDS/AEC: el decodificador (`server/providers/g
 - **Lluvia del día**: diferencia de la lluvia acumulada desde la corrida entre el principio y el final del día.
 - **Isoterma de 0 °C**: la más baja del día, en metros sobre el suelo.
 - **Hora de más energía**: la hora (de Argentina) del paso con más CAPE en el día.
+- **Temperatura máxima y mínima** (ECMWF `2t`, GFS `TMP:2 m`, ICON `T_2M`): la más alta y la más baja de los pasos
+  del día (cada 3 h, o 6 h en ICON), así que son aproximadas: la máxima real puede ser algo mayor.
 
 Valores: los de la **casilla del punto** (el máximo de los pasos del día). Antes se tomaba el máximo de las casillas
 vecinas y eso inflaba el SHIP; se cambió.
@@ -59,10 +61,16 @@ honesta, se muestra en cuántos modelos aparece cada señal.
 
 ## Criterios propios (no científicos)
 
-- **Lluvia con inestabilidad**: 0,1 mm o más en el día y CAPE de 100 J/kg o más. Solo para resumir; se aclara en
-  la página.
+- **Acuerdo entre modelos**: cada número del resumen es la mediana de los modelos que lo dan; con dos, el promedio.
+  Así un solo modelo con un valor muy alto no manda (GFS 1,5 y ECMWF 0,8 de SHIP dan 1,15, no 1,5). En las barras
+  técnicas es la rayita negra.
+- **Qué tan probable** (pestaña Inicio): según cuántos modelos dan lluvia con inestabilidad ese día: ninguno, muy
+  baja; menos de la mitad, baja; la mitad o más, media; todos, alta. No es una probabilidad calculada.
+- **Probabilidad por peligro** (Inicio): la misma cuenta de modelos, pero solo los que dan tormentas ese día y pasan
+  el umbral del SPC (granizo grande: SHIP > 1, muy favorable > 4; ráfagas 93 y 121 km/h; superceldas; tornados).
+  Para la lluvia, los modelos que dan 1 mm o más. Se ve primero la probabilidad; al tocar la fila, el detalle.
 - **Nivel del día** (los puntos de color de cada día), de Nubento, armado con los umbrales del SPC de arriba. Las
-  señales cuentan solo en un modelo que también da lluvia con inestabilidad ese día:
+  señales se miran en el valor de acuerdo entre modelos, y solo si algún modelo da lluvia con inestabilidad:
   - *Sin tormentas a la vista*: ningún modelo da lluvia con inestabilidad.
   - *Tormentas posibles*: al menos uno sí.
   - *Ambiente para tormentas fuertes*: además SHIP mayor a 1, o cortante de supercelda (35 kt) con CAPE de 100

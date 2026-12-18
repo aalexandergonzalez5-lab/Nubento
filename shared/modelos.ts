@@ -20,6 +20,9 @@ export interface ModelDay {
   lr75: number | null;
   /** Agua precipitable máxima (mm). */
   pwat: number | null;
+  /** Temperatura a 2 m más alta y más baja de los pasos del día (°C; cada 3 h, o 6 h en ICON: aproximadas). */
+  tmax: number | null;
+  tmin: number | null;
   /** Hora argentina (0–23) del paso con más CAPE; null sin CAPE. */
   peakHour: number | null;
   /** Ráfaga más fuerte de los pasos mirados (m/s). */
@@ -93,19 +96,49 @@ export const LEVEL_TEXT: Record<DayLevel, string> = {
 };
 
 /**
+ * Valor «de acuerdo» entre los modelos (criterio de Nubento): la mediana de los que lo dan; con dos, el promedio.
+ * Así un modelo solo con un valor muy alto no manda: GFS 1,5 y ECMWF 0,8 dan 1,15, no 1,5.
+ */
+export function consensus(xs: (number | null)[]): number | null {
+  const v = xs.filter((x): x is number => x !== null && Number.isFinite(x)).sort((a, b) => a - b);
+  if (!v.length) return null;
+  const m = v.length >> 1;
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+/** Un día «de acuerdo»: cada dato es el consenso de los modelos que lo dan. */
+export function consensusDay(days: ModelDay[]): ModelDay {
+  const c = (k: keyof ModelDay) => consensus(days.map((d) => d[k] as number | null));
+  const peak = c('peakHour');
+  return {
+    date: days[0]?.date ?? '',
+    steps: Math.max(0, ...days.map((d) => d.steps)),
+    cape: c('cape'), ship: c('ship'), shear: c('shear'), shear01: c('shear01'), lr75: c('lr75'), pwat: c('pwat'),
+    tmax: c('tmax'), tmin: c('tmin'), peakHour: peak === null ? null : Math.round(peak), gust: c('gust'), precip: c('precip'), fzl: c('fzl'),
+  };
+}
+
+/**
+ * Qué tan probable, según cuántos modelos lo muestran (criterio de Nubento; no es una probabilidad calculada):
+ * ninguno, muy baja; menos de la mitad, baja; la mitad o más, media; todos, alta.
+ */
+export type Chance = 0 | 1 | 2 | 3;
+export const CHANCE_TEXT: Record<Chance, string> = { 0: 'Muy baja', 1: 'Baja', 2: 'Media', 3: 'Alta' };
+export const chanceOf = (n: number, of: number): Chance => (!n || !of ? 0 : n === of ? 3 : n * 2 >= of ? 2 : 1);
+
+/**
  * Nivel del día (resumen propio de Nubento, no del SPC ni una probabilidad): 0 si ningún modelo da lluvia con
- * inestabilidad; si alguno la da, 1, y sube a 2 con SHIP > 1, cortante de supercelda o ráfagas de tormenta severa
- * en algún modelo, y a 3 con SHIP > 4 o ráfagas de tormenta severa significativa.
+ * inestabilidad; si alguno la da, 1, y sube a 2 si el día «de acuerdo» entre modelos (consensusDay) tiene SHIP > 1,
+ * cortante de supercelda o ráfagas de tormenta severa, y a 3 con SHIP > 4 o ráfagas de tormenta severa significativa.
  */
 export function dayLevel(days: ModelDay[]): { level: DayLevel; wet: number; of: number } {
-  const sg = days.map(daySignals);
-  const wet = sg.filter((x) => x.wet).length;
+  const wet = days.filter((d) => daySignals(d).wet).length;
   let level: DayLevel = 0;
   if (wet) {
     level = 1;
-    // Las señales cuentan solo en un modelo que también da tormentas ese día (si no hay tormenta, no hay granizo).
-    if (sg.some((x) => x.wet && (x.ship1 || x.sup || x.gust))) level = 2;
-    if (sg.some((x) => x.wet && (x.ship4 || x.gustSig))) level = 3;
+    const c = daySignals(consensusDay(days));
+    if (c.ship1 || c.sup || c.gust) level = 2;
+    if (c.ship4 || c.gustSig) level = 3;
   }
   return { level, wet, of: days.length };
 }

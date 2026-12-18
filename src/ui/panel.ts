@@ -15,7 +15,7 @@ export interface PointInfo {
   later: WarningFeature[]; // que empiezan después
 }
 
-export type PanelTab = 'acp' | 'alertas';
+export type PanelTab = 'inicio' | 'acp' | 'alertas';
 
 export interface PanelModel {
   /** Completar con la emisión anterior del SMN cuando la última vino con un error (Ajustes). */
@@ -30,8 +30,8 @@ export interface PanelModel {
   now: number;
   /** Lo que mide el radar en el punto (HTML armado por el controlador del radar), o vacío. */
   radarHtml?: string;
-  /** Tormentas según los modelos para el punto, o vacío. */
-  modelosHtml?: string;
+  /** Resumen de los próximos días (pestaña Inicio), o vacío. */
+  inicioHtml?: string;
   /** Si los ACP y las alertas se dibujan en el mapa (interruptores del panel). */
   showAcp: boolean;
   showAlerts: boolean;
@@ -253,7 +253,7 @@ export function renderTabs(m: PanelModel): string {
   const nAl = m.times.find((o) => o.t === m.time)?.count ?? 0;
   const tab = (id: PanelTab, label: string, n: number, hot: boolean) =>
     `<button type="button" role="tab" class="tab${hot ? ' hot' : ''}" data-tab="${id}" aria-selected="${m.tab === id}">${label}<span class="n">${n}</span></button>`;
-  return `<div class="tabs" role="tablist" aria-label="Avisos">${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}</div>`;
+  return `<div class="tabs" role="tablist" aria-label="Secciones"><button type="button" role="tab" class="tab" data-tab="inicio" aria-selected="${m.tab === 'inicio'}">Inicio</button>${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}</div>`;
 }
 
 function zoneLine(fs: WarningFeature[]) {
@@ -299,10 +299,9 @@ function pointCard(m: PanelModel) {
     </div>
     ${head}
     ${onlyAcp ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya se ve en el radar.</p>` : ''}
-    ${m.radarHtml ?? ''}
+    ${m.tab === 'inicio' ? '' : (m.radarHtml ?? '')}
     ${nowGroups.length > 1 ? `<ul class="mini">${list(p.now)}</ul>` : ''}
     ${p.later.length ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
-    ${m.modelosHtml ?? ''}
   </section>`;
 }
 
@@ -397,6 +396,13 @@ function alertTab(m: PanelModel) {
   }`;
 }
 
+function inicioTab(m: PanelModel) {
+  if (!m.point) return '<p class="empty-msg muted">Elegí tu ubicación (o tocá el mapa) para ver el pronóstico de tormentas y la temperatura de los próximos días.</p>';
+  const acp = groupWarnings(m.acpNow).length;
+  const hint = acp ? `<button type="button" class="mh-acp" data-tab="acp">Hay ${acp} ${acp === 1 ? 'ACP vigente' : 'ACP vigentes'} en el país: ver</button>` : '';
+  return `${hint}${m.inicioHtml ?? ''}${m.radarHtml ?? ''}`;
+}
+
 export function renderPanel(m: PanelModel): string {
   if (!m.data) {
     return `${pointCard(m)}<p class="muted pad">${m.error ? `No se pudieron cargar los avisos: ${esc(m.error)}` : 'Cargando avisos del SMN…'}</p>`;
@@ -405,7 +411,7 @@ export function renderPanel(m: PanelModel): string {
   const bad = sources.filter((s) => !s.ok).length;
   return `
   ${pointCard(m)}
-  <section class="wsec" role="tabpanel">${m.tab === 'acp' ? acpTab(m) : alertTab(m)}</section>
+  <section class="wsec" role="tabpanel">${m.tab === 'inicio' ? inicioTab(m) : m.tab === 'acp' ? acpTab(m) : alertTab(m)}</section>
   <details class="sources" id="sources">
     <summary>Fuentes y licencia <span class="muted">· ${bad ? `${bad} con error` : 'todo al día'}</span></summary>
     <ul>${sources.map((s) => sourceLine(s, m.now)).join('')}</ul>

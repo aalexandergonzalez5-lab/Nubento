@@ -531,7 +531,7 @@ function pointInfo(): PointInfo | null {
 }
 
 const acpNow = () => allFeatures().filter((f) => f.properties.kind === 'acp' && activeAt(f, Date.now()));
-const currentTab = (): PanelTab => state.tab ?? (acpNow().length ? 'acp' : 'alertas');
+const currentTab = (): PanelTab => state.tab ?? 'inicio';
 
 /** Momentos para las alertas ("Ahora" + cada inicio futuro) con cuántas alertas hay en cada uno. */
 function alertTimes() {
@@ -623,9 +623,9 @@ function render() {
     allDaysCount: allDaysCount(),
     days: alertDays(),
     day: state.day,
-    modelosHtml: (() => {
+    inicioHtml: (() => {
       const p = state.probe ?? state.user;
-      return p ? modelsCard.html(p.lon, p.lat) : '';
+      return p && tab === 'inicio' ? modelsCard.homeHtml(p.lon, p.lat) : '';
     })(),
     radarHtml: (() => {
       const p = state.probe ?? state.user;
@@ -654,6 +654,13 @@ function setExpanded(v: boolean, rerender = true) {
 // eventos (delegados: el panel se re-renderiza)
 panelBody.addEventListener('click', (e) => {
   if (modelsCard.click(e.target as HTMLElement)) return;
+  const tb = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
+  if (tb) {
+    state.tab = tb.dataset.tab as PanelTab;
+    panelBody.scrollTop = 0;
+    render();
+    return;
+  }
   const t = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
   if (!t) return;
   const action = t.dataset.action;

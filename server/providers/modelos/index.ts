@@ -23,6 +23,9 @@ export interface DayGrid {
   lr75: Float32Array | null;
   shear01: Float32Array | null;
   pwat: Float32Array | null;
+  /** Temperatura a 2 m más alta y más baja de los pasos del día (°C). */
+  tmax: Float32Array;
+  tmin: Float32Array;
   /** Hora argentina (0–23) del paso con más CAPE de cada punto. */
   peak: Uint8Array;
   /** Lluvia acumulada desde la corrida al comienzo y al final del día. */
@@ -62,6 +65,8 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
       lr75: f.lr75 ? f.lr75.slice() : null,
       shear01: f.shear01 ? f.shear01.slice() : null,
       pwat: f.pwat ? f.pwat.slice() : null,
+      tmax: f.t2.slice(),
+      tmin: f.t2.slice(),
       peak: new Uint8Array(N).fill(hour),
       accStart: prevAcc.slice(),
       accEnd: f.precip.slice(),
@@ -77,6 +82,8 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
     nanMax(d.shear, f.shear);
     nanMax(d.gust, f.gust);
     nanMin(d.fzl, f.fzl);
+    nanMax(d.tmax, f.t2);
+    nanMin(d.tmin, f.t2);
     d.accEnd = f.precip.slice();
   }
   d.steps++;
@@ -177,6 +184,8 @@ export class ModelStore {
           precip: r1(Math.max(0, x.accEnd[c] - x.accStart[c]), 10),
           pwat: r1(at(x.pwat)),
           fzl: Number.isFinite(x.fzl[c]) ? Math.round(x.fzl[c] / 10) * 10 : null,
+          tmax: r1(at(x.tmax)),
+          tmin: r1(at(x.tmin)),
           peakHour: (at(x.cape) ?? 0) > 0 ? x.peak[c] : null,
         }));
       return { ...base, days, error: null };

@@ -27,7 +27,7 @@ test('resumen por día en hora argentina, lluvia del día y máximos de la zona'
       const cape = fill(100 * h);
       cape[c + 1] = 5000; // un vecino con mucho CAPE: NO cuenta (se usa el valor del punto)
       cape[c] = h === 6 ? 900 : cape[c];
-      return { cape, ship: fill(h / 10), shear: fill(10), gust: fill(h), precip: fill(h), fzl: fill(4000 - h), lr75: fill(7), shear01: fill(h / 4), pwat: fill(30) };
+      return { cape, ship: fill(h / 10), shear: fill(10), gust: fill(h), precip: fill(h), fzl: fill(4000 - h), lr75: fill(7), shear01: fill(h / 4), pwat: fill(30), t2: fill(20 + h / 6) };
     },
   };
   const store = new ModelStore([src]);
@@ -39,10 +39,26 @@ test('resumen por día en hora argentina, lluvia del día y máximos de la zona'
   assert.equal(days[0].steps, 3);
   assert.equal(days[0].cape, 1200);
   assert.equal(days[0].peakHour, 21);
+  // Temperatura: la más alta y la más baja de los pasos del día (09, 15 y 21 h: pasos 0, 6 y 12 h).
+  assert.equal(days[0].tmax, 22);
+  assert.equal(days[0].tmin, 20);
   assert.equal(days[1].shear01, 9);
   assert.equal(days[0].precip, 12);
   assert.equal(days[0].fzl, 3990);
   // 19/12: pasos de 18 a 36 h → lluvia 36 − 12 = 24 mm.
   assert.equal(days[1].precip, 24);
   assert.equal(days[1].ship, 3.6);
+});
+
+test('acuerdo entre modelos: mediana (o promedio de dos) y nivel del día', async () => {
+  const { consensus, dayLevel, chanceOf } = await import('../../shared/modelos.ts');
+  assert.equal(consensus([1.5, 0.8, null]), 1.15);
+  assert.equal(consensus([0.2, 3, 0.6]), 0.6);
+  assert.equal(consensus([null, null]), null);
+  const day = (o: Partial<import('../../shared/modelos.ts').ModelDay>) => ({ date: 'x', steps: 5, cape: 1500, ship: 0.5, shear: 10, shear01: 3, lr75: 7, pwat: 30, tmax: 30, tmin: 20, peakHour: 18, gust: 10, precip: 2, fzl: 4000, ...o });
+  // Un solo modelo con SHIP 3 y los otros dos bajos: no sube a «fuertes».
+  assert.equal(dayLevel([day({ ship: 3 }), day({ ship: 0.4 }), day({ ship: 0.6 })]).level, 1);
+  // Dos de tres con SHIP > 1: sí.
+  assert.equal(dayLevel([day({ ship: 3 }), day({ ship: 1.3 }), day({ ship: 0.6 })]).level, 2);
+  assert.deepEqual([chanceOf(0, 3), chanceOf(1, 3), chanceOf(2, 3), chanceOf(3, 3), chanceOf(1, 2)], [0, 1, 2, 3, 2]);
 });

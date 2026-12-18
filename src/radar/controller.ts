@@ -1650,7 +1650,7 @@ export class RadarController {
         seg('split', [['1', 'Uno'], ['2', 'Dos'], ['4', 'Cuatro']]),
       )}
       ${optCol('r-minutes', 'Animación', 'Hasta cuándo para atrás llega la barra de tiempo (▶ y arrastrar). Más horas: tarda un poco más en cargar.', seg('minutes', [['30', '30 min'], ['60', '1 h'], ['120', '2 h'], ['180', '3 h'], ['360', '6 h']]))}
-      <p class="muted small">El radar muestra lo que ya está pasando, no un pronóstico. Fuente: ${this.info ? esc(this.info.attribution) : 'WebMet · OHMC'}.</p>`;
+      <p class="muted small">El radar muestra lo que ya está pasando, no un pronóstico. Fuente: ${this.info ? esc(this.info.attribution.replace(/<[^>]+>/g, '')) : 'WebMet · OHMC'}.</p>`;
   }
 
   private tabImagen(sw: SwFn, seg: SegFn): string {
@@ -1922,7 +1922,7 @@ class RadarLegend {
           ? `<p><strong>${esc(p.name)}.</strong> ${esc(p.help)}</p><p><strong>Cómo se calcula:</strong> HDR = Z − f(ZDR), con Z y ZDR del mismo barrido (0,5°). f vale 27 dB si ZDR ≤ 0, 19·ZDR + 27 hasta ZDR 1,74 y 60 más arriba. La lluvia nunca pasa ese límite; si el eco lo supera, lo más probable es granizo. Se pinta desde HDR 0: <strong>0–10</strong> señal débil · <strong>10–21</strong> moderada · <strong>+21</strong> fuerte. Cuanto más alta, más claro es que eso no es lluvia.</p><p><strong>Los píxeles no son probabilidad ni tamaño.</strong> Eso es el <strong>rayado</strong> sobre cada tormenta: la probabilidad de granizo (POH, método de Waldvogel: cuánto sube el eco de 45 dBZ por encima de la isoterma de 0 °C) y al tocarla el tamaño aproximado (MESH). Salen del núcleo y la altura del eco que calcula el OHMC con todas las elevaciones del radar, más la isoterma de 0 °C y −20 °C del modelo GFS (NOAA).</p><p class="muted">Límites: el HDR usa umbrales pensados para radares de banda S (los RMA son banda C) y un error de 0,5 dB en ZDR lo corre ~10 dB. La POH y el MESH se arman con un perfil de dos puntos (núcleo y tope), no con el volumen entero: son orientativos y tienden a quedarse cortos. Solo radares RMA.</p>`
           : `<p><strong>${esc(p.name)}.</strong> ${esc(p.help)}</p><p>Las palabras de la escala son orientativas: el radar mide ${
           p.unit === 'dBZ' ? 'cuánta energía devuelven las gotas o el granizo, no milímetros de lluvia' : p.unit === 'm/s' ? 'la velocidad hacia el radar (negativo, se acerca) o desde el radar (positivo, se aleja), no el viento total' : 'la forma de lo que hay en la nube'
-        }. Fuente: ${esc(info?.attribution ?? 'WebMet · OHMC')}.</p>`,
+        }. Fuente: ${esc((info?.attribution ?? 'WebMet · OHMC').replace(/<[^>]+>/g, ''))}.</p>`,
       )}
       <div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div>
       <div class="rl-ticks">${ticks.map((d) => `<span style="left:${pos(d)}">${d.toLocaleString('es-AR')}</span>`).join('')}</div>
