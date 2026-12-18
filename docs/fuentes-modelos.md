@@ -52,5 +52,14 @@ lluvia e isoterma, la casilla del punto.
 
 ## Carga en el servidor
 
-Medido en este entorno: ECMWF unos 40 s por corrida, GFS unos 20 s e ICON unos 90 s (arma su grilla una vez).
-Cada campo del ICON pesa unos 2,4 MB porque es global; por corrida se bajan unos 12 campos por paso × 13 pasos.
+Pensado para el servidor gratis (0,1 CPU, 512 MB):
+
+- Se usan solo las corridas de 00 y 12 UTC de cada modelo (dos por día).
+- La cuenta corre en un proceso aparte con prioridad mínima (`correr.ts` y `proc.ts`), que se abre cuando hay una
+  corrida nueva, devuelve el resumen por día y se cierra (libera toda la memoria). Mientras tanto la página se
+  atiende primero. Arranca 90 s después de que se prende el servidor.
+- El decodificador CCSDS lee de a 32 bits y en las grillas regulares (ECMWF) para en la última fila que hace falta.
+
+Medido en este entorno (con red): ECMWF unos 27 s por corrida, GFS unos 16 s e ICON unos 67 s, casi todo bajando
+archivos. El ICON pesa unos 2,4 MB por campo porque es global: por corrida se bajan unos 12 campos por paso × 12
+pasos, más la grilla.

@@ -37,8 +37,11 @@ export interface AecParams {
   flags: number;
 }
 
-/** Devuelve `n` muestras sin signo. */
-export function aecDecode(buf: Uint8Array, n: number, p: AecParams): Uint32Array {
+/**
+ * Devuelve `n` muestras sin signo. Con `limit` se deja de decodificar después de esa cantidad de muestras (el resto
+ * queda en 0): sirve cuando solo hace falta el principio del campo.
+ */
+export function aecDecode(buf: Uint8Array, n: number, p: AecParams, limit = n): Uint32Array {
   const bps = p.bitsPerSample;
   if (bps < 1 || bps > 30) throw new Error(`AEC: ${bps} bits por muestra no soportado`);
   if (p.flags & AEC_DATA_SIGNED) throw new Error('AEC: datos con signo no soportados');
@@ -51,77 +54,58 @@ export function aecDecode(buf: Uint8Array, n: number, p: AecParams): Uint32Array
   const B = p.blockSize;
   const rsiSize = p.rsi * B;
   const totalBits = buf.length * 8;
+  const stop = Math.min(n, limit);
 
-  // ---- lectura de bits (de más a menos significativo) ----
+  // ---- lectura de bits (de más a menos significativo), de a palabras de 32 bits ----
+  // Con dos palabras de relleno en 0: leer pasado el final da ceros, como en libaec.
+  const W = new Uint32Array((buf.length >> 2) + 3);
+  {
+    const full = buf.length & ~3;
+    for (let i = 0, w = 0; i < full; i += 4, w++) W[w] = ((buf[i] << 24) | (buf[i + 1] << 16) | (buf[i + 2] << 8) | buf[i + 3]) >>> 0;
+    for (let i = full; i < buf.length; i++) W[full >> 2] |= buf[i] << (24 - 8 * (i - full));
+  }
   let pos = 0;
+  /** k bits (1 a 30). */
   const read = (k: number): number => {
-    let v = 0;
-    while (k > 0) {
-      const byte = pos >> 3;
-      if (byte >= buf.length) {
-        pos += k;
-        return v * 2 ** k;
-      }
-      const off = pos & 7;
-      const take = Math.min(8 - off, k);
-      const bits = (buf[byte] >> (8 - off - take)) & ((1 << take) - 1);
-      v = v * (1 << take) + bits;
-      pos += take;
-      k -= take;
-    }
-    return v;
+    const i = pos >>> 5, o = pos & 31;
+    let x = W[i];
+    if (o) x = (x << o) | (W[i + 1] >>> (32 - o));
+    pos += k;
+    return x >>> (32 - k);
   };
   /** Secuencia fundamental: cuántos ceros hasta el primer 1. */
   const readFs = (): number => {
     let fs = 0;
     for (;;) {
-      const byte = pos >> 3;
-      if (byte >= buf.length) throw new Error('AEC: datos cortados');
-      const off = pos & 7;
-      const rest = (buf[byte] << off) & 0xff;
-      if (rest) {
-        const lead = Math.clz32(rest) - 24;
-        fs += lead;
+      const i = pos >>> 5, o = pos & 31;
+      let x = W[i];
+      if (o) x = (x << o) | (W[i + 1] >>> (32 - o));
+      if (x !== 0) {
+        const lead = Math.clz32(x);
         pos += lead + 1;
-        return fs;
+        return fs + lead;
       }
-      fs += 8 - off;
-      pos += 8 - off;
+      fs += 32;
+      pos += 32;
+      if (pos > totalBits) throw new Error('AEC: datos cortados');
     }
   };
 
-  const out = new Uint32Array(n);
+  // Se decodifica directo en la salida (con lugar de sobra para el último segmento) y se deshace la predicción ahí.
+  const out = new Uint32Array(n + rsiSize);
   let done = 0;
-  const seg = new Uint32Array(rsiSize);
 
-  /** Pasa un segmento decodificado a la salida, deshaciendo el preprocesado (predicción por diferencias). */
-  const flush = (len: number) => {
-    if (!len) return;
-    if (!pp) {
-      for (let i = 0; i < len && done < n; i++) out[done++] = seg[i];
-      return;
-    }
-    let data = seg[0];
-    if (done < n) out[done++] = data;
-    for (let i = 1; i < len && done < n; i++) {
-      const d = seg[i];
-      const half = (d >>> 1) + (d & 1);
-      const mask = data & med ? xmax : 0;
-      if (half <= (mask ^ data)) data += d & 1 ? -((d >>> 1) + 1) : d >>> 1;
-      else data = mask ^ d;
-      out[done++] = data;
-    }
-  };
-
-  while (done < n && pos < totalBits) {
-    let used = 0;
+  while (done < stop && pos < totalBits) {
+    const s0 = done;
+    let used = done;
+    const end = s0 + rsiSize;
     let ref = pp ? 1 : 0;
-    while (used < rsiSize && done + used < n && pos < totalBits) {
+    while (used < end && used < n && pos < totalBits) {
       const enc = B - ref;
       const id = read(idLen);
       if (id === 0) {
         const se = read(1);
-        if (ref) seg[used++] = read(bps);
+        if (ref) out[used++] = read(bps);
         if (se === 1) {
           // Extensión de segundo orden.
           let i = ref;
@@ -130,38 +114,55 @@ export function aecDecode(buf: Uint8Array, n: number, p: AecParams): Uint32Array
             if (m > 90) throw new Error('AEC: datos inválidos');
             const d1 = m - SE[2 * m + 1];
             if ((i & 1) === 0) {
-              seg[used++] = SE[2 * m] - d1;
+              out[used++] = SE[2 * m] - d1;
               i++;
             }
-            seg[used++] = d1;
+            out[used++] = d1;
             i++;
           }
         } else {
           // Bloques cero.
           let zb = readFs() + 1;
           if (zb === ROS) {
-            const b = Math.floor(used / B);
+            const b = Math.floor((used - s0) / B);
             zb = Math.min(p.rsi - b, 64 - (b % 64));
           } else if (zb > ROS) zb--;
           const zs = zb * B - ref;
-          if (used + zs > rsiSize) throw new Error('AEC: datos inválidos');
-          seg.fill(0, used, used + zs);
+          if (used + zs > end) throw new Error('AEC: datos inválidos');
+          out.fill(0, used, used + zs);
           used += zs;
         }
       } else if (id === idMax) {
-        for (let i = 0; i < B; i++) seg[used++] = read(bps);
+        for (let i = 0; i < B; i++) out[used++] = read(bps);
       } else {
         const k = id - 1;
-        if (ref) seg[used++] = read(bps);
+        if (ref) out[used++] = read(bps);
         const start = used;
-        for (let i = 0; i < enc; i++) seg[used++] = readFs() * 2 ** k;
-        if (k) for (let i = 0; i < enc; i++) seg[start + i] += read(k);
+        for (let i = 0; i < enc; i++) out[used++] = readFs();
+        if (k) {
+          const mul = 2 ** k;
+          for (let i = start; i < used; i++) out[i] = out[i] * mul + read(k);
+        }
       }
       ref = 0;
     }
-    flush(used);
+    // Deshacer el preprocesado (predicción por diferencias) del segmento; el primero es la muestra de referencia.
+    const last = Math.min(used, n);
+    if (pp && last > s0) {
+      let data = out[s0];
+      for (let i = s0 + 1; i < last; i++) {
+        const d = out[i];
+        const half = (d >>> 1) + (d & 1);
+        const mask = data & med ? xmax : 0;
+        if (half <= (mask ^ data)) data += d & 1 ? -((d >>> 1) + 1) : d >>> 1;
+        else data = mask ^ d;
+        out[i] = data;
+      }
+    }
+    done = last;
     if (p.flags & AEC_PAD_RSI) pos = (pos + 7) & ~7;
   }
-  if (done < n) throw new Error('AEC: faltan muestras');
-  return out;
+  if (done < stop) throw new Error('AEC: faltan muestras');
+  if (done < n) out.fill(0, done, n);
+  return out.subarray(0, n);
 }

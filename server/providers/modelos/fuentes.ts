@@ -9,7 +9,7 @@
  */
 import { decodeGrib2 } from '../gfs/grib2.ts';
 import { G, mixingRatio, ship, shear06, zeroLevel } from './calc.ts';
-import { N, nearestIndex, sampleIndex, sampleRegular } from './region.ts';
+import { N, nearestIndex, regionLimit, sampleIndex, sampleRegular } from './region.ts';
 import type { ModelId } from '../../../shared/modelos.ts';
 
 const UA = 'Nubento/0.1 (pronóstico de tormentas; caché propia, pocos pedidos)';
@@ -141,9 +141,10 @@ export function ecmwf(net: Net): ModelSource {
     name: 'ECMWF',
     capeKind: 'MU',
     steps: STEPS_3H.filter((h) => h > 0),
-    everyH: 6,
+    // Solo las corridas de 00 y 12 UTC: en el servidor chico, dos por día alcanzan para el potencial del día.
+    everyH: 12,
     async latestRun(now) {
-      for (const run of candidates(now, 6)) if (await net.text(url(run, 72, 'index'))) return run;
+      for (const run of candidates(now, 12)) if (await net.text(url(run, 72, 'index'))) return run;
       return null;
     },
     async step(run, h) {
@@ -166,7 +167,7 @@ export function ecmwf(net: Net): ModelSource {
       await pool(jobs, 4, async ([param, lv]) => {
         const e = want(param, lv);
         if (!e) throw new Error(`ECMWF: falta ${param}${lv ?? ''}`);
-        got.set(`${param}${lv ?? ''}`, sampleRegular(decodeGrib2(await net.bytes(grib, [e._offset, e._offset + e._length - 1]))));
+        got.set(`${param}${lv ?? ''}`, sampleRegular(decodeGrib2(await net.bytes(grib, [e._offset, e._offset + e._length - 1]), regionLimit)));
       });
       const lvMap = (p: string, lvs: number[], f = (x: number) => x) => new Map(lvs.map((l) => [l, got.get(`${p}${l}`)!.map(f)]));
       const z = lvMap('gh', LV);
@@ -212,9 +213,9 @@ export function gfs(net: Net): ModelSource {
     name: 'GFS',
     capeKind: 'MU',
     steps: STEPS_3H,
-    everyH: 6,
+    everyH: 12,
     async latestRun(now) {
-      for (const run of candidates(now, 6)) if (await net.text(`${url(run, 72)}.idx`)) return run;
+      for (const run of candidates(now, 12)) if (await net.text(`${url(run, 72)}.idx`)) return run;
       return null;
     },
     async step(run, h) {

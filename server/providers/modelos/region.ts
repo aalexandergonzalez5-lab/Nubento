@@ -16,6 +16,16 @@ export function cellOf(lon: number, lat: number): number {
   return i < 0 || j < 0 || i >= NI || j >= NJ ? -1 : j * NI + i;
 }
 
+/**
+ * Cuántos puntos del principio de una grilla regular (de norte a sur) alcanzan para la zona: hasta la fila que
+ * queda al sur del borde sur, más una de margen. En otras grillas, todos.
+ */
+export function regionLimit(g: Omit<GribField, 'values'>): number {
+  if (!g.northToSouth || !(g.dj > 0) || g.nj < 2) return g.ni * g.nj;
+  const rows = Math.floor((g.la1 - BOX.south) / g.dj) + 3;
+  return Math.min(g.nj, Math.max(0, rows)) * g.ni;
+}
+
 /** Pasa un campo de grilla lat/lon regular (de cualquier modelo) a la grilla común, interpolando bilineal. */
 export function sampleRegular(f: GribField): Float32Array {
   const out = new Float32Array(N);

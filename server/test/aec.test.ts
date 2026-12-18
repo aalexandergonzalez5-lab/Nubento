@@ -17,3 +17,16 @@ test('GRIB2 con compresión CCSDS (ECMWF): igual que ecCodes', () => {
   assert.ok(Math.abs(min - REF.min) < 1e-5 && Math.abs(max - REF.max) < 1e-4);
   for (const [i, v] of Object.entries(REF.at)) assert.ok(Math.abs(f.values[Number(i)] - v) < 1e-4, `punto ${i}`);
 });
+
+test('CCSDS: parar antes da lo mismo en lo decodificado y NaN después; el corte regional deja la zona', async () => {
+  const { regionLimit } = await import('../providers/modelos/region.ts');
+  const buf = new Uint8Array(readFileSync(new URL('./fixtures/ecmwf-aec-r.grib2', import.meta.url)));
+  const full = decodeGrib2(buf).values;
+  const part = decodeGrib2(buf, regionLimit);
+  const lim = regionLimit(part);
+  // 0,25° de 90° N a 60° S: filas 0..600 más margen.
+  assert.equal(lim, 603 * 1440);
+  for (let i = 0; i < lim; i += 997) assert.equal(part.values[i], full[i]);
+  assert.equal(part.values[lim - 1], full[lim - 1]);
+  assert.ok(Number.isNaN(part.values[lim]));
+});

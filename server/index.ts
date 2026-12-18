@@ -17,6 +17,7 @@ import { httpUpstream } from './providers/webmet/index.ts';
 import { createApi } from './api.ts';
 import { textFileFromEnv } from './github-file.ts';
 import { ModelStore } from './providers/modelos/index.ts';
+import { runInChild } from './providers/modelos/correr.ts';
 import { ecmwf, gfs, httpNet, icon } from './providers/modelos/fuentes.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -35,7 +36,7 @@ const radarUpstream = radarSim ? (await import('./providers/webmet/simulacion.ts
 // Respaldo de grupos del SMN publicados con error: en GitHub si hay NUBENTO_GH_TOKEN (sobrevive a que Render duerma).
 const api = createApi({ fetcher, radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),
   // Pronóstico de tormentas de los modelos (en segundo plano). Sin datos de prueba: se apaga con fixtures.
-  modelos: fixtures ? null : new ModelStore([ecmwf(httpNet()), gfs(httpNet()), icon(httpNet())], (m) => console.log(m)),
+  modelos: fixtures ? null : new ModelStore([ecmwf(httpNet()), gfs(httpNet()), icon(httpNet())], (m) => console.log(m), runInChild),
   // Notificaciones al celu. El secreto: NUBENTO_PUSH_SECRETO o, si no está, uno de los que ya tiene el servidor.
   push: {
     file: textFileFromEnv('avisos/suscripciones.bin'),
@@ -48,7 +49,9 @@ const api = createApi({ fetcher, radarUpstream, polling: true, respaldo: fixture
 const brotli = (b: Uint8Array) => brotliCompressSync(b, { params: { [zc.BROTLI_PARAM_QUALITY]: 6 } });
 
 // Respuestas con ETag (avisos): se comprimen una vez por versión.
-const etagCache = new Map<string, { br: Buffer; gz: Buffer }>();
+/** Lo comprimido de la versión vigente de cada respuesta con etag, por formato (se comprime solo el que se pide). */
+const etagRoute = new Map<string, string>();
+const etagCache = new Map<string, { br?: Buffer; gz?: Buffer }>();
 
 /** Pasa un pedido de Node a la API estándar y escribe la respuesta, comprimiendo JSON. */
 async function sendApi(req: IncomingMessage, res: ServerResponse) {
@@ -82,14 +85,19 @@ async function sendApi(req: IncomingMessage, res: ServerResponse) {
     const etag = out.etag;
     let c = etag ? etagCache.get(etag) : undefined;
     if (!c) {
-      c = { br: brotli(body), gz: gzipSync(body) };
+      c = {};
       if (etag) {
-        etagCache.clear(); // solo interesa la versión vigente
+        // Solo interesa la versión vigente de cada respuesta (por ruta, sin el query).
+        const route = (req.url ?? '').split('?')[0];
+        const prev = etagRoute.get(route);
+        if (prev && prev !== etag) etagCache.delete(prev);
+        etagRoute.set(route, etag);
         etagCache.set(etag, c);
       }
     }
+    const z = enc === 'br' ? (c.br ??= brotli(body)) : (c.gz ??= gzipSync(body));
     res.writeHead(r.status, { ...out, vary: 'accept-encoding', 'content-encoding': enc });
-    res.end(enc === 'br' ? c.br : c.gz);
+    res.end(z);
     return true;
   }
   res.writeHead(r.status, out);

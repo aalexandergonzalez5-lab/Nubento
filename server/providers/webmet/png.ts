@@ -66,7 +66,7 @@ export function encodePngIndexed(width: number, height: number, idx: Uint8Array,
     chunk('IHDR', ihdr),
     chunk('PLTE', plte),
     chunk('tRNS', trns),
-    chunk('IDAT', deflateSync(raw, { level: 9 })),
+    chunk('IDAT', deflateSync(raw, { level: 6 })),
     chunk('IEND', new Uint8Array(0)),
   ]);
 }

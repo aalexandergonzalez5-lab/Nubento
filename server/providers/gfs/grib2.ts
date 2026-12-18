@@ -39,11 +39,19 @@ class Bits {
     this.b = b;
     this.start = start;
   }
+  /** n bits (hasta 32), de a pedazos de un octeto. */
   read(n: number): number {
+    const b = this.b;
     let v = 0;
-    for (let i = 0; i < n; i++) {
-      const p = this.pos++;
-      v = v * 2 + ((this.b[this.start + (p >> 3)] >> (7 - (p & 7))) & 1);
+    let p = this.pos;
+    this.pos = p + n;
+    while (n > 0) {
+      const byte = b[this.start + (p >> 3)] ?? 0;
+      const off = p & 7;
+      const take = 8 - off < n ? 8 - off : n;
+      v = v * (1 << take) + ((byte >> (8 - off - take)) & ((1 << take) - 1));
+      p += take;
+      n -= take;
     }
     return v;
   }
@@ -57,7 +65,11 @@ class Bits {
 }
 
 /** Lee el primer mensaje GRIB2 de `buf` (un pedido por rango trae exactamente un mensaje). */
-export function decodeGrib2(buf: Uint8Array): GribField {
+/**
+ * `limit`: cuántos puntos hacen falta desde el principio (o una función que lo calcula con la grilla). Solo se usa
+ * con CCSDS (5.42), donde decodificar es lo caro; lo que queda después sale NaN.
+ */
+export function decodeGrib2(buf: Uint8Array, limit?: number | ((g: Omit<GribField, 'values'>) => number)): GribField {
   if (buf.length < 16 || String.fromCharCode(buf[0], buf[1], buf[2], buf[3]) !== 'GRIB' || buf[7] !== 2) throw new Error('no es GRIB2');
   let o = 16;
   let grid: Omit<GribField, 'values'> | null = null;
@@ -102,7 +114,8 @@ export function decodeGrib2(buf: Uint8Array): GribField {
   const scaleE = 2 ** E;
   const scaleD = 10 ** -D;
   const values = new Float32Array(npts);
-  const out = (i: number, x: number) => (values[i] = (R + x * scaleE) * scaleD);
+  const mulK = scaleE * scaleD, addK = R * scaleD;
+  const out = (i: number, x: number) => (values[i] = addK + x * mulK);
 
   if (tmpl === 0) {
     const bits = new Bits(buf, s7);
@@ -114,8 +127,12 @@ export function decodeGrib2(buf: Uint8Array): GribField {
       for (let i = 0; i < npts; i++) out(i, 0);
       return { ...grid, values };
     }
-    const raw = aecDecode(buf.subarray(s7, s7 + s7len), npts, { bitsPerSample: nbits, flags: buf[s5 + 21], blockSize: buf[s5 + 22], rsi: u16(buf, s5 + 23) });
-    for (let i = 0; i < npts; i++) out(i, raw[i]);
+    // Con `limit` solo se decodifica el principio (lo que queda después no se usa: se marca NaN).
+    const lim = typeof limit === 'function' ? limit(grid) : limit;
+    const stop = lim === undefined ? npts : Math.max(0, Math.min(npts, lim));
+    const raw = aecDecode(buf.subarray(s7, s7 + s7len), npts, { bitsPerSample: nbits, flags: buf[s5 + 21], blockSize: buf[s5 + 22], rsi: u16(buf, s5 + 23) }, stop);
+    for (let i = 0; i < stop; i++) values[i] = addK + raw[i] * mulK;
+    if (stop < npts) values.fill(NaN, stop);
     return { ...grid, values };
   }
   if (tmpl !== 2 && tmpl !== 3) throw new Error(`empaquetado ${tmpl} no soportado`);

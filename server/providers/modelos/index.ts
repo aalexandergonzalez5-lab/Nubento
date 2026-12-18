@@ -9,10 +9,12 @@ import type { ModelSource, StepFields } from './fuentes.ts';
 
 const AR_OFFSET_MS = -3 * 3600_000;
 const CHECK_MS = 20 * 60_000;
+/** Después de arrancar (o de que Render despierte al servidor) se espera un poco: primero, atender a quien entró. */
+const START_DELAY_MS = 90_000;
 /** Zona del punto: ±1 casilla (0,25°, unos 25 km) para los máximos. */
 const R = 1;
 
-interface DayGrid {
+export interface DayGrid {
   date: string;
   steps: number;
   cape: Float32Array;
@@ -68,6 +70,23 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
   d.steps++;
 }
 
+/** Baja todos los pasos de una corrida y los resume por día. */
+export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Promise<DayGrid[]> {
+  const days: DayGrid[] = [];
+  let prevAcc: Float32Array = new Float32Array(N);
+  for (const h of src.steps) {
+    const f = await src.step(run, h);
+    addStep(days, run.getTime() + h * 3600_000, f, prevAcc);
+    prevAcc = f.precip;
+    // Dejar respirar al resto del servidor entre paso y paso.
+    if (pauseMs) await new Promise((r) => setTimeout(r, pauseMs));
+  }
+  return days;
+}
+
+/** Quién hace la cuenta pesada (en el servidor: un proceso aparte con prioridad baja, ver proc.ts). */
+export type RunComputer = (src: ModelSource, run: Date) => Promise<DayGrid[]>;
+
 export class ModelStore {
   private data = new Map<ModelId, RunData>();
   private errors = new Map<ModelId, string>();
@@ -75,19 +94,24 @@ export class ModelStore {
   private busy = new Set<ModelId>();
   private sources: ModelSource[];
   private log: (m: string) => void;
+  private compute: RunComputer;
 
-  constructor(sources: ModelSource[], log: (m: string) => void = () => {}) {
+  constructor(sources: ModelSource[], log: (m: string) => void = () => {}, compute: RunComputer = (s, r) => computeRun(s, r)) {
     this.sources = sources;
     this.log = log;
+    this.compute = compute;
   }
 
   /** Arranca el chequeo periódico (uno por vez, para no cargar el servidor). */
-  start() {
+  start(delayMs = START_DELAY_MS) {
     const tick = async () => {
       for (const s of this.sources) await this.refresh(s).catch(() => {});
     };
-    void tick();
-    setInterval(() => void tick(), CHECK_MS).unref?.();
+    const t = setTimeout(() => {
+      void tick();
+      setInterval(() => void tick(), CHECK_MS).unref?.();
+    }, delayMs);
+    t.unref?.();
   }
 
   /** Si hay una corrida más nueva, la baja entera y reemplaza la anterior. */
@@ -102,15 +126,7 @@ export class ModelStore {
       const run = await src.latestRun(now);
       if (!run || (have && run.getTime() <= have.run.getTime())) return;
       const t0 = Date.now();
-      const days: DayGrid[] = [];
-      let prevAcc: Float32Array = new Float32Array(N);
-      for (const h of src.steps) {
-        const f = await src.step(run, h);
-        addStep(days, run.getTime() + h * 3600_000, f, prevAcc);
-        prevAcc = f.precip;
-        // Dejar respirar al resto del servidor entre paso y paso.
-        await new Promise((r) => setTimeout(r, 50));
-      }
+      const days = await this.compute(src, run);
       this.data.set(src.id, { run, days });
       this.errors.delete(src.id);
       this.log(`modelos: ${src.name} ${run.toISOString()} listo en ${Math.round((Date.now() - t0) / 1000)} s`);

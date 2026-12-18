@@ -73,7 +73,8 @@ export class AvisosCelu {
     this.dlg.addEventListener('click', (e) => void this.onClick(e));
     this.dlg.addEventListener('change', (e) => void this.onChange(e));
     this.paintBtn();
-    if (supported()) void navigator.serviceWorker.register('/sw.js').catch(() => {});
+    // También guarda la página en el celu para abrirla rápido (ver public/sw.js), haya o no avisos.
+    if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {});
     if (this.s.on) void this.resync();
   }
 
