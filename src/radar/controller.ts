@@ -107,6 +107,7 @@ export class RadarController {
   private sat: SatLayer | null = null;
   private satRr: SatLayer | null = null;
   private satOt: SatTopsLayer | null = null;
+  private satLegendKey = '';
   /** Pestaña del menú del radar. */
   private tab: 'radar' | 'imagen' | 'tormentas' | 'rayos' = 'radar';
   /** Estado de la fuente de rayos (para la lista de fuentes). */
@@ -217,7 +218,7 @@ export class RadarController {
 
   async refresh(force = false) {
     const p = this.product;
-    if (!this.info || !p || !this.opts.enabled) return;
+    if (!this.info || !p) return;
     const long = this.opts.range === 'largo' && p.longRange;
     // Con largo alcance cada radar llega más lejos: más radares tocan la vista.
     const sites = long ? this.info.radars.map((r) => ({ ...r, extent: around(r.lat, r.lon, p.longRangeKm ?? 446) })) : this.info.radars;
@@ -404,15 +405,15 @@ export class RadarController {
   }
 
   private get rayosOn() {
-    return Boolean(this.opts.enabled && this.opts.rayos && this.rayos);
+    return Boolean(this.opts.rayos && this.rayos);
   }
 
   /** Muestra u oculta los rayos (ellos se piden solos cada 30 s mientras se ven) y les pasa la hora del cuadro. */
   private applyRayos() {
     const cs = this.slots[this.index];
-    this.sat?.show(Boolean(this.opts.enabled && this.opts.satelite), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null);
-    this.satRr?.show(Boolean(this.opts.enabled && this.opts.lluviaSat), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null);
-    this.satOt?.show(Boolean(this.opts.enabled && this.opts.tormentasSat), cs && this.index < this.slots.length - 1 ? cs.time : null);
+    this.sat?.show(Boolean(this.opts.satelite), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null);
+    this.satRr?.show(Boolean(this.opts.lluviaSat), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null);
+    this.satOt?.show(Boolean(this.opts.tormentasSat), cs && this.index < this.slots.length - 1 ? cs.time : null);
     const r = this.rayos;
     if (!r) return;
     r.setActive(this.rayosOn);
@@ -639,7 +640,8 @@ export class RadarController {
   readingHtml(lng: number, lat: number): string {
     const p = this.product;
     const cur = this.slots[this.index];
-    if (!this.info || !p || !this.opts.enabled || !cur?.frames.length) return '';
+    if (!this.opts.enabled) return this.offReading(lng, lat);
+    if (!this.info || !p || !cur?.frames.length) return '';
     // Los valores los tienen los workers del motor: la respuesta llega un instante después. Mientras tanto se
     // muestra la lectura anterior de ese mismo punto (si la hay) y al llegar se vuelve a dibujar el panel.
     const key = `${lng},${lat},${p.id},${this.lastVariant},${slotKey(cur)},${this.nowcaster?.tracks.length ?? 0},${this.cellKey},${this.nowcastOn},${this.split?.stateKey() ?? ''}`;
@@ -657,6 +659,13 @@ export class RadarController {
   }
 
   private reading = { key: '', asked: '', point: '', html: '' };
+
+  /** Radar apagado: lo que dicen el satélite y los rayos en el punto. */
+  private offReading(lng: number, lat: number): string {
+    const tiles = [this.otTile(lng, lat), this.satRrTile(lng, lat), this.satTile(lng, lat), this.rayosTile(lng, lat)].filter((x): x is Tile => !!x);
+    if (!tiles.length) return '';
+    return card({ kick: 'Radar apagado · satélite GOES-19', value: '', sections: [section('En este punto', tiles)], notes: [], open: this.moreOpen });
+  }
 
   private async computeReading(lng: number, lat: number, tries: number): Promise<string> {
     const p = this.product;
@@ -813,7 +822,7 @@ export class RadarController {
   /** Rayos cerca del punto tocado (observado por satélite). */
   /** Nota de la leyenda de nubes (null: capa apagada). */
   private satNote(): { when: string; vis: boolean } | null {
-    if (!this.sat || !this.opts.enabled || !this.opts.satelite) return null;
+    if (!this.sat || !this.opts.satelite) return null;
     const f = this.sat.current();
     // «Foto» solo si es de día en el centro de lo que se mira (de noche el servidor pinta el infrarrojo).
     const c = this.map.getCenter();
@@ -823,14 +832,14 @@ export class RadarController {
 
   /** Leyenda de la lluvia por satélite (null: capa apagada). */
   private satRrNote(): { info: SatRainInfo | null; when: string } | null {
-    if (!this.satRr || !this.opts.enabled || !this.opts.lluviaSat) return null;
+    if (!this.satRr || !this.opts.lluviaSat) return null;
     const f = this.satRr.current();
     return { info: this.satRr.rain, when: f ? hhmm(Date.parse(f.time)) : '' };
   }
 
   /** Lluvia estimada por satélite en el punto tocado (solo donde no hay radar). */
   private satRrTile(lng: number, lat: number): Tile | null {
-    if (!this.satRr?.rain?.ok || !this.opts.enabled || !this.opts.lluviaSat) return null;
+    if (!this.satRr?.rain?.ok || !this.opts.lluviaSat) return null;
     const v = this.satRr.valueAt(lng, lat);
     if (v === undefined) return { k: 'Lluvia por satélite', v: '…', sub: 'estimada' };
     if (v === null) return null;
@@ -844,7 +853,7 @@ export class RadarController {
 
   /** Tope que sobresale cerca del punto tocado (satélite). */
   private otTile(lng: number, lat: number): Tile | null {
-    if (!this.satOt || !this.opts.enabled || !this.opts.tormentasSat) return null;
+    if (!this.satOt || !this.opts.tormentasSat) return null;
     const t = this.satOt.near(lng, lat, 15);
     if (!t) return null;
     return { k: 'Tope saliente', ...otText(t), warn: true };
@@ -852,13 +861,14 @@ export class RadarController {
 
   /** Leyenda de tormentas fuertes por satélite (null: capa apagada). */
   private otNote(): { r: ReturnType<SatTopsLayer['current']>; when: string } | null {
-    if (!this.satOt || !this.opts.enabled || !this.opts.tormentasSat) return null;
+    if (!this.satOt || !this.opts.tormentasSat) return null;
     const r = this.satOt.current();
-    return { r, when: r?.time ? hhmm(Date.parse(r.time)) : '' };
+    const t = this.satOt.frameTime();
+    return { r, when: t ? hhmm(Date.parse(t)) : '' };
   }
 
   private satTile(lng: number, lat: number): Tile | null {
-    if (!this.sat || !this.opts.enabled || !this.opts.satelite) return null;
+    if (!this.sat || !this.opts.satelite) return null;
     const v = this.sat.valueAt(lng, lat);
     if (v === undefined) return { k: 'Tope de nube', v: '…', sub: 'satélite GOES-19' };
     if (v === null) return null;
@@ -900,7 +910,7 @@ export class RadarController {
       const next = last ? 0 : this.index + 1;
       const slot = this.slots[next];
       // No se pasa a un cuadro que todavía se está cargando (se vería a medias): se espera un poco, con tope.
-      if (slot && this.layers && !this.layers.isLoaded(slotKey(slot)) && waited < 3000) {
+      if (slot && this.opts.enabled && this.layers && !this.layers.isLoaded(slotKey(slot)) && waited < 3000) {
         waited += 150;
         if (waited >= 600) this.setLoadingHint(true);
         return void (this.timer = window.setTimeout(tick, 150));
@@ -920,16 +930,27 @@ export class RadarController {
     const cur = this.slots[this.index];
     if (!cur || !this.layers || !this.product) return this.apply();
     // La ventana de cuadros cargados avanza con la animación: se suma el que viene y se suelta el que pasó.
-    this.layers.sync(this.loadedSlots(), slotKey(cur), this.opts, this.product, this.lastVariant);
+    this.layers.sync(this.opts.enabled ? this.loadedSlots() : [], slotKey(cur), this.opts, this.product, this.lastVariant);
     const last = this.index === this.slots.length - 1;
-    if (this.coresOn) this.cores?.show(cur.frames, last);
+    if (this.coresOn && this.opts.enabled) this.cores?.show(cur.frames, last);
     if (this.opts.enabled && this.opts.topes) this.tops?.show(this.cellData.topes(), cur.frames, last);
     if (this.split?.active) this.split.step(cur.time);
     // Los rayos acompañan al cuadro (si se eligió «con el radar»).
     this.rayos?.setRadarTime(this.index < this.slots.length - 1 ? cur.time : null);
-    this.sat?.show(Boolean(this.opts.enabled && this.opts.satelite), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null);
-    this.satRr?.show(Boolean(this.opts.enabled && this.opts.lluviaSat), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null);
-    this.satOt?.show(Boolean(this.opts.enabled && this.opts.tormentasSat), this.index < this.slots.length - 1 ? cur.time : null);
+    this.sat?.show(Boolean(this.opts.satelite), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null);
+    this.satRr?.show(Boolean(this.opts.lluviaSat), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null);
+    this.satOt?.show(Boolean(this.opts.tormentasSat), this.index < this.slots.length - 1 ? cur.time : null);
+    // La hora de la imagen del satélite en la referencia acompaña a la animación.
+    if (this.opts.satelite || this.opts.lluviaSat || this.opts.tormentasSat) {
+      const k = `${this.sat?.current()?.id}|${this.satRr?.current()?.id}|${this.satOt?.current()?.frame}`;
+      if (k !== this.satLegendKey) {
+        this.satLegendKey = k;
+        this.legend.sat = this.satNote();
+        this.legend.satRr = this.satRrNote();
+        this.legend.ot = this.otNote();
+        this.legend.update(this.info, this.product, this.palette, this.opts, this.nowcastState(), this.rayosStats());
+      }
+    }
     this.render();
   }
 
@@ -947,10 +968,6 @@ export class RadarController {
   private setOption<K extends keyof RadarOptions>(k: K, v: RadarOptions[K], rerender = true) {
     this.opts = { ...this.opts, [k]: v };
     saveOptions(this.opts);
-    if (k === 'enabled' && !v) {
-      this.pause();
-      this.animated = false;
-    }
     if (k === 'filter' || k === 'range' || k === 'minutes' || k === 'acumHoras' || k === 'splitProducts' || k === 'rotacionTraza' || k === 'granizoTraza' || k === 'divergenciaTraza') void this.split?.refresh(true);
     if (k === 'product' || k === 'filter' || k === 'range') {
       // Otros barridos: se descartan los cuadros actuales y se piden los del producto nuevo.
@@ -993,9 +1010,11 @@ export class RadarController {
         this.openDialog(true);
       } else if (q?.startsWith('p:')) {
         this.quickOpen = null;
+        // Elegir un producto con el radar apagado lo prende.
+        if (!this.opts.enabled) this.setOption('enabled', true);
         if (q.slice(2) !== this.opts.product) this.setOption('product', q.slice(2) as RadarProductId);
         else this.renderQuick();
-      } else if (q === 'rayos' || q === 'nowcast' || q === 'topes' || q === 'satelite' || q === 'lluviaSat' || q === 'tormentasSat') this.setOption(q, !this.opts[q]);
+      } else if (q === 'rayos' || q === 'nowcast' || q === 'topes' || q === 'satelite' || q === 'lluviaSat' || q === 'tormentasSat' || q === 'enabled') this.setOption(q, !this.opts[q]);
       else if (q?.startsWith('split:')) this.setOption('split', Number(q.slice(6)) as RadarOptions['split']);
       else if (q === 'alertas') document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
     });
@@ -1250,13 +1269,14 @@ export class RadarController {
     const ps = this.info?.products ?? [];
     if (!host || !ps.length) return;
     const o = this.opts;
-    const key = `${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}|${o.lluviaSat}|${o.tormentasSat}|${o.rayos}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}|${this.quickOpen}`;
+    const key = `${o.enabled}|${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}|${o.lluviaSat}|${o.tormentasSat}|${o.rayos}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}|${this.quickOpen}`;
     if (key === this.quickKey) return;
     this.quickKey = key;
     const p = ps.find((x) => x.id === o.product) ?? ps[0];
     const thumb = (x: RadarProduct, w: number, h: number) => previewUrl(x, selectedPalette(x, o.palettes[familyOf(x.id)]), w, h);
     const caret = '<svg class="qcaret" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true"><path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>';
-    const nLayers = [o.satelite, o.lluviaSat, o.tormentasSat, o.rayos, o.nowcast, o.topes, this.alertsShown, o.split > 1].filter(Boolean).length;
+    // Lo que no tiene botón propio arriba (radar, satélite, rayos y alertas sí).
+    const nLayers = [o.lluviaSat, o.tormentasSat, o.nowcast, o.topes, o.split > 1].filter(Boolean).length;
     const layersIcon = '<svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M12 3 2 8l10 5 10-5zm-7.6 8.6L2 13l10 5 10-5-2.4-1.4L12 15.4zm0 4L2 17l10 5 10-5-2.4-1.4L12 19.4z"/></svg>';
     let panel = '';
     if (this.quickOpen === 'prod')
@@ -1270,27 +1290,36 @@ export class RadarController {
     else if (this.quickOpen === 'capas') {
       const row = (k: string, on: boolean, label: string, help: string) =>
         `<button type="button" class="qrow" data-q="${k}" aria-pressed="${on}"><span><strong>${label}</strong><span class="muted">${help}</span></span><i class="qsw" aria-hidden="true"></i></button>`;
-      panel = `<div class="qpanel" role="group" aria-label="Capas">${row('satelite', o.satelite, 'Nubes', 'Satélite GOES-19, cada 10 min')}${row('lluviaSat', o.lluviaSat, 'Lluvia por satélite', 'Estimada donde no llega el radar')}${row('tormentasSat', o.tormentasSat, 'Tormentas fuertes', 'Topes que sobresalen y rayos, por satélite')}${row('rayos', o.rayos, 'Rayos', 'Satélite GOES-19, casi en vivo')}${row(
-        'nowcast',
-        o.nowcast,
-        'Seguimiento',
-        'Hacia dónde va cada tormenta (estimado)',
-      )}${row('topes', o.topes, 'Topes', 'Hasta qué altura sube cada tormenta (OHMC)')}${row('alertas', this.alertsShown, 'Alertas del SMN', 'Amarilla, naranja y roja en el mapa')}<div class="qsplit"><span><strong>Pantalla dividida</strong><span class="muted">Varios productos a la vez</span></span><div class="seg" role="group">${[1, 2, 4]
+      const grp = (t: string) => `<div class="qgrp">${t}</div>`;
+      panel = `<div class="qpanel" role="group" aria-label="Capas">${grp('Radar')}${row('enabled', o.enabled, 'Radar', 'Lo que ven los radares (WebMet · OHMC)')}${row('nowcast', o.nowcast, 'Seguimiento', 'Hacia dónde va cada tormenta (estimado)')}${row(
+        'topes',
+        o.topes,
+        'Topes',
+        'Hasta qué altura sube cada tormenta (OHMC)',
+      )}<div class="qsplit"><span><strong>Pantalla dividida</strong><span class="muted">Varios productos a la vez</span></span><div class="seg" role="group">${[1, 2, 4]
         .map((n) => `<button type="button" data-q="split:${n}" aria-pressed="${o.split === n}">${n === 1 ? 'No' : n}</button>`)
-        .join('')}</div></div><button type="button" class="qmore" data-q="opts">Todas las opciones del radar…</button></div>`;
+        .join('')}</div></div>${grp('Satélite GOES-19')}${row('satelite', o.satelite, 'Nubes', 'Foto de día, infrarrojo de noche, cada 10 min')}${row('lluviaSat', o.lluviaSat, 'Lluvia por satélite', 'Estimada donde no llega el radar')}${row(
+        'tormentasSat',
+        o.tormentasSat,
+        'Tormentas fuertes',
+        'Topes que sobresalen y rayos',
+      )}${grp('Rayos y alertas')}${row('rayos', o.rayos, 'Rayos', 'Satélite GOES-19, casi en vivo')}${row('alertas', this.alertsShown, 'Alertas del SMN', 'Amarilla, naranja y roja en el mapa')}<button type="button" class="qmore" data-q="opts">Todas las opciones…</button></div>`;
     }
-    host.innerHTML = `<button type="button" class="qbig" data-q="open:prod" aria-expanded="${this.quickOpen === 'prod'}"><img src="${thumb(p, 36, 22)}" alt="" width="30" height="18">${esc(
+    // Lo principal, a la vista: un toque prende o apaga cada cosa.
+    const chip = (k: string, on: boolean, label: string) => `<button type="button" class="qchip" data-q="${k}" aria-pressed="${on}">${label}</button>`;
+    const chips = `<div class="qchips" role="group" aria-label="Qué mostrar en el mapa">${chip('enabled', o.enabled, 'Radar')}${chip('satelite', o.satelite, 'Satélite')}${chip('rayos', o.rayos, 'Rayos')}${chip('alertas', this.alertsShown, 'Alertas')}</div>`;
+    host.innerHTML = `${chips}<button type="button" class="qbig${o.enabled ? '' : ' qoff'}" data-q="open:prod" aria-expanded="${this.quickOpen === 'prod'}"><img src="${thumb(p, 36, 22)}" alt="" width="30" height="18">${esc(
       p.short,
     )}${caret}</button><button type="button" class="qbig" data-q="open:capas" aria-expanded="${this.quickOpen === 'capas'}">${layersIcon}Capas${nLayers ? `<b class="qn">${nLayers}</b>` : ''}${caret}</button>${panel}`;
   }
 
   private render() {
-    if (!this.opts.enabled) return this.skeleton('off');
     this.skeleton('on');
     const sim = this.info?.simulation ? '<span class="sim">SIMULACIÓN</span>' : '';
     const cur = this.slots[this.index];
     let text = '';
-    if (this.error && !cur) text = `<span class="warn">Radar no disponible</span><span class="muted"> · ${esc(this.error)}</span>`;
+    if (!this.opts.enabled) text = cur ? `<strong>${hhmm(cur.time)}</strong><span class="muted"> · ${ago(cur.time, Date.now())} · radar apagado</span>` : '<span class="muted">Radar apagado</span>';
+    else if (this.error && !cur) text = `<span class="warn">Radar no disponible</span><span class="muted"> · ${esc(this.error)}</span>`;
     else if (!this.info || (this.loading && !cur)) text = '<span class="muted">Cargando radar…</span>';
     else if (!this.codes) text = '<span class="muted">No hay radares que cubran esta zona</span>';
     else if (!cur || !cur.frames.length) text = '<span class="muted">Sin barridos recientes en esta zona</span>';
@@ -1661,6 +1690,13 @@ class RadarLegend {
     this.el.hidden = true;
     host.append(this.el);
   }
+  /** Referencias de las capas del satélite (van al final). */
+  private extras() {
+    if (this.ot !== null) this.el.insertAdjacentHTML('beforeend', otLegendHtml(this.ot.r, this.ot.when));
+    if (this.satRr !== null) this.el.insertAdjacentHTML('beforeend', satRainLegendHtml(this.satRr.info, this.satRr.when));
+    if (this.sat !== null) this.el.insertAdjacentHTML('beforeend', satLegendHtml(this.sat.when, this.sat.vis));
+  }
+
   update(
     info: RadarInfoResponse | null,
     p: RadarProduct | null,
@@ -1670,8 +1706,29 @@ class RadarLegend {
     ray: LightningStats | null,
   ) {
     const l = p?.legend;
-    this.el.hidden = !o.enabled || !l || !pal;
-    if (!l || !p || !pal || !o.enabled) return;
+    const rayHtml =
+        o.rayos
+          ? `<div class="rl-ray"><span class="lg-k">Rayos · ${o.rayosMin} min${
+              ray?.noData
+                ? ` · <span class="muted">sin datos a las ${hhmm(ray.ref)} (solo la última hora, o lo guardado)</span>`
+                : ray ? ` · <b>${fmt(ray.inView)}</b> en pantalla${ray.live ? '' : ` · ${hhmm(ray.ref)}`}` : ''
+            }</span>${ageClassesFor(o.rayosMin)
+              .map((c) => `<span>${o.rayosSimbolo === 'rayo' ? boltSvg(c.color, 13) : `<i style="background:${c.color}"></i>`}${c.label}</span>`)
+              .join('')}${infoBtn('l-ray', 'los rayos')}</div>${infoText(
+              'l-ray',
+              'Rayos detectados por el satélite GOES-19 (NOAA), entre nubes y a tierra, con ubicación aproximada (±10 km). El color es la antigüedad. El satélite no distingue rayos positivos de negativos. Más opciones en Radar → Rayos.',
+            )}`
+          : '';
+    // Radar apagado: solo las referencias de lo que sí se ve (satélite, rayos).
+    if (!o.enabled) {
+      this.el.innerHTML = rayHtml;
+      this.extras();
+      this.el.hidden = !this.el.innerHTML.trim();
+      this.el.setAttribute('aria-label', 'Referencias del satélite y los rayos');
+      return;
+    }
+    this.el.hidden = !l || !pal;
+    if (!l || !p || !pal) return;
     // Con el filtro, por debajo de cierto valor no hay dato (p. ej. 10 dBZ): la escala arranca ahí.
     // La lluvia estimada va en escala logarítmica, de 0,1 a 150 mm/h.
     const rain = p.derived?.kind === 'lluvia';
@@ -1762,22 +1819,9 @@ class RadarLegend {
           ? `${hatchScale('puntos: tope del eco por tormenta (OHMC)', TOP_CLASSES, true)}`
           : ''
       }${
-        o.rayos
-          ? `<div class="rl-ray"><span class="lg-k">Rayos · ${o.rayosMin} min${
-              ray?.noData
-                ? ` · <span class="muted">sin datos a las ${hhmm(ray.ref)} (solo la última hora, o lo guardado)</span>`
-                : ray ? ` · <b>${fmt(ray.inView)}</b> en pantalla${ray.live ? '' : ` · ${hhmm(ray.ref)}`}` : ''
-            }</span>${ageClassesFor(o.rayosMin)
-              .map((c) => `<span>${o.rayosSimbolo === 'rayo' ? boltSvg(c.color, 13) : `<i style="background:${c.color}"></i>`}${c.label}</span>`)
-              .join('')}${infoBtn('l-ray', 'los rayos')}</div>${infoText(
-              'l-ray',
-              'Rayos detectados por el satélite GOES-19 (NOAA), entre nubes y a tierra, con ubicación aproximada (±10 km). El color es la antigüedad. El satélite no distingue rayos positivos de negativos. Más opciones en Radar → Rayos.',
-            )}`
-          : ''
+        rayHtml
       }`;
-    if (this.ot !== null) this.el.insertAdjacentHTML('beforeend', otLegendHtml(this.ot.r, this.ot.when));
-    if (this.satRr !== null) this.el.insertAdjacentHTML('beforeend', satRainLegendHtml(this.satRr.info, this.satRr.when));
-    if (this.sat !== null) this.el.insertAdjacentHTML('beforeend', satLegendHtml(this.sat.when, this.sat.vis));
+    this.extras();
     this.el.setAttribute(
       'aria-label',
       `Escala de ${p.name} (paleta ${pal.name}), de ${lo} a ${hi} ${p.unit}: ${words.map((w) => `${w.text} cerca de ${w.at}`).join(', ')}`,

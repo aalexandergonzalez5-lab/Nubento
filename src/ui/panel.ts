@@ -137,7 +137,7 @@ const ESTIMADO_NOTE =
   '<p class="muted small">El SMN publica solo el polígono de cada zona: los departamentos los estima Nubento cruzándolo con los límites del IGN. «(parte)»: la zona cubre menos de la mitad del departamento.</p>';
 
 const MANUAL_NOTE =
-  '<p class="manual-note small">✎ Zonas cargadas a mano por Nubento copiando el mapa oficial de <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>: el SMN las muestra ahí pero no las publica en sus datos abiertos. Se pueden ocultar en Ajustes.</p>';
+  '<p class="manual-note small">✎ Zonas cargadas a mano por Nubento copiando el mapa oficial de <a href="https://www.smn.gob.ar/alertas" target="_blank" rel="noopener">smn.gob.ar/alertas</a>: el SMN las muestra ahí pero no las publica en sus datos abiertos.</p>';
 
 /**
  * Departamentos de lo publicado por el SMN y, aparte: con ↺ los de la emisión anterior (respaldo) y con ✎ los

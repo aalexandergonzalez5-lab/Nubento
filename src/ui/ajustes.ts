@@ -27,17 +27,13 @@ export interface Prefs {
   mostrarAlertas: boolean;
   /** ACP con relleno de color (apagado: solo el borde, para ver el radar debajo). */
   acpRelleno: boolean;
-  /** Zonas que se cargaron a mano en PRIV copiando el mapa oficial del SMN (no están en sus datos abiertos). */
-  mostrarManuales: boolean;
-  /** Si la última emisión del SMN publicó un grupo con los datos de otro, completar con la anterior (marcadas con ↺). */
-  usarRespaldo: boolean;
 }
 
 const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, acpRelleno: false, mostrarManuales: true, usarRespaldo: true };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, acpRelleno: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -51,8 +47,6 @@ export function loadPrefs(): Prefs {
       // Arranca solo con los ACP (lo urgente); las alertas se suman con un toque.
       mostrarAlertas: v.mostrarAlertas === true,
       acpRelleno: v.acpRelleno === true,
-      mostrarManuales: v.mostrarManuales !== false,
-      usarRespaldo: v.usarRespaldo !== false,
     };
   } catch {
     return d;
@@ -138,8 +132,6 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       ${p.mapaResaltado ? optCol('a-pueblos', 'Localidades', 'Pocas: solo ciudades (y pueblos de muy cerca). Normal: también los pueblos. Muchas: hasta los parajes chicos, al acercarse.', seg('mapaPueblos', [['pocos', 'Pocas'], ['normal', 'Normal'], ['muchos', 'Muchas']], p.mapaPueblos)) : ''}
       <h3 class="sec">Avisos del SMN</h3>
       ${sw('acpRelleno', 'Relleno en los ACP', 'Pinta el interior de los avisos a muy corto plazo. Apagado: solo el borde, para ver el radar debajo.')}
-      ${sw('mostrarManuales', 'Zonas cargadas a mano ✎', 'El mapa oficial del SMN a veces muestra zonas que no publica en sus datos abiertos; Nubento las copia a mano y las marca con ✎. Apagado: solo lo que publica el SMN.')}
-      ${sw('usarRespaldo', 'Completar con la anterior ↺', 'A veces el SMN publica un grupo de alertas con los datos de otro y faltan zonas (pasó en Cuyo). Encendido: se completan con su emisión anterior y se marcan con ↺.')}
       <h3 class="sec">Más</h3>
       <div class="aj-btns">
         <button type="button" class="chipbtn" data-aj="bienvenida">Pantalla de bienvenida</button>

@@ -71,6 +71,11 @@ export class SatTopsLayer {
     return best;
   }
 
+  /** Hora de inicio de la imagen que se muestra (como en la referencia de nubes). */
+  frameTime(): string | null {
+    return this.frame()?.time ?? null;
+  }
+
   /** Lo que se muestra ahora (null: nada todavía). */
   current(): OtResponse | null {
     const f = this.frame();
