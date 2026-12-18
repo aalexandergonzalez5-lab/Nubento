@@ -16,6 +16,7 @@ import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLO
 import { acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
+import { ModelsCard } from './ui/modelos.ts';
 import { RadarController } from './radar/controller.ts';
 import { ajustesView, applyPrefs, loadPrefs, savePrefs, showWelcome, type Prefs } from './ui/ajustes.ts';
 import { markSvg } from './ui/marca.ts';
@@ -24,6 +25,8 @@ import { markSvg } from './ui/marca.ts';
 const ARG_BOUNDS: [[number, number], [number, number]] = [[-74, -55.2], [-53.5, -21.7]];
 const LS = { theme: 'nb.theme', loc: 'nb.lastLoc' };
 
+/** Tormentas según los modelos (se vuelve a dibujar el panel cuando llegan los datos). */
+const modelsCard = new ModelsCard(() => render());
 const state = {
   data: null as WarningsResponse | null,
   error: null as string | null,
@@ -588,6 +591,10 @@ function render() {
     allDaysCount: allDaysCount(),
     days: alertDays(),
     day: state.day,
+    modelosHtml: (() => {
+      const p = state.probe ?? state.user;
+      return p ? modelsCard.html(p.lon, p.lat) : '';
+    })(),
     radarHtml: (() => {
       const p = state.probe ?? state.user;
       return p && radar ? radar.readingHtml(p.lon, p.lat) : '';
@@ -614,6 +621,7 @@ function setExpanded(v: boolean, rerender = true) {
 
 // eventos (delegados: el panel se re-renderiza)
 panelBody.addEventListener('click', (e) => {
+  if (modelsCard.click(e.target as HTMLElement)) return;
   const t = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
   if (!t) return;
   const action = t.dataset.action;

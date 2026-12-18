@@ -93,7 +93,7 @@ export class AvisosCelu {
 
   private render() {
     const p = this.s.prefs;
-    const sw = (k: 'acp' | 'alertas' | 'rayos', t: string, h: string) =>
+    const sw = (k: 'acp' | 'alertas' | 'rayos' | 'resumen', t: string, h: string) =>
       `<label class="pc-row"><span><b>${t}</b><span class="muted small">${h}</span></span><input type="checkbox" class="switch" data-pc="${k}" ${p[k] ? 'checked' : ''}></label>`;
     const tor = (v: PushPrefs['tormentas'], l: string) => `<button type="button" data-pt="${v}" aria-pressed="${p.tormentas === v}">${l}</button>`;
     let body: string;
@@ -119,6 +119,7 @@ export class AvisosCelu {
       <div class="pc-row"><span><b>Tormentas que se acercan</b><span class="muted small">Del satélite y los rayos: a 40 km o menos, o si viene hacia vos y llegaría en 90 min. Con velocidad, hora estimada y señales de tormenta severa.</span></span></div>
       <div class="pc-seg" role="group" aria-label="Qué tormentas">${tor('todas', 'Todas')}${tor('fuertes', 'Solo fuertes')}${tor('no', 'Ninguna')}</div>
       ${sw('rayos', 'Rayos cerca', 'Si cae un rayo a 16 km o menos, y cuando pasan 30 min sin rayos cerca.')}
+      ${sw('resumen', 'Potencial del día (modelos)', 'A la mañana, solo si ECMWF, GFS o ICON muestran señales de tormenta o granizo grande en tu zona.')}
       <p class="muted small">Tu ubicación se guarda redondeada (~1 km), cifrada, solo para avisarte. Si apagás los avisos, se borra.</p>`;
     this.dlg.innerHTML = `<div class="sheet" role="document">
       <div class="sheet-head"><h2>🔔 Avisos al celu</h2><button type="button" class="link" data-pa="close">Cerrar</button></div>
@@ -158,7 +159,7 @@ export class AvisosCelu {
 
   private async onChange(e: Event) {
     const el = e.target as HTMLInputElement;
-    const k = el.dataset.pc as 'acp' | 'alertas' | 'rayos' | undefined;
+    const k = el.dataset.pc as 'acp' | 'alertas' | 'rayos' | 'resumen' | undefined;
     if (!k) return;
     this.s.prefs[k] = el.checked;
     this.save();

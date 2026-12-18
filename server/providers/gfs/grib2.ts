@@ -1,8 +1,11 @@
 /**
- * Lector mínimo de GRIB2 para los campos del GFS que usa Nubento: grilla lat/lon regular (plantilla 3.0) y
- * empaquetado simple (5.0) o complejo con diferencias espaciales (5.2 / 5.3, el que usa el GFS).
+ * Lector mínimo de GRIB2 para los modelos que usa Nubento: grilla lat/lon regular (plantilla 3.0) o sin estructura
+ * (3.101, la de triángulos del ICON: los puntos vienen en una lista aparte), y empaquetado simple (5.0), complejo con
+ * diferencias espaciales (5.2 / 5.3, el del GFS) o CCSDS (5.42, el de ECMWF y el DWD; ver aec.ts).
  * Referencia: WMO Manual on Codes, vol. I.2, FM 92 GRIB edición 2.
  */
+
+import { aecDecode } from './aec.ts';
 
 export interface GribField {
   /** Puntos por fila (longitudes) y filas (latitudes). */
@@ -68,8 +71,11 @@ export function decodeGrib2(buf: Uint8Array): GribField {
     const sec = buf[o + 4];
     if (len < 5) throw new Error('sección GRIB2 rota');
     if (sec === 3) {
-      if (u16(buf, o + 12) !== 0) throw new Error('grilla no soportada');
-      grid = {
+      const gt = u16(buf, o + 12);
+      npts = u32(buf, o + 6);
+      if (gt === 101) grid = { ni: npts, nj: 1, la1: NaN, lo1: NaN, di: NaN, dj: NaN, northToSouth: true };
+      else if (gt !== 0) throw new Error('grilla no soportada');
+      else grid = {
         ni: u32(buf, o + 30),
         nj: u32(buf, o + 34),
         la1: signed(buf, o + 46, 4) / 1e6,
@@ -78,7 +84,6 @@ export function decodeGrib2(buf: Uint8Array): GribField {
         dj: u32(buf, o + 67) / 1e6,
         northToSouth: (buf[o + 71] & 0x40) === 0,
       };
-      npts = u32(buf, o + 6);
     } else if (sec === 5) s5 = o;
     else if (sec === 6) {
       if (buf[o + 5] !== 255) throw new Error('mapa de bits no soportado');
@@ -102,6 +107,15 @@ export function decodeGrib2(buf: Uint8Array): GribField {
   if (tmpl === 0) {
     const bits = new Bits(buf, s7);
     for (let i = 0; i < npts; i++) out(i, nbits ? bits.read(nbits) : 0);
+    return { ...grid, values };
+  }
+  if (tmpl === 42) {
+    if (!nbits) {
+      for (let i = 0; i < npts; i++) out(i, 0);
+      return { ...grid, values };
+    }
+    const raw = aecDecode(buf.subarray(s7, s7 + s7len), npts, { bitsPerSample: nbits, flags: buf[s5 + 21], blockSize: buf[s5 + 22], rsi: u16(buf, s5 + 23) });
+    for (let i = 0; i < npts; i++) out(i, raw[i]);
     return { ...grid, values };
   }
   if (tmpl !== 2 && tmpl !== 3) throw new Error(`empaquetado ${tmpl} no soportado`);

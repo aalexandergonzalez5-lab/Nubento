@@ -17,7 +17,8 @@ import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { NearLightning } from '../../shared/rayos.ts';
 import { DEFAULT_PUSH_PREFS, type PushPayload, type PushPrefs, type PushStatus } from '../../shared/avisos-push.ts';
-import { check, emptyMemory, type PushMemory } from './reglas.ts';
+import { check, emptyMemory, wantsSummary, type PushMemory } from './reglas.ts';
+import type { ModelsPointResponse } from '../../shared/modelos.ts';
 
 const CHECK_MS = 2 * 60_000;
 const SAVE_DELAY_MS = 60_000;
@@ -41,6 +42,8 @@ export interface PushDeps {
   features(): WarningFeature[];
   storms(): Promise<SatStorm[] | null>;
   near(lon: number, lat: number): Promise<NearLightning | null>;
+  /** Pronóstico de los modelos en el punto (para el resumen de la mañana). */
+  modelos?(lon: number, lat: number): ModelsPointResponse | null;
   url: string;
   send?: (sub: Sub['sub'], body: string) => Promise<{ statusCode: number }>;
   log?: (m: string) => void;
@@ -65,6 +68,7 @@ function parsePrefs(p: unknown): PushPrefs {
     alertas: o.alertas !== false,
     tormentas: o.tormentas === 'fuertes' || o.tormentas === 'no' ? o.tormentas : DEFAULT_PUSH_PREFS.tormentas,
     rayos: o.rayos !== false,
+    resumen: o.resumen !== false,
   };
 }
 
@@ -186,7 +190,7 @@ export class PushService {
     this.lastTest.set(s.sub.endpoint, Date.now());
     const ok = await this.push(s, {
       title: '✅ Avisos de Nubento prendidos',
-      body: 'Así te van a llegar: ACP y alertas del SMN de tu zona, tormentas que se acercan y rayos cerca. Podés cambiar qué recibir desde la web.',
+      body: 'Así te van a llegar: ACP y alertas del SMN de tu zona, tormentas que se acercan, rayos cerca y, a la mañana, el potencial de tormentas de los modelos si hay señales. Podés cambiar qué recibir desde la web.',
       tag: 'prueba',
       url: this.deps.url,
     });
@@ -226,7 +230,8 @@ export class PushService {
       for (const s of [...this.subs.values()]) {
         const near = s.prefs.rayos ? await this.deps.near(s.lon, s.lat).catch(() => null) : null;
         const before = JSON.stringify(s.mem);
-        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, url: this.deps.url });
+        const modelos = s.prefs.resumen && wantsSummary(s.mem, now) ? (this.deps.modelos?.(s.lon, s.lat) ?? null) : null;
+        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, modelos, url: this.deps.url });
         if (JSON.stringify(s.mem) !== before) changed = true;
         for (const p of out.slice(0, 3)) await this.push(s, p);
       }

@@ -30,6 +30,8 @@ export interface PanelModel {
   now: number;
   /** Lo que mide el radar en el punto (HTML armado por el controlador del radar), o vacío. */
   radarHtml?: string;
+  /** Tormentas según los modelos para el punto, o vacío. */
+  modelosHtml?: string;
   /** Si los ACP y las alertas se dibujan en el mapa (interruptores del panel). */
   showAcp: boolean;
   showAlerts: boolean;
@@ -300,6 +302,7 @@ function pointCard(m: PanelModel) {
     ${m.radarHtml ?? ''}
     ${nowGroups.length > 1 ? `<ul class="mini">${list(p.now)}</ul>` : ''}
     ${p.later.length ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
+    ${m.modelosHtml ?? ''}
   </section>`;
 }
 

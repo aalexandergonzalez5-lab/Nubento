@@ -10,9 +10,11 @@ export interface PushPrefs {
   tormentas: 'todas' | 'fuertes' | 'no';
   /** Rayos a 16 km o menos, y el aviso de que pasaron 30 min sin rayos cerca. */
   rayos: boolean;
+  /** Resumen de la mañana del potencial de tormentas de los modelos (solo los días con señales). */
+  resumen: boolean;
 }
 
-export const DEFAULT_PUSH_PREFS: PushPrefs = { acp: true, alertas: true, tormentas: 'todas', rayos: true };
+export const DEFAULT_PUSH_PREFS: PushPrefs = { acp: true, alertas: true, tormentas: 'todas', rayos: true, resumen: true };
 
 /** Lo que llega al celu (lo muestra el service worker). */
 export interface PushPayload {

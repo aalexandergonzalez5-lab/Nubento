@@ -7,13 +7,17 @@
  *   tormenta severa o se acerca a la mitad de la distancia; si no, como mucho una vez por hora por tormenta.
  * - Rayos a 16 km o menos (alcance del rayo según el Servicio Meteorológico de EE.UU.) y, cuando pasan 30 min sin
  *   rayos a esa distancia, el aviso de que ya pasó (la regla de los 30 min del mismo servicio).
- * Las distancias de 40 km y 90 min son elecciones de Nubento para avisar con tiempo, no umbrales científicos.
+ * - Resumen de la mañana (de 8 a 12, hora argentina, una vez por día) del potencial de tormentas de hoy según ECMWF,
+ *   GFS e ICON: solo si algún modelo da SHIP mayor a 1 o cortante de supercelda con inestabilidad (umbrales del SPC),
+ *   o si al menos 2 modelos dan lluvia con inestabilidad (criterio propio, shared/modelos.ts).
+ * Las distancias de 40 km y 90 min, y el «2 modelos», son elecciones de Nubento, no umbrales científicos.
  */
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatSignal, SatStorm } from '../../shared/tormentas-sat.ts';
 import { SAFE_KM, SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
 import type { PushPayload, PushPrefs } from '../../shared/avisos-push.ts';
 import { activeAt, warningsAtPoint } from '../../src/warnings/logic.ts';
+import { daySignals, type ModelDay, type ModelsPointResponse } from '../../shared/modelos.ts';
 
 export const STORM_NEAR_KM = 40;
 export const STORM_ETA_MIN = 90;
@@ -30,9 +34,59 @@ export interface PushMemory {
   storms: Record<string, { t: number; km: number; ns: number }>;
   /** Hubo rayos cerca y todavía no se avisó que pasaron 30 min. */
   rayo: { since: number } | null;
+  /** Último día (AAAA-MM-DD, hora argentina) en que se miró el resumen de los modelos. */
+  resumen?: string | null;
 }
 
-export const emptyMemory = (): PushMemory => ({ caps: {}, storms: {}, rayo: null });
+export const emptyMemory = (): PushMemory => ({ caps: {}, storms: {}, rayo: null, resumen: null });
+
+const SUMMARY_FROM_H = 8;
+const SUMMARY_TO_H = 12;
+const arNow = (now: number) => new Date(now - 3 * 3600_000);
+const arDate = (now: number) => arNow(now).toISOString().slice(0, 10);
+
+/** ¿Toca mirar el resumen de los modelos ahora? (de 8 a 12 y todavía no hoy). */
+export function wantsSummary(mem: PushMemory, now: number) {
+  const h = arNow(now).getUTCHours();
+  return h >= SUMMARY_FROM_H && h < SUMMARY_TO_H && mem.resumen !== arDate(now);
+}
+
+const fmt = (x: number, d = 0) => x.toFixed(d).replace('.', ',');
+const range = (xs: number[], d = 0, unit = '') => {
+  const a = Math.min(...xs), b = Math.max(...xs);
+  return `${fmt(a, d) === fmt(b, d) ? fmt(a, d) : `${fmt(a, d)} a ${fmt(b, d)}`}${unit}`;
+};
+
+/** El resumen del día para el celu, o null si ningún modelo muestra señales (no se manda nada). */
+export function summaryPayload(r: ModelsPointResponse, date: string, url: string): PushPayload | null {
+  const ms = r.models
+    .map((m) => ({ m, d: m.days.find((x) => x.date === date) }))
+    .filter((x): x is { m: (typeof r.models)[number]; d: ModelDay } => !!x.d);
+  if (!ms.length) return null;
+  const sg = ms.map((x) => ({ ...x, s: daySignals(x.d) }));
+  const names = (f: (x: (typeof sg)[number]) => boolean) => sg.filter(f).map((x) => x.m.name);
+  const ship4 = names((x) => x.s.ship4), ship1 = names((x) => x.s.ship1), sup = names((x) => x.s.sup), wet = names((x) => x.s.wet);
+  if (!ship1.length && !sup.length && wet.length < 2) return null;
+  const title = ship4.length
+    ? '⛈️ Hoy: ambiente muy favorable para granizo grande'
+    : ship1.length
+      ? '⛈️ Hoy: ambiente favorable para granizo grande'
+      : sup.length
+        ? '🌩️ Hoy: puede haber tormentas, con viento de supercelda'
+        : '🌦️ Hoy puede haber tormentas en tu zona';
+  const parts: string[] = [];
+  const ships = sg.filter((x) => x.d.ship !== null).map((x) => x.d.ship!);
+  if (ship1.length) parts.push(`SHIP ${range(ships, 1)} (${ship1.join(', ')}; más de 1 favorece granizo de 5 cm o más, según el SPC).`);
+  if (sup.length) parts.push(`Cortante 0–6 km de supercelda en ${sup.join(', ')}.`);
+  const capes = sg.filter((x) => x.d.cape !== null).map((x) => x.d.cape!);
+  if (capes.length) parts.push(`CAPE hasta ${Math.round(Math.max(...capes))} J/kg.`);
+  const gusts = sg.filter((x) => x.d.gust !== null).map((x) => x.d.gust! * 3.6);
+  if (gusts.length) parts.push(`Ráfaga máx. ${range(gusts, 0, ' km/h')}.`);
+  const rain = sg.filter((x) => x.d.precip !== null).map((x) => x.d.precip!);
+  if (rain.length) parts.push(`Lluvia ${range(rain, rain.some((v) => v < 10) ? 1 : 0, ' mm')}.`);
+  parts.push(`Señales en ${new Set([...ship1, ...sup, ...wet]).size} de ${ms.length} modelos. Es pronóstico, no observación.`);
+  return { title, body: parts.join(' '), tag: 'resumen-modelos', url };
+}
 
 const R = 6371;
 const rad = Math.PI / 180;
@@ -153,6 +207,8 @@ export interface CheckInput {
   features: WarningFeature[];
   storms: SatStorm[] | null;
   near: NearLightning | null;
+  /** Solo cuando toca el resumen de la mañana (ver wantsSummary). */
+  modelos?: ModelsPointResponse | null;
   url: string;
 }
 
@@ -212,6 +268,17 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
         tag: 'rayos',
         url: x.url,
       });
+    }
+  }
+
+  // ---- resumen de la mañana ----
+  if (x.prefs.resumen && x.modelos && wantsSummary(mem, x.now)) {
+    const date = arDate(x.now);
+    // Se marca el día solo si los modelos ya tienen datos para hoy (si no, se vuelve a mirar en la próxima vuelta).
+    if (x.modelos.models.some((m) => m.days.some((d) => d.date === date))) {
+      mem.resumen = date;
+      const p = summaryPayload(x.modelos, date, x.url);
+      if (p) out.push(p);
     }
   }
   return out;

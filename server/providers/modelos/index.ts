@@ -1,0 +1,164 @@
+/**
+ * Pronóstico de tormentas de GFS, ECMWF e ICON: en segundo plano se baja la corrida más nueva de cada modelo, paso
+ * por paso, y se resume por día (hora de Argentina) en la grilla común: CAPE, SHIP, cortante y ráfaga máximos,
+ * isoterma de 0 °C más baja y lluvia del día. Mientras baja una corrida nueva se sigue mostrando la anterior.
+ */
+import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
+import { cellOf, N, NI, NJ } from './region.ts';
+import type { ModelSource, StepFields } from './fuentes.ts';
+
+const AR_OFFSET_MS = -3 * 3600_000;
+const CHECK_MS = 20 * 60_000;
+/** Zona del punto: ±1 casilla (0,25°, unos 25 km) para los máximos. */
+const R = 1;
+
+interface DayGrid {
+  date: string;
+  steps: number;
+  cape: Float32Array;
+  ship: Float32Array | null;
+  shear: Float32Array;
+  gust: Float32Array;
+  fzl: Float32Array;
+  /** Lluvia acumulada desde la corrida al comienzo y al final del día. */
+  accStart: Float32Array;
+  accEnd: Float32Array;
+}
+
+interface RunData {
+  run: Date;
+  days: DayGrid[];
+}
+
+/** Fecha local del intervalo que termina en `t` (lo de 00:00 cuenta para el día anterior). */
+const localDate = (t: number) => new Date(t - 60_000 + AR_OFFSET_MS).toISOString().slice(0, 10);
+
+const nanMax = (a: Float32Array, b: Float32Array) => {
+  for (let i = 0; i < N; i++) if (!(a[i] >= b[i])) a[i] = Number.isNaN(b[i]) ? a[i] : b[i];
+};
+const nanMin = (a: Float32Array, b: Float32Array) => {
+  for (let i = 0; i < N; i++) if (!(a[i] <= b[i])) a[i] = Number.isNaN(b[i]) ? a[i] : b[i];
+};
+
+/** Suma un paso al resumen por día. */
+export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Float32Array) {
+  const date = localDate(t);
+  let d = days.find((x) => x.date === date);
+  if (!d) {
+    d = {
+      date,
+      steps: 0,
+      cape: f.cape.slice(),
+      ship: f.ship ? f.ship.slice() : null,
+      shear: f.shear.slice(),
+      gust: f.gust.slice(),
+      fzl: f.fzl.slice(),
+      accStart: prevAcc.slice(),
+      accEnd: f.precip.slice(),
+    };
+    days.push(d);
+  } else {
+    nanMax(d.cape, f.cape);
+    if (d.ship && f.ship) nanMax(d.ship, f.ship);
+    nanMax(d.shear, f.shear);
+    nanMax(d.gust, f.gust);
+    nanMin(d.fzl, f.fzl);
+    d.accEnd = f.precip.slice();
+  }
+  d.steps++;
+}
+
+export class ModelStore {
+  private data = new Map<ModelId, RunData>();
+  private errors = new Map<ModelId, string>();
+  private lastCheck = new Map<ModelId, number>();
+  private busy = new Set<ModelId>();
+  private sources: ModelSource[];
+  private log: (m: string) => void;
+
+  constructor(sources: ModelSource[], log: (m: string) => void = () => {}) {
+    this.sources = sources;
+    this.log = log;
+  }
+
+  /** Arranca el chequeo periódico (uno por vez, para no cargar el servidor). */
+  start() {
+    const tick = async () => {
+      for (const s of this.sources) await this.refresh(s).catch(() => {});
+    };
+    void tick();
+    setInterval(() => void tick(), CHECK_MS).unref?.();
+  }
+
+  /** Si hay una corrida más nueva, la baja entera y reemplaza la anterior. */
+  async refresh(src: ModelSource, now = Date.now()) {
+    if (this.busy.has(src.id)) return;
+    const have = this.data.get(src.id);
+    if (have && now - have.run.getTime() < src.everyH * 3600_000) return;
+    if (now - (this.lastCheck.get(src.id) ?? 0) < CHECK_MS - 1000) return;
+    this.lastCheck.set(src.id, now);
+    this.busy.add(src.id);
+    try {
+      const run = await src.latestRun(now);
+      if (!run || (have && run.getTime() <= have.run.getTime())) return;
+      const t0 = Date.now();
+      const days: DayGrid[] = [];
+      let prevAcc: Float32Array = new Float32Array(N);
+      for (const h of src.steps) {
+        const f = await src.step(run, h);
+        addStep(days, run.getTime() + h * 3600_000, f, prevAcc);
+        prevAcc = f.precip;
+        // Dejar respirar al resto del servidor entre paso y paso.
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      this.data.set(src.id, { run, days });
+      this.errors.delete(src.id);
+      this.log(`modelos: ${src.name} ${run.toISOString()} listo en ${Math.round((Date.now() - t0) / 1000)} s`);
+    } catch (e) {
+      this.errors.set(src.id, (e as Error).message);
+      this.log(`modelos: ${src.name} falló (${(e as Error).message})`);
+    } finally {
+      this.busy.delete(src.id);
+    }
+  }
+
+  point(lon: number, lat: number, now = Date.now()): ModelsPointResponse {
+    const c = cellOf(lon, lat);
+    const today = localDate(now + 60_000);
+    const models: ModelPoint[] = this.sources.map((s) => {
+      const d = this.data.get(s.id);
+      const base = { id: s.id, name: s.name, capeKind: s.capeKind, run: d?.run.toISOString() ?? null };
+      if (c < 0) return { ...base, days: [], error: 'Fuera de la zona de los modelos' };
+      if (!d) return { ...base, days: [], error: this.errors.get(s.id) ?? (this.busy.has(s.id) ? 'Bajando la corrida…' : 'Todavía sin datos') };
+      const ci = c % NI, cj = Math.floor(c / NI);
+      const around: number[] = [];
+      for (let dj = -R; dj <= R; dj++)
+        for (let di = -R; di <= R; di++) {
+          const i = ci + di, j = cj + dj;
+          if (i >= 0 && j >= 0 && i < NI && j < NJ) around.push(j * NI + i);
+        }
+      const mx = (a: Float32Array | null) => {
+        if (!a) return null;
+        let m = -Infinity;
+        for (const k of around) if (a[k] > m) m = a[k];
+        return Number.isFinite(m) ? m : null;
+      };
+      const r1 = (x: number | null, k = 1) => (x === null ? null : Math.round(x * k) / k);
+      const days: ModelDay[] = d.days
+        .filter((x) => x.date >= today)
+        .slice(0, 3)
+        .map((x) => ({
+          date: x.date,
+          steps: x.steps,
+          cape: r1(mx(x.cape)),
+          ship: r1(mx(x.ship), 100),
+          shear: r1(mx(x.shear), 10),
+          gust: r1(mx(x.gust), 10),
+          precip: r1(Math.max(0, x.accEnd[c] - x.accStart[c]), 10),
+          fzl: Number.isFinite(x.fzl[c]) ? Math.round(x.fzl[c] / 10) * 10 : null,
+        }));
+      return { ...base, days, error: null };
+    });
+    return { lon, lat, generatedAt: new Date(now).toISOString(), models };
+  }
+}

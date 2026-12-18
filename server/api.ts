@@ -26,6 +26,7 @@
 import { createHash } from 'node:crypto';
 import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { PushService } from './push/index.ts';
+import type { ModelStore } from './providers/modelos/index.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
@@ -60,6 +61,8 @@ export interface ApiOptions {
   editor?: { clave?: string; store?: EditorStore };
   /** Dónde guardar el respaldo de grupos del SMN publicados con error (ver respaldo.ts). Sin esto, no hay respaldo. */
   respaldo?: TextFile | null;
+  /** Pronóstico de tormentas de GFS, ECMWF e ICON (se baja solo con sondeo continuo). */
+  modelos?: ModelStore | null;
   /** Notificaciones al celu: dónde guardar las suscripciones (cifradas). Sin esto, apagadas. */
   push?: { file: TextFile; secret?: string; url: string; selfUrl?: string } | null;
 }
@@ -142,10 +145,13 @@ export function createApi(opts: ApiOptions): Api {
           await glmFresh();
           return glm.near(lon, lat);
         },
+        modelos: opts.modelos ? (lon, lat) => opts.modelos!.point(lon, lat) : undefined,
         log: (m) => console.log(m),
       })
     : null;
   if (push && opts.polling) push.start(opts.push?.selfUrl);
+  const modelos = opts.modelos ?? null;
+  if (modelos && opts.polling) modelos.start();
 
   async function pushRoute(req: Request, path: string): Promise<Response> {
     if (!push) return json({ error: 'Las notificaciones no están disponibles en este servidor' }, 503);
@@ -398,6 +404,12 @@ export function createApi(opts: ApiOptions): Api {
       const path = url.pathname;
       if (path.startsWith('/api/priv/')) return editor.handle(req);
       if (path.startsWith('/api/push/')) return pushRoute(req, path);
+      if (path === '/api/modelos/punto') {
+        if (!modelos) return json({ error: 'Los modelos no están disponibles en este servidor' }, 503);
+        const lon = Math.round(Number(url.searchParams.get('lon')) * 100) / 100, lat = Math.round(Number(url.searchParams.get('lat')) * 100) / 100;
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) return json({ error: 'lat/lon inválidos' }, 400);
+        return json(modelos.point(lon, lat), 200, { 'cache-control': 'public, max-age=300' });
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') return path.startsWith('/api/') ? new Response(null, { status: 405 }) : null;
       if (path === '/api/radar' || path.startsWith('/api/radar/')) return radarRoute(url);
       if (path === '/api/warnings') return warnings(req);
