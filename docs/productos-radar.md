@@ -507,3 +507,30 @@ Paraguay, sur de Brasil), así que sirve para cuando Nubento se extienda a la re
   Nuestra grilla es de ~2,5 km (el canal 13 tiene 2 km en el centro del disco y algo más sobre Argentina), sin
   corrección de paralaje (ver nubes). La tropopausa sale de un pronóstico de 1°. Indica dónde hay una corriente
   ascendente muy fuerte, no confirma granizo ni viento en superficie.
+
+## Parámetros del satélite (botón «Satélite»)
+
+Al lado del producto del radar: nubes (con «Foto» o «Colores»), lluvia estimada y tormentas fuertes / señal de
+granizo. Se pueden prender juntos y andan con el radar apagado.
+
+- **Topes en colores** (infrarrojo realzado, `irEnhanced` en `shared/satelite.ts`): siempre el canal 13, lo más
+  cálido que −30 °C en grises y un color por cada escalón de 10 °C hasta −90 °C. Es solo una paleta sobre el mismo
+  dato. La tesela usa pocos colores (~20) para pesar como la de nubes (~15–20 KB).
+- **Granizo**: el satélite no lo mide. Lo que da es la señal de una corriente ascendente capaz de sostenerlo (topes
+  que sobresalen). El tamaño estimado sale del radar (producto Granizo: HDR, POH y MESH).
+
+## Lectura del punto con todo junto — 🟢
+
+Al tocar el mapa se mezclan el radar, los rayos y el satélite (`src/radar/mezcla.ts`, servidor en
+`/api/satelite/punto`):
+
+- **Tormenta** si hubo rayos a menos de 10 km en los últimos 15 min (GLM). Así la define la OMM: una tormenta es
+  la que da rayos y truenos. Aunque el radar vea lluvia débil en ese punto, la tarjeta dice «Tormenta · lluvia
+  débil a moderada», y la letra chica explica por qué (la parte fuerte puede estar al lado, o el haz pasar por
+  arriba lejos del radar).
+- **Tormenta fuerte** si además hay un tope que sobresale a menos de 15 km (Bedka y otros 2010).
+- **Sin radar** (apagado o fuera de alcance): lo grande es la tormenta si hay rayos o tope que sobresale; si no, la
+  temperatura del tope de la nube.
+- Siempre se muestran, si hay datos: rayos a 10 km, tope que sobresale, lluvia por satélite (si la capa está
+  prendida) y tope de la nube, aunque esas capas no estén prendidas. Los rayos solo existen para la última media
+  hora: en cuadros más viejos dice «sin datos de esa hora».

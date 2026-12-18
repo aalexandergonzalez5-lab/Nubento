@@ -704,3 +704,5 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .rl-types span { display: inline-flex; align-items: center; gap: 4px; }
 .rl-types i { display: inline-block; width: 22px; height: 8px; border-radius: 2px; }
 .ref-min .rl-types { display: none; }
+/* Muestra de colores del botón «Satélite». */
+.qsw-sat { display: block; width: 24px; height: 14px; border-radius: 4px; margin-left: 2px; }

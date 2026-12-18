@@ -150,6 +150,13 @@ export class GlmFeed {
     }
   }
 
+  /** Fin del archivo más nuevo leído (ms; 0 si no hay). */
+  latest(): number {
+    let t = 0;
+    for (const f of this.files.values()) t = Math.max(t, f.end);
+    return t;
+  }
+
   /**
    * Rayos entre `from` y `to` (ms). null si los archivos leídos no cubren todo ese rato sin huecos (no se puede
    * decir «no hubo rayos» si falta un pedazo).

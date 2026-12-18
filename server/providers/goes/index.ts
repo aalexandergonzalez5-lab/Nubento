@@ -6,7 +6,7 @@
  * Se bajan a pedido (nadie mirando = ningún pedido), de a uno, y de cada uno se guarda solo la grilla de Argentina.
  * Al navegador le llegan teselas PNG ya pintadas y el valor de un punto.
  */
-import { SAT_GRID, VIS_GRID, irColor, satTemp, visBright, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
+import { IR_ENH_STOPS, SAT_GRID, VIS_GRID, irColor, irEnhanced, satTemp, visBright, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
 import { cosZenith } from '../../../shared/sol.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { encodePngIndexed } from '../webmet/png.ts';
@@ -66,7 +66,7 @@ export function abiProcess(): { ir: AbiReader; vis: AbiReader } {
 }
 
 export type SatTheme = 'claro' | 'oscuro';
-export type SatLayerKind = 'nubes';
+export type SatLayerKind = 'nubes' | 'topes';
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
@@ -267,6 +267,7 @@ export class GoesSat {
     const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
     const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI;
     if (lon1 < R.w || lon0 > R.e || latOf(S) > R.n || latOf(0) < R.s) return { status: 204, body: null };
+    if (kind === 'topes') return this.store(key, enhancedTile(f.ir, z, x, y));
     // 16 tonos × 16 opacidades en una paleta: la tesela pesa varias veces menos y a la vista es lo mismo.
     const pal = cloudPalette(theme);
     const out = new Uint8Array(S * S);
@@ -311,7 +312,10 @@ export class GoesSat {
         out[py * S + px] = ai * 16 + Math.round(Math.min(1, k) * 15);
       }
     }
-    const body = encodePngIndexed(S, S, out, pal);
+    return this.store(key, encodePngIndexed(S, S, out, pal));
+  }
+
+  private store(key: string, body: Buffer): { status: number; body: Buffer } {
     this.tiles.set(key, body);
     this.tileBytes += body.length;
     for (const [k2, v] of this.tiles) {
@@ -321,6 +325,49 @@ export class GoesSat {
     }
     return { status: 200, body };
   }
+}
+
+/**
+ * Paleta del infrarrojo realzado: pocos colores (16 grises para lo cálido y un color por escalón de 10 °C), así la
+ * tesela comprime bien. `ENH_IDX[código]` es el índice de la paleta.
+ */
+let enh: { pal: Uint8Array; idx: Uint8Array } | null = null;
+function enhanced(): { pal: Uint8Array; idx: Uint8Array } {
+  if (enh) return enh;
+  const colors: number[][] = [[0, 0, 0, 0]];
+  const seen = new Map<string, number>([['0,0,0,0', 0]]);
+  const idx = new Uint8Array(256);
+  for (let code = 1; code < 256; code++) {
+    const c = satTemp(code) - 273.15;
+    let rgba = irEnhanced(c);
+    // Lo cálido (grises): se redondea a 16 niveles de opacidad y tono.
+    if (c > IR_ENH_STOPS[0][0]) rgba = rgba.map((v) => Math.round(v / 17) * 17) as typeof rgba;
+    const k = rgba.join(',');
+    let i = seen.get(k);
+    if (i === undefined) seen.set(k, (i = colors.push(rgba) - 1));
+    idx[code] = i;
+  }
+  const pal = new Uint8Array(colors.length * 4);
+  colors.forEach((c, i) => pal.set(c, i * 4));
+  return (enh = { pal, idx });
+}
+
+/** Tesela del infrarrojo realzado (siempre infrarrojo, de día y de noche). */
+function enhancedTile(ir: Uint8Array, z: number, x: number, y: number): Buffer {
+  const S = 256, n = 2 ** z, R = SAT_GRID;
+  const { pal, idx } = enhanced();
+  const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
+  const out = new Uint8Array(S * S);
+  for (let py = 0; py < S; py++) {
+    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + (py + 0.5) / S)) / n))) * 180) / Math.PI;
+    if (lat > R.n || lat < R.s) continue;
+    for (let px = 0; px < S; px++) {
+      const lon = lon0 + ((px + 0.5) / S) * (lon1 - lon0);
+      if (lon < R.w || lon > R.e) continue;
+      out[py * S + px] = idx[Math.round(bilinear(ir, SAT_GRID, lon, lat))];
+    }
+  }
+  return encodePngIndexed(S, S, out, pal);
 }
 
 /** Código de la celda que contiene el punto (0 = sin dato). */

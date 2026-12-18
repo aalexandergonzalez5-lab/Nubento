@@ -111,7 +111,10 @@ scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argen
   debajo del radar. Ver `docs/productos-radar.md`.
 - **Lluvia por satélite** (Capas → Lluvia por satélite): estimada con el infrarrojo y calibrada en vivo con los
   radares; se pinta solo donde no llega ningún radar. Nieve, aguanieve y hielo según el perfil del GFS (Bourgouin 2000).
-- **Tormentas fuertes por satélite** (Capas → Tormentas fuertes): topes que sobresalen del yunque (método de Bedka y
+- **Parámetros del satélite** (botón Satélite): nubes en foto o con los topes fríos en colores, lluvia estimada y
+  tormentas fuertes. Al tocar el mapa se juntan radar, rayos y satélite: con rayos cerca dice «Tormenta» aunque
+  el radar vea lluvia débil.
+- **Tormentas fuertes por satélite** (Satélite → Tormentas fuertes): topes que sobresalen del yunque (método de Bedka y
   otros 2010, con la tropopausa del GFS) y sus rayos del GLM. Anda también donde no hay radar.
 - **Mosaico de radares**: donde se pisan dos radares se combinan píxel por píxel (valor más alto o radar más
   cercano, a elección; velocidad y ZDR siempre el más cercano) en vez de superponer capas.

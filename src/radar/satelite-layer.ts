@@ -10,7 +10,7 @@
  * shared/lluvia-sat.ts). Va encima de las nubes y debajo del radar, y solo donde no llega ningún radar.
  */
 import type { Map as MlMap } from 'maplibre-gl';
-import { IR_STOPS, irWord, type SatFrame, type SatFramesResponse } from '../../shared/satelite.ts';
+import { IR_ENH_STOPS, IR_STOPS, irWord, type SatFrame, type SatFramesResponse } from '../../shared/satelite.ts';
 import type { SatRainInfo } from '../../shared/lluvia-sat.ts';
 import { PTYPE_STOPS, type PrecipType } from '../../shared/tipo-precip.ts';
 import { logPos } from './derivados.ts';
@@ -47,6 +47,8 @@ export class SatLayer {
   private warm = false;
   private warmTimer: ReturnType<typeof setTimeout> | null = null;
   error: string | null = null;
+  /** Nubes: «foto» (visible de día, infrarrojo de noche) o «color» (infrarrojo realzado, topes fríos en colores). */
+  style: 'foto' | 'color' = 'foto';
 
   constructor(map: MlMap, onUpdate: () => void, kind: SatKind = 'nubes') {
     this.map = map;
@@ -72,7 +74,8 @@ export class SatLayer {
   }
 
   /** Prender o apagar; `t`: hora del cuadro del radar (null = lo último). */
-  show(on: boolean, t: number | null, since: number | null = null) {
+  show(on: boolean, t: number | null, since: number | null = null, style: 'foto' | 'color' = this.style) {
+    this.style = style;
     this.visible = on;
     this.time = t;
     this.since = since;
@@ -131,7 +134,9 @@ export class SatLayer {
       }, 4000);
     const tema = document.documentElement.dataset.theme === 'claro' ? 'claro' : 'oscuro';
     // Lluvia: versión de la calibración y corrida del GFS (el tipo, lluvia o nieve, sale de ahí).
-    const keyFor = (f: SatFrame) => (this.kind === 'lluvia' ? `v=${this.rain?.v ?? 0}&g=${this.rain?.gfs?.valid ? Date.parse(this.rain.gfs.valid) / 3600_000 : 0}` : `tema=${tema}${f.vis ? '&v=1' : ''}`);
+    const color = this.kind === 'nubes' && this.style === 'color';
+    const keyFor = (f: SatFrame) =>
+      this.kind === 'lluvia' ? `v=${this.rain?.v ?? 0}&g=${this.rain?.gfs?.valid ? Date.parse(this.rain.gfs.valid) / 3600_000 : 0}` : color ? 'c=1' : `tema=${tema}${f.vis ? '&v=1' : ''}`;
     const ids = new Map(want.map((f) => [f.id, keyFor(f)]));
     for (const id of [...this.shown]) {
       if (ids.get(id) === this.keyOf.get(id)) continue;
@@ -147,7 +152,7 @@ export class SatLayer {
       this.map.addSource(src(f.id), {
         type: 'raster',
         // Nubes: `v=1` cuando ya hay visible. Lluvia: versión de la calibración. Así no sale una tesela vieja del caché.
-        tiles: [`/api/satelite/teselas/${this.kind}/${f.id}/{z}/{x}/{y}.png?${keyFor(f)}`],
+        tiles: [`/api/satelite/teselas/${color ? 'topes' : this.kind}/${f.id}/{z}/{x}/{y}.png?${keyFor(f)}`],
         tileSize: 256,
         // Más zoom no agrega detalle: nubes hasta 7 (~1 km por píxel), lluvia hasta 6 (~2 km, como el infrarrojo).
         // Más cerca se amplían las mismas teselas: muchos menos pedidos.
@@ -197,7 +202,16 @@ export class SatLayer {
  * Leyenda: de día (foto visible) solo el título; de noche la escala del infrarrojo, degradado de +10 a −75 °C sobre
  * fondo oscuro para que se vean los grises.
  */
-export function satLegendHtml(when: string, vis = false): string {
+export function satLegendHtml(when: string, vis = false, color = false): string {
+  if (color) {
+    // Escalones de 10 °C desde −30 °C; lo más cálido en grises.
+    const st = IR_ENH_STOPS;
+    const w = 100 / (st.length + 1);
+    const grad = [`rgba(220,224,229,.75) 0%,rgba(220,224,229,.75) ${w.toFixed(1)}%`, ...st.map(([, c], i) => `${c} ${((i + 1) * w).toFixed(1)}%,${c} ${((i + 2) * w).toFixed(1)}%`)].join(',');
+    return `<div class="rl-sat"><div class="rl-title"><span class="rl-t">Topes en colores · °C <span class="muted">(GOES-19 infrarrojo${when ? ` · ${when}` : ''})</span></span></div><div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div><div class="rl-ticks">${st
+      .map(([c], i) => `<span style="left:${((i + 1) * w).toFixed(1)}%">${c}</span>`)
+      .join('')}</div><div class="rl-words rl-static">Cuanto más frío, más alto el tope de la nube.</div></div>`;
+  }
   if (vis) return `<div class="rl-sat"><div class="rl-title"><span class="rl-t">Nubes · foto del satélite <span class="muted">(GOES-19${when ? ` · ${when}` : ''})</span></span></div><div class="rl-words rl-static">De día se ven como en una foto; de noche, por la temperatura del tope.</div></div>`;
   const lo = -75, hi = 10;
   const pos = (c: number) => ((hi - c) / (hi - lo)) * 100;

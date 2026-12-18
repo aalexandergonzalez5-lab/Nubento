@@ -27,7 +27,7 @@ import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/i
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, type GlmUpstream } from './providers/glm/index.ts';
-import { SatTops } from './providers/goes/topes.ts';
+import { countNear, SatTops } from './providers/goes/topes.ts';
 import { GoesSat } from './providers/goes/index.ts';
 import { SatRain } from './providers/goes/lluvia.ts';
 import { GfsIsotherms, type GfsUpstream } from './providers/gfs/index.ts';
@@ -61,7 +61,7 @@ export interface Api {
   handle(req: Request): Promise<Response | null>;
 }
 
-const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes|lluvia)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes|lluvia|topes)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 const TILE_RE = /^\/api\/radar\/teselas\/([a-z][a-z0-9]{1,15})\/(\d{1,12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 
 /**
@@ -259,16 +259,46 @@ export function createApi(opts: ApiOptions): Api {
       return json(body, 200, { 'cache-control': 'public, max-age=60' });
     }
     if (path === '/api/satelite/punto') {
+      // Todo lo que se sabe de un punto fuera del radar: tope de la nube, lluvia estimada, tipo de precipitación
+      // (GFS), rayos a menos de 10 km (GLM) y tope que sobresale cerca (Bedka 2010). `t`: hora del cuadro (ms).
       const q = url.searchParams;
-      const id = q.get('id') ?? '', lon = Number(q.get('lon')), lat = Number(q.get('lat'));
+      const lon = Number(q.get('lon')), lat = Number(q.get('lat'));
+      if (!Number.isFinite(lon) || !Number.isFinite(lat)) return json({ error: 'lat/lon inválidos' }, 400);
+      const now = Date.now();
+      const t = Math.min(now, Number(q.get('t')) || now);
       void gfs.get();
-      return json({ tC: sat.value(id, lon, lat), rr: satRain.value(id, lon, lat), tipo: satRain.typeAt(lon, lat) }, 200, { 'cache-control': 'public, max-age=120' });
+      // Rayos: solo hay de la última media hora.
+      if (now - t < 35 * 60_000) await Promise.race([glm.refresh(now, 15), new Promise((r) => setTimeout(r, 4000))]);
+      let id = q.get('id') ?? '';
+      if (!/^\d{11}$/.test(id)) {
+        const fs = sat.frames().frames;
+        id = '';
+        for (const f of fs) if (Date.parse(f.time) <= t + 5 * 60_000) id = f.id;
+        if (!id && fs.length) id = fs[fs.length - 1].id;
+      }
+      const end = Math.min(t, glm.latest() || t);
+      const fl = glm.flashesBetween(end - 15 * 60_000, end);
+      let rayos: { n: number; windowMin: number; lastMin: number | null } | null = null;
+      if (fl) {
+        const near = fl.filter((x) => countNear([x], lon, lat, 10) > 0);
+        const last = near.reduce((m, x) => Math.max(m, x.t), 0);
+        rayos = { n: near.length, windowMin: 15, lastMin: last ? Math.round((end - last) / 6000) / 10 : null };
+      }
+      let ot: { btK: number; anvilK: number; flashes: number | null; km: number } | null = null;
+      if (id) {
+        const cos = Math.cos((lat * Math.PI) / 180);
+        for (const x of satTops.get(id).tops) {
+          const km = Math.hypot((x.lon - lon) * 111.32 * cos, (x.lat - lat) * 111.32);
+          if (km <= 15 && (!ot || km < ot.km)) ot = { btK: x.btK, anvilK: x.anvilK, flashes: x.flashes, km: Math.round(km) };
+        }
+      }
+      return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, rr: id ? satRain.value(id, lon, lat) : null, tipo: satRain.typeAt(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });
     }
     const m = SAT_TILE_RE.exec(path);
     if (m) {
       const [z, x, y] = m.slice(3).map(Number);
       if (z > 10 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
-      const t = m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y) : sat.tile('nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
+      const t = m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y) : sat.tile(m[1] === 'topes' ? 'topes' : 'nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
       if (t.status === 204) return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
       if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
       return new Response(new Uint8Array(t.body), { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, immutable' } });

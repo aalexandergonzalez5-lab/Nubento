@@ -90,6 +90,30 @@ export function irColor(c: number): [number, number, number, number] {
   return [p[0], p[1], p[2], Math.round(a * 255)];
 }
 
+/**
+ * Infrarrojo realzado («topes en colores»): lo más cálido que −30 °C en grises como el infrarrojo común, y los topes
+ * fríos de las tormentas en colores, cada 10 °C, para ver de un vistazo dónde están las más altas. Es solo una paleta
+ * (los datos son los mismos del canal 13).
+ */
+export const IR_ENH_STOPS: [number, string][] = [
+  [-30, '#38bdf8'],
+  [-40, '#22c55e'],
+  [-50, '#facc15'],
+  [-60, '#f97316'],
+  [-70, '#dc2626'],
+  [-80, '#a21caf'],
+  [-90, '#f5d0fe'],
+];
+
+/** Color RGBA del infrarrojo realzado para una temperatura (°C): escalones de 10 °C bajo −30 °C. */
+export function irEnhanced(c: number): [number, number, number, number] {
+  if (!(c <= IR_ENH_STOPS[0][0])) return irColor(c);
+  let col = IR_ENH_STOPS[0][1];
+  for (const [t, h] of IR_ENH_STOPS) if (c <= t) col = h;
+  const p = hex(col);
+  return [p[0], p[1], p[2], 235];
+}
+
 /** Palabras para una temperatura de tope (°C). */
 export function irWord(c: number): string {
   if (c >= 0) return 'sin nubes o nubes bajas';
