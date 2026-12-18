@@ -10,7 +10,7 @@
  *   GET /api/radar/cuadros?radares=RMA1,RMA2&producto=colmax&filtro=1 → barridos recientes (RadarFramesResponse)
  *   GET /api/radar/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
  *   GET /api/satelite/cuadros · /api/satelite/teselas/nubes/{id}/{z}/{x}/{y}.png?tema=claro|oscuro · /api/satelite/punto?id=&lon=&lat=
- *   GET /api/satelite/topes?id= (topes que sobresalen y sus rayos)
+ *   GET /api/satelite/topes?id= (topes que sobresalen y sus rayos) · /api/satelite/tormentas?id= (cada tormenta y sus señales)
  *   GET /api/satelite/inestabilidad · /api/satelite/teselas/cape/{id}/{z}/{x}/{y}.png (CAPE y LI del GOES-19, cielo despejado)
  *   GET /api/satelite/cuadros?vapor=1 · /api/satelite/teselas/{topes|vapor}/{id}/{z}/{x}/{y}.png (temperatura, vapor de agua)
  *   GET /api/satelite/lluvia (calibración con los radares) · /api/satelite/teselas/lluvia/{id}/{z}/{x}/{y}.png?v=
@@ -32,6 +32,7 @@ import { GlmFeed, httpGlm, type GlmUpstream } from './providers/glm/index.ts';
 import { countNear, SatTops } from './providers/goes/topes.ts';
 import { abiProcess, GoesSat } from './providers/goes/index.ts';
 import { SatDsi } from './providers/goes/dsi.ts';
+import { SatStorms } from './providers/goes/tormentas.ts';
 import { SatRain } from './providers/goes/lluvia.ts';
 import { GfsIsotherms, type GfsUpstream } from './providers/gfs/index.ts';
 import { addHail } from './estimar-granizo.ts';
@@ -97,6 +98,12 @@ export function createApi(opts: ApiOptions): Api {
   const satTops = new SatTops(sat, () => gfs.current(), glm);
   // Inestabilidad (CAPE, LI) del GOES-19: se baja solo mientras alguien la mira.
   const satDsi = opts.dsi ?? new SatDsi(opts.glmUpstream ?? httpGlm(), abiProcess().dsi);
+  const satStorms = new SatStorms(sat, {
+    tops: (id) => satTops.get(id),
+    flashesBetween: (a, b) => glm.flashesBetween(a, b),
+    longFlashes: () => (glm.latest() ? glm.longFlashes(30) : null),
+    dsi: (lon, lat) => satDsi.value(lon, lat),
+  });
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
   let snap: { json: string; etag: string } | null = null;
@@ -270,6 +277,13 @@ export function createApi(opts: ApiOptions): Api {
       await Promise.race([satDsi.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
       const body = satDsi.info();
       return json(body, body.id ? 200 : 502, body.id ? { 'cache-control': 'public, max-age=60' } : { 'cache-control': 'no-store' });
+    }
+    if (path === '/api/satelite/tormentas') {
+      // Cada tormenta vista por satélite, con sus señales (topes, U fría, salto de rayos) y su seguimiento.
+      const id = url.searchParams.get('id');
+      const wait = (p: Promise<unknown>, ms: number) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+      await wait(Promise.all([sat.refresh(), gfs.get(), glm.refresh(Date.now(), 30), satDsi.refresh(Date.now())]), Math.max(waitBudgetMs, 12_000));
+      return json(satStorms.get(id && /^\d{11}$/.test(id) ? id : null), 200, { 'cache-control': 'public, max-age=60' });
     }
     if (path === '/api/satelite/topes') {
       const id = url.searchParams.get('id');

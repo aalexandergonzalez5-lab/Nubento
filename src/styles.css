@@ -759,3 +759,26 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .lf-li { border: 0; background: none; padding: 1px 0; font: inherit; color: inherit; cursor: pointer; text-align: left; }
 .lf-li span { color: var(--accent); font-weight: 600; margin-left: 4px; }
 .legends { max-height: calc(100dvh - var(--rbar-b, 200px) - var(--sheet-peek, 120px) - 20px); overflow-y: auto; overscroll-behavior: contain; }
+
+/* Ficha de una tormenta por satélite */
+.ts-card { max-height: calc(100dvh - var(--rbar-b, 200px) - var(--sheet-peek, 200px) - 20px); overflow-y: auto; }
+.ts-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; box-shadow: 0 0 0 1.5px rgba(15,23,42,.6); }
+.ts-sig { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 3px; }
+.ts-sig li { display: grid; grid-template-columns: 16px auto 1fr; gap: 6px; align-items: baseline; font-size: 12px; color: var(--muted); }
+.ts-sig li i { font-style: normal; text-align: center; }
+.ts-sig li b { color: var(--muted); font-weight: 600; }
+.ts-sig li span { font-size: 11.5px; }
+.ts-sig li.on, .ts-sig li.on b { color: var(--fg); }
+.ts-sig li.on i { color: #ef4444; font-weight: 700; }
+.ts-ray { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
+.ts-ray > div { display: flex; gap: 14px; }
+.ts-spark { flex: none; }
+.ts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; }
+.ts-st { display: flex; flex-direction: column; min-width: 0; }
+.ts-st span { font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.ts-st b { font-size: 15px; }
+.ts-st small { font-size: 11px; color: var(--muted); line-height: 1.3; }
+.ts-foot { font-size: 11px; margin-top: 6px; }
+.ts-list { list-style: none; padding-left: 0; }
+.ts-list .lf-li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; width: 100%; padding: 2px 0; }
+.ts-list .ts-dot { margin-right: 2px; flex: none; }

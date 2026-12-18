@@ -13,6 +13,7 @@ import { headingShort } from './nowcast.ts';
 import { coresForFrames, groupAt, groupCores, stormMotion, type StormMotion } from './nucleos.ts';
 import { card, num, section, type Tile } from './lectura.ts';
 import { cosZenith } from '../../shared/sol.ts';
+import { SatStormsLayer, satStormsLegendHtml } from './tormentas-sat-layer.ts';
 import { LongFlashLayer, longFlashLegendHtml, longFlashText } from './largos-layer.ts';
 import { SatLayer, irWord, satLegendHtml, satRainLegendHtml, type SatStyle } from './satelite-layer.ts';
 import { IR_ENH_STOPS, wvWord } from '../../shared/satelite.ts';
@@ -114,6 +115,7 @@ export class RadarController {
   private satRr: SatLayer | null = null;
   private satOt: SatTopsLayer | null = null;
   private largos: LongFlashLayer | null = null;
+  private tsat: SatStormsLayer | null = null;
   private cape: CapeLayer | null = null;
   private satLegendKey = '';
   /** Pestaña del menú del radar. */
@@ -171,11 +173,14 @@ export class RadarController {
       this.satOt.attach(this.getBeforeId());
       this.largos = new LongFlashLayer(this.map, () => this.lightningUpdated());
       this.largos.attach(this.getBeforeId());
+      this.tsat = new SatStormsLayer(this.map, () => this.lightningUpdated());
+      this.tsat.attach(this.getBeforeId());
       this.legend.srvNote = this.motionText();
     this.legend.sat = this.satNote();
     this.legend.satRr = this.satRrNote();
     this.legend.ot = this.otNote();
     this.legend.largos = this.opts.megarrayos ? this.largos : null;
+    this.legend.tsat = this.opts.tormentasSat ? this.tsat : null;
     this.legend.cape = this.capeNote();
       this.legend.update(this.info, this.product, this.palette, this.opts, null, null);
       // Al mover el mapa cambian los rayos «en pantalla».
@@ -213,6 +218,7 @@ export class RadarController {
     this.rayos?.attach(this.getBeforeId());
     this.satOt?.attach(this.getBeforeId());
     this.largos?.attach(this.getBeforeId());
+    this.tsat?.attach(this.getBeforeId());
     void this.split?.restyle();
     this.apply();
   }
@@ -317,6 +323,7 @@ export class RadarController {
     this.legend.satRr = this.satRrNote();
     this.legend.ot = this.otNote();
     this.legend.largos = this.opts.megarrayos ? this.largos : null;
+    this.legend.tsat = this.opts.tormentasSat ? this.tsat : null;
     this.legend.cape = this.capeNote();
     this.legend.update(this.info, p, pal, this.opts, this.nowcastState(), this.rayosStats());
     this.render();
@@ -434,6 +441,7 @@ export class RadarController {
     this.satRr?.show(Boolean(this.opts.lluviaSat), cs && this.index < this.slots.length - 1 ? cs.time : null, this.slots[0]?.time ?? null, undefined, !this.opts.enabled);
     this.satOt?.show(Boolean(this.opts.tormentasSat), cs && this.index < this.slots.length - 1 ? cs.time : null);
     this.largos?.show(Boolean(this.opts.megarrayos), cs && this.index < this.slots.length - 1 ? cs.time : null);
+    this.tsat?.show(Boolean(this.opts.tormentasSat), cs && this.index < this.slots.length - 1 ? cs.time : null);
     this.cape?.show(Boolean(this.opts.capeSat));
     const r = this.rayos;
     if (!r) return;
@@ -453,6 +461,7 @@ export class RadarController {
     this.legend.satRr = this.satRrNote();
     this.legend.ot = this.otNote();
     this.legend.largos = this.opts.megarrayos ? this.largos : null;
+    this.legend.tsat = this.opts.tormentasSat ? this.tsat : null;
     this.legend.cape = this.capeNote();
     this.legend.update(this.info, this.product, this.palette, this.opts, this.nowcastState(), this.rayosStats());
     if (!this.dialog.hidden && this.tab === 'rayos' && this.view === 'main') this.renderDialog();
@@ -623,6 +632,7 @@ export class RadarController {
     this.legend.satRr = this.satRrNote();
     this.legend.ot = this.otNote();
     this.legend.largos = this.opts.megarrayos ? this.largos : null;
+    this.legend.tsat = this.opts.tormentasSat ? this.tsat : null;
     this.legend.cape = this.capeNote();
           this.legend.update(this.info, p, this.palette, this.opts, this.nowcastState(), this.rayosStats());
           this.onChange();
@@ -1012,6 +1022,7 @@ export class RadarController {
     this.satRr?.show(Boolean(this.opts.lluviaSat), this.index < this.slots.length - 1 ? cur.time : null, this.slots[0]?.time ?? null, undefined, !this.opts.enabled);
     this.satOt?.show(Boolean(this.opts.tormentasSat), this.index < this.slots.length - 1 ? cur.time : null);
     this.largos?.show(Boolean(this.opts.megarrayos), this.index < this.slots.length - 1 ? cur.time : null);
+    this.tsat?.show(Boolean(this.opts.tormentasSat), this.index < this.slots.length - 1 ? cur.time : null);
     this.cape?.show(Boolean(this.opts.capeSat));
     // La hora de la imagen del satélite en la referencia acompaña a la animación.
     if (this.opts.satelite || this.opts.lluviaSat || this.opts.tormentasSat || this.opts.capeSat || this.opts.megarrayos) {
@@ -1022,7 +1033,10 @@ export class RadarController {
         this.legend.satRr = this.satRrNote();
         this.legend.ot = this.otNote();
         this.legend.largos = this.opts.megarrayos ? this.largos : null;
+        this.legend.tsat = this.opts.tormentasSat ? this.tsat : null;
+    this.legend.tsat = this.opts.tormentasSat ? this.tsat : null;
     this.legend.largos = this.opts.megarrayos ? this.largos : null;
+    this.legend.tsat = this.opts.tormentasSat ? this.tsat : null;
     this.legend.cape = this.capeNote();
         this.legend.update(this.info, this.product, this.palette, this.opts, this.nowcastState(), this.rayosStats());
       }
@@ -1367,7 +1381,7 @@ export class RadarController {
       t('satelite', o.satelite, 'Satélite', grad(IR_ENH_STOPS.map(([, c]) => c)), 'Nubes del GOES-19'),
       t('rayos', o.rayos, 'Rayos', '#fde047', 'Rayos del satélite, casi en vivo'),
       t('megarrayos', o.megarrayos, 'Megarrayos', grad(['#ffffff', '#67e8f9', '#3b82f6']), 'Rayos de 100 km o más: tocá uno para verlo como fue'),
-      t('tormentasSat', o.tormentasSat, 'Tormentas fuertes', OT_COLOR_RAYOS, 'Topes que sobresalen, U/V fría y rayos (satélite)'),
+      t('tormentasSat', o.tormentasSat, 'Tormentas en vivo', OT_COLOR_RAYOS, 'Cada tormenta por satélite y rayos, con sus señales de tormenta severa: tocá una para ver su ficha'),
       t('lluviaSat', o.lluviaSat, 'Lluvia satélite', grad(['#60a5fa', '#22c55e', '#facc15', '#ef4444']), 'Lluvia estimada donde no llega el radar'),
       t('capeSat', o.capeSat, 'Inestabilidad', grad(['#fde68a', '#f97316', '#b91c1c']), 'CAPE medido por el satélite'),
       t('nowcast', o.nowcast, 'Seguimiento', '#22d3ee', 'Hacia dónde va cada tormenta (estimado)'),
@@ -1775,6 +1789,8 @@ class RadarLegend {
   ot: { r: ReturnType<SatTopsLayer['current']>; when: string } | null = null;
   /** Megarrayos (null: capa apagada). */
   largos: LongFlashLayer | null = null;
+  /** Tormentas por satélite (null: capa apagada). */
+  tsat: SatStormsLayer | null = null;
   /** Inestabilidad del satélite (null: capa apagada). */
   cape: { info: DsiInfo | null; when: string; error: string | null } | null = null;
   constructor(host: HTMLElement) {
@@ -1784,6 +1800,7 @@ class RadarLegend {
   }
   /** Referencias de las capas del satélite (van al final). */
   private extras() {
+    if (this.tsat !== null) this.el.insertAdjacentHTML('beforeend', satStormsLegendHtml(this.tsat, this.tsat.mapRef));
     if (this.largos !== null) this.el.insertAdjacentHTML('beforeend', longFlashLegendHtml(this.largos));
     if (this.ot !== null) this.el.insertAdjacentHTML('beforeend', otLegendHtml(this.ot.r, this.ot.when));
     if (this.cape !== null) this.el.insertAdjacentHTML('beforeend', capeLegendHtml(this.cape.info, this.cape.when, this.cape.error));
