@@ -25,6 +25,8 @@ export interface BienvenidaCtx {
   done(): void;
   /** Solo elegir el lugar (botón «Cambiar» del panel): sin los otros pasos, se cierra al elegir. */
   soloLugar?: boolean;
+  /** Mirar otro lugar (la lupa de arriba): se elige una localidad para chusmear, sin cambiar tu ubicación. */
+  ver?: (l: Lugar) => void;
 }
 
 export const LS_BIENVENIDA = 'nb.bienvenida';
@@ -33,7 +35,8 @@ const PIN = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
 const BELL = '<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
 
 export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
-  const solo = !!ctx.soloLugar;
+  const ver = ctx.ver ?? null;
+  const solo = !!ctx.soloLugar || !!ver;
   let step = solo ? 1 : 0;
   let place: string | null = null;
   let msg = '';
@@ -60,13 +63,23 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
       ${dots()}`;
     if (step === 1)
       return `
-      <h2>${solo ? 'Cambiar ubicación' : '¿Dónde estás?'}</h2>
-      <p class="wsub">${solo ? 'Elegí tu localidad o usá la ubicación del celu. Para un lugar exacto, tocá el mapa y «Usar como mi ubicación».' : 'Para mostrarte lo de tu zona y saber qué avisarte.'}</p>
-      <button type="button" class="wbtn" data-w="gps" ${busy ? 'disabled' : ''}>${PIN}${busy ? 'Buscando…' : 'Usar mi ubicación'}</button>
-      <div class="wor"><span>o escribí tu localidad</span></div>
-      <input class="wq" type="search" placeholder="Ej.: Rosario, Tandil, Villa Carlos Paz" value="${esc(q)}" autocomplete="off" aria-label="Tu localidad">
+      <h2>${ver ? 'Ver otro lugar' : solo ? 'Cambiar ubicación' : '¿Dónde estás?'}</h2>
+      <p class="wsub">${
+        ver
+          ? 'Buscá cualquier localidad para ver su radar, alertas y potencial de tormentas. Tu ubicación y tus avisos no cambian.'
+          : solo
+            ? 'Elegí tu localidad o usá la ubicación del celu. Para un lugar exacto, tocá el mapa y «Usar como mi ubicación».'
+            : 'Para mostrarte lo de tu zona y saber qué avisarte.'
+      }</p>
+      ${
+        ver
+          ? ''
+          : `<button type="button" class="wbtn" data-w="gps" ${busy ? 'disabled' : ''}>${PIN}${busy ? 'Buscando…' : 'Usar mi ubicación'}</button>
+      <div class="wor"><span>o escribí tu localidad</span></div>`
+      }
+      <input class="wq" type="search" placeholder="Ej.: Rosario, Tandil, Villa Carlos Paz" value="${esc(q)}" autocomplete="off" aria-label="${ver ? 'Localidad' : 'Tu localidad'}">
       <div class="wsr">${found()}</div>
-      <p class="wsmall">Tu ubicación se usa redondeada a ~1 km y solo en el servidor de Nubento. Lo que escribís se busca ahí mismo.</p>
+      <p class="wsmall">${ver ? 'También podés tocar cualquier punto del mapa.' : 'Tu ubicación se usa redondeada a ~1 km y solo en el servidor de Nubento.'} Lo que escribís se busca en el servidor de Nubento.</p>
       <button type="button" class="wlink" data-w="skip">${solo ? 'Cancelar' : 'Ahora no'}</button>
       ${dots()}`;
     const canPush = ctx.push === 'si';
@@ -143,6 +156,10 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
     if (a === 'end') return close();
     if (a === 'pick') {
       const l = results[Number(b.dataset.i)];
+      if (l && ver) {
+        ver(l);
+        return close();
+      }
       if (l) {
         ctx.setPlace(l);
         place = `${l.nombre}, ${l.provincia}`;
@@ -185,5 +202,5 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
   host.addEventListener('input', onInput);
   paint();
   host.hidden = false;
-  host.querySelector<HTMLElement>('[data-w="next"]')?.focus();
+  host.querySelector<HTMLElement>(ver ? '.wq' : '[data-w="next"]')?.focus();
 }

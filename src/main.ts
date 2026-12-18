@@ -423,6 +423,27 @@ function renderAjustes() {
   if (!ajustesDlg.hidden) ajustesDlg.innerHTML = ajustesView(prefs, state.theme);
 }
 
+/** La lupa de arriba: ir a cualquier localidad y ver todo lo de ahí, sin cambiar tu ubicación. */
+function verLugar() {
+  showBienvenida($('welcome'), {
+    ver: (l) => {
+      state.probe = { lon: l.lon, lat: l.lat };
+      state.selectedKey = null;
+      placeProbe();
+      state.tab = 'inicio';
+      setExpanded(true, false);
+      map.easeTo({ center: [l.lon, l.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
+      render();
+    },
+    locate: locateAsync,
+    setPlace: () => {},
+    push: AvisosCelu.disponible(),
+    activar: () => avisos.activar(),
+    done: () => {},
+  });
+}
+$('buscar-btn').addEventListener('click', verLugar);
+
 function welcome(soloLugar = false) {
   showBienvenida($('welcome'), {
     soloLugar,

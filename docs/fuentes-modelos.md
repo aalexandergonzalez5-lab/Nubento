@@ -103,6 +103,8 @@ nuestro servidor (`/api/buscar`): lo que se escribe no va a ningún otro servici
 
 El mismo buscador se abre con «Cambiar» al lado de «Tu ubicación». Busca localidades, no calles: para un lugar
 exacto se toca el mapa y «Usar como mi ubicación» (se guarda redondeado a ~1 km, solo en el dispositivo).
+La lupa de arriba («Ver otro lugar») usa el mismo buscador para ir a cualquier localidad y ver su radar, alertas y
+potencial de tormentas, sin cambiar tu ubicación ni tus avisos.
 
 ## Carga en el servidor
 
