@@ -82,7 +82,7 @@ test('suscripciones: se guardan cifradas y se leen con el mismo secreto', async 
 test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', async () => {
   const { summaryPayload, wantsSummary, check, emptyMemory } = await import('../push/reglas.ts');
   const { DEFAULT_PUSH_PREFS } = await import('../../shared/avisos-push.ts');
-  const day = (o: Partial<import('../../shared/modelos.ts').ModelDay>) => ({ date: '2026-12-18', steps: 5, cape: 2500, ship: 0.5, shear: 12, shear01: 5, lr75: 6.5, pwat: 30, peakHour: 18, tmax: 30, tmin: 20, gust: 15, precip: 0, fzl: 4000, ...o });
+  const day = (o: Partial<import('../../shared/modelos.ts').ModelDay>) => ({ date: '2026-12-18', steps: 5, cape: 2500, ship: 0.5, shear: 12, shear01: 5, lr75: 6.5, pwat: 30, peakHour: 18, shearStorm: 12, windex: 30, tmax: 30, tmin: 20, gust: 15, precip: 0, fzl: 4000, ...o });
   const resp = (ds: ReturnType<typeof day>[]) => ({
     lon: -60, lat: -33, generatedAt: '',
     models: ds.map((d, i) => ({ id: (['ecmwf', 'gfs', 'icon'] as const)[i], name: ['ECMWF', 'GFS', 'ICON'][i], run: '', capeKind: 'MU' as const, days: [d], error: null })),

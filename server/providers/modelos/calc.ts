@@ -77,3 +77,43 @@ export function zeroLevel(zs: number[], tsC: number[]): number | null {
   }
   return null;
 }
+
+/** Razón de mezcla (g/kg) desde el punto de rocío (°C) y la presión (hPa): presión de vapor de Bolton (1980, ec. 10). */
+export function mixingRatioTd(tdC: number, pHpa: number): number {
+  const e = 6.112 * Math.exp((17.67 * tdC) / (tdC + 243.5));
+  return (622 * e) / (pHpa - e);
+}
+
+/**
+ * WINDEX (McCann 1994, «WINDEX—A New Index for Forecasting Microburst Potential», Weather and Forecasting 9,
+ * 532–541, ec. 6; copia en https://www.spc.noaa.gov/publications/mccann/windex.pdf):
+ *   WI = 5 [H_M R_Q (Γ² − 30 + Q_L − 2 Q_M)]^0,5   (nudos)
+ * H_M altura de la isoterma de fusión (km sobre el suelo); R_Q = Q_L/12, no mayor que 1; Γ gradiente de temperatura
+ * entre el suelo y la isoterma de fusión (°C/km); Q_L razón de mezcla media del primer km (g/kg); Q_M razón de mezcla
+ * en la isoterma de fusión (g/kg). Si lo de adentro de la raíz es negativo, WI = 0. Es la ráfaga máxima que podría
+ * dar una tormenta en superficie (reventón), no un pronóstico de que la haya.
+ */
+export function windex(hmKm: number, gamma: number, qL: number, qM: number): number | null {
+  if (![hmKm, gamma, qL, qM].every(Number.isFinite) || hmKm <= 0) return null;
+  const rq = Math.min(1, qL / 12);
+  const r = hmKm * rq * (gamma * gamma - 30 + qL - 2 * qM);
+  return r > 0 ? 5 * Math.sqrt(r) : 0;
+}
+
+/** Valor de un perfil (alturas crecientes) a una altura, interpolado; null si queda afuera. */
+export function profileAt(z: number, zs: number[], vs: number[]): number | null {
+  for (let i = 0; i < zs.length - 1; i++)
+    if (z >= zs[i] && z <= zs[i + 1]) return vs[i] + ((z - zs[i]) / (zs[i + 1] - zs[i] || 1)) * (vs[i + 1] - vs[i]);
+  return null;
+}
+
+/** Promedio de un perfil entre z0 y z1 (por tramos, pesado por altura). */
+export function profileMean(z0: number, z1: number, zs: number[], vs: number[]): number | null {
+  const a = profileAt(z0, zs, vs), b = profileAt(z1, zs, vs);
+  if (a === null || b === null) return null;
+  const pz = [z0, ...zs.filter((z) => z > z0 && z < z1), z1];
+  const pv = [a, ...vs.filter((_, i) => zs[i] > z0 && zs[i] < z1), b];
+  let s = 0;
+  for (let i = 0; i < pz.length - 1; i++) s += ((pv[i] + pv[i + 1]) / 2) * (pz[i + 1] - pz[i]);
+  return s / (z1 - z0);
+}

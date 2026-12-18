@@ -66,7 +66,7 @@ export function summaryPayload(r: ModelsPointResponse, date: string, url: string
   const sg = ms.map((x) => ({ ...x, s: daySignals(x.d) }));
   const names = (f: (x: (typeof sg)[number]) => boolean) => sg.filter(f).map((x) => x.m.name);
   const ship1 = names((x) => x.s.ship1), sup = names((x) => x.s.sup), wet = names((x) => x.s.wet);
-  const gust = names((x) => x.s.gust), tor = names((x) => x.s.tor);
+  const gust = names((x) => x.s.gust), stormGust = names((x) => x.s.wet && x.s.stormGust);
   const { level } = dayLevel(ms.map((x) => x.d));
   // Se avisa con ambiente para tormentas fuertes, o si al menos 2 modelos dan tormentas.
   if (level < 2 && wet.length < 2) return null;
@@ -75,8 +75,9 @@ export function summaryPayload(r: ModelsPointResponse, date: string, url: string
   const parts: string[] = [];
   const ships = sg.filter((x) => x.d.ship !== null).map((x) => x.d.ship!);
   if (ship1.length) parts.push(`SHIP ${range(ships, 1)} (${ship1.join(', ')}; más de 1 favorece granizo de 5 cm o más, según el SPC).`);
-  if (sup.length) parts.push(`Viento en altura para superceldas en ${sup.join(', ')}${tor.length ? ` (y cortante cerca del suelo que favorece tornados en ${tor.join(', ')})` : ''}.`);
+  if (sup.length) parts.push(`Ambiente de superceldas en ${sup.join(', ')}.`);
   if (gust.length) parts.push(`Ráfagas de tormenta severa (93 km/h o más) en ${gust.join(', ')}.`);
+  if (stormGust.length) parts.push(`Las tormentas podrían dar ráfagas de 93 km/h o más (WINDEX) en ${stormGust.join(', ')}.`);
   const capes = sg.filter((x) => x.d.cape !== null).map((x) => x.d.cape!);
   if (capes.length) parts.push(`CAPE hasta ${Math.round(Math.max(...capes))} J/kg.`);
   const gusts = sg.filter((x) => x.d.gust !== null).map((x) => x.d.gust! * 3.6);

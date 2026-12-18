@@ -35,10 +35,20 @@ del ICON vienen comprimidos con CCSDS/AEC: el decodificador (`server/providers/g
 - **Cortante 0–6 km**: diferencia de viento entre 10 m y unos 6 km sobre el suelo (interpolado entre niveles de
   presión). SPC, <https://www.spc.noaa.gov/exper/mesoanalysis/help/help_shr6.html>: «Supercells are commonly
   associated with vertical shear values of 35-40 knots and greater». En la página se marca desde 35 kt (18 m/s).
-- **Cortante 0–1 km** (ECMWF y GFS): viento a 1 km sobre el suelo menos el de 10 m. SPC,
-  <https://www.spc.noaa.gov/exper/mesoanalysis/help/help_shr1.html>: «0-1-km shear magnitudes greater than 15-20
-  knots tend to favor supercell tornadoes». Se marca de 15 a 20 kt (zona amarilla) y desde 20 kt (naranja). La señal
-  de tornado (nuestra) pide además ambiente de supercelda y 15 kt (7,7 m/s) o más.
+- **Cortante 0–1 km** (ECMWF y GFS): se calcula (SPC, help_shr1: más de 15–20 kt favorece tornados en superceldas)
+  pero **por ahora no se muestra**; queda para más adelante.
+- **Superceldas** (señal de Nubento): en un mismo paso del modelo, lluvia, MUCAPE de 1000 J/kg o más y cortante
+  0–6 km de 20 m/s o más. Son los valores con que el SPC normaliza su índice de superceldas (SCP,
+  <https://www.spc.noaa.gov/exper/mesoanalysis/help/help_scp.html>). No es el SCP: falta la helicidad. Antes se
+  juntaba la cortante máxima del día con la CAPE máxima del día (de momentos distintos) y con solo 100 J/kg, y daba
+  superceldas casi en todos lados.
+- **Ráfagas de tormenta** (ECMWF y GFS): WINDEX de McCann (1994), *Weather and Forecasting* 9, 532–541, ec. 6
+  (copia del SPC: <https://www.spc.noaa.gov/publications/mccann/windex.pdf>):
+  WI = 5 [H_M R_Q (Γ² − 30 + Q_L − 2 Q_M)]^0,5 nudos, con H_M la isoterma de fusión (km sobre el suelo), R_Q = Q_L/12
+  (máx. 1), Γ el gradiente entre el suelo y la isoterma de fusión, Q_L la razón de mezcla media del primer km y Q_M la de
+  la isoterma de fusión. Comprobado con la tabla 2 del artículo (Dallas: 70 kt; Amarillo: 44; Norman: 54). Es la
+  ráfaga máxima posible si hay tormenta. Se toma el máximo de los pasos en que el modelo da tormenta (lluvia y CAPE de
+  100 J/kg o más). Humedad de 2 m: ECMWF con el punto de rocío y la fórmula de Bolton (1980); GFS, `SPFH` a 2 m.
 - **Gradiente 700–500 hPa** (ECMWF y GFS). SPC, <https://www.spc.noaa.gov/exper/mesoanalysis/help/help_laps.html>:
   menos de 5,5–6 °C/km es estable, más de 9,8 °C/km absolutamente inestable, y en el medio condicionalmente inestable.
 - **Agua precipitable**: ECMWF `tcwv`, GFS `PWAT`, ICON `TQV` (mm). Solo se muestra el valor, sin umbral.
@@ -67,15 +77,16 @@ honesta, se muestra en cuántos modelos aparece cada señal.
 - **Qué tan probable** (pestaña Inicio): según cuántos modelos dan lluvia con inestabilidad ese día: ninguno, muy
   baja; menos de la mitad, baja; la mitad o más, media; todos, alta. No es una probabilidad calculada.
 - **Probabilidad por peligro** (Inicio): la misma cuenta de modelos, pero solo los que dan tormentas ese día y pasan
-  el umbral del SPC (granizo grande: SHIP > 1, muy favorable > 4; ráfagas 93 y 121 km/h; superceldas; tornados).
+  el umbral del SPC (granizo grande: SHIP > 1, muy favorable > 4; ráfagas del modelo y de tormenta, 93 y 121 km/h;
+  superceldas).
   Para la lluvia, los modelos que dan 1 mm o más. Se ve primero la probabilidad; al tocar la fila, el detalle.
 - **Nivel del día** (los puntos de color de cada día), de Nubento, armado con los umbrales del SPC de arriba. Las
   señales se miran en el valor de acuerdo entre modelos, y solo si algún modelo da lluvia con inestabilidad:
   - *Sin tormentas a la vista*: ningún modelo da lluvia con inestabilidad.
   - *Tormentas posibles*: al menos uno sí.
-  - *Ambiente para tormentas fuertes*: además SHIP mayor a 1, o cortante de supercelda (35 kt) con CAPE de 100
-    J/kg o más, o ráfaga de 93 km/h o más.
-  - *Ambiente para tormentas severas*: además SHIP mayor a 4 o ráfaga de 121 km/h o más.
+  - *Ambiente para tormentas fuertes*: además SHIP mayor a 1, o señal de superceldas, o ráfaga (del modelo o de
+    tormenta, WINDEX) de 93 km/h o más.
+  - *Ambiente para tormentas severas*: además SHIP mayor a 4 o ráfaga (del modelo o WINDEX) de 121 km/h o más.
 - **Resumen de la mañana** (celu): de 8 a 12, una vez por día, solo si el nivel es «fuertes» o más, o si al menos 2
   modelos dan lluvia con inestabilidad.
 

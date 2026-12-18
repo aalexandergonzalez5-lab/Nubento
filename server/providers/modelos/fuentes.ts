@@ -8,7 +8,7 @@
  *   (licencia CC BY 4.0). Viene archivo por campo y por paso, de todo el mundo.
  */
 import { decodeGrib2 } from '../gfs/grib2.ts';
-import { G, mixingRatio, ship, shear01, shear06, zeroLevel } from './calc.ts';
+import { G, mixingRatio, mixingRatioTd, profileAt, profileMean, ship, shear01, shear06, windex, zeroLevel } from './calc.ts';
 import { N, nearestIndex, regionLimit, sampleIndex, sampleRegular } from './region.ts';
 import type { ModelId } from '../../../shared/modelos.ts';
 
@@ -56,6 +56,8 @@ export interface StepFields {
   pwat: Float32Array | null;
   /** Temperatura a 2 m en el instante del paso (°C). */
   t2: Float32Array;
+  /** WINDEX de McCann (nudos): ráfaga máxima que podría dar una tormenta; null en ICON (no se bajan los niveles). */
+  windex: Float32Array | null;
 }
 
 export interface ModelSource {
@@ -97,12 +99,14 @@ const LV = [1000, 925, 850, 700, 600, 500, 400, 300];
 /** Viento en todos los niveles: los altos para la cortante 0–6 km y los bajos para la de 0–1 km. */
 const WIND_LV = LV;
 const Q_LV = [1000, 925, 850];
+/** Humedad hasta 500 hPa para el WINDEX (la isoterma de fusión suele andar entre 700 y 500 hPa). */
+const QW_LV = [1000, 925, 850, 700, 600, 500];
 /** ICON: cada nivel es un archivo de todo el mundo (~2,4 MB), así que solo los que rodean los 6 km sobre el llano. */
 const ICON_WIND_LV = [500, 400];
 
 /** Las cuentas comunes de GFS y ECMWF a partir de los niveles. */
 function derive(
-  k: { cape: Float32Array; gust: Float32Array; precip: Float32Array; ground: Float32Array; u10: Float32Array; v10: Float32Array; pwat: Float32Array | null; t2: Float32Array },
+  k: { cape: Float32Array; gust: Float32Array; precip: Float32Array; ground: Float32Array; u10: Float32Array; v10: Float32Array; pwat: Float32Array | null; t2: Float32Array; w2: Float32Array },
   z: Map<number, Float32Array>,
   t: Map<number, Float32Array>,
   q: Map<number, Float32Array>,
@@ -110,7 +114,7 @@ function derive(
   v: Map<number, Float32Array>,
   fzlMsl: Float32Array | null,
 ): StepFields {
-  const shearA = new Float32Array(N), shipA = new Float32Array(N), fzl = new Float32Array(N), lrA = new Float32Array(N), sh1A = new Float32Array(N);
+  const wiA = new Float32Array(N), shearA = new Float32Array(N), shipA = new Float32Array(N), fzl = new Float32Array(N), lrA = new Float32Array(N), sh1A = new Float32Array(N);
   const tLv = LV.filter((p) => t.has(p));
   for (let i = 0; i < N; i++) {
     const zs = k.ground[i];
@@ -136,8 +140,24 @@ function derive(
     lrA[i] = lr;
     const s = Number.isNaN(w) || sh === null ? null : ship(k.cape[i], w, lr, t.get(500)![i] - 273.15, sh, fz);
     shipA[i] = s ?? NaN;
+    // WINDEX: perfil de humedad desde 2 m con los niveles que quedan arriba del suelo.
+    let wi = NaN;
+    if (Number.isFinite(fz) && fz > 0) {
+      const pz = [zs + 2], pw = [k.w2[i]];
+      for (const p of QW_LV) {
+        const zz = z.get(p)![i];
+        if (zz > pz[pz.length - 1]) {
+          pz.push(zz);
+          pw.push(mixingRatio(q.get(p)![i]));
+        }
+      }
+      const qL = profileMean(zs + 2, zs + 1000, pz, pw);
+      const qM = profileAt(zs + fz, pz, pw);
+      if (qL !== null && qM !== null) wi = windex(fz / 1000, (k.t2[i] - 273.15) / (fz / 1000), qL, qM) ?? NaN;
+    }
+    wiA[i] = wi;
   }
-  return { cape: k.cape, ship: shipA, shear: shearA, gust: k.gust, precip: k.precip, fzl, lr75: lrA, shear01: sh1A, pwat: k.pwat, t2: k.t2.map((x) => x - 273.15) };
+  return { cape: k.cape, ship: shipA, shear: shearA, gust: k.gust, precip: k.precip, fzl, lr75: lrA, shear01: sh1A, pwat: k.pwat, t2: k.t2.map((x) => x - 273.15), windex: wiA };
 }
 
 // ---------------------------------------------------------------- ECMWF
@@ -167,10 +187,10 @@ export function ecmwf(net: Net): ModelSource {
         .map((l) => JSON.parse(l) as { param: string; levtype: string; levelist?: string; _offset: number; _length: number });
       const want = (param: string, lv?: number) => entries.find((e) => e.param === param && (lv === undefined ? e.levtype === 'sfc' : e.levtype === 'pl' && Number(e.levelist) === lv));
       const jobs: [string, number | undefined][] = [
-        ['mucape', undefined], ['10fg', undefined], ['tp', undefined], ['sp', undefined], ['10u', undefined], ['10v', undefined], ['tcwv', undefined], ['2t', undefined],
+        ['mucape', undefined], ['10fg', undefined], ['tp', undefined], ['sp', undefined], ['10u', undefined], ['10v', undefined], ['tcwv', undefined], ['2t', undefined], ['2d', undefined],
         ...LV.map((p) => ['gh', p] as [string, number]),
         ...LV.filter((p) => p >= 500).map((p) => ['t', p] as [string, number]),
-        ...Q_LV.map((p) => ['q', p] as [string, number]),
+        ...QW_LV.map((p) => ['q', p] as [string, number]),
         ...WIND_LV.flatMap((p) => [['u', p], ['v', p]] as [string, number][]),
       ];
       const got = new Map<string, Float32Array>();
@@ -200,10 +220,11 @@ export function ecmwf(net: Net): ModelSource {
         }
       }
       return derive(
-        { cape: got.get('mucape')!, gust: got.get('10fg')!, precip: got.get('tp')!.map((x) => x * 1000), ground, u10: got.get('10u')!, v10: got.get('10v')!, pwat: got.get('tcwv')!, t2: got.get('2t')! },
+        { cape: got.get('mucape')!, gust: got.get('10fg')!, precip: got.get('tp')!.map((x) => x * 1000), ground, u10: got.get('10u')!, v10: got.get('10v')!, pwat: got.get('tcwv')!, t2: got.get('2t')!,
+          w2: got.get('2d')!.map((td, i) => mixingRatioTd(td - 273.15, sp[i] / 100)) },
         z,
         lvMap('t', LV.filter((p) => p >= 500)),
-        lvMap('q', Q_LV),
+        lvMap('q', QW_LV),
         lvMap('u', WIND_LV),
         lvMap('v', WIND_LV),
         null,
@@ -241,10 +262,10 @@ export function gfs(net: Net): ModelSource {
       };
       const jobs: [string, string][] = [
         ['cape', 'CAPE:255-0 mb above ground:'], ['gust', 'GUST:surface:'], ['fzl', 'HGT:0C isotherm:'], ['ground', 'HGT:surface:'],
-        ['u10', 'UGRD:10 m above ground:'], ['v10', 'VGRD:10 m above ground:'], ['pwat', 'PWAT:entire atmosphere (considered as a single layer):'], ['t2', 'TMP:2 m above ground:'],
+        ['u10', 'UGRD:10 m above ground:'], ['v10', 'VGRD:10 m above ground:'], ['pwat', 'PWAT:entire atmosphere (considered as a single layer):'], ['t2', 'TMP:2 m above ground:'], ['q2', 'SPFH:2 m above ground:'],
         ...LV.map((p) => [`z${p}`, `HGT:${p} mb:`] as [string, string]),
         ...[700, 500].map((p) => [`t${p}`, `TMP:${p} mb:`] as [string, string]),
-        ...Q_LV.map((p) => [`q${p}`, `SPFH:${p} mb:`] as [string, string]),
+        ...QW_LV.map((p) => [`q${p}`, `SPFH:${p} mb:`] as [string, string]),
         ...WIND_LV.flatMap((p) => [[`u${p}`, `UGRD:${p} mb:`], [`v${p}`, `VGRD:${p} mb:`]] as [string, string][]),
       ];
       // A las 24, 48 y 72 h el GFS lo escribe en días («0-1 day acc»).
@@ -258,10 +279,10 @@ export function gfs(net: Net): ModelSource {
       });
       const m = (p: string, lvs: number[]) => new Map(lvs.map((l) => [l, got.get(`${p}${l}`)!]));
       return derive(
-        { cape: got.get('cape')!, gust: got.get('gust')!, precip: got.get('precip') ?? new Float32Array(N), ground: got.get('ground')!, u10: got.get('u10')!, v10: got.get('v10')!, pwat: got.get('pwat')!, t2: got.get('t2')! },
+        { cape: got.get('cape')!, gust: got.get('gust')!, precip: got.get('precip') ?? new Float32Array(N), ground: got.get('ground')!, u10: got.get('u10')!, v10: got.get('v10')!, pwat: got.get('pwat')!, t2: got.get('t2')!, w2: got.get('q2')!.map(mixingRatio) },
         m('z', LV),
         m('t', [700, 500]),
-        m('q', Q_LV),
+        m('q', QW_LV),
         m('u', WIND_LV),
         m('v', WIND_LV),
         got.get('fzl')!,
@@ -326,7 +347,7 @@ export function icon(net: Net): ModelSource {
         shear[i] = sh ?? NaN;
         fzl[i] = Math.max(0, hz[i] - g.hsurf[i]);
       }
-      return { cape, ship: null, shear, gust, precip, fzl, lr75: null, shear01: null, pwat, t2 };
+      return { cape, ship: null, shear, gust, precip, fzl, lr75: null, shear01: null, pwat, t2, windex: null };
     },
   };
 }

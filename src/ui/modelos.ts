@@ -1,11 +1,11 @@
 /**
  * Tarjeta «Potencial de tormentas» del punto (tu ubicación o el lugar tocado): para cada día, un medidor por peligro
- * (granizo, ráfagas, superceldas, tornados, lluvia, inestabilidad) con la marca de cada modelo (ECMWF, GFS, ICON)
+ * (granizo, ráfagas del modelo y de tormenta, superceldas, lluvia, inestabilidad) con la marca de cada modelo (ECMWF, GFS, ICON)
  * sobre zonas pintadas con los umbrales publicados por el SPC/NWS (citados en shared/modelos.ts). No es una
  * probabilidad: se cuenta cuántos de los 3 modelos muestran cada cosa.
  */
 import {
-  GUST_SEVERE_MS, GUST_SIG_MS, LEVEL_TEXT, LR_DRY, LR_STABLE, SHIP_FAVORABLE, SHIP_VERY_HIGH, SUPERCELL_SHEAR_MS,
+  GUST_SEVERE_MS, GUST_SIG_MS, KT_MS, LEVEL_TEXT, LR_DRY, LR_STABLE, SHIP_FAVORABLE, SHIP_VERY_HIGH, SUP_CAPE, SUP_SHEAR_MS,
   CHANCE_TEXT, chanceOf, consensus, consensusDay, dayLevel, daySignals, type Chance, type DayLevel, type ModelDay, type ModelPoint, type ModelsPointResponse,
 } from '../../shared/modelos.ts';
 import { infoBtn, infoText } from './info.ts';
@@ -90,7 +90,7 @@ const runWord = (m: ModelPoint) => {
 };
 
 const LETTER: Record<string, string> = { ecmwf: 'E', gfs: 'G', icon: 'I' };
-const C_NONE = 'var(--md-z0)', C_MID = '#facc15', C_HI = '#f59e0b', C_TOP = '#dc2626';
+const C_NONE = 'var(--md-z0)', C_HI = '#f59e0b', C_TOP = '#dc2626';
 
 type Row = {
   id: string;
@@ -138,7 +138,7 @@ const ROWS: Row[] = [
   },
   {
     id: 'gust',
-    label: 'Ráfagas',
+    label: 'Ráfagas del modelo',
     min: 0,
     max: 140,
     zones: [[0, C_NONE], [GUST_SEVERE_MS * 3.6, C_HI], [GUST_SIG_MS * 3.6, C_TOP]],
@@ -156,41 +156,41 @@ const ROWS: Row[] = [
     note: 'Ráfaga más fuerte del día que da cada modelo, en km/h. Para el Servicio Meteorológico de EE.UU. una tormenta es severa con ráfagas de 93 km/h o más (58 mph), y severa significativa con 121 km/h o más (75 mph). Los modelos suavizan: en una tormenta real la ráfaga puede ser bastante mayor.',
   },
   {
+    id: 'windex',
+    label: 'Ráfagas de tormenta',
+    min: 0,
+    max: 140,
+    zones: [[0, C_NONE], [GUST_SEVERE_MS * 3.6, C_HI], [GUST_SIG_MS * 3.6, C_TOP]],
+    value: (d) => (d.windex === null ? null : d.windex * KT_MS * 3.6),
+    fmt: (v) => `${Math.round(v)}`,
+    verdict: (ms) => {
+      const has = ms.filter((x) => x.d.lr75 !== null);
+      if (!has.length) return { text: 'Sin dato', cls: '' };
+      if (!has.some((x) => x.d.windex !== null)) return { text: 'Sin tormentas en los modelos que lo calculan', cls: '' };
+      const c = (consensusDay(has.map((x) => x.d)).windex ?? 0) * KT_MS * 3.6;
+      const n = `Hasta ≈ ${Math.round(c)} km/h si hay tormenta`;
+      if (c >= GUST_SIG_MS * 3.6) return { text: `${n}: ráfagas de tormenta severa significativa`, cls: 'top' };
+      if (c >= GUST_SEVERE_MS * 3.6) return { text: `${n}: ráfagas de tormenta severa`, cls: 'hi' };
+      return { text: n, cls: '' };
+    },
+    note: 'Lo que podría soplar debajo de una tormenta (reventón), con el WINDEX de McCann (1994): sale de la altura de la isoterma de 0 °C, de cuánto baja la temperatura hasta ahí y de la humedad abajo y arriba. Es la ráfaga máxima posible si se forma una tormenta, no un pronóstico de que la haya; se calcula solo en los momentos en que el modelo da tormenta. Para el Servicio Meteorológico de EE.UU., 93 km/h o más es tormenta severa. ICON: sin dato.',
+  },
+  {
     id: 'shear',
     label: 'Superceldas',
     min: 0,
     max: 70,
-    zones: [[0, C_NONE], [SUPERCELL_SHEAR_MS * KT, C_HI]],
-    value: (d) => (d.shear === null ? null : d.shear * KT),
+    zones: [[0, C_NONE], [SUP_SHEAR_MS * KT, C_HI]],
+    value: (d) => (d.shearStorm === null ? null : d.shearStorm * KT),
     fmt: (v) => `${Math.round(v)}`,
     verdict: (ms) => {
       const sup = count(ms, (d) => daySignals(d).sup);
       const c = daySignals(consensusDay(ms.map((x) => x.d))).sup;
-      const kt = Math.round((agree(ms, (d) => d.shear) ?? 0) * KT);
-      if (c) return { text: `≈ ${kt} kt entre modelos: viento en altura para superceldas (${inN(sup.n, sup.of)})`, cls: 'hi' };
-      if (sup.n) return { text: `≈ ${kt} kt entre modelos; solo ${inN(sup.n, sup.of)} da ambiente de superceldas`, cls: 'mid' };
-      return { text: `≈ ${kt} kt entre modelos: poco viento en altura para superceldas`, cls: '' };
+      if (c) return { text: `Ambiente de superceldas (${inN(sup.n, sup.of)})`, cls: 'hi' };
+      if (sup.n) return { text: `Señal débil: solo ${inN(sup.n, sup.of)}`, cls: 'mid' };
+      return { text: 'Sin ambiente de superceldas', cls: '' };
     },
-    note: 'Cortante 0–6 km en nudos: cuánto cambia el viento entre el suelo y 6 km. Según el SPC, las superceldas suelen darse con 35–40 kt o más. Se cuenta solo si además hay CAPE de 100 J/kg o más.',
-  },
-  {
-    id: 'shear01',
-    label: 'Tornados',
-    min: 0,
-    max: 40,
-    zones: [[0, C_NONE], [15, C_MID], [20, C_HI]],
-    value: (d) => (d.shear01 === null ? null : d.shear01 * KT),
-    fmt: (v) => `${Math.round(v)}`,
-    verdict: (ms) => {
-      const has = ms.filter((x) => x.d.shear01 !== null).length;
-      if (!has) return { text: 'Sin dato', cls: '' };
-      const tor = count(ms, (d) => daySignals(d).tor, (d) => d.shear01 !== null);
-      const c = daySignals(consensusDay(ms.filter((x) => x.d.shear01 !== null).map((x) => x.d))).tor;
-      if (c) return { text: `Viento cerca del suelo que favorece tornados en superceldas (${inN(tor.n, tor.of)})`, cls: 'hi' };
-      if (tor.n) return { text: `Señal débil: solo ${inN(tor.n, tor.of)}`, cls: 'mid' };
-      return { text: 'Sin señal de tornados', cls: '' };
-    },
-    note: 'Cortante 0–1 km en nudos. Según el SPC, más de 15–20 kt favorece tornados en superceldas; solo se cuenta si además hay ambiente de superceldas. No es el índice de tornados del SPC (STP): ese necesita datos que estos modelos no publican. ICON: sin dato.',
+    note: `Cortante 0–6 km en nudos (cuánto cambia el viento entre el suelo y 6 km) en el momento en que el modelo da tormenta con CAPE de ${SUP_CAPE} J/kg o más; sin eso, no hay marca. Hay ambiente de superceldas desde ${Math.round(SUP_SHEAR_MS * KT)} kt (20 m/s): son los valores con que el SPC normaliza su índice de superceldas (SCP). No es el SCP: le falta la helicidad, que no dan todos los modelos.`,
   },
   {
     id: 'precip',
@@ -262,7 +262,7 @@ function gauge(r: Row, per: { m: ModelPoint; d: ModelDay | null }[]): string {
       return `<span><b class="mkt mk-${m.id}">${LETTER[m.id]}</b>${x === null ? '—' : r.fmt(x)}</span>`;
     })
     .join('');
-  const unit = { ship: '', gust: 'km/h', shear: 'kt', shear01: 'kt', precip: 'mm', cape: 'J/kg' }[r.id] ?? '';
+  const unit = { ship: '', gust: 'km/h', windex: 'km/h', shear: 'kt', shear01: 'kt', precip: 'mm', cape: 'J/kg' }[r.id] ?? '';
   return `<div class="hz">
     <div class="hz-h"><strong>${r.label}</strong>${infoBtn(`md-${r.id}`, r.label)}</div>
     <div class="hz-v ${v.cls}">${v.text}</div>
@@ -349,8 +349,10 @@ function probs(ds: ModelDay[]) {
     hail4: p((_, s) => s.wet && s.ship4, (d) => d.ship !== null),
     gust: p((_, s) => s.wet && s.gust),
     gust2: p((_, s) => s.wet && s.gustSig),
+    // Ráfagas que podría dar una tormenta (WINDEX): solo ECMWF y GFS (los que tienen niveles).
+    sgust: p((_, s) => s.wet && s.stormGust, (d) => d.lr75 !== null),
+    sgust2: p((_, s) => s.wet && s.stormGustSig, (d) => d.lr75 !== null),
     sup: p((_, s) => s.wet && s.sup),
-    tor: p((_, s) => s.wet && s.tor, (d) => d.shear01 !== null),
     rain: p((d) => (d.precip ?? 0) >= RAIN_MM),
   };
 }
@@ -413,8 +415,9 @@ function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
       <strong>${dayWord(i, dates[i])}: ${LEVEL_TEXT[L.level].toLowerCase()}</strong>
       ${row('Tormentas', k.storm, `${sub('Tormentas eléctricas', k.storm)}`, `Según cuántos modelos dan lluvia con energía para tormentas (CAPE de 100 J/kg o más) ese día. Energía de acuerdo entre modelos: ≈ ${Math.round(cd.cape ?? 0)} J/kg${k.storm.n && cd.peakHour !== null ? `, más cerca de las ${cd.peakHour} h` : ''}.`)}
       ${row('Granizo', k.hail, `${sub('Granizo grande (5 cm o más)', k.hail)}${sub('Ambiente muy favorable', k.hail4)}`, `Ambiente para granizo de 5 cm o más según el índice SHIP del SPC (más de 1; muy favorable, más de 4). Acuerdo entre modelos: ${cd.ship === null ? '–' : dec(cd.ship, 1)}. No dice el tamaño exacto: puede caer granizo más chico igual. El ICON no lo da.`)}
-      ${row('Ráfagas', k.gust, `${sub('93 km/h o más (tormenta severa)', k.gust)}${sub('121 km/h o más', k.gust2)}`, `Umbrales de tormenta severa del Servicio Meteorológico de EE.UU. Acuerdo entre modelos: ≈ ${Math.round((cd.gust ?? 0) * 3.6)} km/h. Los modelos suavizan: dentro de una tormenta puede ser más.`)}
-      ${row('Superceldas y tornados', k.sup, `${sub('Superceldas (tormentas que rotan)', k.sup)}${sub('Tornados', k.tor)}`, 'Superceldas: mucho viento en altura (35 kt o más según el SPC) con energía. Tornados: además, viento que cambia cerca del suelo (más de 15 kt en el primer km). Es raro; no es el índice de tornados del SPC. El ICON no da el dato de tornados.')}
+      ${row('Ráfagas de tormenta', k.sgust, `${sub('93 km/h o más (tormenta severa)', k.sgust)}${sub('121 km/h o más', k.sgust2)}`, `Lo que podría soplar debajo de una tormenta (reventón), calculado con el WINDEX de McCann (1994): ${cd.windex === null ? 'sin dato' : `hasta ≈ ${Math.round(cd.windex * KT_MS * 3.6)} km/h de acuerdo entre modelos`}. Es lo máximo posible si se forma una tormenta, no que vaya a pasar. Lo calculan ECMWF y GFS.`)}
+      ${row('Ráfagas del modelo', k.gust, `${sub('93 km/h o más', k.gust)}${sub('121 km/h o más', k.gust2)}`, `La ráfaga que da cada modelo en su grilla (de unos 25 km): ≈ ${Math.round((cd.gust ?? 0) * 3.6)} km/h de acuerdo entre modelos. Los modelos suavizan; dentro de una tormenta puede ser bastante más (mirá «Ráfagas de tormenta»).`)}
+      ${row('Superceldas', k.sup, `${sub('Superceldas (tormentas que rotan)', k.sup)}`, `Tormentas que rotan; suelen ser las más peligrosas. Se cuenta si el modelo da tormenta con mucha energía (CAPE ${SUP_CAPE} J/kg o más) y mucho viento en altura (20 m/s o más entre el suelo y 6 km) al mismo tiempo: los valores de referencia del índice de superceldas del SPC.`)}
       ${row('Lluvia', k.rain, `${sub('1 mm o más', k.rain)}`, `Lluvia del día de acuerdo entre modelos: ${rain === null ? '–' : `≈ ${dec(rain, rain < 10 ? 1 : 0)} mm`}.`)}
     </div>
     <button type="button" class="mh-more" data-md-more aria-expanded="${expert}">${expert ? 'Ocultar detalle técnico' : 'Ver detalle técnico (barras por modelo)'}</button>

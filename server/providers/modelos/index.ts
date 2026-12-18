@@ -6,6 +6,7 @@
 import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
 import { cellOf, N } from './region.ts';
 import type { ModelSource, StepFields } from './fuentes.ts';
+import { SUP_CAPE, WET_CAPE, WET_MM } from '../../../shared/modelos.ts';
 
 const AR_OFFSET_MS = -3 * 3600_000;
 const CHECK_MS = 20 * 60_000;
@@ -23,6 +24,13 @@ export interface DayGrid {
   lr75: Float32Array | null;
   shear01: Float32Array | null;
   pwat: Float32Array | null;
+  /**
+   * Cortante 0–6 km más fuerte de los pasos con tormenta y CAPE de 1000 J/kg o más (lluvia en esas 3–6 h; CAPE al
+   * principio o al final): así no se junta el viento de un momento con la energía de otro. NaN si no hubo.
+   */
+  shearStorm: Float32Array;
+  /** WINDEX (nudos) más alto de los pasos con tormenta (lluvia y CAPE de 100 J/kg o más); null en ICON. NaN si no hubo. */
+  windex: Float32Array | null;
   /** Temperatura a 2 m más alta y más baja de los pasos del día (°C). */
   tmax: Float32Array;
   tmin: Float32Array;
@@ -49,7 +57,7 @@ const nanMin = (a: Float32Array, b: Float32Array) => {
 };
 
 /** Suma un paso al resumen por día. */
-export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Float32Array) {
+export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Float32Array, prevCape: Float32Array | null = null) {
   const date = localDate(t);
   const hour = new Date(t + AR_OFFSET_MS).getUTCHours();
   let d = days.find((x) => x.date === date);
@@ -65,6 +73,8 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
       lr75: f.lr75 ? f.lr75.slice() : null,
       shear01: f.shear01 ? f.shear01.slice() : null,
       pwat: f.pwat ? f.pwat.slice() : null,
+      shearStorm: new Float32Array(N).fill(NaN),
+      windex: f.windex ? new Float32Array(N).fill(NaN) : null,
       tmax: f.t2.slice(),
       tmin: f.t2.slice(),
       peak: new Uint8Array(N).fill(hour),
@@ -86,6 +96,12 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
     nanMin(d.tmin, f.t2);
     d.accEnd = f.precip.slice();
   }
+  for (let i = 0; i < N; i++) {
+    const cape = Math.max(f.cape[i], prevCape ? prevCape[i] : -Infinity);
+    if (!(cape >= WET_CAPE) || !(f.precip[i] - prevAcc[i] >= WET_MM)) continue;
+    if (cape >= SUP_CAPE && !(d.shearStorm[i] >= f.shear[i])) d.shearStorm[i] = f.shear[i];
+    if (d.windex && f.windex && !(d.windex[i] >= f.windex[i])) d.windex[i] = f.windex[i];
+  }
   d.steps++;
 }
 
@@ -93,10 +109,12 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
 export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Promise<DayGrid[]> {
   const days: DayGrid[] = [];
   let prevAcc: Float32Array = new Float32Array(N);
+  let prevCape: Float32Array | null = null;
   for (const h of src.steps) {
     const f = await src.step(run, h);
-    addStep(days, run.getTime() + h * 3600_000, f, prevAcc);
+    addStep(days, run.getTime() + h * 3600_000, f, prevAcc, prevCape);
     prevAcc = f.precip;
+    prevCape = f.cape;
     // Dejar respirar al resto del servidor entre paso y paso.
     if (pauseMs) await new Promise((r) => setTimeout(r, pauseMs));
   }
@@ -184,6 +202,8 @@ export class ModelStore {
           precip: r1(Math.max(0, x.accEnd[c] - x.accStart[c]), 10),
           pwat: r1(at(x.pwat)),
           fzl: Number.isFinite(x.fzl[c]) ? Math.round(x.fzl[c] / 10) * 10 : null,
+          shearStorm: r1(at(x.shearStorm), 10),
+          windex: r1(at(x.windex)),
           tmax: r1(at(x.tmax)),
           tmin: r1(at(x.tmin)),
           peakHour: (at(x.cape) ?? 0) > 0 ? x.peak[c] : null,

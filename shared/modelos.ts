@@ -20,6 +20,10 @@ export interface ModelDay {
   lr75: number | null;
   /** Agua precipitable máxima (mm). */
   pwat: number | null;
+  /** Cortante 0–6 km más fuerte en los pasos en que el modelo da tormenta con CAPE ≥ 1000 J/kg; null si no hubo. */
+  shearStorm: number | null;
+  /** WINDEX de McCann (nudos): ráfaga máxima que podría dar una tormenta, en los pasos con tormenta; null si no hubo o en ICON. */
+  windex: number | null;
   /** Temperatura a 2 m más alta y más baja de los pasos del día (°C; cada 3 h, o 6 h en ICON: aproximadas). */
   tmax: number | null;
   tmin: number | null;
@@ -55,6 +59,13 @@ export const SHIP_FAVORABLE = 1;
 export const SHIP_VERY_HIGH = 4;
 /** SPC: las superceldas suelen darse con cortante 0–6 km de 35–40 nudos o más (35 kt = 18 m/s). */
 export const SUPERCELL_SHEAR_MS = 18;
+/**
+ * Señal de supercelda (Nubento) con los valores «umbral» con que el SPC normaliza su índice de superceldas (SCP,
+ * https://www.spc.noaa.gov/exper/mesoanalysis/help/help_scp.html): MUCAPE 1000 J/kg y diferencia de viento 20 m/s.
+ * Se piden los dos en el mismo paso del modelo, con tormenta. No es el SCP: falta la helicidad (no la dan todos).
+ */
+export const SUP_CAPE = 1000;
+export const SUP_SHEAR_MS = 20;
 /** SPC (help_shr1): cortante 0–1 km de más de 15–20 kt favorece tornados en superceldas (15 kt = 7,7 m/s). */
 export const TORNADO_SHEAR01_MS = 7.7;
 /**
@@ -70,20 +81,26 @@ export const GUST_SIG_MS = 75 * 0.44704;
 /** SPC (help_laps): gradiente 700–500 hPa menor a 5,5–6 °C/km, estable; mayor a 9,8, absolutamente inestable. */
 export const LR_STABLE = 6;
 export const LR_DRY = 9.8;
+/** Un nudo en m/s. */
+export const KT_MS = 0.514444;
 
 /** Señales de un día de un modelo, contra los umbrales de arriba. */
 export const daySignals = (d: ModelDay) => {
   const unstable = (d.cape ?? 0) >= WET_CAPE;
-  const sup = (d.shear ?? 0) >= SUPERCELL_SHEAR_MS && unstable;
+  // Supercelda: el viento en altura en el MISMO momento en que el modelo da tormenta (no el máximo del día).
+  const sup = (d.shearStorm ?? 0) >= SUP_SHEAR_MS;
   return {
     wet: (d.precip ?? 0) >= WET_MM && unstable,
     ship1: d.ship !== null && d.ship > SHIP_FAVORABLE,
     ship4: d.ship !== null && d.ship > SHIP_VERY_HIGH,
     sup,
-    /** Cortante 0–1 km de tornado, solo si además hay cortante de supercelda. */
+    /** Cortante 0–1 km de tornado, solo si además hay supercelda. Por ahora no se muestra (queda para más adelante). */
     tor: sup && (d.shear01 ?? 0) >= TORNADO_SHEAR01_MS,
     gust: (d.gust ?? 0) >= GUST_SEVERE_MS,
     gustSig: (d.gust ?? 0) >= GUST_SIG_MS,
+    /** Ráfaga que podría dar una tormenta (WINDEX) de tormenta severa, 93 km/h o más, o 121 km/h o más. */
+    stormGust: (d.windex ?? 0) * KT_MS >= GUST_SEVERE_MS,
+    stormGustSig: (d.windex ?? 0) * KT_MS >= GUST_SIG_MS,
   };
 };
 
@@ -109,12 +126,15 @@ export function consensus(xs: (number | null)[]): number | null {
 /** Un día «de acuerdo»: cada dato es el consenso de los modelos que lo dan. */
 export function consensusDay(days: ModelDay[]): ModelDay {
   const c = (k: keyof ModelDay) => consensus(days.map((d) => d[k] as number | null));
+  // Sin paso con tormenta, la cortante «con tormenta» y el WINDEX valen 0 (no «sin dato»), salvo en el ICON, que
+  // no los calcula (sin niveles: lr75 null).
+  const c0 = (k: 'shearStorm' | 'windex') => consensus(days.filter((d) => k === 'shearStorm' || d.lr75 !== null).map((d) => d[k] ?? 0));
   const peak = c('peakHour');
   return {
     date: days[0]?.date ?? '',
     steps: Math.max(0, ...days.map((d) => d.steps)),
     cape: c('cape'), ship: c('ship'), shear: c('shear'), shear01: c('shear01'), lr75: c('lr75'), pwat: c('pwat'),
-    tmax: c('tmax'), tmin: c('tmin'), peakHour: peak === null ? null : Math.round(peak), gust: c('gust'), precip: c('precip'), fzl: c('fzl'),
+    shearStorm: c0('shearStorm'), windex: c0('windex'), tmax: c('tmax'), tmin: c('tmin'), peakHour: peak === null ? null : Math.round(peak), gust: c('gust'), precip: c('precip'), fzl: c('fzl'),
   };
 }
 
@@ -129,7 +149,7 @@ export const chanceOf = (n: number, of: number): Chance => (!n || !of ? 0 : n ==
 /**
  * Nivel del día (resumen propio de Nubento, no del SPC ni una probabilidad): 0 si ningún modelo da lluvia con
  * inestabilidad; si alguno la da, 1, y sube a 2 si el día «de acuerdo» entre modelos (consensusDay) tiene SHIP > 1,
- * cortante de supercelda o ráfagas de tormenta severa, y a 3 con SHIP > 4 o ráfagas de tormenta severa significativa.
+ * señal de supercelda o ráfagas de tormenta severa (del modelo o WINDEX), y a 3 con SHIP > 4 o ráfagas de 121 km/h.
  */
 export function dayLevel(days: ModelDay[]): { level: DayLevel; wet: number; of: number } {
   const wet = days.filter((d) => daySignals(d).wet).length;
@@ -137,8 +157,8 @@ export function dayLevel(days: ModelDay[]): { level: DayLevel; wet: number; of: 
   if (wet) {
     level = 1;
     const c = daySignals(consensusDay(days));
-    if (c.ship1 || c.sup || c.gust) level = 2;
-    if (c.ship4 || c.gustSig) level = 3;
+    if (c.ship1 || c.sup || c.gust || c.stormGust) level = 2;
+    if (c.ship4 || c.gustSig || c.stormGustSig) level = 3;
   }
   return { level, wet, of: days.length };
 }
