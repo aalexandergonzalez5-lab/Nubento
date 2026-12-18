@@ -17,7 +17,7 @@ import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { NearLightning } from '../../shared/rayos.ts';
 import { DEFAULT_PUSH_PREFS, type PushPayload, type PushPrefs, type PushStatus } from '../../shared/avisos-push.ts';
-import { check, emptyMemory, wantsSummary, type PushMemory } from './reglas.ts';
+import { check, emptyMemory, stormsFor, wantsSummary, type NearCore, type PushMemory } from './reglas.ts';
 import type { ModelsPointResponse } from '../../shared/modelos.ts';
 
 const CHECK_MS = 2 * 60_000;
@@ -42,6 +42,8 @@ export interface PushDeps {
   features(): WarningFeature[];
   storms(): Promise<SatStorm[] | null>;
   near(lon: number, lat: number): Promise<NearLightning | null>;
+  /** Núcleos del radar alrededor del punto (se piden solo si hay una tormenta para avisar). */
+  cores?(lon: number, lat: number): Promise<NearCore[] | null>;
   /** Pronóstico de los modelos en el punto (para el resumen de la mañana). */
   modelos?(lon: number, lat: number): ModelsPointResponse | null;
   url: string;
@@ -231,7 +233,9 @@ export class PushService {
         const near = s.prefs.rayos ? await this.deps.near(s.lon, s.lat).catch(() => null) : null;
         const before = JSON.stringify(s.mem);
         const modelos = s.prefs.resumen && wantsSummary(s.mem, now) ? (this.deps.modelos?.(s.lon, s.lat) ?? null) : null;
-        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, modelos, url: this.deps.url });
+        const hits = storms ? stormsFor(storms, s.lon, s.lat, s.prefs.tormentas) : [];
+        const cores = hits.length && this.deps.cores ? await this.deps.cores(s.lon, s.lat).catch(() => null) : null;
+        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, cores, modelos, url: this.deps.url });
         if (JSON.stringify(s.mem) !== before) changed = true;
         for (const p of out.slice(0, 3)) await this.push(s, p);
       }

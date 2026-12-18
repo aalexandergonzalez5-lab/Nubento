@@ -28,6 +28,7 @@ import { buscar } from './geo/buscar.ts';
 import { createHash } from 'node:crypto';
 import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { PushService } from './push/index.ts';
+import { distKm } from './push/reglas.ts';
 import type { ModelStore } from './providers/modelos/index.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { placeAt } from './geo/zonas.ts';
@@ -146,6 +147,21 @@ export function createApi(opts: ApiOptions): Api {
         near: async (lon, lat) => {
           await glmFresh();
           return glm.near(lon, lat);
+        },
+        // Radares que cubren el punto (hasta 3, los más cercanos), con el granizo estimado como en /api/radar/topes.
+        cores: async (lon, lat) => {
+          const sites = (await radar.info()).radars;
+          const codes = sites
+            .map((r) => ({ r, km: distKm(lon, lat, r.lon, r.lat) }))
+            .filter((x) => x.km <= x.r.rangeKm)
+            .sort((a, b) => a.km - b.km)
+            .slice(0, 3)
+            .map((x) => x.r.code);
+          if (!codes.length) return [];
+          const tops = await radar.topes(codes);
+          const grid = await gfs.get();
+          if (grid) addHail(tops.records, sites, grid);
+          return tops.records.flatMap((rec) => rec.cores.map((core) => ({ core, radar: rec.radar, time: rec.time })));
         },
         modelos: opts.modelos ? (lon, lat) => opts.modelos!.point(lon, lat) : undefined,
         log: (m) => console.log(m),

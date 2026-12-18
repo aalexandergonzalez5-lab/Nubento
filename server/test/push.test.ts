@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calm, check, distToHull, emptyMemory, stormsFor } from '../push/reglas.ts';
+import { calm, check, coresIn, distToHull, emptyMemory, stormPayload, stormsFor } from '../push/reglas.ts';
 import { PushService, validEndpoint } from '../push/index.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
@@ -113,4 +113,28 @@ test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', a
   assert.equal(check(mem, { ...base, now: at, modelos: r }).length, 1);
   assert.equal(check(mem, { ...base, now: at + 600_000, modelos: r }).length, 0);
   assert.equal(wantsSummary(mem, Date.parse('2026-12-19T11:30:00Z')), true);
+});
+
+test('aviso de tormenta: datos observados del satélite y del radar, lo más peligroso arriba', () => {
+  const s = storm({ cx: -60.5, cy: -34, lon: -60.5, hull: box(-60.5, -34, 0.1), motion: { kmh: 50, heading: 90 }, perMin: 12.4, signals: ['salto', 'ot'], ot: { n: 2, minC: -75, maxDiffK: 8 }, minC: -75 });
+  const [h] = stormsFor([s], -60, -34, 'todas');
+  const now = Date.parse('2026-12-18T18:00:00Z');
+  const core = (lon: number, poh: number, mesh: number, time = '2026-12-18T17:55:00Z') => ({
+    radar: 'RMA1', time,
+    core: { lon, lat: -34, dbz: 45, maxDbz: 63, topM: 14200, topDbz: 30, hail: { poh, mesh, vild: 4, h45: 9000, h0: 4200, hm20: 7500, top: 14200 } },
+  });
+  // Uno adentro de la nube, uno lejos y uno viejo: solo cuenta el primero.
+  const cs = coresIn(h, [core(-60.5, 0.85, 32), core(-58, 1, 80), core(-60.5, 1, 90, '2026-12-18T17:10:00Z')], now);
+  assert.equal(cs.length, 1);
+  const p = stormPayload(h, 'u', cs);
+  assert.match(p.title, /^⛈️ Tormenta fuerte a \d+ km al oeste · llega en ~\d+ min$/);
+  const L = p.body.split('\n');
+  assert.equal(L[0], 'Mayor peligro: GRANIZO ≈3,2 CM, PROB. ALTA · SALTO DE RAYOS · TOPE MUY FUERTE');
+  assert.equal(L[1], '🟥🟥🟥 Granizo: prob. 85 % · hasta ≈3,2 cm (radar, estimado)');
+  assert.match(L[2], /^⚡ Rayos: 12 por minuto · salto de rayos$/);
+  assert.equal(L[3], '📡 Núcleo: 63 dBZ · tope 14 km (radar RMA1, 14:55)');
+  assert.match(p.body, /🛰️ Satélite: tope −?-?75 °C · sobresale/);
+  assert.ok(p.important);
+  // Sin radar: igual sale con lo del satélite.
+  assert.doesNotMatch(stormPayload(h, 'u', []).body, /Granizo|Núcleo/);
 });

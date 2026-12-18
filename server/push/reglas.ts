@@ -5,6 +5,9 @@
  * - Tormentas del satélite (nube fría con rayos, server/providers/goes/tormentas.ts): si la nube está a 40 km o menos,
  *   o si se mueve hacia el punto y llegaría en 90 min o menos siguiendo igual. Se vuelve a avisar si suma señales de
  *   tormenta severa o se acerca a la mitad de la distancia; si no, como mucho una vez por hora por tormenta.
+ *   El aviso trae lo observado de ESA tormenta: rayos por minuto, salto de rayos y megarrayos (GLM), tope frío y si
+ *   sobresale (ABI), y, si un radar del OHMC la cubre, el núcleo más fuerte, la altura del tope y el granizo que estima
+ *   Nubento con esos datos (último volumen, núcleos adentro de la nube o a 10 km del borde).
  * - Rayos a 16 km o menos (alcance del rayo según el Servicio Meteorológico de EE.UU.) y, cuando pasan 30 min sin
  *   rayos a esa distancia, el aviso de que ya pasó (la regla de los 30 min del mismo servicio).
  * - Resumen de la mañana (de 8 a 12, hora argentina, una vez por día) del potencial de tormentas de hoy según ECMWF,
@@ -13,7 +16,8 @@
  * Las distancias de 40 km y 90 min, y el «2 modelos», son elecciones de Nubento, no umbrales científicos.
  */
 import type { WarningFeature } from '../../shared/warnings.ts';
-import type { SatSignal, SatStorm } from '../../shared/tormentas-sat.ts';
+import type { SatStorm } from '../../shared/tormentas-sat.ts';
+import type { StormCore } from '../../shared/radar.ts';
 import { SAFE_KM, SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
 import type { PushPayload, PushPrefs } from '../../shared/avisos-push.ts';
 import { activeAt, warningsAtPoint } from '../../src/warnings/logic.ts';
@@ -125,7 +129,6 @@ export function distToHull(lon: number, lat: number, hull: [number, number][], c
   return inside ? 0 : best;
 }
 
-const SIG_TEXT: Record<SatSignal, string> = { ot: 'tope que sobresale', uv: 'U/V fría', salto: 'salto de rayos' };
 const n1 = (x: number) => x.toLocaleString('es-AR', { maximumFractionDigits: x < 10 ? 1 : 0 });
 const hora = (ms: number) => new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires', hour12: false });
 
@@ -157,17 +160,78 @@ export function stormsFor(storms: SatStorm[], lon: number, lat: number, only: Pu
   return out.sort((a, b) => b.s.signals.length - a.s.signals.length || a.km - b.km);
 }
 
-export function stormPayload(h: StormHit, url: string): PushPayload {
+/** Un núcleo del radar (OHMC, /tops-cores) con la hora del volumen, para sumarlo al aviso de una tormenta. */
+export interface NearCore {
+  core: StormCore;
+  radar: string;
+  time: string;
+}
+
+/**
+ * Núcleos del radar adentro de la nube fría (o a 10 km del borde), del último volumen de cada radar y de hace 40 min
+ * o menos (los volúmenes 3D del OHMC llegan con unos 20-30 min de demora).
+ */
+export const CORE_IN_KM = 10;
+const CORE_MAX_AGE_MS = 40 * 60_000;
+
+export function coresIn(h: StormHit, cores: NearCore[] | null | undefined, now: number): NearCore[] {
+  if (!cores) return [];
+  const last = new Map<string, string>();
+  for (const c of cores) if (c.time > (last.get(c.radar) ?? '')) last.set(c.radar, c.time);
+  return cores.filter(
+    (c) => c.time === last.get(c.radar) && now - Date.parse(c.time) <= CORE_MAX_AGE_MS && distToHull(c.core.lon, c.core.lat, h.s.hull, h.s.cx, h.s.cy) <= CORE_IN_KM,
+  );
+}
+
+/**
+ * El aviso de una tormenta que está cerca o viene hacia vos, con lo que se OBSERVA de ella: rayos y tope por satélite
+ * (GOES-19), núcleo y tope por radar (OHMC) y el granizo que estima Nubento con esos datos. Arriba, lo más peligroso.
+ */
+export function stormPayload(h: StormHit, url: string, cores: NearCore[] = []): PushPayload {
   const { s } = h;
   const ns = s.signals.length;
-  const what = s.big ? 'Sistema de tormentas' : ns ? 'Tormenta fuerte' : 'Tormenta';
+  // Lo más fuerte del radar dentro de esta tormenta.
+  const maxOf = (f: (c: StormCore) => number | null | undefined) => {
+    let best: number | null = null;
+    for (const { core } of cores) {
+      const v = f(core);
+      if (v !== null && v !== undefined && Number.isFinite(v) && (best === null || v > best)) best = v;
+    }
+    return best;
+  };
+  const dbz = maxOf((c) => c.maxDbz ?? c.dbz);
+  const topKm = maxOf((c) => (c.topM === null ? null : c.topM / 1000));
+  const poh = maxOf((c) => c.hail?.poh);
+  const mesh = maxOf((c) => c.hail?.mesh);
+  const radars = [...new Set(cores.map((c) => c.radar))];
+  const radarAt = cores.length ? hora(Math.min(...cores.map((c) => Date.parse(c.time)))) : '';
+
+  const hailC: Chance = poh === null ? 0 : poh >= 0.7 ? 3 : poh >= 0.4 ? 2 : poh >= 0.1 ? 1 : 0;
+  const strong = ns >= 2 || hailC >= 2;
+  const what = s.big ? 'Sistema de tormentas' : strong || ns ? 'Tormenta fuerte' : 'Tormenta';
   const where = h.km === 0 ? 'encima tuyo' : `a ${Math.round(h.km)} km al ${rumbo(h.from)}`;
-  const lines = [
-    h.eta !== null ? `Viene hacia vos a ${s.motion!.kmh} km/h: llegaría en ~${h.eta} min si sigue igual (estimado).` : s.motion && s.motion.kmh >= 10 ? `Se mueve hacia el ${rumbo(s.motion.heading)} a ${s.motion.kmh} km/h.` : '',
-    ns ? `Señales de tormenta severa: ${s.signals.map((x) => SIG_TEXT[x]).join(', ')}.` : '',
-    `${n1(s.perMin)} rayos por minuto${s.mega ? ` · ${s.mega.n} megarrayo${s.mega.n > 1 ? 's' : ''}` : ''} · tope ${Math.round(s.minC)} °C.`,
-  ].filter(Boolean);
-  return { title: `${ns >= 2 ? '⛈️' : '🌩️'} ${what} ${where}`, body: lines.join(' '), tag: `tormenta-${s.id}`, url, important: ns >= 2 };
+  const when = h.eta !== null ? ` · llega en ~${h.eta} min` : '';
+
+  const top: string[] = [];
+  if (hailC >= 2) top.push(`GRANIZO${mesh !== null && mesh >= 5 ? ` ≈${n1(mesh / 10)} CM` : ''}, PROB. ${CHANCE_TEXT[hailC].toUpperCase()}`);
+  if (s.signals.includes('salto')) top.push('SALTO DE RAYOS');
+  if (s.signals.includes('ot') || s.signals.includes('uv')) top.push('TOPE MUY FUERTE');
+  const lines: string[] = [];
+  if (top.length) lines.push(`Mayor peligro: ${top.join(' · ')}`);
+  if (poh !== null)
+    lines.push(`${bar(hailC)} Granizo: prob. ${Math.round(poh * 100)} %${mesh !== null && mesh >= 5 ? ` · hasta ≈${n1(mesh / 10)} cm` : ''} (radar, estimado)`);
+  lines.push(
+    `⚡ Rayos: ${n1(s.perMin)} por minuto${s.signals.includes('salto') ? ' · salto de rayos' : ''}${s.mega ? ` · ${s.mega.n} megarrayo${s.mega.n > 1 ? 's' : ''}` : ''}`,
+  );
+  if (dbz !== null) lines.push(`📡 Núcleo: ${Math.round(dbz)} dBZ${topKm !== null ? ` · tope ${n1(topKm)} km` : ''} (radar ${radars.join(', ')}, ${radarAt})`);
+  const sat = [`tope ${Math.round(s.minC)} °C`];
+  if (s.ot) sat.push('sobresale');
+  if (s.uv) sat.push('U/V fría');
+  if (s.cool && !s.cool.merged && s.cool.dC <= -5) sat.push(`se enfrió ${Math.round(-s.cool.dC)} °C en ${s.cool.minutes} min`);
+  lines.push(`🛰️ Satélite: ${sat.join(' · ')}`);
+  if (s.motion && s.motion.kmh >= 10) lines.push(`➡️ Va hacia el ${rumbo(s.motion.heading)} a ${s.motion.kmh} km/h${h.eta !== null ? ' (llegada estimada si sigue igual)' : ''}`);
+  lines.push(`Datos observados (satélite GOES-19${radars.length ? ' y radar' : ''})${h.eta !== null ? '; la llegada es estimada' : ''}.`);
+  return { title: `${strong ? '⛈️' : '🌩️'} ${what} ${where}${when}`, body: lines.join('\n'), tag: `tormenta-${s.id}`, url, important: strong };
 }
 
 /** El SMN escribe muchas cosas en mayúsculas: se pasan a oración para que se lean mejor en el celu. */
@@ -212,6 +276,8 @@ export interface CheckInput {
   features: WarningFeature[];
   storms: SatStorm[] | null;
   near: NearLightning | null;
+  /** Núcleos del radar cerca del punto (solo si hay una tormenta para avisar). */
+  cores?: NearCore[] | null;
   /** Solo cuando toca el resumen de la mañana (ver wantsSummary). */
   modelos?: ModelsPointResponse | null;
   url: string;
@@ -249,7 +315,7 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
       const again = !prev || ns > prev.ns || (h.km < prev.km / 2 && x.now - prev.t > 20 * 60_000) || x.now - prev.t > STORM_REPEAT_MS;
       if (!again) continue;
       mem.storms[key] = { t: x.now, km: h.km, ns };
-      out.push(stormPayload(h, x.url));
+      out.push(stormPayload(h, x.url, coresIn(h, x.cores, x.now)));
     }
   }
 
