@@ -1,10 +1,9 @@
 /**
  * Ajustes generales (no del radar): cómo se arma la pantalla (celular o computadora), tema, animaciones y
- * resaltado del mapa. Se guardan solo en este navegador. La primera visita muestra una bienvenida que
- * pregunta celular o computadora; después se cambia desde Ajustes.
+ * resaltado del mapa. Se guardan solo en este navegador. Celular o computadora se detecta solo y se
+ * cambia acá.
  */
 import { esc } from './panel.ts';
-import { markSvg } from './marca.ts';
 import { BASEMAPS, resolveBase, type BaseId, type Pueblos, type Theme } from '../map/basemaps.ts';
 import { optCol, optRow } from './info.ts';
 
@@ -63,41 +62,6 @@ export function applyPrefs(p: Prefs) {
   root.dataset.modo = p.modo ?? suggestedModo();
   root.classList.toggle('no-anim', !p.animaciones);
   root.classList.toggle('ref-min', p.refMin);
-}
-
-const PHONE = `<svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M10.5 18.5h3" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
-const DESKTOP = `<svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><rect x="2.5" y="4" width="19" height="12.5" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9 20.5h6M12 16.5v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
-
-/** Pantalla de bienvenida de la primera visita. Llama a `done` con la elección. */
-export function showWelcome(host: HTMLElement, done: (m: Modo) => void) {
-  const sug = suggestedModo();
-  const card = (m: Modo, icon: string, title: string, text: string) => `
-    <button type="button" class="wcard" data-modo="${m}" ${m === sug ? 'data-sug' : ''}>
-      ${icon}<span><strong>${title}</strong>${m === sug ? ' <em>recomendado</em>' : ''}<br><span class="muted">${text}</span></span>
-    </button>`;
-  host.innerHTML = `
-    <div class="welcome-in">
-      <div class="wlogo">${markSvg('intro')}</div>
-      <h1>Nubento</h1>
-      <p class="wtag">Radar, alertas y avisos del SMN en un mapa rápido.</p>
-      <h2 id="wq">¿Desde dónde lo estás usando?</h2>
-      <div class="wcards" role="group" aria-labelledby="wq">
-        ${card('celu', PHONE, 'Celular', 'Mapa a pantalla completa y panel que se desliza desde abajo.')}
-        ${card('compu', DESKTOP, 'Computadora', 'Mapa grande con el panel de avisos al costado.')}
-      </div>
-      <p class="muted small">Lo podés cambiar cuando quieras en Ajustes.</p>
-    </div>`;
-  host.hidden = false;
-  host.querySelector<HTMLElement>('[data-sug]')?.focus();
-  host.addEventListener('click', function onClick(e) {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-modo]');
-    if (!b) return;
-    host.removeEventListener('click', onClick);
-    host.classList.add('bye');
-    // Se espera la salida animada (sin animaciones, se cierra enseguida).
-    setTimeout(() => (host.hidden = true), document.documentElement.classList.contains('no-anim') ? 0 : 380);
-    done(b.dataset.modo as Modo);
-  });
 }
 
 /** Contenido del diálogo de Ajustes. */

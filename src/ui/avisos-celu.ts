@@ -217,6 +217,23 @@ export class AvisosCelu {
     this.msg = 'Listo: te van a llegar los avisos aunque cierres la web.';
   }
 
+  /** Para la bienvenida: ¿se pueden prender acá? 'instalar': en iPhone hay que agregarla a la pantalla de inicio. */
+  static disponible(): 'si' | 'no' | 'instalar' {
+    if (supported()) return 'si';
+    return isIos() && !standalone() ? 'instalar' : 'no';
+  }
+
+  /** Prende los avisos (lo usa la bienvenida). Devuelve el error para mostrar, o null si salió bien. */
+  async activar(): Promise<string | null> {
+    try {
+      await this.turnOn();
+      this.paintBtn();
+      return null;
+    } catch (e) {
+      return (e as Error).message;
+    }
+  }
+
   private async turnOff() {
     const reg = await navigator.serviceWorker.getRegistration('/sw.js');
     const sub = await reg?.pushManager.getSubscription();

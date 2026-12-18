@@ -53,6 +53,22 @@ export function shear06(u10: number, v10: number, ground: number, levelsZ: numbe
   return Math.hypot(w[0] - u10, w[1] - v10);
 }
 
+/**
+ * Cortante 0–1 km (m/s): viento a 1 km sobre el suelo menos el de 10 m. SPC (help_shr1): «0-1-km shear magnitudes
+ * greater than 15-20 knots tend to favor supercell tornadoes». Los niveles bajo tierra no cuentan.
+ */
+export function shear01(u10: number, v10: number, ground: number, levelsZ: number[], levelsU: number[], levelsV: number[]): number | null {
+  const zs = [ground + 10], us = [u10], vs = [v10];
+  for (let k = 0; k < levelsZ.length; k++)
+    if (levelsZ[k] > ground + 10 && Number.isFinite(levelsU[k])) {
+      zs.push(levelsZ[k]);
+      us.push(levelsU[k]);
+      vs.push(levelsV[k]);
+    }
+  const w = windAt(ground + 1000, zs, us, vs);
+  return w ? Math.hypot(w[0] - u10, w[1] - v10) : null;
+}
+
 /** Altura (m sobre el nivel del mar) donde la temperatura cruza 0 °C, de abajo hacia arriba. */
 export function zeroLevel(zs: number[], tsC: number[]): number | null {
   if (tsC[0] <= 0) return zs[0];

@@ -25,8 +25,9 @@ test('resumen por día en hora argentina, lluvia del día y máximos de la zona'
     latestRun: async () => new Date('2026-12-18T12:00:00Z'),
     step: async (_run, h): Promise<StepFields> => {
       const cape = fill(100 * h);
-      cape[c + 1] = 5000; // un vecino con mucho CAPE: cuenta para el máximo de la zona
-      return { cape, ship: fill(h / 10), shear: fill(10), gust: fill(h), precip: fill(h), fzl: fill(4000 - h) };
+      cape[c + 1] = 5000; // un vecino con mucho CAPE: NO cuenta (se usa el valor del punto)
+      cape[c] = h === 6 ? 900 : cape[c];
+      return { cape, ship: fill(h / 10), shear: fill(10), gust: fill(h), precip: fill(h), fzl: fill(4000 - h), lr75: fill(7), shear01: fill(h / 4), pwat: fill(30) };
     },
   };
   const store = new ModelStore([src]);
@@ -36,7 +37,9 @@ test('resumen por día en hora argentina, lluvia del día y máximos de la zona'
   assert.deepEqual(days.map((d) => d.date), ['2026-12-18', '2026-12-19', '2026-12-20']);
   // 18/12: pasos de 12, 18 y 00 UTC (09, 15 y 21 h); el de 06 UTC ya es 03 h del 19.
   assert.equal(days[0].steps, 3);
-  assert.equal(days[0].cape, 5000);
+  assert.equal(days[0].cape, 1200);
+  assert.equal(days[0].peakHour, 21);
+  assert.equal(days[1].shear01, 9);
   assert.equal(days[0].precip, 12);
   assert.equal(days[0].fzl, 3990);
   // 19/12: pasos de 18 a 36 h → lluvia 36 − 12 = 24 mm.

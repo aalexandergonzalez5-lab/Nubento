@@ -8,8 +8,8 @@ de 15° S a 60° S y de 80° O a 45° O en una grilla de 0,25°, y la resume por
 
 | Modelo | De dónde | Corridas que usamos | Pasos | Licencia |
 |---|---|---|---|---|
-| ECMWF IFS (0,25°) | Open data del ECMWF, copia en Google Cloud: `storage.googleapis.com/ecmwf-open-data/` | 00, 06, 12 y 18 UTC | cada 3 h hasta 48 h, después cada 6 h hasta 72 h (ECMWF desde las 3 h) | CC BY 4.0 |
-| NOAA GFS (0,5°) | NOAA Open Data Dissemination (`noaa-gfs-bdp-pds`) | 00, 06, 12 y 18 UTC | igual que el ECMWF | Datos públicos del gobierno de EE.UU. |
+| ECMWF IFS (0,25°) | Open data del ECMWF, copia en Google Cloud: `storage.googleapis.com/ecmwf-open-data/` | 00 y 12 UTC | cada 3 h hasta 48 h, después cada 6 h hasta 72 h (ECMWF desde las 3 h) | CC BY 4.0 |
+| NOAA GFS (0,5°) | NOAA Open Data Dissemination (`noaa-gfs-bdp-pds`) | 00 y 12 UTC | igual que el ECMWF | Datos públicos del gobierno de EE.UU. |
 | DWD ICON global | Open data del Servicio Meteorológico Alemán: `opendata.dwd.de/weather/nwp/v1/m/icon/` | 00 y 12 UTC | cada 6 h hasta 72 h | CC BY 4.0 |
 
 Se pide solo cada campo que hace falta (con el índice de cada archivo), no el archivo entero. Los GRIB2 del ECMWF y
@@ -35,20 +35,48 @@ del ICON vienen comprimidos con CCSDS/AEC: el decodificador (`server/providers/g
 - **Cortante 0–6 km**: diferencia de viento entre 10 m y unos 6 km sobre el suelo (interpolado entre niveles de
   presión). SPC, <https://www.spc.noaa.gov/exper/mesoanalysis/help/help_shr6.html>: «Supercells are commonly
   associated with vertical shear values of 35-40 knots and greater». En la página se marca desde 35 kt (18 m/s).
+- **Cortante 0–1 km** (ECMWF y GFS): viento a 1 km sobre el suelo menos el de 10 m. SPC,
+  <https://www.spc.noaa.gov/exper/mesoanalysis/help/help_shr1.html>: «0-1-km shear magnitudes greater than 15-20
+  knots tend to favor supercell tornadoes». Se marca de 15 a 20 kt (zona amarilla) y desde 20 kt (naranja). La señal
+  de tornado (nuestra) pide además ambiente de supercelda y 15 kt (7,7 m/s) o más.
+- **Gradiente 700–500 hPa** (ECMWF y GFS). SPC, <https://www.spc.noaa.gov/exper/mesoanalysis/help/help_laps.html>:
+  menos de 5,5–6 °C/km es estable, más de 9,8 °C/km absolutamente inestable, y en el medio condicionalmente inestable.
+- **Agua precipitable**: ECMWF `tcwv`, GFS `PWAT`, ICON `TQV` (mm). Solo se muestra el valor, sin umbral.
 - **Ráfaga**: ECMWF `10fg` e ICON `VMAX_10M` (máxima de la hora previa); GFS `GUST` (en el instante). Se toma la
-  más fuerte de los pasos que caen en el día.
+  más fuerte de los pasos que caen en el día. Se marcan 93 km/h (58 mph) y 121 km/h (75 mph), que son las ráfagas
+  de tormenta severa y severa significativa del SPC (FAQ, <https://www.spc.noaa.gov/faq/#4.2>).
 - **Lluvia del día**: diferencia de la lluvia acumulada desde la corrida entre el principio y el final del día.
 - **Isoterma de 0 °C**: la más baja del día, en metros sobre el suelo.
+- **Hora de más energía**: la hora (de Argentina) del paso con más CAPE en el día.
 
-Valores de la zona: CAPE, SHIP, cortante y ráfaga son el máximo en ±1 casilla (unos 25 km) alrededor del punto;
-lluvia e isoterma, la casilla del punto.
+Valores: los de la **casilla del punto** (el máximo de los pasos del día). Antes se tomaba el máximo de las casillas
+vecinas y eso inflaba el SHIP; se cambió.
+
+**Qué no se calcula**: el SCP (supercell composite) y el STP (significant tornado) del SPC necesitan capas efectivas,
+CIN, altura de la base de la nube y el movimiento de la tormenta, que no salen bien de los datos abiertos; por eso
+no se muestran. Tampoco hay probabilidades: con tres modelos determinísticos no se puede dar una probabilidad
+honesta, se muestra en cuántos modelos aparece cada señal.
 
 ## Criterios propios (no científicos)
 
 - **Lluvia con inestabilidad**: 0,1 mm o más en el día y CAPE de 100 J/kg o más. Solo para resumir; se aclara en
   la página.
-- **Resumen de la mañana** (celu): de 8 a 12, una vez por día, solo si algún modelo da SHIP mayor a 1, o cortante
-  de supercelda con CAPE de 100 J/kg o más, o si al menos 2 modelos dan lluvia con inestabilidad.
+- **Nivel del día** (los puntos de color de cada día), de Nubento, armado con los umbrales del SPC de arriba. Las
+  señales cuentan solo en un modelo que también da lluvia con inestabilidad ese día:
+  - *Sin tormentas a la vista*: ningún modelo da lluvia con inestabilidad.
+  - *Tormentas posibles*: al menos uno sí.
+  - *Ambiente para tormentas fuertes*: además SHIP mayor a 1, o cortante de supercelda (35 kt) con CAPE de 100
+    J/kg o más, o ráfaga de 93 km/h o más.
+  - *Ambiente para tormentas severas*: además SHIP mayor a 4 o ráfaga de 121 km/h o más.
+- **Resumen de la mañana** (celu): de 8 a 12, una vez por día, solo si el nivel es «fuertes» o más, o si al menos 2
+  modelos dan lluvia con inestabilidad.
+
+## Buscador de localidades (bienvenida)
+
+Localidades censales del INDEC por la API Georef (CC BY 4.0),
+<https://infra.datos.gob.ar/catalog/modernizacion/dataset/7/distribution/7.27/download/localidades-censales.json>,
+guardadas en `server/data/localidades.json` (nombre, provincia, departamento, coordenadas). La búsqueda se hace en
+nuestro servidor (`/api/buscar`): lo que se escribe no va a ningún otro servicio.
 
 ## Carga en el servidor
 

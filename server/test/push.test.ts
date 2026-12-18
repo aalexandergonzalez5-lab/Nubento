@@ -82,7 +82,7 @@ test('suscripciones: se guardan cifradas y se leen con el mismo secreto', async 
 test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', async () => {
   const { summaryPayload, wantsSummary, check, emptyMemory } = await import('../push/reglas.ts');
   const { DEFAULT_PUSH_PREFS } = await import('../../shared/avisos-push.ts');
-  const day = (o: Partial<import('../../shared/modelos.ts').ModelDay>) => ({ date: '2026-12-18', steps: 5, cape: 2500, ship: 0.5, shear: 12, gust: 15, precip: 0, fzl: 4000, ...o });
+  const day = (o: Partial<import('../../shared/modelos.ts').ModelDay>) => ({ date: '2026-12-18', steps: 5, cape: 2500, ship: 0.5, shear: 12, shear01: 5, lr75: 6.5, pwat: 30, peakHour: 18, gust: 15, precip: 0, fzl: 4000, ...o });
   const resp = (ds: ReturnType<typeof day>[]) => ({
     lon: -60, lat: -33, generatedAt: '',
     models: ds.map((d, i) => ({ id: (['ecmwf', 'gfs', 'icon'] as const)[i], name: ['ECMWF', 'GFS', 'ICON'][i], run: '', capeKind: 'MU' as const, days: [d], error: null })),
@@ -92,10 +92,12 @@ test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', a
   // Lluvia con inestabilidad en un solo modelo: tampoco.
   assert.equal(summaryPayload(resp([day({ precip: 3 }), day({}), day({})]), '2026-12-18', 'u'), null);
   // En dos: sí.
-  assert.match(summaryPayload(resp([day({ precip: 3 }), day({ precip: 8 }), day({})]), '2026-12-18', 'u')!.title, /puede haber tormentas/);
-  // SHIP > 1 en uno solo alcanza.
-  const p = summaryPayload(resp([day({ ship: 1.6 }), day({}), day({ ship: null })]), '2026-12-18', 'u')!;
-  assert.match(p.title, /favorable para granizo grande/);
+  assert.match(summaryPayload(resp([day({ precip: 3 }), day({ precip: 8 }), day({})]), '2026-12-18', 'u')!.title, /tormentas posibles/);
+  // SHIP > 1 sin lluvia en ningún modelo: no se avisa (los modelos no arman tormentas).
+  assert.equal(summaryPayload(resp([day({ ship: 1.6 }), day({}), day({ ship: null })]), '2026-12-18', 'u'), null);
+  // Con lluvia en uno y SHIP > 1: ambiente para tormentas fuertes.
+  const p = summaryPayload(resp([day({ ship: 1.6, precip: 4 }), day({}), day({ ship: null })]), '2026-12-18', 'u')!;
+  assert.match(p.title, /tormentas fuertes/);
   assert.match(p.body, /SHIP 0,5 a 1,6 \(ECMWF;/);
 
   // 07:59 hora argentina: todavía no. 08:30: sí, una sola vez.
@@ -103,7 +105,7 @@ test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', a
   assert.equal(wantsSummary(mem, Date.parse('2026-12-18T10:59:00Z')), false);
   const at = Date.parse('2026-12-18T11:30:00Z');
   const base = { lon: -60, lat: -33, prefs: DEFAULT_PUSH_PREFS, features: [], storms: null, near: null, url: 'u' };
-  const r = resp([day({ ship: 5 }), day({ precip: 2 }), day({})]);
+  const r = resp([day({ ship: 5, precip: 2 }), day({ precip: 2 }), day({})]);
   assert.equal(check(mem, { ...base, now: at, modelos: r }).length, 1);
   assert.equal(check(mem, { ...base, now: at + 600_000, modelos: r }).length, 0);
   assert.equal(wantsSummary(mem, Date.parse('2026-12-19T11:30:00Z')), true);

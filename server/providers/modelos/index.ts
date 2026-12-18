@@ -4,15 +4,13 @@
  * isoterma de 0 °C más baja y lluvia del día. Mientras baja una corrida nueva se sigue mostrando la anterior.
  */
 import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
-import { cellOf, N, NI, NJ } from './region.ts';
+import { cellOf, N } from './region.ts';
 import type { ModelSource, StepFields } from './fuentes.ts';
 
 const AR_OFFSET_MS = -3 * 3600_000;
 const CHECK_MS = 20 * 60_000;
 /** Después de arrancar (o de que Render despierte al servidor) se espera un poco: primero, atender a quien entró. */
 const START_DELAY_MS = 90_000;
-/** Zona del punto: ±1 casilla (0,25°, unos 25 km) para los máximos. */
-const R = 1;
 
 export interface DayGrid {
   date: string;
@@ -22,6 +20,11 @@ export interface DayGrid {
   shear: Float32Array;
   gust: Float32Array;
   fzl: Float32Array;
+  lr75: Float32Array | null;
+  shear01: Float32Array | null;
+  pwat: Float32Array | null;
+  /** Hora argentina (0–23) del paso con más CAPE de cada punto. */
+  peak: Uint8Array;
   /** Lluvia acumulada desde la corrida al comienzo y al final del día. */
   accStart: Float32Array;
   accEnd: Float32Array;
@@ -45,6 +48,7 @@ const nanMin = (a: Float32Array, b: Float32Array) => {
 /** Suma un paso al resumen por día. */
 export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Float32Array) {
   const date = localDate(t);
+  const hour = new Date(t + AR_OFFSET_MS).getUTCHours();
   let d = days.find((x) => x.date === date);
   if (!d) {
     d = {
@@ -55,12 +59,20 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
       shear: f.shear.slice(),
       gust: f.gust.slice(),
       fzl: f.fzl.slice(),
+      lr75: f.lr75 ? f.lr75.slice() : null,
+      shear01: f.shear01 ? f.shear01.slice() : null,
+      pwat: f.pwat ? f.pwat.slice() : null,
+      peak: new Uint8Array(N).fill(hour),
       accStart: prevAcc.slice(),
       accEnd: f.precip.slice(),
     };
     days.push(d);
   } else {
+    for (let i = 0; i < N; i++) if (f.cape[i] > d.cape[i]) d.peak[i] = hour;
     nanMax(d.cape, f.cape);
+    if (d.lr75 && f.lr75) nanMax(d.lr75, f.lr75);
+    if (d.shear01 && f.shear01) nanMax(d.shear01, f.shear01);
+    if (d.pwat && f.pwat) nanMax(d.pwat, f.pwat);
     if (d.ship && f.ship) nanMax(d.ship, f.ship);
     nanMax(d.shear, f.shear);
     nanMax(d.gust, f.gust);
@@ -146,19 +158,9 @@ export class ModelStore {
       const base = { id: s.id, name: s.name, capeKind: s.capeKind, run: d?.run.toISOString() ?? null };
       if (c < 0) return { ...base, days: [], error: 'Fuera de la zona de los modelos' };
       if (!d) return { ...base, days: [], error: this.errors.get(s.id) ?? (this.busy.has(s.id) ? 'Bajando la corrida…' : 'Todavía sin datos') };
-      const ci = c % NI, cj = Math.floor(c / NI);
-      const around: number[] = [];
-      for (let dj = -R; dj <= R; dj++)
-        for (let di = -R; di <= R; di++) {
-          const i = ci + di, j = cj + dj;
-          if (i >= 0 && j >= 0 && i < NI && j < NJ) around.push(j * NI + i);
-        }
-      const mx = (a: Float32Array | null) => {
-        if (!a) return null;
-        let m = -Infinity;
-        for (const k of around) if (a[k] > m) m = a[k];
-        return Number.isFinite(m) ? m : null;
-      };
+      // El valor en el punto (la casilla de 0,25° que lo contiene, ~25 km). Antes era el máximo de ±1 casilla: un
+      // pico a 30 km inflaba el SHIP de todo el día.
+      const at = (a: Float32Array | null) => (a && Number.isFinite(a[c]) ? a[c] : null);
       const r1 = (x: number | null, k = 1) => (x === null ? null : Math.round(x * k) / k);
       const days: ModelDay[] = d.days
         .filter((x) => x.date >= today)
@@ -166,12 +168,16 @@ export class ModelStore {
         .map((x) => ({
           date: x.date,
           steps: x.steps,
-          cape: r1(mx(x.cape)),
-          ship: r1(mx(x.ship), 100),
-          shear: r1(mx(x.shear), 10),
-          gust: r1(mx(x.gust), 10),
+          cape: r1(at(x.cape)),
+          ship: r1(at(x.ship), 100),
+          shear: r1(at(x.shear), 10),
+          shear01: r1(at(x.shear01), 10),
+          lr75: r1(at(x.lr75), 10),
+          gust: r1(at(x.gust), 10),
           precip: r1(Math.max(0, x.accEnd[c] - x.accStart[c]), 10),
+          pwat: r1(at(x.pwat)),
           fzl: Number.isFinite(x.fzl[c]) ? Math.round(x.fzl[c] / 10) * 10 : null,
+          peakHour: (at(x.cape) ?? 0) > 0 ? x.peak[c] : null,
         }));
       return { ...base, days, error: null };
     });

@@ -17,7 +17,7 @@ import type { SatSignal, SatStorm } from '../../shared/tormentas-sat.ts';
 import { SAFE_KM, SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
 import type { PushPayload, PushPrefs } from '../../shared/avisos-push.ts';
 import { activeAt, warningsAtPoint } from '../../src/warnings/logic.ts';
-import { daySignals, type ModelDay, type ModelsPointResponse } from '../../shared/modelos.ts';
+import { daySignals, dayLevel, LEVEL_TEXT, type ModelDay, type ModelsPointResponse } from '../../shared/modelos.ts';
 
 export const STORM_NEAR_KM = 40;
 export const STORM_ETA_MIN = 90;
@@ -65,26 +65,25 @@ export function summaryPayload(r: ModelsPointResponse, date: string, url: string
   if (!ms.length) return null;
   const sg = ms.map((x) => ({ ...x, s: daySignals(x.d) }));
   const names = (f: (x: (typeof sg)[number]) => boolean) => sg.filter(f).map((x) => x.m.name);
-  const ship4 = names((x) => x.s.ship4), ship1 = names((x) => x.s.ship1), sup = names((x) => x.s.sup), wet = names((x) => x.s.wet);
-  if (!ship1.length && !sup.length && wet.length < 2) return null;
-  const title = ship4.length
-    ? '⛈️ Hoy: ambiente muy favorable para granizo grande'
-    : ship1.length
-      ? '⛈️ Hoy: ambiente favorable para granizo grande'
-      : sup.length
-        ? '🌩️ Hoy: puede haber tormentas, con viento de supercelda'
-        : '🌦️ Hoy puede haber tormentas en tu zona';
+  const ship1 = names((x) => x.s.ship1), sup = names((x) => x.s.sup), wet = names((x) => x.s.wet);
+  const gust = names((x) => x.s.gust), tor = names((x) => x.s.tor);
+  const { level } = dayLevel(ms.map((x) => x.d));
+  // Se avisa con ambiente para tormentas fuertes, o si al menos 2 modelos dan tormentas.
+  if (level < 2 && wet.length < 2) return null;
+  const icon = level >= 3 ? '⛈️' : level === 2 ? '🌩️' : '🌦️';
+  const title = `${icon} Hoy: ${LEVEL_TEXT[level].toLowerCase()} en tu zona`;
   const parts: string[] = [];
   const ships = sg.filter((x) => x.d.ship !== null).map((x) => x.d.ship!);
   if (ship1.length) parts.push(`SHIP ${range(ships, 1)} (${ship1.join(', ')}; más de 1 favorece granizo de 5 cm o más, según el SPC).`);
-  if (sup.length) parts.push(`Cortante 0–6 km de supercelda en ${sup.join(', ')}.`);
+  if (sup.length) parts.push(`Viento en altura para superceldas en ${sup.join(', ')}${tor.length ? ` (y cortante cerca del suelo que favorece tornados en ${tor.join(', ')})` : ''}.`);
+  if (gust.length) parts.push(`Ráfagas de tormenta severa (93 km/h o más) en ${gust.join(', ')}.`);
   const capes = sg.filter((x) => x.d.cape !== null).map((x) => x.d.cape!);
   if (capes.length) parts.push(`CAPE hasta ${Math.round(Math.max(...capes))} J/kg.`);
   const gusts = sg.filter((x) => x.d.gust !== null).map((x) => x.d.gust! * 3.6);
   if (gusts.length) parts.push(`Ráfaga máx. ${range(gusts, 0, ' km/h')}.`);
   const rain = sg.filter((x) => x.d.precip !== null).map((x) => x.d.precip!);
   if (rain.length) parts.push(`Lluvia ${range(rain, rain.some((v) => v < 10) ? 1 : 0, ' mm')}.`);
-  parts.push(`Señales en ${new Set([...ship1, ...sup, ...wet]).size} de ${ms.length} modelos. Es pronóstico, no observación.`);
+  parts.push(`Tormentas en ${wet.length} de ${ms.length} modelos. Es pronóstico, no observación.`);
   return { title, body: parts.join(' '), tag: 'resumen-modelos', url };
 }
 

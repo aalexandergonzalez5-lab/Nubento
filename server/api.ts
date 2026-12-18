@@ -6,6 +6,7 @@
  *   GET /api/health
  *   /api/priv/*              → PRIV (acceso privado): por ahora, zonas de alerta cargadas a mano (ver server/editor.ts)
  *   GET /api/lugar?lat=&lon= → departamento/provincia del punto (límites IGN), sin registro
+ *   GET /api/buscar?q= → localidades que coinciden (INDEC), para elegir tu lugar sin compartir la ubicación
  *   GET /api/radar           → radares, leyenda y estado de la fuente (RadarInfoResponse)
  *   GET /api/radar/cuadros?radares=RMA1,RMA2&producto=colmax&filtro=1 → barridos recientes (RadarFramesResponse)
  *   GET /api/radar/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas del barrido (pasan por acá, con caché)
@@ -23,6 +24,7 @@
  *  - a pedido: sin procesos de fondo (funciones serverless); cada pedido actualiza
  *    los feeds vencidos, con un tope de espera para no pasarse del tiempo de la función.
  */
+import { buscar } from './geo/buscar.ts';
 import { createHash } from 'node:crypto';
 import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { PushService } from './push/index.ts';
@@ -414,6 +416,10 @@ export function createApi(opts: ApiOptions): Api {
       if (path === '/api/radar' || path.startsWith('/api/radar/')) return radarRoute(url);
       if (path === '/api/warnings') return warnings(req);
       if (path === '/api/lugar') return lugar(url);
+      if (path === '/api/buscar') {
+        const q = (url.searchParams.get('q') ?? '').slice(0, 60);
+        return json({ lugares: buscar(q), fuente: 'Localidades censales del INDEC vía Georef (datos.gob.ar), CC BY 4.0' }, 200, { 'cache-control': 'public, max-age=86400' });
+      }
       if (path === '/api/rayos') return rayos(url);
       if (path === '/api/rayos/cerca') {
         // Rayos cerca de un punto (la ubicación del usuario, redondeada a ~1 km; no se guarda).

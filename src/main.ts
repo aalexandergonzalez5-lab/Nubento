@@ -18,7 +18,8 @@ import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { ModelsCard } from './ui/modelos.ts';
 import { RadarController } from './radar/controller.ts';
-import { ajustesView, applyPrefs, loadPrefs, savePrefs, showWelcome, type Prefs } from './ui/ajustes.ts';
+import { ajustesView, applyPrefs, loadPrefs, savePrefs, type Prefs } from './ui/ajustes.ts';
+import { LS_BIENVENIDA, showBienvenida } from './ui/bienvenida.ts';
 import { markSvg } from './ui/marca.ts';
 
 // ---------- estado ----------
@@ -147,6 +148,11 @@ async function initMap() {
   map.addControl(legends, 'bottom-left');
 
   map.on('load', () => {
+    mapReady = true;
+    if (pendingUser) {
+      applyUser(pendingUser.p, pendingUser.fly);
+      pendingUser = null;
+    }
     // En pantallas chicas la atribución arranca plegada en el botón (i) para no tapar el mapa.
     if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno);
@@ -276,6 +282,31 @@ function locateAsync(): Promise<{ lon: number; lat: number } | null> {
   });
 }
 
+/** Lugar elegido escribiendo la localidad (bienvenida), si no se usa el GPS. */
+const LS_LUGAR = 'nb.lugar';
+
+/** Fija «tu ubicación» (del GPS o elegida de la lista): punto, chip de rayos cerca, marcador y mapa. */
+let mapReady = false;
+let pendingUser: { p: { lon: number; lat: number }; fly: boolean } | null = null;
+function applyUser(p: { lon: number; lat: number }, fly = true) {
+  // Si el mapa todavía no cargó (se eligió en la bienvenida), se aplica apenas cargue.
+  if (!mapReady) {
+    pendingUser = { p, fly };
+    return;
+  }
+  state.user = { lon: p.lon, lat: p.lat };
+  state.probe = null;
+  placeProbe();
+  // Se guarda redondeada (~1 km) solo en este dispositivo, para abrir más rápido la próxima vez.
+  localStorage.setItem(LS.loc, JSON.stringify({ lon: +p.lon.toFixed(2), lat: +p.lat.toFixed(2) }));
+  nearRay ??= new NearLightningChip(map);
+  nearRay.setUser(state.user);
+  if (!userMarker) userMarker = new ml.Marker({ element: dotEl('user-dot', 'Tu ubicación') });
+  userMarker.setLngLat([p.lon, p.lat]).addTo(map);
+  if (fly) map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
+  render();
+}
+
 function locate() {
   if (!('geolocation' in navigator)) {
     state.error = 'Este navegador no permite obtener la ubicación.';
@@ -288,17 +319,9 @@ function locate() {
   navigator.geolocation.getCurrentPosition(
     (pos) => {
       state.locating = false;
-      state.user = { lon: pos.coords.longitude, lat: pos.coords.latitude };
-      state.probe = null;
-      placeProbe();
-      // Se guarda redondeada (~1 km) solo en este dispositivo, para abrir más rápido la próxima vez.
-      localStorage.setItem(LS.loc, JSON.stringify({ lon: +state.user.lon.toFixed(2), lat: +state.user.lat.toFixed(2) }));
-      nearRay ??= new NearLightningChip(map);
-      nearRay.setUser(state.user);
-      if (!userMarker) userMarker = new ml.Marker({ element: dotEl('user-dot', 'Tu ubicación') });
-      userMarker.setLngLat([state.user.lon, state.user.lat]).addTo(map);
-      map.easeTo({ center: [state.user.lon, state.user.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
-      render();
+      // Con GPS, el lugar elegido de la lista deja de usarse.
+      localStorage.removeItem(LS_LUGAR);
+      applyUser({ lon: pos.coords.longitude, lat: pos.coords.latitude });
       locateDone(state.user);
     },
     (err) => {
@@ -401,13 +424,22 @@ function renderAjustes() {
 }
 
 function welcome() {
-  showWelcome($('welcome'), (m) => setPref('modo', m));
+  showBienvenida($('welcome'), {
+    locate: locateAsync,
+    setPlace: (l) => {
+      localStorage.setItem(LS_LUGAR, JSON.stringify({ lon: +l.lon.toFixed(2), lat: +l.lat.toFixed(2) }));
+      applyUser(l);
+    },
+    push: AvisosCelu.disponible(),
+    activar: () => avisos.activar(),
+    done: () => {},
+  });
 }
 
 ajustesBtn.addEventListener('click', () => openAjustes(true));
 
 // Avisos al celu: la campanita, a la vista al lado de los ajustes.
-new AvisosCelu(
+const avisos = new AvisosCelu(
   {
     loc: () => state.user,
     locate: locateAsync,
@@ -710,7 +742,15 @@ setInterval(() => {
 // ---------- arranque ----------
 renderThemeBtn();
 render();
-// Sin pantalla de bienvenida: se entra directo al mapa (celular o computadora se detecta solo y se cambia en Ajustes).
+// Primera vez: bienvenida corta (qué es, dónde estás, avisos). El mapa carga igual atrás.
+if (!localStorage.getItem(LS_BIENVENIDA)) welcome();
+// Lugar elegido de la lista en una visita anterior (si no se usó el GPS).
+try {
+  const l = JSON.parse(localStorage.getItem(LS_LUGAR) ?? 'null');
+  if (l && Number.isFinite(l.lon) && Number.isFinite(l.lat)) applyUser(l, false);
+} catch {
+  /* nada guardado */
+}
 initMap().catch((e) => {
   state.error = (e as Error).message;
   render();
