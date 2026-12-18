@@ -700,9 +700,12 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 :root[data-theme='oscuro'] .rpane-cross { color: #f8fafc; filter: drop-shadow(0 0 1.5px #000); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .rl-words.rl-static { height: auto; font-size: 11px; opacity: .8; }
+.rl-static span { position: static; transform: none; white-space: normal; }
 .rl-types { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; margin-top: 4px; }
 .rl-types span { display: inline-flex; align-items: center; gap: 4px; }
 .rl-types i { display: inline-block; width: 22px; height: 8px; border-radius: 2px; }
 .ref-min .rl-types { display: none; }
+.rl-list { margin: 4px 0 0; padding: 0 0 0 16px; font-size: 11px; line-height: 1.45; }
+.ref-min .rl-list { display: none; }
 /* Muestra de colores del botón «Satélite». */
 .qsw-sat { display: block; width: 24px; height: 14px; border-radius: 4px; margin-left: 2px; }

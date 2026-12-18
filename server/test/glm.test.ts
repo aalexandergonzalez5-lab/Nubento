@@ -60,3 +60,17 @@ test('GlmFeed: baja solo lo nuevo y arma la ventana', async () => {
   await feed.refresh(now + 5000);
   assert.equal(calls.filter((c) => c.endsWith('.nc')).length, 2);
 });
+
+// Pedazos reales del GLM (NOAA, dominio público) del 18/12/2026 12:39:00–12:39:40 UTC sobre Entre Ríos, recortados a
+// lat −33,5…−29,5, lon −61…−57 (tiempo en ms, lat/lon a 4 decimales).
+test('megarrayo real: une los rayos que el LCFA corta en 101 pedazos y mide 169,6 km', async () => {
+  const { longFlashes, MEGA_KM } = await import('../providers/glm/largos.ts');
+  const raw = JSON.parse(readFileSync(new URL('./fixtures/glm-pedazos-2026-12-18-1239.json', import.meta.url), 'utf8')) as { key: string; t: number[]; lat: number[]; lon: number[]; fid: number[] }[];
+  const sets = raw.map((r) => ({ key: r.key, g: { t: Float64Array.from(r.t), lat: Float32Array.from(r.lat), lon: Float32Array.from(r.lon), fid: Uint16Array.from(r.fid) } }));
+  const [top] = longFlashes(sets);
+  assert.ok(top.km >= MEGA_KM);
+  assert.ok(Math.abs(top.km - 169.6) < 1, String(top.km));
+  assert.ok(Math.abs((top.t1 - top.t0) / 1000 - 4.2) < 0.1);
+  assert.equal(top.parts, 13);
+  assert.equal(top.edges.length, top.pts.length - 1);
+});

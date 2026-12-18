@@ -22,3 +22,37 @@ export interface LightningResponse {
    */
   flashes: [number, number, number, number][];
 }
+
+/** Un rayo largo (largo = mayor distancia entre dos de sus pedazos de luz; ver server/providers/glm/largos.ts). */
+export interface LongFlashMark {
+  /** Inicio (ISO). */
+  t: string;
+  /** Duración (s). */
+  s: number;
+  km: number;
+  /** Centro. */
+  lon: number;
+  lat: number;
+  /** Los dos extremos (lon, lat). */
+  a: [number, number];
+  b: [number, number];
+  /** Rayos del procesamiento del satélite que se unieron en este. */
+  parts: number;
+  /** Forma aproximada: puntos (lon, lat, segundos desde el inicio) y uniones entre ellos. */
+  pts?: [number, number, number][];
+  edges?: [number, number][];
+}
+
+export interface LongFlashesResponse {
+  generatedAt: string;
+  latest: string | null;
+  windowMin: number;
+  coveredFrom: string | null;
+  /** Desde cuántos km es megarrayo (100). */
+  megaKm: number;
+  /** De 50 km o más, del más largo al más corto. */
+  flashes: LongFlashMark[];
+  /** El más largo de hoy (hora argentina) que vio el servidor, desde `since`. */
+  best: (LongFlashMark & { since: string }) | null;
+  source: SourceStatus;
+}

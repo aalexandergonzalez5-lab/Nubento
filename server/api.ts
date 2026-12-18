@@ -336,6 +336,11 @@ export function createApi(opts: ApiOptions): Api {
       if (path === '/api/warnings') return warnings(req);
       if (path === '/api/lugar') return lugar(url);
       if (path === '/api/rayos') return rayos(url);
+      if (path === '/api/rayos/largos') {
+        // Rayos largos y megarrayos (100 km o más) de la última media hora.
+        await Promise.race([glm.refresh(Date.now(), 30), new Promise((r) => setTimeout(r, waitBudgetMs))]);
+        return json(glm.longFlashes(30), 200, { 'cache-control': 'public, max-age=30' });
+      }
       if (path.startsWith('/api/satelite/')) return satelite(url);
       if (path === '/api/health') return json({ ok: true, sources: [...feeds.map((f) => f.status), radar.status, glm.status, sat.status] }, 200, { 'cache-control': 'no-store' });
       if (path.startsWith('/api/')) return json({ error: 'no existe' }, 404);

@@ -7,7 +7,9 @@
  */
 import type { LightningResponse } from '../../../shared/rayos.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
-import { parseGlm, type Flash } from './parse.ts';
+import { parseGlm, type Flash, type GlmData, type Groups } from './parse.ts';
+import { longFlashes, MEGA_KM, type LongFlash } from './largos.ts';
+import type { LongFlashesResponse } from '../../../shared/rayos.ts';
 
 export const GLM_BUCKET = 'https://noaa-goes19.s3.amazonaws.com';
 const PREFIX = 'GLM-L2-LCFA';
@@ -81,11 +83,15 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
 }
 
 export class GlmFeed {
-  private files = new Map<string, { start: number; end: number; flashes: Flash[] }>();
+  private files = new Map<string, { start: number; end: number; flashes: Flash[]; groups?: Groups }>();
+  private largos: { key: string; at: number; body: LongFlashesResponse } | null = null;
+  /** El rayo más largo visto hoy (hora argentina) desde que anda el servidor. */
+  private best: { day: string; since: number; f: LongFlash | null } | null = null;
+  private readonly bornAt = Date.now();
   /** Hasta cuándo guardar la hora entera (alguien pidió 60 min). */
   private longUntil = 0;
   private up: GlmUpstream;
-  private parse: (b: Uint8Array) => Promise<Flash[]>;
+  private parse: (b: Uint8Array) => Promise<GlmData>;
   private lastRefresh = 0;
   private inflight: Promise<void> | null = null;
   status: SourceStatus = {
@@ -132,7 +138,7 @@ export class GlmFeed {
       await mapLimit(todo, CONCURRENCY, async (k) => {
         try {
           const flashes = await this.parse(await this.up.bytes(`${GLM_BUCKET}/${k}`));
-          this.files.set(k, { ...fileTimes(k)!, flashes });
+          this.files.set(k, { ...fileTimes(k)!, flashes, groups: flashes.groups });
         } catch (e) {
           errors.push(`${k.split('/').pop()}: ${errorText(e)}`);
         }
@@ -168,6 +174,42 @@ export class GlmFeed {
     const out: Flash[] = [];
     for (const f of files) for (const x of f.flashes) if (x.t >= from && x.t <= to) out.push(x);
     return out;
+  }
+
+  /**
+   * Rayos largos (50 km o más) y megarrayos (100 km o más) de los últimos `windowMin` minutos (largos.ts). Se recalcula
+   * como mucho una vez por minuto y solo si llegaron archivos nuevos.
+   */
+  longFlashes(windowMin: number, now = Date.now()): LongFlashesResponse {
+    const latest = this.latest();
+    const from = latest - windowMin * 60_000;
+    const files = [...this.files.entries()].filter(([, f]) => f.end >= from && f.groups).sort((a, b) => a[1].start - b[1].start);
+    const key = `${windowMin}|${files.length}|${latest}`;
+    if (this.largos && (this.largos.key === key || now - this.largos.at < 60_000) && this.largos.key.startsWith(`${windowMin}|`)) return this.largos.body;
+    // Lo cubierto sin huecos, hacia atrás desde el último archivo.
+    let covered = files.length ? files[files.length - 1][1].start : 0;
+    for (let i = files.length - 2; i >= 0 && covered > from; i--) {
+      if (files[i][1].end < covered - GAP_MS) break;
+      covered = Math.min(covered, files[i][1].start);
+    }
+    const all = longFlashes(files.map(([k, f]) => ({ key: k, g: f.groups! })), 50).filter((x) => x.t0 >= from);
+    const day = new Date(latest - 3 * 3600_000).toISOString().slice(0, 10);
+    if (!this.best || this.best.day !== day) this.best = { day, since: Math.max(this.bornAt, Date.parse(`${day}T03:00:00Z`)), f: null };
+    if (all[0] && (!this.best.f || all[0].km > this.best.f.km)) this.best.f = all[0];
+    const slim = (x: LongFlash, path: boolean) => ({ t: new Date(x.t0).toISOString(), s: Math.round((x.t1 - x.t0) / 100) / 10, km: x.km, lon: x.lon, lat: x.lat, a: x.a, b: x.b, parts: x.parts, ...(path ? { pts: x.pts, edges: x.edges } : {}) });
+    const body: LongFlashesResponse = {
+      generatedAt: new Date(now).toISOString(),
+      latest: latest ? new Date(latest).toISOString() : null,
+      windowMin,
+      coveredFrom: latest ? new Date(Math.max(covered, from)).toISOString() : null,
+      megaKm: MEGA_KM,
+      // Con forma: los megarrayos y los 10 rayos largos más largos (una tormenta enorme puede tener cientos).
+      flashes: all.slice(0, Math.max(10, all.filter((x) => x.km >= MEGA_KM).length)).map((x) => slim(x, true)),
+      best: this.best.f ? { ...slim(this.best.f, false), since: new Date(this.best.since).toISOString() } : null,
+      source: this.status,
+    };
+    this.largos = { key, at: now, body };
+    return body;
   }
 
   /** Rayos de los últimos `windowMin` minutos, contados desde el fin del último archivo leído. */

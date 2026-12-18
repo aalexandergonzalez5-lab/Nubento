@@ -17,6 +17,20 @@ export interface Flash {
   energyFj: number;
 }
 
+/**
+ * Pedazos de luz de los rayos ("groups" del GLM: lo que el sensor ve en un mismo cuadro de 2 ms). Sirven para medir
+ * cuánto se extiende cada rayo (megarrayos, ver largos.ts). Arreglos paralelos; `fid`: flash_id del archivo.
+ */
+export interface Groups {
+  t: Float64Array;
+  lat: Float32Array;
+  lon: Float32Array;
+  fid: Uint16Array;
+}
+
+/** Lo que se lee de un archivo: los rayos y, aparte, sus pedazos. */
+export type GlmData = Flash[] & { groups?: Groups };
+
 /** Zona que interesa: Argentina, Chile, Uruguay, Paraguay y el sur de Brasil (el resto del disco no se guarda). */
 export const REGION = { w: -76, s: -56, e: -47, n: -18 } as const;
 
@@ -71,8 +85,32 @@ export function epochOf(units: unknown): number {
 
 let seq = 0;
 
+/** Pedazos de calidad buena dentro de REGION (los ids de rayo vienen como enteros de 16 bits sin signo). */
+function readGroups(get: (k: string) => H5Dataset, t0: number): Groups {
+  const lat = get('group_lat').value, lon = get('group_lon').value;
+  const td = get('group_time_offset');
+  const t = unpack(td.value, td.attrs);
+  const pd = get('group_parent_flash_id');
+  const p = pd.value;
+  const q = get('group_quality_flag').value;
+  const keep: number[] = [];
+  for (let i = 0; i < lat.length; i++) {
+    const x = lon[i], y = lat[i];
+    if (q[i] !== 0 || x < REGION.w || x > REGION.e || y < REGION.s || y > REGION.n || !Number.isFinite(t[i])) continue;
+    keep.push(i);
+  }
+  const g: Groups = { t: new Float64Array(keep.length), lat: new Float32Array(keep.length), lon: new Float32Array(keep.length), fid: new Uint16Array(keep.length) };
+  keep.forEach((i, k) => {
+    g.t[k] = t0 + t[i] * 1000;
+    g.lat[k] = lat[i];
+    g.lon[k] = lon[i];
+    g.fid[k] = p[i] < 0 ? p[i] + 65536 : p[i];
+  });
+  return g;
+}
+
 /** Rayos de buena calidad dentro de REGION. */
-export async function parseGlm(buf: Uint8Array): Promise<Flash[]> {
+export async function parseGlm(buf: Uint8Array): Promise<GlmData> {
   const { File, FS } = await h5();
   // El build de Node de h5wasm escribe en el disco real: va a la carpeta temporal del sistema, no a la raíz
   // (en un hosting el proceso no corre como administrador y no puede escribir en "/").
@@ -95,13 +133,14 @@ export async function parseGlm(buf: Uint8Array): Promise<Flash[]> {
     const q = qd.value;
     const t0 = epochOf(td.attrs.units?.value);
     if (!Number.isFinite(t0)) throw new Error('Unidad de tiempo desconocida');
-    const out: Flash[] = [];
+    const out: GlmData = [];
     for (let i = 0; i < lat.length; i++) {
       const x = lon[i], y = lat[i];
       // Solo calidad buena (0); fuera de la región no interesa.
       if (q[i] !== 0 || x < REGION.w || x > REGION.e || y < REGION.s || y > REGION.n || !Number.isFinite(t[i])) continue;
       out.push({ lon: x, lat: y, t: t0 + t[i] * 1000, energyFj: Number.isFinite(e[i]) ? e[i] * 1e15 : 0 });
     }
+    out.groups = readGroups(get, t0);
     return out;
   } finally {
     f.close();
