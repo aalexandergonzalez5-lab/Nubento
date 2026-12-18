@@ -218,7 +218,7 @@ export const ACCESSIBLE: Palette[] = [
   generated('nb-viridis-rr', 'Daltonismo · Viridis', 'rr', at(RR_STEPS, VIRIDIS_9)),
   generated('nb-viridis-hdr', 'Daltonismo · Viridis', 'hdr', gradient(0, 40, VIRIDIS_9)),
   generated('nb-viridis-acc', 'Daltonismo · Viridis', 'acc', at(ACC_STEPS, VIRIDIS_9)),
-  generated('nb-viridis-rot', 'Daltonismo · Viridis', 'rot', gradient(3, 20, VIRIDIS_9)),
+  generated('nb-viridis-rot', 'Daltonismo · Viridis', 'rot', gradient(3, 10, VIRIDIS_9)),
 ];
 
 /** Paletas propias de Nubento para los productos que calcula (no hay una oficial de WebMet). */
@@ -236,12 +236,13 @@ export const NUBENTO_PALETTES: Palette[] = [
     'Nubento',
   ),
   // Rotación: como las «rotation tracks» de EE. UU.: celeste y verde lo débil, amarillo y naranja moderado, rojo
-  // fuerte, magenta y blanco muy fuerte. Va sobre la reflectividad en gris.
+  // fuerte, magenta y blanco muy fuerte. Va sobre la reflectividad en gris. Cortes en la escala calibrada con MRMS
+  // (ROT_RANGE): amarillo desde 4 (moderada), rojo desde 6 (fuerte), magenta desde 8 (muy fuerte).
   generated(
     'nb-rotacion',
     'Nubento · Rotación',
     'rot',
-    at([3, 4.5, 6, 8, 10, 12.5, 15, 20], ['#67e8f9', '#4ade80', '#facc15', '#f97316', '#dc2626', '#9f1239', '#d946ef', '#ffffff']),
+    at([3, 3.5, 4, 5, 6, 7, 8, 10], ['#67e8f9', '#4ade80', '#facc15', '#f97316', '#dc2626', '#9f1239', '#d946ef', '#ffffff']),
     'Nubento',
   ),
   // Acumulado: el orden de los mapas de precipitación acumulada (verdes poco, amarillos y naranjas bastante, rojos

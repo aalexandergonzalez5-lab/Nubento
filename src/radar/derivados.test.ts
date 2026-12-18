@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtRate, hailWord, hdr, logPos, rainRate, rateWord, RR_MIN, HAIL_CAP_DBZ , azShearField, divWord, srvField } from './derivados.ts';
+import { fmtRate, hailWord, hdr, logPos, rainRate, rateWord, RR_MIN, HAIL_CAP_DBZ , azShearField, divWord, srvField, rotWord, ROT_RANGE } from './derivados.ts';
 
 test('rainRate: Z-R convectiva y Marshall-Palmer', () => {
   // 53 dBZ con Z = 300·R^1.4 ≈ 104 mm/h (el tope clásico del WSR-88D).
@@ -136,4 +136,26 @@ test('SRV: si todo el aire va con la tormenta, la velocidad relativa es ~0', () 
   const s = srvField(v, w, h, radar, m);
   assert.ok(Math.abs(s[3 * w + 3]) < 0.2, `~0, dio ${s[3 * w + 3]}`);
   assert.ok(Math.abs(s[16 * w + 16] - 7) < 0.2, 'lo propio de la tormenta queda');
+});
+
+test('palabras de rotación y divergencia: escala calibrada con MRMS (3 · 4 · 6 · 8)', () => {
+  assert.equal(rotWord(3.5), 'rotación débil');
+  assert.equal(rotWord(4), 'rotación moderada');
+  assert.equal(rotWord(6.5), 'rotación fuerte');
+  assert.equal(rotWord(8), 'rotación muy fuerte');
+  assert.match(divWord(7), /fuerte: posibles ráfagas/);
+  assert.match(divWord(9), /reventón/);
+  assert.deepEqual(ROT_RANGE, [3, 12]);
+});
+
+test('rotación: una tesela donde casi todo da «moderada» o más (ruido, interferencia) no se pinta', () => {
+  // Tesela de zoom 7 de 256 px (~1 km), como las de WebMet, con el radar de Paraná adentro.
+  const w = 256, h = 256;
+  const g = { z: 7, x: 42, y: 75, lat: -31.85, lon: -60.54 };
+  // Giros chicos por todos lados: el 15 % de los píxeles da ≥ 4 (en tormentas reales, como mucho 1,5 %).
+  const v = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) v[y * w + x] = 20 * Math.sin((2 * Math.PI * x) / 16) * Math.sin((2 * Math.PI * y) / 16);
+  assert.ok(azShearField(v, null, w, h, g).every((u) => Number.isNaN(u)), 'ruido → nada');
+  // Una velocidad pareja (sin giro) sí se calcula: da ~0 y no se borra.
+  assert.ok(azShearField(new Float32Array(w * h).fill(5), null, w, h, g).some((u) => !Number.isNaN(u)));
 });

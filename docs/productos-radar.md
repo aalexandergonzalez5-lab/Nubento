@@ -294,8 +294,10 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
 - **En Nubento:** LLSD 3×3 sobre `VRADo`, en 10⁻³ s⁻¹, con el signo dado vuelta para el hemisferio sur (giro
   ciclónico = horario). Contra el aliasing descarta vecinos con saltos de más de 18 m/s y aplica una mediana 3×3. Solo
   donde hay eco de ≥ 15 dBZ y a más de 6 km del radar. Opción "Sentido": solo ciclónica (por defecto) o ambas.
-  Probado con un vórtice de Rankine sintético; queda pendiente compararlo con NEXRAD/MRMS
-  (abierto en [AWS](https://registry.opendata.aws/noaa-nexrad/)).
+  Probado con un vórtice de Rankine sintético y **comparado con MRMS de EE. UU.** en 14 barridos de 4 tornados
+  ([validacion-rotacion.md](validacion-rotacion.md)). El cálculo da del mismo orden que MRMS con una grilla fina,
+  pero la grilla de ~1,2 km de WebMet achata el pico 4 a 6 veces. Por eso la escala se recalibró: 3–4 débil, 4–6
+  moderada, 6–8 fuerte, +8 muy fuerte.
 
 ### Rotation Track (traza de rotación) — 🟢 ya está
 - **Qué es:** el máximo de AzShear en cada punto durante 30, 60 o 120 min. Dibuja por dónde pasó la rotación y si
@@ -366,7 +368,7 @@ No estaba en tu lista, pero es la alternativa real con nuestros datos.
    para cualquiera.
 2. ✅ **Señal de granizo HDR** en los RMA, con el alcance donde tiene sentido dibujado en el mapa.
 3. ✅ **Datos por tormenta** en el seguimiento: ritmo de rayos, **salto de rayos**, tope y granizo del OHMC.
-4. ✅ **AzShear + traza de rotación** (falta compararlo con NEXRAD/MRMS).
+4. ✅ **AzShear + traza de rotación**, comparado con MRMS y con la escala recalibrada.
 5. **Pedido al OHMC / SMN:** acceso a `RHOHV` y `KDP` (ya existen en WebMet) y, si se puede, a volúmenes. Con
    volúmenes se abren MESH, POH, VIL, densidad de VIL, topes y HCA.
    - Mientras tanto, probar esos algoritmos con los datos abiertos de RMA1 de

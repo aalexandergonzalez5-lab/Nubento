@@ -133,14 +133,15 @@ export function previewValue(p: RadarProduct, x: number, y: number): number {
         if (Number.isNaN(z) || z < 15) return NaN;
         const d2 = ((x - CORE[0]) * AX) ** 2 / 0.0022 + (y - CORE[1] - 0.04) ** 2 / 0.0016;
         const n = fbm(x + 3, y + 11);
-        const v = 18 * Math.exp(-d2 * 0.7) + 5 * band(x, y, CORE[0], CORE[1] + 0.04, 95, 0.16, 0.025) + (n > 0.66 ? (n - 0.66) * 28 : 0);
+        // × 0,45: la escala calibrada con MRMS (ROT_RANGE).
+        const v = 0.45 * (18 * Math.exp(-d2 * 0.7) + 5 * band(x, y, CORE[0], CORE[1] + 0.04, 95, 0.16, 0.025) + (n > 0.66 ? (n - 0.66) * 28 : 0));
         return v < 2.5 ? NaN : v;
       }
       // AzShear: fuerte en el giro, más débil a lo largo del gancho y un poco de ruido suelto.
       if (Number.isNaN(z) || z < 15) return NaN;
       const d2 = ((x - MESO[0]) * AX) ** 2 / 0.0016 + (y - MESO[1]) ** 2 / 0.0018;
       const n = fbm(x + 9, y + 4);
-      const v = 21 * Math.exp(-d2 * 0.6) + 6 * band(x, y, MESO[0], MESO[1], 60, 0.1, 0.02) + (n > 0.64 ? (n - 0.64) * 30 : 0);
+      const v = 0.45 * (21 * Math.exp(-d2 * 0.6) + 6 * band(x, y, MESO[0], MESO[1], 60, 0.1, 0.02) + (n > 0.64 ? (n - 0.64) * 30 : 0));
       return v < 2.5 ? NaN : v;
     }
     case 'acc': {

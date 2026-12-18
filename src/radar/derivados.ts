@@ -160,9 +160,25 @@ export function accWord(v: number): string {
  * la velocidad viene sin filtrar y puede estar plegada (aliasing): los saltos de más de ROT_FOLD m/s entre vecinos se
  * descartan y el resultado pasa por una mediana 3×3 para sacar puntos sueltos.
  */
-export const ROT_RANGE: [number, number] = [3, 25];
+/**
+ * Escala de la rotación y la divergencia, calibrada contra MRMS (EE. UU.) en docs/validacion-rotacion.md: con la
+ * grilla de ~1,2 km de WebMet los tornados probados dan picos de 1 a 7 × 10⁻³ s⁻¹ (MRMS: 11 a 39), así que la escala vieja
+ * (3 a 25, «fuerte» desde 10) casi nunca pasaba de «moderada». En 14 barridos de 4 tornados: ≥ 3, uno de cada cuatro
+ * píxeles sin rotación en MRMS cerca; ≥ 4, 9 %; ≥ 6, 10 %, y ≥ 8 casi no aparece.
+ */
+export const ROT_RANGE: [number, number] = [3, 12];
+/** Cortes de las palabras (10⁻³ s⁻¹): débil, moderada, fuerte, muy fuerte. Ver ROT_RANGE. */
+export const ROT_WORDS = [3, 4, 6, 8] as const;
 /** Diferencia con el píxel central (m/s) a partir de la cual el vecino se toma como plegado o ruido. */
 export const ROT_FOLD = 18;
+/**
+ * Tesela ruidosa: si más de esta parte de sus píxeles con dato da ≥ ROT_WORDS[1] (4), es ruido o interferencia y no
+ * se pinta. Medido (docs/validacion-rotacion.md): en tornados de EE. UU. y barridos normales de RMA1 y AR7, como
+ * mucho 1,5 % (rotación) y 2,3 % (divergencia); en un barrido de AR7 con interferencia (rayos radiales), 4,3–6,9 % y
+ * 12–14 %. Con menos de ROT_NOISE_MIN_PX píxeles con dato no se decide.
+ */
+export const ROT_NOISE_FRAC = { az: 0.03, div: 0.06 } as const;
+const ROT_NOISE_MIN_PX = 500;
 /** Cerca del radar la geometría es inestable (r chico): no se calcula. */
 const ROT_MIN_KM = 6;
 /** Con «solo con eco»: Z mínima (dBZ) para calcular (sin eco, la velocidad es ruido). */
@@ -231,11 +247,26 @@ export function azShearField(v: Float32Array, zdbz: Float32Array | null, w: numb
         if (dv > 0) out[i] = dv;
         continue;
       }
-      const az = (gx * north - gy * east) / r;
-      out[i] = (both ? Math.abs(az) : -az) * 1000;
+      out[i] = (-(gx * north - gy * east) / r) * 1000;
     }
   }
+  // Se mide el ruido sobre la ciclónica ya suavizada (así se calibró); con «las dos», se pinta el valor absoluto.
+  const cyc = median3(out, w, h);
+  if (noisy(cyc, mode)) return cyc.fill(NaN);
+  if (mode === 'div' || !both) return cyc;
+  for (let i = 0; i < out.length; i++) out[i] = Math.abs(out[i]);
   return median3(out, w, h);
+}
+
+/** ¿La tesela es ruido o interferencia? Ver ROT_NOISE_FRAC. */
+function noisy(f: Float32Array, mode: 'az' | 'div'): boolean {
+  let n = 0, hi = 0;
+  for (const u of f) {
+    if (Number.isNaN(u)) continue;
+    n++;
+    if (u >= ROT_WORDS[1]) hi++;
+  }
+  return n >= ROT_NOISE_MIN_PX && hi > ROT_NOISE_FRAC[mode] * n;
 }
 
 /** Máximo de los vecinos 5×5 (NaN se ignora). */
@@ -294,12 +325,17 @@ export function srvField(v: Float32Array, w: number, h: number, g: TileGeo, moti
   return out;
 }
 
-/** Palabras de la divergencia (10⁻³ s⁻¹, orientativas, barrido de 0,5° y grilla de ~1 km). */
+/**
+ * Palabras de la divergencia (10⁻³ s⁻¹, orientativas). Mismos cortes que la rotación: con los mismos datos, la grilla
+ * de ~1,2 km la achata igual o más (medido, docs/validacion-rotacion.md). No hay referencia de EE. UU. para compararla.
+ */
 export function divWord(s: number): string {
-  return s < 6 ? 'divergencia débil' : s < 10 ? 'divergencia moderada' : s < 15 ? 'divergencia fuerte: posibles ráfagas' : 'divergencia muy fuerte: posible reventón';
+  const [, m, f, mf] = ROT_WORDS;
+  return s < m ? 'divergencia débil' : s < f ? 'divergencia moderada' : s < mf ? 'divergencia fuerte: posibles ráfagas' : 'divergencia muy fuerte: posible reventón';
 }
 
-/** Palabras de la rotación (10⁻³ s⁻¹, orientativas para barridos de 0,5° y grilla de ~1 km). */
+/** Palabras de la rotación (10⁻³ s⁻¹, orientativas; calibradas con MRMS para la grilla de WebMet: ver ROT_RANGE). */
 export function rotWord(s: number): string {
-  return s < 6 ? 'rotación débil' : s < 10 ? 'rotación moderada' : s < 15 ? 'rotación fuerte' : 'rotación muy fuerte';
+  const [, m, f, mf] = ROT_WORDS;
+  return s < m ? 'rotación débil' : s < f ? 'rotación moderada' : s < mf ? 'rotación fuerte' : 'rotación muy fuerte';
 }
