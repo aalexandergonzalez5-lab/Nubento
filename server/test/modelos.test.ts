@@ -90,3 +90,11 @@ test('modelos: lo guardado vuelve igual (redondeado) y se usa al arrancar sin re
   assert.equal(p.models[0].days[0].cape, 1234);
   assert.equal(computed, 0);
 });
+
+test('granizo grande cuenta el ambiente de supercelda (no puede salir superceldas alta con granizo muy baja)', async () => {
+  const { dayProbs } = await import('../../shared/modelos.ts');
+  const d = (o: object) => ({ date: 'x', steps: 5, cape: 2500, ship: 0.5, shear: 25, shear01: 5, lr75: 6.5, pwat: 30, peakHour: 18, shearStorm: 25, windex: 30, tmax: 30, tmin: 20, gust: 10, precip: 5, fzl: 4000, ...o });
+  const k = dayProbs([d({}), d({}), d({ ship: null, lr75: null, windex: null })]);
+  assert.equal(k.sup.c, 3);
+  assert.equal(k.hail.c, 3);
+});

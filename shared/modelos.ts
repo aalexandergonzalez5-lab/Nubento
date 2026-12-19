@@ -182,7 +182,9 @@ export function dayProbs(ds: ModelDay[]) {
   return {
     cd: consensusDay(ds),
     storm: p((_, s) => s.wet),
-    hail: p((_, s) => s.wet && s.ship1, (d) => d.ship !== null),
+    // Granizo grande: SHIP ≥ 1 o ambiente de supercelda (las superceldas son las que más granizo grande dan, SPC).
+    // Así no puede salir «superceldas muy alta» con «granizo muy baja». Criterio de Nubento.
+    hail: p((_, s) => s.wet && (s.ship1 || s.sup), (d) => d.ship !== null || (d.shearStorm ?? 0) >= SUP_SHEAR_MS),
     hail4: p((_, s) => s.wet && s.ship4, (d) => d.ship !== null),
     gust: p((_, s) => s.wet && s.gust),
     gust2: p((_, s) => s.wet && s.gustSig),
