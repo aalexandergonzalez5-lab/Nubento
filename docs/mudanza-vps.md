@@ -6,11 +6,13 @@ de Cloudflare. El código y los datos guardados (suscripciones, modelos) ya est�
 ## 1. Anotá las claves (antes de tocar nada)
 
 En Render → el servicio `nubento` → **Environment**, copiá en un lugar seguro (por ejemplo, las notas protegidas del
-celu) estas tres:
+celu) estas dos:
 
-- `NUBENTO_PUSH_SECRETO` — la más importante: con ella se leen las suscripciones a los avisos.
 - `NUBENTO_GH_TOKEN`
 - `NUBENTO_PRIV_CLAVE`
+
+El secreto de los avisos al celu (`NUBENTO_PUSH_SECRETO`) lo inventa solo el script del paso 4 y queda guardado en el
+VPS; no hace falta anotarlo.
 
 No las mandes por chat ni las pegues en ningún lado más que en el script del paso 4.
 
@@ -36,7 +38,7 @@ curl -fsSL https://raw.githubusercontent.com/aalexandergonzalez5-lab/Nubento/mai
 bash instalar.sh
 ```
 
-Te pide el dominio y las tres claves (al pegarlas no se ve nada: es normal). Instala todo, saca el certificado HTTPS
+Te pide el dominio y las dos claves (al pegarlas no se ve nada: es normal). Instala todo, saca el certificado HTTPS
 solo y al final dice «Nubento anda». Abrí `https://tu-dominio` y fijate que cargue.
 
 La primera vez el pronóstico tarda unos minutos (lee lo guardado en GitHub o lo calcula).

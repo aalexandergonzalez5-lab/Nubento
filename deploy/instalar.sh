@@ -2,7 +2,7 @@
 # Instala Nubento en un VPS nuevo con Ubuntu 24.04 (por ejemplo Contabo). Se corre una sola vez, como root:
 #   curl -fsSL https://raw.githubusercontent.com/aalexandergonzalez5-lab/Nubento/main/deploy/instalar.sh -o instalar.sh
 #   bash instalar.sh
-# Pide el dominio y las claves (copialas del panel de Render → Environment). Las claves quedan solo en este servidor,
+# Pide el dominio y las 2 claves (copialas del panel de Render → Environment). Las claves quedan solo en este servidor,
 # en /etc/nubento.env (solo root puede leerlo); nunca van al repositorio.
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Correlo como root (sudo bash instalar.sh)."; exit 1; }
@@ -17,9 +17,12 @@ pedir() { # pedir NOMBRE "explicación": lee sin mostrar lo que se escribe
 }
 umask 077
 : > /etc/nubento.env.nuevo
-pedir NUBENTO_PUSH_SECRETO "NUBENTO_PUSH_SECRETO (la más importante: sin ella se pierden los avisos)"
 pedir NUBENTO_GH_TOKEN "NUBENTO_GH_TOKEN"
 pedir NUBENTO_PRIV_CLAVE "NUBENTO_PRIV_CLAVE"
+# El secreto de los avisos al celu se inventa acá (al azar) y no hace falta anotarlo: queda en /etc/nubento.env.
+# Si se borra o cambia, los que activaron avisos tienen que volver a activarlos.
+grep -q '^NUBENTO_PUSH_SECRETO=' /etc/nubento.env 2>/dev/null && grep '^NUBENTO_PUSH_SECRETO=' /etc/nubento.env >> /etc/nubento.env.nuevo \
+  || echo "NUBENTO_PUSH_SECRETO=$(head -c 32 /dev/urandom | base64 | tr -d '/+=\n')" >> /etc/nubento.env.nuevo
 { echo "NUBENTO_URL=https://$DOMINIO"; echo "PORT=8787"; echo "NODE_ENV=production"; } >> /etc/nubento.env.nuevo
 mv /etc/nubento.env.nuevo /etc/nubento.env
 chmod 600 /etc/nubento.env
