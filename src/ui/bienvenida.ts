@@ -212,7 +212,7 @@ const AVISO_PAGES = [
   `<h2>🧪 Nubento está en beta</h2>
    <p class="wsub">Esta es una versión <b>muy temprana</b>: la estamos armando y mejorando todos los días. Puede haber errores, cosas que tarden en cargar o datos que falten.</p>
    <ul class="wlist">
-     <li><b>Si algo anda mal, contanos.</b> Muy pronto vas a tener una <b>caja de comentarios</b> dentro de la app para reportar errores y mandar ideas: cada mensaje se lee.</li>
+     <li><b>Si algo anda mal, contanos.</b> Abajo de todo en <b>Inicio</b> (y en Ajustes) está la <b>caja de comentarios 💬</b> para reportar errores y mandar ideas: cada mensaje se lee.</li>
      <li>Cada vez que entres puede haber algo nuevo. Si algo se ve raro, cerrá y volvé a abrir la página.</li>
    </ul>`,
   `<h2>⚠️ Aviso importante</h2>

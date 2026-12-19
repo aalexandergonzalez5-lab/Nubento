@@ -80,7 +80,8 @@ let ctx: EditorCtx;
 let dlg: HTMLElement;
 let bar: HTMLElement;
 let token: string | null = sessionStorage.getItem(TOKEN_KEY);
-let vista: 'entrar' | 'inicio' | 'lista' | 'editar' | 'historial' = 'entrar';
+let vista: 'entrar' | 'inicio' | 'lista' | 'editar' | 'historial' | 'comentarios' = 'entrar';
+let coms: { id: string; t: string; tipo: string; texto: string; contacto: string | null; donde: string | null }[] | null = null;
 
 interface HistGrupo { nombre: string; emision: string; avisos: number; provincias: string[]; copiaDe?: string; respaldoDe?: string }
 let historial: { leida: string; grupos: HistGrupo[] }[] | null = null;
@@ -178,12 +179,26 @@ function vistaInicio() {
         <strong>↺ Historial de emisiones del SMN</strong>
         <span class="muted">Qué publicó el SMN en cada emisión y si algún grupo vino roto (copia de otro).</span>
       </button>
-      <button type="button" class="priv-tool" disabled>
-        <strong>Reportes</strong>
-        <span class="muted">Próximamente.</span>
+      <button type="button" class="priv-tool" data-ed="ir-comentarios">
+        <strong>💬 Comentarios de la gente</strong>
+        <span class="muted">Errores e ideas que mandan desde la app (caja de comentarios).</span>
       </button>
     </div>
     <button type="button" class="link" data-ed="salir">Salir de PRIV</button>`;
+}
+
+const TIPO_TXT: Record<string, string> = { error: '🐞 Error', idea: '💡 Idea', otro: '💬 Otro' };
+function vistaComentarios() {
+  if (!coms) return '<p class="muted">Cargando…</p>';
+  if (!coms.length) return '<p class="muted">Todavía no hay comentarios.</p>';
+  return `<p class="muted small">${coms.length} comentario${coms.length > 1 ? 's' : ''}, del más nuevo al más viejo.</p>
+    <ul class="priv-coms">${coms
+      .map(
+        (c) => `<li><div class="pc-h"><b>${TIPO_TXT[c.tipo] ?? esc(c.tipo)}</b><span class="muted small">${esc(fmt(c.t))}${c.donde ? ` · ${esc(c.donde)}` : ''}</span></div>
+        <p>${esc(c.texto)}</p>${c.contacto ? `<p class="muted small">Contacto: ${esc(c.contacto)}</p>` : ''}
+        <button type="button" class="link" data-ed="borrar-com" data-id="${esc(c.id)}">Borrar</button></li>`,
+      )
+      .join('')}</ul>`;
 }
 
 function vistaHistorial() {
@@ -306,9 +321,9 @@ function vistaEditar() {
 function render() {
   if (!dlg) return;
   const titulo =
-    vista === 'editar' ? (editIdx === null ? 'Nueva alerta a mano' : 'Editar alerta') : vista === 'lista' ? 'Alertas a mano' : vista === 'historial' ? 'Historial de emisiones' : 'PRIV';
+    vista === 'editar' ? (editIdx === null ? 'Nueva alerta a mano' : 'Editar alerta') : vista === 'lista' ? 'Alertas a mano' : vista === 'historial' ? 'Historial de emisiones' : vista === 'comentarios' ? 'Comentarios' : 'PRIV';
   const body =
-    vista === 'entrar' ? vistaEntrar() : vista === 'inicio' ? vistaInicio() : vista === 'lista' ? vistaLista() : vista === 'historial' ? vistaHistorial() : vistaEditar();
+    vista === 'entrar' ? vistaEntrar() : vista === 'inicio' ? vistaInicio() : vista === 'lista' ? vistaLista() : vista === 'historial' ? vistaHistorial() : vista === 'comentarios' ? vistaComentarios() : vistaEditar();
   const scroll = dlg.querySelector('.sheet')?.scrollTop ?? 0;
   dlg.innerHTML = `
     <div class="sheet ed-sheet" role="document">
@@ -433,6 +448,29 @@ function onClick(e: Event) {
   const i = Number(b.dataset.i);
   if (a === 'cerrar') return cerrar();
   if (a === 'salir') return salir();
+  if (a === 'ir-comentarios') {
+    vista = 'comentarios';
+    msg = '';
+    coms = null;
+    render();
+    void api('comentarios')
+      .then((j) => (coms = j.comentarios))
+      .catch((err) => {
+        coms = [];
+        if ((err as Error).message !== 'sesión') msg = (err as Error).message;
+      })
+      .finally(render);
+    return;
+  }
+  if (a === 'borrar-com') {
+    const id = b.dataset.id ?? '';
+    if (!confirm('¿Borrar este comentario?')) return;
+    void api(`comentarios?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
+      .then(() => (coms = (coms ?? []).filter((c) => c.id !== id)))
+      .catch((err) => (msg = (err as Error).message))
+      .finally(render);
+    return;
+  }
   if (a === 'ir-historial') {
     vista = 'historial';
     msg = '';

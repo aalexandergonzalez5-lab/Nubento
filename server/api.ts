@@ -43,6 +43,8 @@ import { GfsIsotherms, type GfsUpstream } from './providers/gfs/index.ts';
 import { addHail } from './estimar-granizo.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
 import { createEditor, storeFromEnv, type EditorStore } from './editor.ts';
+import { createComentarios } from './comentarios.ts';
+import { textFileFromEnv, type TextFile as TF } from './github-file.ts';
 import { Respaldo } from './providers/smn/respaldo.ts';
 import type { TextFile } from './github-file.ts';
 
@@ -62,6 +64,8 @@ export interface ApiOptions {
   waitBudgetMs?: number;
   /** PRIV: clave de acceso (sin ella queda apagado) y dónde se guarda lo cargado. Por defecto, variables de entorno. */
   editor?: { clave?: string; store?: EditorStore };
+  /** Dónde se guardan los comentarios (por defecto, comentarios/lista.json en datos-priv o en data/). */
+  comentarios?: TF;
   /** Dónde guardar el respaldo de grupos del SMN publicados con error (ver respaldo.ts). Sin esto, no hay respaldo. */
   respaldo?: TextFile | null;
   /** Pronóstico de tormentas de GFS, ECMWF e ICON (se baja solo con sondeo continuo). */
@@ -116,10 +120,20 @@ export function createApi(opts: ApiOptions): Api {
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
   let snap: { json: string; etag: string } | null = null;
+  const comentarios = createComentarios({
+    file: opts.comentarios ?? textFileFromEnv('comentarios/lista.txt'),
+    secret: process.env.NUBENTO_PUSH_SECRETO || process.env.NUBENTO_PRIV_CLAVE || process.env.NUBENTO_GH_TOKEN || 'nubento-local',
+  });
   const editor = createEditor({
     // NUBENTO_EDITOR_CLAVE: el nombre que tuvo un rato (17/12/2026).
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
     store: opts.editor?.store ?? storeFromEnv(),
+    extra: async (req, path) => {
+      if (path !== '/api/priv/comentarios') return null;
+      if (req.method === 'GET') return json({ comentarios: await comentarios.listar() }, 200, { 'cache-control': 'no-store' });
+      if (req.method === 'DELETE') return json({ ok: await comentarios.borrar(new URL(req.url).searchParams.get('id') ?? '') }, 200, { 'cache-control': 'no-store' });
+      return json({ error: 'método' }, 405);
+    },
     onChange: () => rebuild(),
     historial: () => respaldo?.historial ?? [],
   });
@@ -421,6 +435,13 @@ export function createApi(opts: ApiOptions): Api {
       const url = new URL(req.url);
       const path = url.pathname;
       if (path.startsWith('/api/priv/')) return editor.handle(req);
+      if (path === '/api/comentarios' && req.method === 'POST') {
+        const body = await req.json().catch(() => null);
+        // La IP solo se usa en memoria para el freno; no se guarda.
+        const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'x';
+        const r = await comentarios.publicar(body, ip);
+        return json(r.body, r.status, { 'cache-control': 'no-store' });
+      }
       if (path.startsWith('/api/push/')) return pushRoute(req, path);
       if (path === '/api/modelos/punto') {
         if (!modelos) return json({ error: 'Los modelos no están disponibles en este servidor' }, 503);

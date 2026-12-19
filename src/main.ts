@@ -21,6 +21,7 @@ import { RadarController } from './radar/controller.ts';
 import { ajustesView, applyPrefs, loadPrefs, savePrefs, type Prefs } from './ui/ajustes.ts';
 import { LS_BIENVENIDA, showAviso, showBienvenida } from './ui/bienvenida.ts';
 import { showTour } from './ui/tour.ts';
+import { showComentarios } from './ui/comentarios.ts';
 import { markSvg } from './ui/marca.ts';
 
 // ---------- estado ----------
@@ -494,6 +495,10 @@ ajustesDlg.addEventListener('click', (e) => {
     openAjustes(false);
     welcome();
   }
+  if (a === 'comentarios') {
+    openAjustes(false);
+    showComentarios('ajustes');
+  }
 });
 ajustesDlg.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;
@@ -691,6 +696,7 @@ panelBody.addEventListener('click', (e) => {
   const action = t.dataset.action;
   if (action === 'locate') locate();
   if (action === 'change-place') welcome(true);
+  if (action === 'comentarios') showComentarios(`pestaña ${state.tab ?? 'inicio'}`);
   if (action === 'use-point' && state.probe) {
     const p = state.probe;
     localStorage.setItem(LS_LUGAR, JSON.stringify({ lon: +p.lon.toFixed(2), lat: +p.lat.toFixed(2) }));

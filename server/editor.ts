@@ -196,7 +196,15 @@ function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
   });
 }
 
-export function createEditor(opts: { clave?: string; store: EditorStore; onChange: () => void; now?: () => number; historial?: () => unknown }): Editor {
+export function createEditor(opts: {
+  clave?: string;
+  store: EditorStore;
+  onChange: () => void;
+  now?: () => number;
+  historial?: () => unknown;
+  /** Otras rutas de PRIV (con la sesión ya comprobada), p. ej. los comentarios. null: no es suya. */
+  extra?: (req: Request, path: string) => Promise<Response | null>;
+}): Editor {
   const now = opts.now ?? Date.now;
   // Sin espacios ni saltos de línea en los bordes: es fácil que se cuelen al pegarla en Render.
   const raw = (opts.clave ?? '').trim();
@@ -292,6 +300,8 @@ export function createEditor(opts: { clave?: string; store: EditorStore; onChang
         return new Response(deptosCache, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'private, max-age=86400' } });
       }
       if (path === '/api/priv/historial' && req.method === 'GET') return json({ historial: opts.historial?.() ?? [] });
+      const otra = opts.extra ? await opts.extra(req, path) : null;
+      if (otra) return otra;
       if (path === '/api/priv/alertas') {
         if (req.method === 'GET') {
           await ready;

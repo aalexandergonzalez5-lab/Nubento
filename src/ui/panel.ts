@@ -401,11 +401,13 @@ function alertTab(m: PanelModel) {
   }`;
 }
 
+const COMENTAR = '<button type="button" class="cbtn-inicio" data-action="comentarios">💬 ¿Algo anda mal o tenés una idea? Contanos</button>';
+
 function inicioTab(m: PanelModel) {
-  if (!m.point) return `<p class="empty-msg muted">Elegí tu ubicación (o tocá el mapa) para ver el pronóstico de tormentas y la temperatura de los próximos días.</p>`;
+  if (!m.point) return `<p class="empty-msg muted">Elegí tu ubicación (o tocá el mapa) para ver el pronóstico de tormentas y la temperatura de los próximos días.</p>${COMENTAR}`;
   const acp = groupWarnings(m.acpNow).length;
   const hint = acp ? `<button type="button" class="mh-acp" data-tab="acp">Hay ${acp} ${acp === 1 ? 'ACP vigente' : 'ACP vigentes'} en el país: ver</button>` : '';
-  return `${hint}${m.inicioHtml ?? ''}${m.radarHtml ?? ''}`;
+  return `${hint}${m.inicioHtml ?? ''}${m.radarHtml ?? ''}${COMENTAR}`;
 }
 
 export function renderPanel(m: PanelModel): string {

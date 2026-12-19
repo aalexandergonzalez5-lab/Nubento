@@ -947,3 +947,15 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .tour-nav .tour-next { background: var(--accent); color: #fff; border-radius: 9px; padding: 7px 14px; }
 
 .wsmallist li { font-size: 13.5px; margin: 5px 0; }
+
+.cbox { gap: 2px; }
+.cchips { display: flex; gap: 8px; justify-content: center; margin: 6px 0 10px; }
+.cchip { border: 1px solid var(--border, #456); background: none; color: inherit; border-radius: 999px; padding: 7px 12px; font-size: 14px; cursor: pointer; }
+.cchip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ctext, .ccontact { width: 100%; box-sizing: border-box; border-radius: 12px; border: 1px solid rgb(255 255 255 / .2); background: rgb(255 255 255 / .06); color: inherit; padding: 10px 12px; font: inherit; font-size: 15px; margin-bottom: 8px; }
+.ctext { resize: vertical; min-height: 120px; }
+.cbtn-inicio { display: block; width: 100%; margin: 14px 0 6px; padding: 11px; border-radius: 12px; border: 1px dashed var(--accent); background: none; color: var(--accent); font-weight: 600; font-size: 14px; cursor: pointer; }
+.priv-coms { list-style: none; padding: 0; margin: 0; }
+.priv-coms li { border-bottom: 1px solid rgb(127 127 127 / .25); padding: 10px 0; }
+.priv-coms p { margin: 4px 0; white-space: pre-wrap; }
+.pc-h { display: flex; justify-content: space-between; gap: 8px; }
