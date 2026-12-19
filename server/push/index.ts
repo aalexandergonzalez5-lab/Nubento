@@ -230,11 +230,12 @@ export class PushService {
       const storms = needStorms ? await this.deps.storms().catch(() => null) : null;
       let changed = false;
       for (const s of [...this.subs.values()]) {
-        const near = s.prefs.rayos ? await this.deps.near(s.lon, s.lat).catch(() => null) : null;
+        const near = s.prefs.rayos || s.prefs.tormentas !== 'no' ? await this.deps.near(s.lon, s.lat).catch(() => null) : null;
         const before = JSON.stringify(s.mem);
         const modelos = s.prefs.resumen && wantsSummary(s.mem, now) ? (this.deps.modelos?.(s.lon, s.lat) ?? null) : null;
         const hits = storms ? stormsFor(storms, s.lon, s.lat, s.prefs.tormentas) : [];
-        const cores = hits.length && this.deps.cores ? await this.deps.cores(s.lon, s.lat).catch(() => null) : null;
+        const quickNear = near?.nearest && near.nearest.km <= 40 && near.nearest.minAgo <= 15;
+        const cores = (hits.length || quickNear) && this.deps.cores ? await this.deps.cores(s.lon, s.lat).catch(() => null) : null;
         const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, cores, modelos, url: this.deps.url });
         if (JSON.stringify(s.mem) !== before) changed = true;
         for (const p of out.slice(0, 3)) await this.push(s, p);

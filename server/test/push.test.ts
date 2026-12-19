@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calm, check, coresIn, distToHull, emptyMemory, stormPayload, stormsFor } from '../push/reglas.ts';
+import { calm, check, coresIn, distToHull, emptyMemory, quickRadarStorm, stormPayload, stormsFor } from '../push/reglas.ts';
 import { PushService, validEndpoint } from '../push/index.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
@@ -137,4 +137,18 @@ test('aviso de tormenta: datos observados del satélite y del radar, lo más pel
   assert.ok(p.important);
   // Sin radar: igual sale con lo del satélite.
   assert.doesNotMatch(stormPayload(h, 'u', []).body, /Granizo|Núcleo/);
+});
+
+test('aviso rápido: núcleo fuerte de radar + rayos cerca, sin rayos no avisa', () => {
+  const now = Date.parse('2026-12-01T20:00:00Z');
+  const core = { lon: -64.2, lat: -31.3, dbz: 50, maxDbz: 58, topM: 12000, topDbz: 30 } as never;
+  const cores = [{ core, radar: 'RMA1', time: '2026-12-01T19:40:00Z' }];
+  const near = { latest: null, complete: true, nearest: { km: 18, minAgo: 3, lon: -64.25, lat: -31.32 }, within: null };
+  const base = { now, lon: -64.18, lat: -31.42, cores };
+  assert.ok(quickRadarStorm({ ...base, near }));
+  assert.equal(quickRadarStorm({ ...base, near: { ...near, nearest: null } }), null);
+  const mem = emptyMemory();
+  const out = check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' });
+  assert.ok(out.some((p) => p.title.includes('formándose')));
+  assert.equal(check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' }).length, 0);
 });

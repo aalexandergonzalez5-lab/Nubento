@@ -187,6 +187,43 @@ export function coresIn(h: StormHit, cores: NearCore[] | null | undefined, now: 
  * El aviso de una tormenta que está cerca o viene hacia vos, con lo que se OBSERVA de ella: rayos y tope por satélite
  * (GOES-19), núcleo y tope por radar (OHMC) y el granizo que estima Nubento con esos datos. Arriba, lo más peligroso.
  */
+export const QUICK_DBZ = 45;
+export const QUICK_KM = 40;
+
+/** El núcleo de radar más fuerte cerca, si hay rayos recientes cerca (ver «aviso rápido» en check). */
+export function quickRadarStorm(x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'near' | 'cores'>): { c: NearCore; km: number; dbz: number } | null {
+  const ray = x.near?.nearest;
+  if (!ray || ray.km > QUICK_KM || ray.minAgo > 15 || !x.cores) return null;
+  const last = new Map<string, string>();
+  for (const c of x.cores) if (c.time > (last.get(c.radar) ?? '')) last.set(c.radar, c.time);
+  let best: { c: NearCore; km: number; dbz: number } | null = null;
+  for (const c of x.cores) {
+    if (c.time !== last.get(c.radar) || x.now - Date.parse(c.time) > CORE_MAX_AGE_MS) continue;
+    const dbz = c.core.maxDbz ?? c.core.dbz;
+    if (dbz < QUICK_DBZ) continue;
+    const dy = (c.core.lat - x.lat) * 111.2;
+    const dx = (c.core.lon - x.lon) * 111.2 * Math.cos((x.lat * Math.PI) / 180);
+    const km = Math.hypot(dx, dy);
+    // Los rayos tienen que estar cerca de ese núcleo (no de otra tormenta).
+    const ry = (ray.lat - c.core.lat) * 111.2;
+    const rx = (ray.lon - c.core.lon) * 111.2 * Math.cos((x.lat * Math.PI) / 180);
+    if (km > QUICK_KM || Math.hypot(rx, ry) > 25) continue;
+    if (!best || dbz > best.dbz) best = { c, km, dbz };
+  }
+  return best;
+}
+
+export function quickPayload(q: { c: NearCore; km: number; dbz: number }, url: string): PushPayload {
+  const top = q.c.core.topM !== null ? ` · tope ${n1(q.c.core.topM / 1000)} km` : '';
+  return {
+    title: `⛈️ Tormenta formándose a ${Math.round(q.km)} km`,
+    body: `📡 Núcleo de ${Math.round(q.dbz)} dBZ${top} (radar ${q.c.radar}) con ⚡ rayos cerca. El satélite todavía no la ve como tormenta fuerte: aviso temprano de Nubento (radar + rayos).`,
+    tag: `nubento-rapida-${q.c.radar}`,
+    url,
+    important: q.dbz >= 55,
+  };
+}
+
 export function stormPayload(h: StormHit, url: string, cores: NearCore[] = []): PushPayload {
   const { s } = h;
   const ns = s.signals.length;
@@ -316,6 +353,24 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
       if (!again) continue;
       mem.storms[key] = { t: x.now, km: h.km, ns };
       out.push(stormPayload(h, x.url, coresIn(h, x.cores, x.now)));
+    }
+  }
+
+  // ---- aviso rápido: radar + rayos, antes de que el satélite vea la nube fría ----
+  // Una tormenta que recién nace todavía no tiene el tope frío que busca el satélite, pero el radar ya ve el núcleo
+  // y el GLM ya ve los rayos. Criterio de Nubento: núcleo de ≥ 45 dBZ a ≤ 40 km de vos y rayos a ≤ 40 km en los
+  // últimos 15 min. Sin rayos no hay aviso: un eco fuerte solo puede ser ruido (terreno, antenas).
+  if (x.prefs.tormentas === 'todas' || x.prefs.tormentas === 'fuertes') {
+    const quick = quickRadarStorm(x);
+    if (quick) {
+      const key = `r:${quick.c.radar}`;
+      const prev = mem.storms[key];
+      const sat = Object.keys(mem.storms).some((k) => !k.startsWith('r:') && x.now - (mem.storms[k]?.t ?? 0) < STORM_REPEAT_MS);
+      const strongOk = x.prefs.tormentas === 'todas' || quick.dbz >= 55;
+      if (strongOk && !sat && (!prev || x.now - prev.t > STORM_REPEAT_MS)) {
+        mem.storms[key] = { t: x.now, km: quick.km, ns: 0 };
+        out.push(quickPayload(quick, x.url));
+      }
     }
   }
 
