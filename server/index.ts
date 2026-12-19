@@ -44,7 +44,9 @@ const api = createApi({ fetcher, radarUpstream, polling: true, respaldo: fixture
   push: {
     file: textFileFromEnv('avisos/suscripciones.bin'),
     secret: process.env.NUBENTO_PUSH_SECRETO || process.env.NUBENTO_GH_TOKEN || process.env.NUBENTO_PRIV_CLAVE,
-    url: process.env.RENDER_EXTERNAL_URL || 'https://nubento.onrender.com',
+    // Dirección pública de la página (NUBENTO_URL en el VPS; Render la pone sola).
+    url: process.env.NUBENTO_URL || process.env.RENDER_EXTERNAL_URL || 'https://nubento.onrender.com',
+    // Solo en Render: se visita a sí mismo para que el plan gratis no lo duerma. En el VPS no hace falta.
     selfUrl: process.env.RENDER_EXTERNAL_URL,
   },
 });
