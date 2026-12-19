@@ -204,3 +204,32 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
   host.hidden = false;
   host.querySelector<HTMLElement>(ver ? '.wq' : '[data-w="next"]')?.focus();
 }
+
+export const LS_AVISO = 'nb.aviso';
+
+/** Aviso legal de la primera entrada (una vez por dispositivo): los datos son estimaciones y no reemplazan al SMN. */
+export function showAviso(onDone: () => void) {
+  if (localStorage.getItem(LS_AVISO)) return onDone();
+  const host = document.createElement('div');
+  host.className = 'welcome';
+  host.setAttribute('role', 'dialog');
+  host.setAttribute('aria-modal', 'true');
+  host.setAttribute('aria-label', 'Aviso importante');
+  host.style.zIndex = '60';
+  host.innerHTML = `<div class="welcome-in wb">
+    <h2>⚠️ Aviso importante</h2>
+    <ul class="wlist">
+      <li>Nubento es una plataforma de <b>información y seguimiento meteorológico</b>. Los datos, visualizaciones y estimaciones pueden tener incertidumbres, retrasos o imprecisiones, por ejemplo si falta información de las fuentes.</li>
+      <li>Los pronósticos <b>no son certezas</b>, y las estimaciones del radar o de los modelos no reemplazan mediciones directas.</li>
+      <li>La meteorología es <b>probabilística</b>: nunca hay una certeza.</li>
+      <li>Nubento <b>no reemplaza las alertas ni los comunicados oficiales del Servicio Meteorológico Nacional (SMN)</b>. Para decisiones de seguridad, consultá siempre las fuentes oficiales.</li>
+    </ul>
+    <button type="button" class="wbtn" data-a="ok">Entendido</button>
+  </div>`;
+  document.body.appendChild(host);
+  host.querySelector('[data-a="ok"]')!.addEventListener('click', () => {
+    localStorage.setItem(LS_AVISO, '1');
+    host.remove();
+    onDone();
+  });
+}
