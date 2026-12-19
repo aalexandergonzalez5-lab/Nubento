@@ -23,6 +23,7 @@ import { LS_BIENVENIDA, showAviso, showBienvenida } from './ui/bienvenida.ts';
 import { showTour } from './ui/tour.ts';
 import { showComentarios } from './ui/comentarios.ts';
 import { markSvg } from './ui/marca.ts';
+import { parseLink } from './radar/captura.ts';
 
 // ---------- estado ----------
 const ARG_BOUNDS: [[number, number], [number, number]] = [[-74, -55.2], [-53.5, -21.7]];
@@ -165,7 +166,15 @@ async function initMap() {
       basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos),
       pick: (lng, lat) => pickAt(new ml.LngLat(lng, lat)),
     });
-    void radar.init();
+    // Link compartido (#r=lat,lng,zoom,producto): abrir en ese lugar y con ese producto.
+    const shared = parseLink(location.hash);
+    if (shared) map.jumpTo({ center: [shared.lng, shared.lat], zoom: shared.zoom });
+    void radar.init().then(() => {
+      if (shared) {
+        radar?.openShared(shared.product);
+        history.replaceState(null, '', location.pathname + location.search);
+      }
+    });
   });
 
   map.on('click', (e) => {

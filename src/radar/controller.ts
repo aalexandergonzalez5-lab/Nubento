@@ -8,6 +8,7 @@ import type { SourceStatus } from '../../shared/warnings.ts';
 import { esc } from '../ui/panel.ts';
 import { ago, around, buildSlots, slotWindow, dbzWords, hhmm, radarsInView, spaced, traceSlot, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
+import { copyLink, saveAnimation, saveImage, shareLink, type CaptureSource } from './captura.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText, type NowcastTrack } from './nowcast-layer.ts';
 import { headingShort } from './nowcast.ts';
 import { coresForFrames, groupAt, groupCores, stormMotion, type StormMotion } from './nucleos.ts';
@@ -765,6 +766,90 @@ export class RadarController {
     return out;
   }
 
+  /** Lo que necesita el guardado (imagen, animación). */
+  private captureSource(): CaptureSource {
+    const wait = async () => {
+      const slot = this.slots[this.index];
+      for (let t = 0; t < 40 && slot && this.layers && !this.layers.isLoaded(slotKey(slot)); t++) await new Promise((r) => setTimeout(r, 150));
+      if (!this.map.loaded()) await new Promise<void>((r) => { const to = setTimeout(r, 3000); this.map.once('idle', () => { clearTimeout(to); r(); }); });
+      await new Promise((r) => setTimeout(r, 120));
+    };
+    return {
+      map: this.map,
+      count: () => this.slots.length,
+      index: () => this.index,
+      go: async (i) => {
+        this.stepTo(i);
+        await wait();
+      },
+      product: () => this.product?.id ?? 'radar',
+      info: () => {
+        const p = this.product;
+        const cur = this.slots[this.index];
+        const names = new Map((this.info?.radars ?? []).map((r) => [r.code, r.name]));
+        const rs = [...new Set((cur?.frames ?? []).map((f) => names.get(f.radar) ?? f.radar))];
+        const d = cur ? new Date(cur.time) : new Date();
+        return {
+          title: p?.name ?? 'Radar',
+          when: d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + ' (hora local)',
+          radars: rs.length ? `radar${rs.length > 1 ? 'es' : ''} ${rs.slice(0, 4).join(', ')}${rs.length > 4 ? ` y ${rs.length - 4} más` : ''}` : 'sin radar',
+          unit: p?.unit ?? '',
+          pal: this.opts.enabled ? this.palette : null,
+          ticks: p?.ticks ?? [],
+          derived: Boolean(p?.derived),
+        };
+      },
+    };
+  }
+
+  private openSave() {
+    document.querySelector('.cap-menu')?.remove();
+    const m = document.createElement('div');
+    m.className = 'cap-menu';
+    m.innerHTML = `<div class="cap-box" role="dialog" aria-label="Guardar">
+      <b>Guardar o compartir</b>
+      <button type="button" data-c="img">🖼️ Imagen (PNG)</button>
+      <button type="button" data-c="anim"${this.slots.length < 2 ? ' disabled' : ''}>🎞️ Animación (video)</button>
+      <button type="button" data-c="link">🔗 Link de esta vista</button>
+      <small>Con el producto, la hora, los radares y la escala de colores.</small>
+      <p class="cap-msg" aria-live="polite"></p>
+      <button type="button" class="cap-x" data-c="x">Cerrar</button></div>`;
+    document.body.append(m);
+    const msg = m.querySelector<HTMLElement>('.cap-msg')!;
+    let busy = false;
+    m.addEventListener('click', async (e) => {
+      const c = (e.target as HTMLElement).closest<HTMLElement>('[data-c]')?.dataset.c;
+      if (e.target === m || c === 'x') return busy ? undefined : m.remove();
+      if (!c || busy) return;
+      busy = true;
+      try {
+        if (c === 'img') {
+          msg.textContent = 'Armando la imagen…';
+          await saveImage(this.captureSource());
+          msg.textContent = 'Listo ✅';
+        } else if (c === 'anim') {
+          await saveAnimation(this.captureSource(), (f) => (msg.textContent = `Grabando la animación… ${Math.round(f * 100)} %`));
+          msg.textContent = 'Listo ✅';
+        } else if (c === 'link') {
+          const r = await copyLink(shareLink(this.map, this.product?.id ?? 'reflectividad'));
+          msg.textContent = r === 'copiado' ? 'Link copiado ✅' : r === 'compartido' ? 'Listo ✅' : '';
+        }
+      } catch (err) {
+        msg.textContent = `No se pudo: ${(err as Error).message}`;
+      } finally {
+        busy = false;
+      }
+    });
+  }
+
+  /** Abre un link compartido: el producto (si existe). */
+  openShared(product: string) {
+    const ok = this.info?.products.some((x) => x.id === product);
+    if (!ok) return;
+    if (!this.opts.enabled) this.setOption('enabled', true);
+    if (product !== this.opts.product) this.setOption('product', product as RadarProductId);
+  }
+
   /**
    * ¿El eco está quieto en este punto? Mira hasta 6 barridos anteriores del mismo radar: todos con eco y con una
    * fuerza parecida (desvío ≤ 4 dB). La lluvia se mueve y cambia; el terreno y las antenas, no.
@@ -1131,6 +1216,7 @@ export class RadarController {
       const q = (e.target as HTMLElement).closest<HTMLElement>('[data-q]')?.dataset.q;
       const o2 = [1, 2, 4];
       if (q === 'open:prod' || q === 'open:capas' || q === 'open:sat') this.toggleQuick(q.slice(5) as 'prod' | 'capas' | 'sat');
+      else if (q === 'guardar') this.openSave();
       else if (q === 'opts') {
         this.toggleQuick(null);
         this.openDialog(true);
@@ -1429,6 +1515,7 @@ export class RadarController {
       t('topes', o.topes, 'Topes', '#94a3b8', 'Hasta qué altura sube cada tormenta (OHMC)'),
       t('alertas', this.alertsShown, 'Alertas', grad(['#facc15', '#fb923c', '#ef4444']), 'Alertas del SMN en el mapa'),
       t('split:next', o.split > 1, o.split > 1 ? `Dividida ×${o.split}` : 'Dividir', '#64748b', 'Pantalla dividida: 1, 2 o 4 productos a la vez'),
+      `<button type="button" class="qt" data-q="guardar" title="Guardar imagen, animación o link"><i class="qt-sw" style="background:#e2e8f0"></i>Guardar</button>`,
       `<button type="button" class="qt qt-more" data-q="opts" title="Todas las opciones" aria-label="Todas las opciones"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>`,
     ].join('');
     const prods = o.enabled

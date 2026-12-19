@@ -959,3 +959,12 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .priv-coms li { border-bottom: 1px solid rgb(127 127 127 / .25); padding: 10px 0; }
 .priv-coms p { margin: 4px 0; white-space: pre-wrap; }
 .pc-h { display: flex; justify-content: space-between; gap: 8px; }
+
+/* Guardar / compartir el radar */
+.cap-menu { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.35); display: grid; place-items: center; }
+.cap-box { background: var(--bg); color: var(--fg); border-radius: 14px; padding: 16px; width: min(320px, 90vw); display: grid; gap: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+.cap-box button { text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-2); color: inherit; font: inherit; cursor: pointer; }
+.cap-box button:disabled { opacity: .45; cursor: default; }
+.cap-box small { opacity: .7; }
+.cap-box .cap-x { text-align: center; }
+.cap-msg { margin: 0; min-height: 1.2em; font-size: .9em; }
