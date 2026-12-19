@@ -20,6 +20,7 @@ import { ModelsCard } from './ui/modelos.ts';
 import { RadarController } from './radar/controller.ts';
 import { ajustesView, applyPrefs, loadPrefs, savePrefs, type Prefs } from './ui/ajustes.ts';
 import { LS_BIENVENIDA, showAviso, showBienvenida } from './ui/bienvenida.ts';
+import { showTour } from './ui/tour.ts';
 import { markSvg } from './ui/marca.ts';
 
 // ---------- estado ----------
@@ -454,7 +455,9 @@ function welcome(soloLugar = false) {
     },
     push: AvisosCelu.disponible(),
     activar: () => avisos.activar(),
-    done: () => {},
+    done: () => {
+      if (!soloLugar) setTimeout(() => showTour(), 600);
+    },
   });
 }
 
@@ -780,6 +783,7 @@ render();
 // Primera vez: bienvenida corta (qué es, dónde estás, avisos). El mapa carga igual atrás.
 showAviso(() => {
   if (!localStorage.getItem(LS_BIENVENIDA)) welcome();
+  else setTimeout(() => showTour(), 1500);
 });
 // Lugar elegido de la lista en una visita anterior (si no se usó el GPS).
 try {

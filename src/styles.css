@@ -937,3 +937,11 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .tips h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
 .tips ul { margin: 0; padding-left: 18px; }
 .tips li { margin: 3px 0; }
+
+.tour-ring { position: fixed; z-index: 70; border-radius: 12px; box-shadow: 0 0 0 3px var(--accent), 0 0 0 9999px rgb(0 0 0 / .62); pointer-events: none; transition: all .25s ease; }
+.tour-tip { position: fixed; z-index: 71; background: var(--bg); color: var(--fg, inherit); border-radius: 14px; padding: 12px 14px; box-shadow: 0 8px 28px rgb(0 0 0 / .35); font-size: 14px; line-height: 1.4; }
+.tour-tip p { margin: 6px 0 10px; }
+.tour-nav { display: flex; align-items: center; gap: 10px; }
+.tour-nav span { margin-right: auto; font-size: 12px; opacity: .7; }
+.tour-nav button { border: 0; background: none; color: var(--accent); font-weight: 600; padding: 6px 4px; cursor: pointer; }
+.tour-nav .tour-next { background: var(--accent); color: #fff; border-radius: 9px; padding: 7px 14px; }
