@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mixWord, satHeadline, stormClass, type PointCtx } from './mezcla.ts';
+import { mixWord, noiseReasons, satHeadline, stormClass, type PointCtx } from './mezcla.ts';
 
 const base: PointCtx = { frame: 'x', tC: -40, rr: null, tipo: 'lluvia', rayos: { n: 0, windowMin: 15, lastMin: null }, ot: null };
 
@@ -25,4 +25,12 @@ test('lectura mezclada: tope que sobresale la hace tormenta fuerte; «tormenta»
   assert.match(h.word, /300 rayos/);
   // Sin tormenta: el tope de la nube.
   assert.equal(satHeadline(base)!.value, '-40 °C');
+});
+
+test('ruido: eco quieto o sin nube y sin rayos; con rayos nunca', () => {
+  assert.ok(noiseReasons({ ...base, tC: 25 }, false));
+  assert.ok(noiseReasons({ ...base, tC: null }, true));
+  assert.equal(noiseReasons({ ...base, tC: -50 }, true), null);
+  assert.equal(noiseReasons({ ...base, tC: -10 }, false), null);
+  assert.equal(noiseReasons({ ...base, tC: 25, rayos: { n: 3, windowMin: 15, lastMin: 2 } }, true), null);
 });

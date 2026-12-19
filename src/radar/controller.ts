@@ -21,7 +21,7 @@ import { IR_ENH_STOPS, wvWord } from '../../shared/satelite.ts';
 import { CapeLayer, capeLegendHtml } from './cape-layer.ts';
 import { liWord, type DsiInfo } from '../../shared/inestabilidad.ts';
 import { OT_COLOR_RAYOS, SatTopsLayer, otLegendHtml } from './topes-sat-layer.ts';
-import { mixWord, satHeadline, stormClass, stormWhy, type PointCtx } from './mezcla.ts';
+import { mixWord, noiseReasons, satHeadline, stormClass, stormWhy, type PointCtx } from './mezcla.ts';
 import { otHeightKm } from '../../shared/topes.ts';
 import type { SatRainInfo } from '../../shared/lluvia-sat.ts';
 import { PTYPE_WORD } from '../../shared/tipo-precip.ts';
@@ -765,6 +765,24 @@ export class RadarController {
     return out;
   }
 
+  /**
+   * ¿El eco está quieto en este punto? Mira hasta 6 barridos anteriores del mismo radar: todos con eco y con una
+   * fuerza parecida (desvío ≤ 4 dB). La lluvia se mueve y cambia; el terreno y las antenas, no.
+   */
+  private async stillAt(product: string, f: RadarFrame, lng: number, lat: number, v: number): Promise<boolean> {
+    const prev: RadarFrame[] = [];
+    for (let i = this.index - 1; i >= 0 && prev.length < 6; i--) {
+      const g = this.slots[i]?.frames.find((x) => x.radar === f.radar && x.id !== f.id && !prev.some((y) => y.id === x.id));
+      if (g) prev.push(g);
+    }
+    if (prev.length < 4) return false;
+    const vs = (await Promise.all(prev.map((g) => sampleAt(product, g.id, lng, lat, this.info!.nativeZoom)))).map((s) => s?.v ?? null);
+    if (vs.some((x) => x === null)) return false;
+    const all = [v, ...(vs as number[])];
+    const m = all.reduce((a, b) => a + b, 0) / all.length;
+    return Math.sqrt(all.reduce((a, b) => a + (b - m) ** 2, 0) / all.length) <= 4;
+  }
+
   private async computeReading(lng: number, lat: number, tries: number): Promise<string> {
     const p = this.product;
     const cur = this.slots[this.index];
@@ -852,7 +870,12 @@ export class RadarController {
     // Todo junto: con rayos cerca es tormenta aunque el radar la vea débil; con tope que sobresale, fuerte.
     let mixNotes: string[] = [];
     if (fam === 'z' || fam === 'rr') {
-      if (v !== null) {
+      // ¿Ruido? Eco quieto (mismo lugar y fuerza en los barridos anteriores de ese radar) o sin nube encima, y sin rayos.
+      const noise = v !== null && !stormClass(ctx) ? noiseReasons(ctx, await this.stillAt(p.id, best.f, lng, lat, v)) : null;
+      if (v !== null && noise) {
+        o = { value: 'Probable ruido', word: `eco falso, no es lluvia · ${Math.round(v)} dBZ`, est: true };
+        mixNotes = noise;
+      } else if (v !== null) {
         const m = mixWord(o.word ?? '', v, ctx);
         o = { ...o, word: m.word };
         mixNotes = m.notes;

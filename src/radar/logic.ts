@@ -94,7 +94,8 @@ export function dbzWords(dbz: number): string {
   if (dbz < 20) return 'llovizna o lluvia muy débil';
   if (dbz < 35) return 'lluvia débil a moderada';
   if (dbz < 45) return 'lluvia moderada a fuerte';
-  if (dbz < 55) return 'lluvia intensa, tormenta';
+  // «Tormenta» lo dicen los rayos (ver mezcla.ts), no los dBZ solos.
+  if (dbz < 55) return 'lluvia intensa';
   return 'muy intensa, posible granizo';
 }
 

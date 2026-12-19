@@ -75,3 +75,28 @@ export function satHeadline(ctx: PointCtx | null): { value: string; word: string
   if (ctx.tC === null) return null;
   return { value: `${Math.round(ctx.tC)} °C`, word: `tope de nube: ${irWord(ctx.tC)}`, notes: [] };
 }
+
+/** Tope de nube más cálido que esto: no hay nube que pueda llover (o es muy baja y fina). */
+export const NOISE_WARM_C = 10;
+/** Con eco quieto: si además el tope es más cálido que esto, no hay una nube de lluvia profunda encima. */
+export const NOISE_STILL_C = -15;
+
+/**
+ * ¿El eco del punto es ruido (terreno, interferencia, aves, insectos) y no lluvia? Criterio de Nubento:
+ * - nunca si hay rayos o un tope que sobresale (eso es una tormenta);
+ * - sí si el satélite no ve nube que pueda llover encima (tope ≥ 10 °C);
+ * - sí si el eco está quieto (mismo lugar y fuerza parecida en los últimos barridos) y no hay una nube profunda
+ *   encima (tope > −15 °C o sin dato del satélite). La lluvia se mueve; el terreno y las antenas no.
+ * Devuelve las razones (para la letra chica) o null.
+ */
+export function noiseReasons(ctx: PointCtx | null, still: boolean): string[] | null {
+  if (stormClass(ctx)) return null;
+  const tC = ctx?.tC ?? null;
+  const out: string[] = [];
+  if (tC !== null && tC >= NOISE_WARM_C) out.push(`El satélite no ve una nube que pueda llover acá (tope a ${Math.round(tC)} °C).`);
+  if (still && (tC === null || tC > NOISE_STILL_C))
+    out.push('El eco está quieto: el mismo lugar y la misma fuerza en los últimos barridos. La lluvia se mueve; el terreno, edificios y antenas no.');
+  if (!out.length) return null;
+  out.push('Sin rayos cerca. Por eso Nubento lo toma como ruido del radar (eco falso), no como lluvia. Con el filtro de ruido prendido casi no aparece.');
+  return out;
+}
