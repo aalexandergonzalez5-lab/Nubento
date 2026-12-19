@@ -931,3 +931,9 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .mh-r[open] summary .mh-rl::after { content: ' ▴'; color: var(--muted); }
 .mh-r:not([open]) summary .mh-rl::after { content: ' ▾'; color: var(--muted); }
 :root[data-theme='oscuro'] .mh-sub b.r1 { color: #fde047; } :root[data-theme='oscuro'] .mh-sub b.r2 { color: #fb923c; } :root[data-theme='oscuro'] .mh-sub b.r3 { color: #f87171; }
+
+.tips { margin: 14px 0 6px; padding: 10px 12px; border-radius: 12px; background: var(--bg-2); font-size: 13px; line-height: 1.45; }
+.tips summary { font-weight: 600; cursor: pointer; }
+.tips h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); }
+.tips ul { margin: 0; padding-left: 18px; }
+.tips li { margin: 3px 0; }

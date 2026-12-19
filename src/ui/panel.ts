@@ -401,11 +401,34 @@ function alertTab(m: PanelModel) {
   }`;
 }
 
+/** Consejos y mini tutorial de los botones (al final de Inicio, cerrado). */
+const TIPS = `<details class="tips">
+  <summary>💡 Consejos y cómo usar Nubento</summary>
+  <h4>Para que ande mejor</h4>
+  <ul>
+    <li><b>En el celu, probá el «modo escritorio»</b> del navegador (menú ⋮ → «Sitio de escritorio»): se ve más mapa y más detalle.</li>
+    <li><b>Instalala</b>: menú del navegador → «Agregar a pantalla de inicio». Abre más rápido y en iPhone es la única forma de recibir avisos.</li>
+    <li>Con internet lento, dejá un solo producto del radar y no uses la pantalla dividida.</li>
+    <li>Activá los avisos con la <b>campanita 🔔</b> para que te llegue lo de tu zona.</li>
+  </ul>
+  <h4>Los botones</h4>
+  <ul>
+    <li><b>🔍 Lupa</b>: ver cualquier localidad sin cambiar tu ubicación. También podés tocar el mapa.</li>
+    <li><b>🔔 Campanita</b>: avisos al celu (tormentas cerca, rayos, ACP y alertas). <b>Ajustes</b> (las barritas): tema, mapa y la bienvenida.</li>
+    <li><b>▶ Play y la barra de tiempo</b>: animan el radar; arrastrá la barra para ir para atrás.</li>
+    <li><b>Radar / Satélite / Rayos / Densidad</b>: prendé o apagá cada capa con un toque.</li>
+    <li><b>Productos del radar</b> (Z máx, Z 0,5°, Velocidad, ZDR, granizo…): tocá uno para verlo; tocá la miniatura para elegir otro.</li>
+    <li><b>Mejor resolución del radar</b>: en el botón de opciones del radar (el primero de la fila de capas) prendé <b>Hi-Res</b> y apagá el <b>Suavizado</b> para ver los píxeles reales. Ahí también está la <b>Pantalla dividida</b> (2 o 4 productos a la vez), el alcance y la opacidad.</li>
+    <li><b>Inicio / ACP / Alertas</b>: pronóstico simple, avisos a muy corto plazo y alertas del SMN. Tocá cada fila para ver más.</li>
+    <li><b>Cambiar</b> (al lado de Tu ubicación): fija tu lugar para los avisos.</li>
+  </ul>
+</details>`;
+
 function inicioTab(m: PanelModel) {
-  if (!m.point) return '<p class="empty-msg muted">Elegí tu ubicación (o tocá el mapa) para ver el pronóstico de tormentas y la temperatura de los próximos días.</p>';
+  if (!m.point) return `<p class="empty-msg muted">Elegí tu ubicación (o tocá el mapa) para ver el pronóstico de tormentas y la temperatura de los próximos días.</p>${TIPS}`;
   const acp = groupWarnings(m.acpNow).length;
   const hint = acp ? `<button type="button" class="mh-acp" data-tab="acp">Hay ${acp} ${acp === 1 ? 'ACP vigente' : 'ACP vigentes'} en el país: ver</button>` : '';
-  return `${hint}${m.inicioHtml ?? ''}${m.radarHtml ?? ''}`;
+  return `${hint}${m.inicioHtml ?? ''}${m.radarHtml ?? ''}${TIPS}`;
 }
 
 export function renderPanel(m: PanelModel): string {
