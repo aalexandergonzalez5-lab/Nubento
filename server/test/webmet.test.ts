@@ -98,12 +98,13 @@ test('WebMet: caché por radar, códigos desconocidos ignorados', async () => {
   const w = new WebMet(up, () => now);
   const r1 = await w.framesFor(['RMA14', 'RMA18', 'NOEXISTE']);
   assert.equal(r1.frames.length, 2);
-  assert.deepEqual(calls.filter((c) => c.startsWith('/cogs')).sort(), ['/cogs:RMA14', '/cogs:RMA18']);
+  // Dos listas por radar: la filtrada y la sin filtrar (para rellenar huecos del filtro, ver coreHoles).
+  assert.deepEqual(calls.filter((c) => c.startsWith('/cogs')).sort(), ['/cogs:RMA14', '/cogs:RMA14', '/cogs:RMA18', '/cogs:RMA18']);
   await w.framesFor(['RMA14']);
-  assert.equal(calls.filter((c) => c === '/cogs:RMA14').length, 1, 'la segunda vez sale de la caché');
+  assert.equal(calls.filter((c) => c === '/cogs:RMA14').length, 2, 'la segunda vez sale de la caché');
   now += 91_000;
   await w.framesFor(['RMA14']);
-  assert.equal(calls.filter((c) => c === '/cogs:RMA14').length, 2, 'vencida la caché, vuelve a pedir');
+  assert.equal(calls.filter((c) => c === '/cogs:RMA14').length, 3, 'vencida la caché, vuelve a pedir (la sin filtrar ya está anotada)');
 });
 
 test('WebMet: si la fuente falla se informa el error y se conserva el último dato', async () => {

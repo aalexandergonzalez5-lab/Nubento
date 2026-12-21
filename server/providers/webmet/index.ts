@@ -16,7 +16,7 @@ import type { SourceStatus } from '../../../shared/warnings.ts';
 import { parseCogs, parseColormap, parseRadars, parseTopsFeatures, parseTopsList, type CogStyle } from './parse.ts';
 import { DEFAULT_PRODUCT, LONG_RANGE_KM, PRODUCTS, productById, scansFor, webmetKey, type ProductDef } from './productos.ts';
 import { decodePngRgba, encodePngRgba } from './png.ts';
-import { clutterMask, countFlips, dropStreaks, presenceBits, type StreakOpts } from './ecos.ts';
+import { clutterMask, coreHoles, countFlips, dropStreaks, presenceBits, type StreakOpts } from './ecos.ts';
 import { ACC24_ZOOM, ACC_ZOOM, ACC_MAX, ACC_N, ACC_STEP, accColor, accColors, accWeights, parseAccSrc, type AccHours, type AccZR } from '../../../shared/acumulado.ts';
 import { rainRate } from '../../../src/radar/derivados.ts';
 
@@ -183,6 +183,8 @@ export class WebMet {
   private accState = new Map<string, AccState>();
   private accRuns = new Map<string, Promise<void>>();
   private limit = limiter(MAX_UPSTREAM);
+  /** Barrido sin filtrar (DBZHo, COLMAXo) del mismo radar y hora de cada barrido filtrado: para rellenar huecos del filtro. */
+  private rawOf = new Map<number, number>();
 
   private upstream: Upstream;
   private now: () => number;
@@ -368,6 +370,7 @@ export class WebMet {
     const hist = (HISTORY_MIN as readonly number[]).includes(historyMin ?? -1) ? historyMin! + HISTORY_MARGIN_MIN : WINDOW_MIN;
     const win = d?.kind === 'acumulado' ? ACC_WINDOW_MIN : hist;
     let lists = await Promise.all(wanted.map((c) => this.framesOf(c, key, range, win).catch(() => [] as RadarFrame[])));
+    if (d?.kind !== 'acumulado') await Promise.all(wanted.map((c, i) => this.pairRaw(c, key, range, win, lists[i])));
     if (d?.kind === 'acumulado') {
       // No hay animación: alcanzan los últimos barridos de cada radar, con cuántos entran en cada suma.
       // 24 h: la lista de un día (solo si se la pide: son 3–4 consultas por radar).
@@ -388,6 +391,7 @@ export class WebMet {
       // publica juntos, con otro id).
       const zp = productById(d.pair)!;
       const zs = await Promise.all(wanted.map((c) => this.framesOf(c, webmetKey(zp, filtered), 'normal', win).catch(() => [] as RadarFrame[])));
+      await Promise.all(wanted.map((c, i) => this.pairRaw(c, webmetKey(zp, filtered), 'normal', win, zs[i])));
       lists = lists.map((l, i) => {
         // Granizo: el mismo volumen (±1 s). Rotación: la velocidad sale de otro volumen (el 02, ~5 min corrido), así
         // que vale la Z más cercana hasta ±6 min: solo se usa para saber dónde hay eco (ver azShearField).
@@ -432,6 +436,7 @@ export class WebMet {
     let p = this.tilesPending.get(key);
     if (!p) {
       p = this.limit(() => this.upstream.tile(id, z, x, y, prod.encode))
+        .then((r) => (r.status === 200 && r.body && this.rawOf.has(id) ? this.fillHoles(prod, r.body, this.rawOf.get(id)!, z, x, y).then((body) => ({ status: 200, body })) : r))
         .then((r) => {
           if (r.status === 200 && r.body) this.store(key, r.body);
           return r;
@@ -444,6 +449,62 @@ export class WebMet {
       this.tilesPending.set(key, p);
     }
     return p;
+  }
+
+  /**
+   * Anota el barrido sin filtrar de cada barrido filtrado de Z (misma hora, ±2 s). Solo Z 0,5° y Z máx: el filtro de
+   * WebMet a veces borra el núcleo más fuerte (ver coreHoles).
+   */
+  private async pairRaw(code: string, key: string, range: RadarRange, win: number, list: RadarFrame[]) {
+    if ((key !== 'DBZH' && key !== 'COLMAX') || !list.length || list.every((f) => this.rawOf.has(f.id))) return;
+    const raws = await this.framesOf(code, `${key}o`, range, win).catch(() => [] as RadarFrame[]);
+    const byTime = raws.map((r) => ({ t: Date.parse(r.time), id: r.id }));
+    for (const f of list) {
+      const t = Date.parse(f.time);
+      const r = byTime.find((q) => Math.abs(q.t - t) <= 2000);
+      if (r) this.rawOf.set(f.id, r.id);
+    }
+    // Tope de memoria: los más viejos primero.
+    for (const k of this.rawOf.keys()) {
+      if (this.rawOf.size <= 50_000) break;
+      this.rawOf.delete(k);
+    }
+  }
+
+  /**
+   * Rellena con el valor sin filtrar los agujeros que el filtro dejó en medio de una tormenta. Solo si la tesela
+   * filtrada tiene un núcleo (≥ 40 dBZ): si no, no pide la sin filtrar. Ante cualquier falla, la filtrada tal cual.
+   */
+  private async fillHoles(prod: ProductDef, body: Buffer, rawId: number, z: number, x: number, y: number): Promise<Buffer> {
+    try {
+      const legend = await this.legend(prod, prod.encode);
+      const a = decodePngRgba(body);
+      if (!legend || !a) return body;
+      const lookup = colorLookup(legend.colors);
+      const n = legend.colors.length - 1;
+      const values = (px: Uint8Array) => {
+        const v = new Float32Array(a.width * a.height).fill(NaN);
+        for (let i = 0, j = 0; i < v.length; i++, j += 4) if (px[j + 3] >= 128) v[i] = legend.vmin + (lookup((px[j] << 16) | (px[j + 1] << 8) | px[j + 2]) / n) * (legend.vmax - legend.vmin);
+        return v;
+      };
+      const fv = values(a.rgba);
+      let core = false;
+      for (let i = 0; i < fv.length && !core; i++) core = fv[i] >= 40;
+      if (!core) return body;
+      const r = await this.limit(() => this.upstream.tile(rawId, z, x, y, prod.encode));
+      const b = r.status === 200 && r.body ? decodePngRgba(r.body) : null;
+      if (!b || b.width !== a.width || b.height !== a.height) return body;
+      const mask = coreHoles(fv, values(b.rgba), a.width, a.height);
+      let filled = 0;
+      for (let i = 0; i < mask.length; i++) {
+        if (!mask[i]) continue;
+        a.rgba.set(b.rgba.subarray(i * 4, i * 4 + 4), i * 4);
+        filled++;
+      }
+      return filled ? encodePngRgba(a.width, a.height, a.rgba) : body;
+    } catch {
+      return body;
+    }
   }
 
   private store(key: string, body: Buffer) {

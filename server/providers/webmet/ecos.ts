@@ -163,3 +163,56 @@ export function dropStreaks(dbz: Float32Array, W: number, H: number, o: StreakOp
   }
   return dropped;
 }
+
+/** Huecos del filtro: dBZ mínimo (sin filtrar) de un píxel para poder rellenarlo. */
+export const HOLE_MIN_DBZ = 20;
+/** …y máximo del hueco: tiene que ser un núcleo, no llovizna. */
+export const HOLE_CORE_DBZ = 30;
+/** Parte del borde del hueco que tiene que tener lluvia en la imagen filtrada (rodeado de lluvia, no suelto). */
+export const HOLE_ENCLOSED = 0.6;
+/** Lluvia filtrada que cuenta como borde (dBZ). */
+const HOLE_EDGE_DBZ = 20;
+
+/**
+ * El filtro de WebMet de Z 0,5° (DBZH) borra a veces el núcleo más fuerte de una tormenta (en el granizo la señal se
+ * parece a la de un eco falso) y deja un agujero en medio de la tormenta. Busca esos agujeros: píxeles vacíos en
+ * `filt` con eco en `raw` (sin filtrar) que forman una mancha casi rodeada de lluvia filtrada (≥ HOLE_ENCLOSED del
+ * borde) y llega a HOLE_CORE_DBZ. Un eco de terreno suelto, lejos de la lluvia, no se rellena.
+ * Devuelve la máscara de píxeles a rellenar con el valor sin filtrar.
+ */
+export function coreHoles(filt: Float32Array, raw: Float32Array, W: number, H: number): Uint8Array {
+  const out = new Uint8Array(W * H);
+  const seen = new Uint8Array(W * H);
+  const cand = (i: number) => Number.isNaN(filt[i]) && raw[i] >= HOLE_MIN_DBZ;
+  const stack: number[] = [];
+  const members: number[] = [];
+  for (let s = 0; s < W * H; s++) {
+    if (seen[s] || !cand(s)) continue;
+    members.length = 0;
+    seen[s] = 1;
+    stack.push(s);
+    let max = -Infinity, edge = 0, rain = 0;
+    while (stack.length) {
+      const i = stack.pop()!;
+      members.push(i);
+      if (raw[i] > max) max = raw[i];
+      const x = i % W, y = (i - x) / W;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+        const j = yy * W + xx;
+        if (cand(j)) {
+          if (!seen[j]) {
+            seen[j] = 1;
+            stack.push(j);
+          }
+          continue;
+        }
+        edge++;
+        if (filt[j] >= HOLE_EDGE_DBZ) rain++;
+      }
+    }
+    if (max >= HOLE_CORE_DBZ && edge > 0 && rain / edge >= HOLE_ENCLOSED) for (const i of members) out[i] = 1;
+  }
+  return out;
+}
