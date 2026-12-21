@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#04102e" />
-    <meta name="description" content="Nubento: radar, alertas y avisos a muy corto plazo del SMN sobre un mapa simple y rápido." />
+    <meta name="description" content="Nubento: el cielo de tu zona ahora, si viene una tormenta, radar, satélite, rayos, ríos y avisos oficiales." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
@@ -15,7 +15,7 @@
   <body>
     <div id="map" role="application" aria-label="Mapa meteorológico"></div>
     <header class="topbar">
-      <div class="brand"><span id="brand-mark" class="brand-mark"></span><span class="brand-name">Nubento</span></div>
+      <button id="ir-inicio" class="brand" type="button" aria-label="Volver al inicio" title="Volver al inicio"><span id="brand-mark" class="brand-mark"></span><span class="brand-name">Inicio</span></button>
       <button id="status" class="pill" type="button" aria-live="polite">Cargando avisos…</button>
       <button id="theme" class="iconbtn solo-compu" type="button" aria-label="Cambiar tema claro u oscuro"></button>
       <button id="buscar-btn" class="iconbtn" type="button" aria-label="Ver otro lugar" title="Ver otro lugar">
@@ -33,6 +33,7 @@
       <nav id="times" class="ptabs" aria-label="Secciones del panel"></nav>
       <div id="panel-body" class="panel-body"></div>
     </aside>
+    <div id="inicio" class="ini" hidden></div>
     <div id="welcome" class="welcome" role="dialog" aria-modal="true" aria-label="Bienvenida a Nubento" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

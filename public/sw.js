@@ -102,10 +102,16 @@ self.addEventListener('notificationclick', (e) => {
     );
     return;
   }
-  const url = (e.notification.data && e.notification.data.url) || '/';
+  // «Ver en el mapa» va al mapa; tocar la notificación, a la pantalla de inicio, que dice qué está pasando.
+  const mapa = e.action === 'ver';
+  const url = ((e.notification.data && e.notification.data.url) || '/') + (mapa ? '#mapa' : '');
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      for (const c of list) if ('focus' in c) return c.focus();
+      for (const c of list)
+        if ('focus' in c) {
+          c.postMessage({ nb: mapa ? 'mapa' : 'inicio' });
+          return c.focus();
+        }
       return self.clients.openWindow(url);
     }),
   );

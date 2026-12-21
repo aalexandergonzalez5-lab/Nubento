@@ -270,7 +270,7 @@ export function renderTabs(m: PanelModel): string {
   const nAl = m.fenomenos.total;
   const tab = (id: PanelTab, label: string, n: number, hot: boolean) =>
     `<button type="button" role="tab" class="tab${hot ? ' hot' : ''}" data-tab="${id}" aria-selected="${m.tab === id}">${label}<span class="n">${n}</span></button>`;
-  return `<div class="tabs" role="tablist" aria-label="Secciones"><button type="button" role="tab" class="tab" data-tab="inicio" aria-selected="${m.tab === 'inicio'}">Inicio</button>${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}${tab('rios', 'Ríos', m.riosAltos ?? 0, false)}</div>`;
+  return `<div class="tabs" role="tablist" aria-label="Secciones"><button type="button" role="tab" class="tab" data-tab="inicio" aria-selected="${m.tab === 'inicio'}">Lugar</button>${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}${tab('rios', 'Ríos', m.riosAltos ?? 0, false)}</div>`;
 }
 
 function zoneLine(fs: WarningFeature[]) {

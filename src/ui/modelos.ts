@@ -66,6 +66,14 @@ export class ModelsCard {
       });
   }
 
+  /** Lo que dan los modelos en un punto (lo pide si hace falta y avisa con onUpdate). */
+  punto(lon: number, lat: number): { data: ModelsPointResponse | null; error: string | null } | null {
+    const k = key(lon, lat);
+    const c = this.cache.get(k);
+    if (!c || Date.now() - c.at > TTL_MS) this.load(lon, lat);
+    return c ?? null;
+  }
+
   /** Resumen simple para la pestaña Inicio (y debajo, si se pide, el detalle técnico). */
   homeHtml(lon: number, lat: number): string {
     const k = key(lon, lat);
