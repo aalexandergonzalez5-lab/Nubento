@@ -6,13 +6,13 @@ export interface PushPrefs {
   acp: boolean;
   /** Alertas oficiales (SMN o el organismo del país vecino) para su zona. */
   alertas: boolean;
-  /** Tormentas vistas por satélite y rayos: 'todas' las que tienen rayos, solo las 'fuertes' (con señales) o 'no'. */
+  /** Tormentas que vienen a su zona: 'todas' las que tienen rayos, solo las 'fuertes' (con señales) o 'no'. */
   tormentas: 'todas' | 'fuertes' | 'no';
-  /** Rayos a 16 km o menos, y el aviso de que pasaron 30 min sin rayos cerca. */
+  /** Rayos a 16 km o menos (si no hay ya un aviso de tormenta) y cuando pasan 30 min sin rayos cerca. */
   rayos: boolean;
   /** Resumen de la mañana del potencial de tormentas de los modelos (solo los días con señales). */
   resumen: boolean;
-  /** Un río cerca llega (o se prevé que llegue) a su nivel de alerta o de evacuación, también por sudestada. */
+  /** Para quien vive cerca de la orilla: un río llega (o se prevé que llegue) a su nivel de alerta o de evacuación, también por sudestada. */
   rios: boolean;
 }
 
@@ -28,6 +28,8 @@ export interface PushPayload {
   url: string;
   /** Queda en pantalla hasta que la persona la toque (ACP, tormentas severas). */
   important?: boolean;
+  /** Llega sin sonido ni vibración (finales, alertas amarillas, resumen). */
+  silent?: boolean;
 }
 
 export interface PushStatus {

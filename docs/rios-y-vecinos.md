@@ -28,5 +28,6 @@ Se consultan cada 5 min. No se traduce ni se cambia el texto. Los vencidos y los
 - **Sin datos abiertos confirmados:** Chile (DGA) y ríos interiores de Uruguay (DINAGUA).
 
 ## Notificaciones de ríos
-Estación a 25 km o menos (criterio de Nubento) que llega a alerta o evacuación, o que el INA prevé que llegue a alerta.
-Se repite solo si sube de nivel; si baja, se olvida recién después de un día.
+Solo a quien está a 3 km o menos de la orilla (mapa de OpenFreeMap / OpenStreetMap, `server/providers/rios/orilla.ts`) y
+tiene a 25 km o menos una estación que llega a alerta o evacuación, o que el INA prevé que llegue a alerta. Un solo hilo
+por persona: se repite solo si sube de nivel. Las dos distancias son criterio de Nubento.

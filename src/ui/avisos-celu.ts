@@ -115,12 +115,12 @@ export class AvisosCelu {
       </div>
       ${this.s.on ? `<div class="pc-actions"><button type="button" class="link" data-pa="here">📍 Usar dónde estoy ahora</button><button type="button" class="link" data-pa="test">Mandarme una de prueba</button></div>` : ''}
       <h3 class="sec">Qué te avisamos</h3>
-      ${sw('acp', 'ACP del SMN', 'Avisos a muy corto plazo que tocan tu zona, y cada actualización.')}
+      ${sw('acp', 'ACP del SMN', 'Avisos a muy corto plazo que tocan tu zona. Se repite solo si pasa a severo.')}
       ${sw('alertas', 'Alertas oficiales', 'Amarilla, naranja o roja para tu zona: del SMN o, si estás en Uruguay, Paraguay, Brasil o Chile, del organismo de ese país.')}
-      <div class="pc-row"><span><b>Tormentas que se acercan</b><span class="muted small">Del satélite y los rayos: a 40 km o menos, o si viene hacia vos y llegaría en 90 min. Con velocidad, hora estimada y señales de tormenta severa.</span></span></div>
+      <div class="pc-row"><span><b>Tormentas que se acercan</b><span class="muted small">Solo si va hacia tu zona: te avisa cuando viene (con hora y qué puede traer), cuando está por llegar y, sin sonido, cuando pasó, se debilitó o se desvió.</span></span></div>
       <div class="pc-seg" role="group" aria-label="Qué tormentas">${tor('todas', 'Todas')}${tor('fuertes', 'Solo fuertes')}${tor('no', 'Ninguna')}</div>
-      ${sw('rayos', 'Rayos cerca', 'Si cae un rayo a 16 km o menos, y cuando pasan 30 min sin rayos cerca.')}
-      ${sw('rios', 'Ríos crecidos y sudestada', 'Si un río a 25 km o menos llega a su nivel de alerta o evacuación, o si el INA prevé que llegue.')}
+      ${sw('rayos', 'Rayos cerca', 'Si cae un rayo a 16 km o menos y no te avisamos ya de una tormenta.')}
+      ${sw('rios', 'Ríos crecidos y sudestada', 'Solo si estás a 3 km o menos de la orilla y el río llega (o se prevé que llegue) a su nivel de alerta o evacuación.')}
       ${sw('resumen', 'Potencial del día (modelos)', 'A la mañana, solo si ECMWF, GFS o ICON muestran señales de tormenta o granizo grande en tu zona.')}
       <p class="muted small">Tu ubicación se guarda redondeada (~1 km), cifrada, solo para avisarte. Si apagás los avisos, se borra.</p>`;
     this.dlg.innerHTML = `<div class="sheet" role="document">

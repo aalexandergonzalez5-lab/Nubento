@@ -42,7 +42,7 @@ export class SatTopsLayer {
 
   attach(beforeId: string | undefined) {
     const dark = document.documentElement.dataset.theme === 'oscuro';
-    if (!this.map.getSource(SRC)) this.map.addSource(SRC, { type: 'geojson', data: this.geojson(), attribution: 'Topes: NOAA GOES-19 (ABI, GLM) y GFS' });
+    if (!this.map.getSource(SRC)) this.map.addSource(SRC, { type: 'geojson', data: this.geojson() as never, attribution: 'Topes: NOAA GOES-19 (ABI, GLM) y GFS' });
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.removeLayer(id);
     // ~10 km de radio de cerca; mínimo ~5 px alejado.
     const radius = ['interpolate', ['exponential', 2], ['zoom'], 3, 5, 7, 10, 12, 311] as never;

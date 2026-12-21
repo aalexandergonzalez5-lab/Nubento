@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { leerDmh } from '../providers/rios/dmh.ts';
 import { boletinUrl, estadoPorColor, leerBoletin, leerMapaSgb } from '../providers/rios/sgb.ts';
 import { cambio24, leerCorrida, nombreRio, prolijo, ralear, resumirPronostico, sinRepetidas } from '../providers/rios/ina.ts';
+import { Orilla } from '../providers/rios/orilla.ts';
 import { Rios } from '../providers/rios/index.ts';
 import { cambioTexto, estadoDe, type EstacionRio } from '../../shared/rios.ts';
 import { check, emptyMemory } from '../push/reglas.ts';
@@ -93,7 +94,7 @@ test('Lista: altas primero, suben sin la marea, sudestada y cerca', () => {
 });
 
 test('Notificación: avisa al subir de nivel, no repite, ni lejos, ni con datos viejos', () => {
-  const base = { lon: -58.8, lat: -27.5, prefs: DEFAULT_PUSH_PREFS, features: [], storms: null, near: null, url: 'u' };
+  const base = { lon: -58.8, lat: -27.5, prefs: DEFAULT_PUSH_PREFS, features: [], storms: null, near: null, orillaKm: 1, url: 'u' };
   const mem = emptyMemory();
   const va = (rios: EstacionRio[], now = NOW, m = mem, x = {}) => check(m, { ...base, ...x, now, rios });
   const fresca = (o: Partial<EstacionRio>, now: number) => est({ ...o, t: new Date(now - H).toISOString() });
@@ -111,8 +112,28 @@ test('Notificación: avisa al subir de nivel, no repite, ni lejos, ni con datos 
   assert.equal(va([est({ estado: 3 })], NOW, emptyMemory(), { lon: -60 }).length, 0);
   assert.equal(va([est({ estado: 3, t: new Date(NOW - 60 * H).toISOString() })], NOW, emptyMemory()).length, 0);
   assert.equal(va([est({ estado: 3 })], NOW, emptyMemory(), { prefs: { ...DEFAULT_PUSH_PREFS, rios: false } }).length, 0);
+  // Lejos de la orilla (o sin saberlo) no se avisa; otra estación de la misma crecida no es novedad.
+  for (const orillaKm of [4, Infinity, null]) assert.equal(va([est({ estado: 3 })], NOW, emptyMemory(), { orillaKm }).length, 0);
+  const m2 = emptyMemory();
+  assert.equal(va([est({ estado: 3 })], NOW, m2).length, 1);
+  assert.equal(va([est({ estado: 3 }), est({ id: 'ina-20', nombre: 'Barranqueras', estado: 3 })], NOW + H, m2).length, 0);
   const pr = { max: 3.2, t: new Date(NOW + 9 * H).toISOString(), emitido: '', alerta: new Date(NOW + 8 * H).toISOString() };
   const s = va([est({ id: 'ina-52', nombre: 'San Fernando', rio: 'Luján', pr })], NOW, emptyMemory());
   assert.match(s[0].title, /Posible sudestada: San Fernando llegaría/);
   assert.match(s[0].body, /Llegaría a 3,20 m el .*\(INA\)/);
+});
+
+test('Orilla: distancia al agua en una tesela real (Corrientes), con caché', async () => {
+  const tesela = readFileSync(join(import.meta.dirname, 'fixtures/rios/corrientes-z11.pbf'));
+  let n = 0;
+  const o = new Orilla(async (u) => {
+    n++;
+    if (u.endsWith('/planet')) return Buffer.from(JSON.stringify({ tiles: ['https://tiles.openfreemap.org/p/{z}/{x}/{y}.pbf'] }));
+    return u.includes('/11/689/1186.pbf') ? tesela : new Uint8Array();
+  });
+  assert.equal(await o.km(-58.85, -27.46), 0);
+  const antes = n;
+  await o.km(-58.85, -27.46);
+  assert.equal(n, antes);
+  await assert.rejects(new Orilla(async () => { throw new Error('caído'); }).km(-58, -27));
 });

@@ -17,12 +17,13 @@ import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { NearLightning } from '../../shared/rayos.ts';
 import { DEFAULT_PUSH_PREFS, type PushPayload, type PushPrefs, type PushStatus } from '../../shared/avisos-push.ts';
-import { check, emptyMemory, stormsFor, wantsSummary, type NearCore, type PushMemory } from './reglas.ts';
+import { check, emptyMemory, hayRioCerca, stormsFor, wantsSummary, type NearCore, type PushMemory } from './reglas.ts';
 import type { EstacionRio } from '../../shared/rios.ts';
 import type { ModelsPointResponse } from '../../shared/modelos.ts';
 
 const CHECK_MS = 2 * 60_000;
 const SAVE_DELAY_MS = 60_000;
+const SILENCIO_MS = 6 * 3600_000;
 const MAX_SUBS = 5000;
 /** Servicios de notificaciones de los navegadores: solo a esos se les manda (nunca a una dirección cualquiera). */
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /\.notify\.windows\.com$/];
@@ -47,6 +48,8 @@ export interface PushDeps {
   cores?(lon: number, lat: number): Promise<NearCore[] | null>;
   /** Altura de los ríos (todas las estaciones). */
   rios?(): EstacionRio[];
+  /** Km del punto a la orilla más cercana. */
+  orilla?(lon: number, lat: number): Promise<number>;
   /** Pronóstico de los modelos en el punto (para el resumen de la mañana). */
   modelos?(lon: number, lat: number): ModelsPointResponse | null;
   url: string;
@@ -187,6 +190,16 @@ export class PushService {
     return { ok: true };
   }
 
+  /** El botón «Silenciar 6 h» de la notificación. */
+  async silence(endpoint: unknown, now = Date.now()) {
+    await this.ready;
+    const s = typeof endpoint === 'string' ? this.subs.get(endpoint) : undefined;
+    if (!s) return { ok: false };
+    s.mem.silencio = now + SILENCIO_MS;
+    this.scheduleSave();
+    return { ok: true, hasta: s.mem.silencio };
+  }
+
   async test(endpoint: unknown): Promise<{ ok: boolean; error?: string }> {
     await this.ready;
     const s = typeof endpoint === 'string' ? this.subs.get(endpoint) : undefined;
@@ -196,7 +209,7 @@ export class PushService {
     this.lastTest.set(s.sub.endpoint, Date.now());
     const ok = await this.push(s, {
       title: '✅ Avisos de Nubento prendidos',
-      body: 'Así te van a llegar: ACP y alertas del SMN de tu zona, tormentas que se acercan, rayos cerca, ríos crecidos y, a la mañana, el potencial de tormentas de los modelos si hay señales. Podés cambiar qué recibir desde la web.',
+      body: 'Te avisamos poco y solo lo de tu zona: si viene una tormenta, cuando está por llegar y cuando pasó. Podés elegir qué recibir con la campanita.',
       tag: 'prueba',
       url: this.deps.url,
     });
@@ -241,8 +254,11 @@ export class PushService {
         const hits = storms ? stormsFor(storms, s.lon, s.lat, s.prefs.tormentas) : [];
         const quickNear = near?.nearest && near.nearest.km <= 40 && near.nearest.minAgo <= 15;
         const cores = (hits.length || quickNear) && this.deps.cores ? await this.deps.cores(s.lon, s.lat).catch(() => null) : null;
-        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, cores, modelos, rios, url: this.deps.url });
+        const orillaKm = s.prefs.rios && this.deps.orilla && hayRioCerca({ now, lon: s.lon, lat: s.lat, rios }) ? await this.deps.orilla(s.lon, s.lat).catch(() => null) : null;
+        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, cores, modelos, rios, orillaKm, url: this.deps.url });
         if (JSON.stringify(s.mem) !== before) changed = true;
+        // Silenciado: se sigue la tormenta igual, pero no se manda nada.
+        if ((s.mem.silencio ?? 0) > now) continue;
         for (const p of out.slice(0, 3)) await this.push(s, p);
       }
       if (changed) this.scheduleSave();
