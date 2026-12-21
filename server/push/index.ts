@@ -18,6 +18,7 @@ import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { NearLightning } from '../../shared/rayos.ts';
 import { DEFAULT_PUSH_PREFS, type PushPayload, type PushPrefs, type PushStatus } from '../../shared/avisos-push.ts';
 import { check, emptyMemory, stormsFor, wantsSummary, type NearCore, type PushMemory } from './reglas.ts';
+import type { EstacionRio } from '../../shared/rios.ts';
 import type { ModelsPointResponse } from '../../shared/modelos.ts';
 
 const CHECK_MS = 2 * 60_000;
@@ -44,6 +45,8 @@ export interface PushDeps {
   near(lon: number, lat: number): Promise<NearLightning | null>;
   /** Núcleos del radar alrededor del punto (se piden solo si hay una tormenta para avisar). */
   cores?(lon: number, lat: number): Promise<NearCore[] | null>;
+  /** Altura de los ríos (todas las estaciones). */
+  rios?(): EstacionRio[];
   /** Pronóstico de los modelos en el punto (para el resumen de la mañana). */
   modelos?(lon: number, lat: number): ModelsPointResponse | null;
   url: string;
@@ -71,6 +74,7 @@ function parsePrefs(p: unknown): PushPrefs {
     tormentas: o.tormentas === 'fuertes' || o.tormentas === 'no' ? o.tormentas : DEFAULT_PUSH_PREFS.tormentas,
     rayos: o.rayos !== false,
     resumen: o.resumen !== false,
+    rios: o.rios !== false,
   };
 }
 
@@ -192,7 +196,7 @@ export class PushService {
     this.lastTest.set(s.sub.endpoint, Date.now());
     const ok = await this.push(s, {
       title: '✅ Avisos de Nubento prendidos',
-      body: 'Así te van a llegar: ACP y alertas del SMN de tu zona, tormentas que se acercan, rayos cerca y, a la mañana, el potencial de tormentas de los modelos si hay señales. Podés cambiar qué recibir desde la web.',
+      body: 'Así te van a llegar: ACP y alertas del SMN de tu zona, tormentas que se acercan, rayos cerca, ríos crecidos y, a la mañana, el potencial de tormentas de los modelos si hay señales. Podés cambiar qué recibir desde la web.',
       tag: 'prueba',
       url: this.deps.url,
     });
@@ -226,6 +230,7 @@ export class PushService {
       await this.ready;
       if (!this.subs.size) return;
       const features = this.deps.features();
+      const rios = this.deps.rios?.() ?? [];
       const needStorms = [...this.subs.values()].some((s) => s.prefs.tormentas !== 'no');
       const storms = needStorms ? await this.deps.storms().catch(() => null) : null;
       let changed = false;
@@ -236,7 +241,7 @@ export class PushService {
         const hits = storms ? stormsFor(storms, s.lon, s.lat, s.prefs.tormentas) : [];
         const quickNear = near?.nearest && near.nearest.km <= 40 && near.nearest.minAgo <= 15;
         const cores = (hits.length || quickNear) && this.deps.cores ? await this.deps.cores(s.lon, s.lat).catch(() => null) : null;
-        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, cores, modelos, url: this.deps.url });
+        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, cores, modelos, rios, url: this.deps.url });
         if (JSON.stringify(s.mem) !== before) changed = true;
         for (const p of out.slice(0, 3)) await this.push(s, p);
       }

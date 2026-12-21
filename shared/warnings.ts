@@ -17,6 +17,9 @@ export type WarningKind =
  */
 export type WarningLevel = 'amarillo' | 'naranja' | 'rojo' | 'desconocido';
 
+/** Países con avisos oficiales en Nubento, además de Argentina (que va sin `pais`). */
+export type PaisVecino = 'UY' | 'PY' | 'BR' | 'CL';
+
 /** Departamento/partido cubierto por un aviso (estimado por Nubento, no informado por el SMN). */
 export interface ZoneRef {
   id: string;
@@ -34,7 +37,13 @@ export interface WarningProps {
   /** Id del mensaje CAP (agrupa áreas del mismo aviso). */
   capId: string;
   /** 'Nubento': zona cargada a mano por el administrador copiando el mapa oficial del SMN (ver `manual`). */
-  provider: 'SMN-AR' | 'Nubento';
+  provider: 'SMN-AR' | 'Nubento' | 'INUMET-UY' | 'DMH-PY' | 'INMET-BR' | 'DMC-CL';
+  /** País del organismo que lo emite; sin esto, Argentina (SMN). */
+  pais?: PaisVecino;
+  /** Sigla del organismo de un país vecino ("DMH"), para nombrarlo en la interfaz y en las notificaciones. */
+  organismo?: string;
+  /** Cómo llama ese organismo al nivel ("Perigo", "Alarma"), si no usa colores. */
+  nivelOficial?: string;
   kind: WarningKind;
   event: string;
   headline: string;
@@ -43,8 +52,8 @@ export interface WarningProps {
   areaDesc: string;
   /** Nombre legible de la zona: areaDesc del SMN si viene, si no el estimado con `zones`. */
   areaName: string;
-  /** 'smn' si el nombre lo informó el SMN; 'estimado' si lo calculó Nubento con límites del IGN. */
-  areaNameSource: 'smn' | 'estimado' | 'manual' | 'ninguno';
+  /** 'smn' si el nombre lo informó el SMN ('oficial': el organismo de un país vecino); 'estimado' si lo calculó Nubento con límites del IGN. */
+  areaNameSource: 'smn' | 'oficial' | 'estimado' | 'manual' | 'ninguno';
   /**
    * true: no viene de los datos abiertos del SMN. La cargó a mano el administrador de Nubento copiando el mapa
    * oficial (smn.gob.ar/alertas), que a veces muestra zonas que el CAP no trae. La interfaz lo aclara siempre.

@@ -1,7 +1,7 @@
 /** Render del panel/bottom-sheet. Plantillas simples con escape: sin framework. */
 import { infoBtn, infoText } from './info.ts';
 import type { SourceStatus, WarningFeature, WarningLevel, WarningsResponse } from '../../shared/warnings.ts';
-import { LEVEL_LABEL, LEVEL_ORDER, acpType, endMs, formatAreaDesc, groupWarnings, inText, maxLevel, relativeAgo, sentenceCase, whenWord, type AcpRelation, type WarningGroup } from '../warnings/logic.ts';
+import { PAISES, type Pais, LEVEL_LABEL, LEVEL_ORDER, acpType, endMs, formatAreaDesc, groupWarnings, inText, maxLevel, relativeAgo, sentenceCase, whenWord, type AcpRelation, type WarningGroup } from '../warnings/logic.ts';
 
 export const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -15,7 +15,7 @@ export interface PointInfo {
   later: WarningFeature[]; // que empiezan después
 }
 
-export type PanelTab = 'inicio' | 'acp' | 'alertas';
+export type PanelTab = 'inicio' | 'acp' | 'alertas' | 'rios';
 
 export interface PanelModel {
   /** Completar con la emisión anterior del SMN cuando la última vino con un error (Ajustes). */
@@ -32,6 +32,10 @@ export interface PanelModel {
   radarHtml?: string;
   /** Resumen de los próximos días (pestaña Inicio), o vacío. */
   inicioHtml?: string;
+  /** Pestaña Ríos ya armada (src/rios/panel.ts), el botón de Inicio y cuántas estaciones están en alerta o más. */
+  riosHtml?: string;
+  riosInicio?: string;
+  riosAltos?: number;
   /** Si los ACP y las alertas se dibujan en el mapa (interruptores del panel). */
   showAcp: boolean;
   showAlerts: boolean;
@@ -50,6 +54,9 @@ export interface PanelModel {
   /** Días con alertas (medianoche hora argentina) y el elegido. */
   days: { t: number; label: string; count: number }[];
   day: number | null;
+  /** País elegido en Alertas (null = todos) y los que hay para elegir, con cuántas alertas tiene cada uno. */
+  pais: Pais | null;
+  paises: { id: Pais; count: number }[];
   /** Otras fuentes (radar) para la lista de fuentes. */
   extraSources?: SourceStatus[];
 }
@@ -204,6 +211,8 @@ const zoneCount = (fs: WarningFeature[]) => {
 };
 
 function alertCard(g: WarningGroup, m: PanelModel) {
+  const pais = g.pais === 'AR' ? null : PAISES[g.pais];
+  const org = g.features[0].properties.organismo ?? 'SMN';
   const names = zoneNames(g.features);
   const times = periodTexts(g, m.now);
   const multi = g.periods.length > 1;
@@ -217,13 +226,13 @@ function alertCard(g: WarningGroup, m: PanelModel) {
   <article class="card lvl-${g.level}${sel ? ' selected' : ''}" data-group="${esc(g.key)}">
     <button class="card-main" type="button" data-action="focus" aria-pressed="${sel}">
       <span class="card-top"><span class="tag tag-${g.level}">${esc(LEVEL_LABEL[g.level])}</span><strong>${esc(sentenceCase(g.event))}</strong>${resp.length ? '<span class="man-tag" title="Incluye zonas de la emisión anterior del SMN">↺</span>' : ''}${manual ? '<span class="man-tag" title="Incluye zonas cargadas a mano">✎</span>' : ''}</span>
-      ${provs ? `<span class="where">${esc(provs)}</span>` : ''}
-      <span class="muted">${esc(multi ? `${timeText(g, m.now)} (varía según la zona)` : times[0])} · ${zoneCount(g.features)}</span>
+      ${pais ? `<span class="where">${pais.bandera} ${pais.nombre} · ${esc(org)}</span>` : provs ? `<span class="where">${esc(provs)}</span>` : ''}
+      <span class="muted">${esc(multi ? `${timeText(g, m.now)} (varía según la zona)` : times[0])}${pais ? '' : ` · ${zoneCount(g.features)}`}</span>
     </button>
     <details>
       <summary>Zonas y detalle</summary>
       ${
-        !names.length
+        !names.length || g.pais === 'BR' || g.pais === 'UY' || g.pais === 'PY'
           ? ''
           : multi
             ? g.periods
@@ -234,9 +243,12 @@ function alertCard(g: WarningGroup, m: PanelModel) {
       ${names.length && estimated ? ESTIMADO_NOTE : ''}
       ${resp.length ? respaldoNote(resp, m.now) : ''}
       ${manual ? MANUAL_NOTE : ''}
-      ${descs.map((d) => `<p>${esc(d)}</p>`).join('')}
+      ${descs.map((d) => `<p>${esc(d).replace(/\n/g, '<br>')}</p>`).join('')}
+      ${pais && g.features[0].properties.nivelOficial ? `<p class="muted small">Nivel de ${esc(org)}: «${esc(g.features[0].properties.nivelOficial)}».</p>` : ''}
+      ${g.pais === 'BR' || g.pais === 'UY' ? [...new Set(g.features.map((f) => f.properties.areaDesc).filter(Boolean))].map((d) => `<p class="small"><strong>Zonas:</strong> ${esc(d)}</p>`).join('') : ''}
+      ${g.pais === 'BR' ? '<p class="muted small">Texto original en portugués, sin traducir.</p>' : ''}
       ${g.instruction ? `<p class="instr"><strong>Qué hacer:</strong> ${esc(g.instruction)}</p>` : ''}
-      ${g.web ? `<p><a href="${esc(g.web)}" target="_blank" rel="noopener">Ver en smn.gob.ar</a></p>` : ''}
+      ${g.web ? `<p><a href="${esc(g.web)}" target="_blank" rel="noopener">Ver en ${pais ? `la web de ${esc(org)}` : 'smn.gob.ar'}</a></p>` : ''}
     </details>
   </article>`;
 }
@@ -253,7 +265,7 @@ export function renderTabs(m: PanelModel): string {
   const nAl = m.times.find((o) => o.t === m.time)?.count ?? 0;
   const tab = (id: PanelTab, label: string, n: number, hot: boolean) =>
     `<button type="button" role="tab" class="tab${hot ? ' hot' : ''}" data-tab="${id}" aria-selected="${m.tab === id}">${label}<span class="n">${n}</span></button>`;
-  return `<div class="tabs" role="tablist" aria-label="Secciones"><button type="button" role="tab" class="tab" data-tab="inicio" aria-selected="${m.tab === 'inicio'}">Inicio</button>${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}</div>`;
+  return `<div class="tabs" role="tablist" aria-label="Secciones"><button type="button" role="tab" class="tab" data-tab="inicio" aria-selected="${m.tab === 'inicio'}">Inicio</button>${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}${tab('rios', 'Ríos', m.riosAltos ?? 0, false)}</div>`;
 }
 
 function zoneLine(fs: WarningFeature[]) {
@@ -302,11 +314,11 @@ function pointCard(m: PanelModel) {
           : '<span class="ph-acts"><button class="link" type="button" data-action="use-point">Usar como mi ubicación</button><button class="link" type="button" data-action="clear-point">Quitar</button></span>'
       }
     </div>
-    ${head}
-    ${onlyAcp ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya se ve en el radar.</p>` : ''}
-    ${m.tab === 'inicio' ? '' : (m.radarHtml ?? '')}
-    ${nowGroups.length > 1 ? `<ul class="mini">${list(p.now)}</ul>` : ''}
-    ${p.later.length ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
+    ${m.tab === 'rios' ? '' : head}
+    ${onlyAcp && m.tab !== 'rios' ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya se ve en el radar.</p>` : ''}
+    ${m.tab === 'inicio' || m.tab === 'rios' ? '' : (m.radarHtml ?? '')}
+    ${nowGroups.length > 1 && m.tab !== 'rios' ? `<ul class="mini">${list(p.now)}</ul>` : ''}
+    ${p.later.length && m.tab !== 'rios' ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
   </section>`;
 }
 
@@ -317,7 +329,9 @@ function sourceLine(s: SourceStatus, now: number) {
       ? `${s.items} ${s.items === 1 ? 'radar' : 'radares'}`
       : s.id === 'goes-glm'
         ? `${s.items} archivos del satélite (uno cada 20 s)`
-        : `${s.items} ${s.items === 1 ? 'aviso publicado' : 'avisos publicados'}`;
+        : s.id === 'ina' || s.id === 'dmh' || s.id === 'sgb'
+          ? `${s.items} estaciones`
+          : `${s.items} ${s.items === 1 ? 'aviso publicado' : 'avisos publicados'}`;
   const note = s.id === 'webmet-radar' && s.note ? `<br><span class="muted">${esc(s.note)}</span>` : '';
   const detail = s.ok
     ? `actualizado ${relativeAgo(s.lastSuccess, now)} · ${what}${note}`
@@ -345,12 +359,18 @@ function acpTab(m: PanelModel) {
 
 function alertTab(m: PanelModel) {
   const alerts = groupWarnings(m.visible.filter((f) => f.properties.kind !== 'acp')).sort(
-    (a, b) => LEVEL_ORDER[b.level] - LEVEL_ORDER[a.level] || (a.onset ? Date.parse(a.onset) : 0) - (b.onset ? Date.parse(b.onset) : 0) || a.event.localeCompare(b.event),
+    (a, b) => (a.pais === 'AR' ? 0 : 1) - (b.pais === 'AR' ? 0 : 1) || LEVEL_ORDER[b.level] - LEVEL_ORDER[a.level] || (a.onset ? Date.parse(a.onset) : 0) - (b.onset ? Date.parse(b.onset) : 0) || a.event.localeCompare(b.event),
   );
   const chips =
     m.times.length > 1
       ? `<nav class="times" aria-label="Momento a mostrar"><button type="button" class="tchip all" data-t="todos" aria-pressed="${m.allDays}" title="Todas las alertas de todos los días juntas en el mapa">Todos los días<span class="n">${m.allDaysCount}</span></button>${m.times
           .map((o) => `<button type="button" class="tchip" data-t="${o.t ?? ''}" aria-pressed="${!m.allDays && m.day === null && o.t === m.time}">${esc(o.label)}<span class="n">${o.count}</span></button>`)
+          .join('')}</nav>`
+      : '';
+  const paises =
+    m.paises.length > 1
+      ? `<nav class="times paises" aria-label="Alertas por país"><button type="button" class="tchip" data-pais="" aria-pressed="${m.pais === null}">Todos</button>${m.paises
+          .map((o) => `<button type="button" class="tchip" data-pais="${o.id}" aria-pressed="${m.pais === o.id}">${PAISES[o.id].bandera} ${PAISES[o.id].nombre}<span class="n">${o.count}</span></button>`)
           .join('')}</nav>`
       : '';
   // Por día, como el mapa del SMN: todo lo que toca ese día, de 00:00 a 24:00.
@@ -361,16 +381,17 @@ function alertTab(m: PanelModel) {
     : '';
   const next = m.times.find((o) => o.t !== null && o.count > 0);
   // Hora de la última emisión del SMN: sirve para comparar con su app o su web ("SAT actualizado a las…").
-  const sent = Math.max(...(m.data?.data.features ?? []).filter((f) => f.properties.kind !== 'acp').map((f) => Date.parse(f.properties.sent)).filter(Number.isFinite));
+  const sent = Math.max(...(m.data?.data.features ?? []).filter((f) => f.properties.kind !== 'acp' && !f.properties.pais).map((f) => Date.parse(f.properties.sent)).filter(Number.isFinite));
   const issued = Number.isFinite(sent) ? ` Emitido ${whenWord(sent, m.now)}.` : '';
   const dayLabel = m.day !== null ? m.days.find((d) => d.t === m.day)?.label : null;
   const incompleto = m.data?.sources.map((s) => s.incompleto).find(Boolean) ?? null;
   return `
+  ${paises}
   ${chips}
   ${days}
   ${secRow(
     `Pronóstico por zonas${esc(issued.replace(/\.$/, '').replace(' Emitido', ' · emitido'))}`,
-    `<p><strong>Alertas:</strong> pronóstico del SMN para las próximas horas o días, por zonas. <strong>Amarilla</strong>: fenómeno que puede causar daños o molestias. <strong>Naranja</strong>: puede ser peligroso. <strong>Roja</strong>: excepcional, muy peligroso.</p><p>Arriba elegís el momento o el día. ${
+    `<p><strong>Alertas:</strong> pronóstico del SMN para las próximas horas o días, por zonas. <strong>Amarilla</strong>: fenómeno que puede causar daños o molestias. <strong>Naranja</strong>: puede ser peligroso. <strong>Roja</strong>: excepcional, muy peligroso.</p><p>Las de otros países son del organismo oficial de cada uno, con su color y su texto. Las horas se muestran en hora argentina.</p><p>Arriba elegís el momento o el día. ${
       dayLabel || m.allDays ? 'Donde se pisan dos alertas se ve el nivel más alto; cada tarjeta dice el horario de cada zona.' : ''
     }</p>`,
     'mostrarAlertas',
@@ -379,7 +400,9 @@ function alertTab(m: PanelModel) {
   ${dayLabel ? `<p class="muted small alldays-note">${esc(dayLabel)} completo, de 00:00 a 24:00.</p>` : ''}
   ${m.allDays ? '<p class="muted small alldays-note">Todos los días juntos.</p>' : ''}
   ${
-    incompleto
+    m.pais && m.pais !== 'AR'
+      ? ''
+      : incompleto
       ? /Se completó/.test(incompleto) && m.respaldoOn
         ? `<div class="gap-note small"><span class="ot"><span><strong>Emisión del SMN con error</strong> · completada con la anterior (↺)</span>${infoBtn('p-gap', 'el error')}</span>${infoText(
             'p-gap',
@@ -407,7 +430,7 @@ function inicioTab(m: PanelModel) {
   if (!m.point) return `<p class="empty-msg muted">Elegí tu ubicación (o tocá el mapa) para ver el pronóstico de tormentas y la temperatura de los próximos días.</p>${COMENTAR}`;
   const acp = groupWarnings(m.acpNow).length;
   const hint = acp ? `<button type="button" class="mh-acp" data-tab="acp">Hay ${acp} ${acp === 1 ? 'ACP vigente' : 'ACP vigentes'} en el país: ver</button>` : '';
-  return `${hint}${m.inicioHtml ?? ''}${m.radarHtml ?? ''}${COMENTAR}`;
+  return `${hint}${m.riosInicio ?? ''}${m.inicioHtml ?? ''}${m.radarHtml ?? ''}${COMENTAR}`;
 }
 
 export function renderPanel(m: PanelModel): string {
@@ -418,11 +441,12 @@ export function renderPanel(m: PanelModel): string {
   const bad = sources.filter((s) => !s.ok).length;
   return `
   ${pointCard(m)}
-  <section class="wsec" role="tabpanel">${m.tab === 'inicio' ? inicioTab(m) : m.tab === 'acp' ? acpTab(m) : alertTab(m)}</section>
+  <section class="wsec" role="tabpanel">${m.tab === 'inicio' ? inicioTab(m) : m.tab === 'acp' ? acpTab(m) : m.tab === 'rios' ? (m.riosHtml ?? '') : alertTab(m)}</section>
   <details class="sources" id="sources">
     <summary>Fuentes y licencia <span class="muted">· ${bad ? `${bad} con error` : 'todo al día'}</span></summary>
     <ul>${sources.map((s) => sourceLine(s, m.now)).join('')}</ul>
-    <p class="muted small">Avisos oficiales del Servicio Meteorológico Nacional (SMN), licencia CC BY 4.0. Nubento muestra la información oficial sin modificarla y no la reemplaza: ante una emergencia, seguí las indicaciones de las autoridades.</p>
+    <p class="muted small">Avisos de Argentina: Servicio Meteorológico Nacional (SMN), licencia CC BY 4.0. Los de otros países son del organismo oficial que figura en cada uno. Nubento muestra la información oficial sin modificarla y no la reemplaza: ante una emergencia, seguí las indicaciones de las autoridades.</p>
+    ${m.riosHtml ? '<p class="muted small">Ríos: Instituto Nacional del Agua (INA, Argentina) con las escalas de Prefectura Naval, Dirección de Meteorología e Hidrología (Paraguay) y Serviço Geológico do Brasil. Son datos sin validar, tal como los publica cada organismo.</p>' : ''}
     ${m.extraSources?.some((s) => s.id === 'goes-glm') ? '<p class="muted small">Rayos: GOES-19 GLM, NOAA (datos abiertos, dominio público), leídos con h5wasm (NIST). El satélite detecta el destello de todos los rayos, entre nubes y a tierra; no mide su polaridad.</p>' : ''}
     ${m.extraSources?.some((s) => s.id === 'webmet-radar') ? '<p class="muted small">Radar: imágenes de WebMet (Observatorio Hidro-Meteorológico de Córdoba) a partir de los radares del SINARAME. Muestran reflectividad observada, no lluvia medida ni pronóstico. Para el granizo por tormenta se usan además las isotermas del modelo GFS de NOAA (datos abiertos, dominio público).</p>' : ''}
   </details>

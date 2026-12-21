@@ -13,7 +13,7 @@ import { loadBasemap, type BaseId, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
-import { acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { PAISES, type Pais, acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { ModelsCard } from './ui/modelos.ts';
@@ -23,6 +23,12 @@ import { LS_BIENVENIDA, showAviso, showBienvenida } from './ui/bienvenida.ts';
 import { showTour } from './ui/tour.ts';
 import { showComentarios } from './ui/comentarios.ts';
 import { markSvg } from './ui/marca.ts';
+import { RiosDatos } from './rios/datos.ts';
+import { RIO_COLORES, ponerRios, rioEn } from './rios/capa.ts';
+import { rioInicio, riosAltos, riosTab } from './rios/panel.ts';
+import { leerEnGrafico } from './rios/curva.ts';
+import type { FiltroRios } from './rios/logic.ts';
+import type { EstacionRio } from '../shared/rios.ts';
 import { parseLink } from './radar/captura.ts';
 
 // ---------- estado ----------
@@ -31,7 +37,13 @@ const LS = { theme: 'nb.theme', loc: 'nb.lastLoc' };
 
 /** Tormentas según los modelos (se vuelve a dibujar el panel cuando llegan los datos). */
 const modelsCard = new ModelsCard(() => render());
+const rios = new RiosDatos(() => render());
 const state = {
+  /** Pestaña Ríos: estación abierta, filtros y cuántas filas se muestran. */
+  rio: null as string | null,
+  rioFiltro: 'altos' as FiltroRios,
+  rioPais: null as EstacionRio['pais'] | null,
+  rioTope: 30,
   data: null as WarningsResponse | null,
   error: null as string | null,
   theme: (localStorage.getItem(LS.theme) as Theme | null) ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'oscuro' : 'claro'),
@@ -45,6 +57,8 @@ const state = {
   user: null as { lon: number; lat: number } | null,
   probe: null as { lon: number; lat: number } | null,
   selectedKey: null as string | null,
+  /** País elegido en Alertas (se recuerda); null = todos. */
+  pais: (localStorage.getItem('nb.pais') || null) as Pais | null,
   /** Pestaña elegida; null = la que corresponda (ACP si hay vigentes, si no Alertas). */
   tab: null as PanelTab | null,
   locating: false,
@@ -89,8 +103,13 @@ document.documentElement.classList.add('cargando');
 
 const isMobile = () => document.documentElement.dataset.modo === 'celu';
 const effectiveNow = () => state.time ?? Date.now();
+/** Las alertas del país elegido en la pestaña Alertas (los ACP no se filtran). */
+const allFeatures = (): WarningFeature[] => {
+  const all = everyFeature();
+  return state.pais ? all.filter((f) => f.properties.kind === 'acp' || (f.properties.pais ?? 'AR') === state.pais) : all;
+};
 /** Todo lo recibido, también las zonas cargadas a mano (PRIV, marcadas ✎) y las completadas con la emisión anterior (↺). */
-const allFeatures = (): WarningFeature[] => state.data?.data.features ?? [];
+const everyFeature = (): WarningFeature[] => state.data?.data.features ?? [];
 /**
  * Lo que se muestra: lo vigente en el momento elegido o, con "Todos los días", todas las alertas que siguen en pie
  * (vigentes o por empezar). Los ACP son siempre de ahora.
@@ -179,6 +198,8 @@ async function initMap() {
 
   map.on('click', (e) => {
     if (clickHook?.(e)) return;
+    const rio = riosEnMapa() ? rioEn(map, e.point) : null;
+    if (rio) return abrirRio(rio, false);
     if (radar?.tap(e.lngLat.lng, e.lngLat.lat, e.point)) return;
     pickAt(e.lngLat);
   });
@@ -218,6 +239,23 @@ function refreshMapData() {
   const vis = all.filter((f) => (f.properties.kind === 'acp' ? prefs.mostrarAcp : prefs.mostrarAlertas));
   const keys = new Set(vis.filter((f) => groupKey(f.properties) === state.selectedKey).map((f) => f.properties.id));
   setWarningData(map, vis, keys, olderAcpIds(all));
+  ponerRios(map, riosEnMapa() ? (rios.data?.estaciones ?? null) : null, state.rio, state.theme);
+}
+
+/** Los ríos se ven con su interruptor prendido o mientras se mira la pestaña. */
+const riosEnMapa = () => prefs.mostrarRios || state.tab === 'rios';
+
+/** Abre la ficha de una estación; `mover` lleva el mapa hasta ahí. */
+function abrirRio(id: string | null, mover = true) {
+  state.rio = id;
+  const e = rios.estacion(id);
+  if (e) {
+    state.tab = 'rios';
+    setExpanded(true, false);
+    if (mover && e.lon !== null && e.lat !== null) map?.easeTo({ center: [e.lon, e.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 700 });
+  }
+  render();
+  if (e) panelBody.querySelector('.rio-ficha')?.scrollIntoView({ block: 'start' });
 }
 
 function sheetPadding() {
@@ -374,6 +412,8 @@ class LegendControl implements IControl {
         <div class="lg-row" data-k="acp"><span class="lg-k">ACP</span>
           <span><i class="acp" style="--c:${ACP_COLORS.fuertes}"></i>Fuerte</span><span><i class="acp" style="--c:${ACP_COLORS.severas}"></i>Severo</span>${infoBtn('l-acp', 'los ACP')}</div>
         ${infoText('l-acp', 'Avisos a Corto Plazo: tormentas que el SMN ya ve en el radar, con la zona por donde pueden pasar en la próxima hora o dos. Se dibujan con borde (el relleno se prende en Ajustes).')}
+        <div class="lg-row lg-rios" hidden><span class="lg-k">Ríos</span>
+          ${([['normal', 'Normal'], ['alerta', 'Alerta'], ['evacuacion', 'Evacuación'], ['sin', 'Sin nivel']] as const).map(([k, l]) => `<span><i class="rio" style="background:${RIO_COLORES[k]}"></i>${l}</span>`).join('')}</div>
       </div>`;
     this.radarHost.className = 'lg-radar';
     this.el.prepend(this.radarHost);
@@ -389,6 +429,7 @@ class LegendControl implements IControl {
     b.setAttribute('aria-label', prefs.refMin ? 'Mostrar referencias completas' : 'Minimizar referencias');
     b.setAttribute('aria-expanded', String(!prefs.refMin));
     // Lo que está oculto en el mapa se ve tachado en las referencias.
+    this.el.querySelector<HTMLElement>('.lg-rios')!.hidden = !riosEnMapa();
     for (const el of this.el.querySelectorAll<HTMLElement>('[data-k]'))
       el.classList.toggle('off', el.dataset.k === 'acp' ? !prefs.mostrarAcp : !prefs.mostrarAlertas);
   }
@@ -409,7 +450,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   applyPrefs(prefs);
   if (k === 'mapaResaltado' || k === 'mapaBase' || k === 'mapaPueblos') void reloadStyle();
   if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
-  if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas') legends.sync();
+  if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas' || k === 'mostrarRios') legends.sync();
   if (k === 'mostrarAlertas') radar?.setAlertsShown(prefs.mostrarAlertas);
   if (k === 'modo') {
     setExpanded(false, false);
@@ -528,7 +569,7 @@ async function abrirEditor() {
     refresh: () => warningsPoll?.refresh(),
     horariosOficiales: () => {
       const now = Date.now();
-      const of = (state.data?.data.features ?? []).filter((f) => f.properties.kind === 'alerta' && !f.properties.manual && notExpired(f, now));
+      const of = (state.data?.data.features ?? []).filter((f) => f.properties.kind === 'alerta' && !f.properties.manual && !f.properties.pais && notExpired(f, now));
       return groupWarnings(of).flatMap((g) =>
         g.periods
           .filter((p) => p.onset && p.expires && g.level !== 'desconocido')
@@ -556,7 +597,7 @@ function momentLabel() {
 function pointInfo(): PointInfo | null {
   const p = state.probe ?? state.user;
   if (!p) return null;
-  const all = allFeatures();
+  const all = everyFeature();
   const t = effectiveNow();
   const here = warningsAtPoint(all, p.lon, p.lat);
   void resolvePlace(p);
@@ -590,6 +631,17 @@ function alertDays() {
   return opts.map((o) => ({ ...o, t: o.t!, count: groupWarnings(alerts.filter((f) => onDay(f, o.t!, now))).length }));
 }
 
+/** Países con fuente de alertas y cuántas siguen en pie en cada uno. */
+function alertCountries() {
+  const now = Date.now();
+  const con = new Set((state.data?.sources ?? []).map((s) => /-(uy|py|br|cl)$/.exec(s.id)?.[1].toUpperCase()));
+  if (state.data && state.pais && state.pais !== 'AR' && !con.has(state.pais)) state.pais = null;
+  const vivas = everyFeature().filter((f) => f.properties.kind !== 'acp' && notExpired(f, now));
+  return (Object.keys(PAISES) as Pais[])
+    .filter((id) => id === 'AR' || con.has(id))
+    .map((id) => ({ id, count: groupWarnings(vivas.filter((f) => (f.properties.pais ?? 'AR') === id)).length }));
+}
+
 /** Cuántas alertas distintas hay entre todos los días (para el botón "Todos los días"). */
 function allDaysCount() {
   const now = Date.now();
@@ -604,9 +656,11 @@ function renderStatus() {
     if (state.error) statusBtn.classList.add('err');
     return;
   }
-  const anyErr = d.sources.some((s) => !s.ok) || !!state.error;
+  // El botón habla del SMN; si falla la fuente de un país vecino, se ve en «Fuentes».
+  const smn = d.sources.filter((s) => s.id.startsWith('smn-'));
+  const anyErr = smn.some((s) => !s.ok) || !!state.error;
   const acp = d.data.features.filter((f) => f.properties.kind === 'acp' && activeAt(f, Date.now()));
-  const latest = d.sources.map((s) => s.lastSuccess).filter(Boolean).sort().at(0) ?? null;
+  const latest = smn.map((s) => s.lastSuccess).filter(Boolean).sort().at(0) ?? null;
   if (acp.length) {
     statusBtn.classList.add('acp');
     statusBtn.textContent = `${new Set(acp.map((f) => f.properties.capId.split('#')[0])).size > 1 ? 'Hay ACP vigentes' : 'ACP vigente'} · SMN`;
@@ -640,6 +694,7 @@ function render() {
   );
   const srcOpen = (panelBody.querySelector('#sources') as HTMLDetailsElement | null)?.open ?? false;
   const visible = visibleFeatures();
+  const rioElegido = rios.estacion(state.rio);
   const model = {
     data: state.data,
     error: state.error,
@@ -649,7 +704,7 @@ function render() {
     selectedKey: state.selectedKey,
     locating: state.locating,
     now: Date.now(),
-    extraSources: [radar?.status, radar?.lightningStatus].filter((x): x is SourceStatus => !!x),
+    extraSources: [radar?.status, radar?.lightningStatus, ...(tab === 'rios' ? (rios.data?.fuentes ?? []).map((f) => ({ ...f, lastAttempt: f.lastSuccess }) as unknown as SourceStatus) : [])].filter((x): x is SourceStatus => !!x),
     showAcp: prefs.mostrarAcp,
     showAlerts: prefs.mostrarAlertas,
     respaldoOn: true,
@@ -662,6 +717,25 @@ function render() {
     allDaysCount: allDaysCount(),
     days: alertDays(),
     day: state.day,
+    pais: state.pais,
+    paises: alertCountries(),
+    riosInicio: tab === 'inicio' ? rioInicio(rios.data, state.probe ?? state.user, Date.now()) : '',
+    riosAltos: riosAltos(rios.data),
+    riosHtml:
+      tab === 'rios'
+        ? riosTab({
+            data: rios.data,
+            error: rios.error,
+            now: Date.now(),
+            punto: state.probe ?? state.user,
+            elegida: rioElegido,
+            curva: rioElegido && rioElegido.fuente !== 'DMH' ? rios.curva(rioElegido.id) : null,
+            filtro: state.rioFiltro,
+            pais: state.rioPais,
+            tope: state.rioTope,
+            enMapa: prefs.mostrarRios,
+          })
+        : '',
     inicioHtml: (() => {
       const p = state.probe ?? state.user;
       return p && tab === 'inicio' ? modelsCard.homeHtml(p.lon, p.lat) : '';
@@ -671,6 +745,7 @@ function render() {
       return p && radar ? radar.readingHtml(p.lon, p.lat) : '';
     })(),
   };
+  legends.sync();
   timesNav.innerHTML = state.data ? renderTabs(model) : '';
   panelBody.innerHTML = renderPanel(model);
   for (const c of panelBody.querySelectorAll<HTMLElement>('[data-group]')) if (open.has(c.dataset.group)) c.querySelector('details')!.open = true;
@@ -699,6 +774,12 @@ panelBody.addEventListener('click', (e) => {
     panelBody.scrollTop = 0;
     render();
     return;
+  }
+  const rb = (e.target as HTMLElement).closest<HTMLElement>('[data-rio]');
+  if (rb) return abrirRio(rb.dataset.rio || null);
+  if ((e.target as HTMLElement).closest('[data-rio-mas]')) {
+    state.rioTope += 60;
+    return render();
   }
   const t = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
   if (!t) return;
@@ -731,12 +812,25 @@ panelBody.addEventListener(
 );
 panelBody.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;
-  const k = el.dataset.pref as 'mostrarAcp' | 'mostrarAlertas' | undefined;
+  const k = el.dataset.pref as 'mostrarAcp' | 'mostrarAlertas' | 'mostrarRios' | undefined;
   if (k) setPref(k, el.checked);
 });
 panelBody.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tchip');
   if (!b) return;
+  if (b.dataset.rf || b.dataset.rp !== undefined) {
+    if (b.dataset.rf) state.rioFiltro = b.dataset.rf as FiltroRios;
+    else state.rioPais = (b.dataset.rp || null) as EstacionRio['pais'] | null;
+    state.rioTope = 30;
+    return render();
+  }
+  if (b.dataset.pais !== undefined) {
+    state.pais = (b.dataset.pais || null) as Pais | null;
+    localStorage.setItem('nb.pais', b.dataset.pais);
+    state.selectedKey = null;
+    render();
+    return;
+  }
   const v = b.dataset.t ?? '';
   state.picked = true;
   state.allDays = v === 'todos';
@@ -745,6 +839,13 @@ panelBody.addEventListener('click', (e) => {
   state.selectedKey = null;
   render();
 });
+// Leer el gráfico de un río con el dedo o el mouse.
+for (const ev of ['pointerdown', 'pointermove'] as const)
+  panelBody.addEventListener(ev, (e) => {
+    const svg = (e.target as Element).closest<SVGSVGElement>('[data-rio-graf]');
+    const c = svg && rios.curva(svg.dataset.rioGraf!).c;
+    if (svg && c) leerEnGrafico(svg, e.clientX, c);
+  });
 timesNav.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-tab]');
   if (!b) return;
