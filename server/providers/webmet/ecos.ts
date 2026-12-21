@@ -164,26 +164,34 @@ export function dropStreaks(dbz: Float32Array, W: number, H: number, o: StreakOp
   return dropped;
 }
 
-/** Huecos del filtro: dBZ mínimo (sin filtrar) de un píxel para poder rellenarlo. */
-export const HOLE_MIN_DBZ = 20;
-/** …y máximo del hueco: tiene que ser un núcleo, no llovizna. */
-export const HOLE_CORE_DBZ = 30;
-/** Parte del borde del hueco que tiene que tener lluvia en la imagen filtrada (rodeado de lluvia, no suelto). */
-export const HOLE_ENCLOSED = 0.6;
-/** Lluvia filtrada que cuenta como borde (dBZ). */
-const HOLE_EDGE_DBZ = 20;
+/** Cómo buscar los huecos del filtro: en Z (la referencia es el mismo dato) o en ZDR (la referencia es la Z). */
+export interface HoleOpts {
+  /** dBZ de la referencia para que un píxel vacío pueda rellenarse. */
+  minDbz: number;
+  /** dBZ que tiene que alcanzar la mancha: es un núcleo, no llovizna. */
+  coreDbz: number;
+  /** Parte del borde con dato filtrado (rodeado, no suelto). */
+  enclosed: number;
+  /** Valor filtrado mínimo que cuenta como borde con dato (Z: lluvia; ZDR: cualquiera). */
+  edgeMin: number;
+}
+
+/** Z 0,5° y Z máx. */
+export const HOLES_Z: HoleOpts = { minDbz: 20, coreDbz: 30, enclosed: 0.6, edgeMin: 20 };
+/** ZDR: el filtro saca casi todo el eco débil (ahí el ZDR no sirve), así que solo dentro de los núcleos. */
+export const HOLES_ZDR: HoleOpts = { minDbz: 35, coreDbz: 45, enclosed: 0.5, edgeMin: -Infinity };
 
 /**
- * El filtro de WebMet de Z 0,5° (DBZH) borra a veces el núcleo más fuerte de una tormenta (en el granizo la señal se
- * parece a la de un eco falso) y deja un agujero en medio de la tormenta. Busca esos agujeros: píxeles vacíos en
- * `filt` con eco en `raw` (sin filtrar) que forman una mancha casi rodeada de lluvia filtrada (≥ HOLE_ENCLOSED del
- * borde) y llega a HOLE_CORE_DBZ. Un eco de terreno suelto, lejos de la lluvia, no se rellena.
+ * El filtro de WebMet borra a veces el núcleo más fuerte de una tormenta (en el granizo la señal se parece a la de un
+ * eco falso) y deja un agujero en medio. Busca esos agujeros: píxeles vacíos en `filt` con dato en `raw` (sin
+ * filtrar) y reflectividad `ref` ≥ minDbz, que forman una mancha que llega a coreDbz y está casi rodeada de dato
+ * filtrado. Un eco de terreno suelto, lejos de la lluvia, no se rellena. `ref`: la Z (para Z, el mismo `raw`).
  * Devuelve la máscara de píxeles a rellenar con el valor sin filtrar.
  */
-export function coreHoles(filt: Float32Array, raw: Float32Array, W: number, H: number): Uint8Array {
+export function coreHoles(filt: Float32Array, raw: Float32Array, W: number, H: number, ref: Float32Array = raw, o: HoleOpts = HOLES_Z): Uint8Array {
   const out = new Uint8Array(W * H);
   const seen = new Uint8Array(W * H);
-  const cand = (i: number) => Number.isNaN(filt[i]) && raw[i] >= HOLE_MIN_DBZ;
+  const cand = (i: number) => Number.isNaN(filt[i]) && !Number.isNaN(raw[i]) && ref[i] >= o.minDbz;
   const stack: number[] = [];
   const members: number[] = [];
   for (let s = 0; s < W * H; s++) {
@@ -195,7 +203,7 @@ export function coreHoles(filt: Float32Array, raw: Float32Array, W: number, H: n
     while (stack.length) {
       const i = stack.pop()!;
       members.push(i);
-      if (raw[i] > max) max = raw[i];
+      if (ref[i] > max) max = ref[i];
       const x = i % W, y = (i - x) / W;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const xx = x + dx, yy = y + dy;
@@ -209,10 +217,10 @@ export function coreHoles(filt: Float32Array, raw: Float32Array, W: number, H: n
           continue;
         }
         edge++;
-        if (filt[j] >= HOLE_EDGE_DBZ) rain++;
+        if (filt[j] >= o.edgeMin) rain++;
       }
     }
-    if (max >= HOLE_CORE_DBZ && edge > 0 && rain / edge >= HOLE_ENCLOSED) for (const i of members) out[i] = 1;
+    if (max >= o.coreDbz && edge > 0 && rain / edge >= o.enclosed) for (const i of members) out[i] = 1;
   }
   return out;
 }
