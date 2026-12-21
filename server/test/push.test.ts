@@ -126,10 +126,11 @@ test('aviso de tormenta: datos observados del satélite y del radar, lo más pel
   const cs = coresIn(h, [core(-60.5, 0.85, 32), core(-58, 1, 80), core(-60.5, 1, 90, '2026-12-18T17:10:00Z')], now);
   assert.equal(cs.length, 1);
   const p = stormPayload(h, 'u', cs);
-  assert.match(p.title, /^⛈️ Tormenta fuerte a \d+ km al oeste · llega en ~\d+ min$/);
+  assert.match(p.title, /^⛈️ Tormenta fuerte a \d+ km al oeste · llega ≈\d\d:\d\d$/);
+  assert.match(p.body, /^⏱️ Llega a tu zona en ~\d+ min \(≈\d\d:\d\d\)/);
   const L = p.body.split('\n');
-  assert.equal(L[0], 'Riesgos: granizo (prob. alta, grande) · muchos rayos · lluvia muy fuerte · ráfagas fuertes.');
-  assert.match(L[1], /auto|ventanas|techo|agua|trueno/);
+  assert.equal(L[1], 'Riesgos: granizo (prob. alta, grande) · muchos rayos · lluvia muy fuerte · ráfagas fuertes.');
+  assert.match(L[2], /auto|ventanas|techo|agua|trueno/);
   assert.doesNotMatch(p.body, /dBZ|tope|°C/);
   assert.ok(p.important);
   // Sin radar: igual sale con lo del satélite.

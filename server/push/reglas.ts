@@ -210,18 +210,29 @@ export function quickRadarStorm(x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'nea
   return best;
 }
 
-export function quickPayload(q: { c: NearCore; km: number; dbz: number }, url: string): PushPayload {
+/**
+ * Una tormenta que recién nace todavía no tiene movimiento medido: si viniera hacia vos, a la velocidad típica de
+ * las tormentas (30 a 50 km/h, criterio de Nubento) llegaría en este rango.
+ */
+function quickWhen(km: number, now: number): string {
+  if (km <= 5) return '📍 Está en tu zona.';
+  const a = Math.max(5, Math.round(((km / 50) * 60) / 5) * 5);
+  const b = Math.max(a + 5, Math.round(((km / 30) * 60) / 5) * 5);
+  return `⏱️ Si viene hacia vos, llegaría en ~${a}–${b} min (≈${hora(now + a * 60_000)}–${hora(now + b * 60_000)}). Todavía no se sabe hacia dónde va.`;
+}
+
+export function quickPayload(q: { c: NearCore; km: number; dbz: number }, url: string, now = Date.now()): PushPayload {
   const risks = ['rayos', ...(q.dbz >= 50 ? ['lluvia muy fuerte'] : []), ...(q.dbz >= 55 ? ['posible granizo'] : [])];
   return {
     title: `🌩️ Se está formando una tormenta a ${Math.round(q.km)} km`,
-    body: `Riesgos: ${risks.join(' · ')}.\n${tipFor(q.dbz >= 55 ? ['granizo', 'rayos'] : ['rayos'], Math.round(q.km))}\nAviso temprano: radar y rayos. Tocá para ver el radar.`,
+    body: `${quickWhen(q.km, now)}\nRiesgos: ${risks.join(' · ')}.\n${tipFor(q.dbz >= 55 ? ['granizo', 'rayos'] : ['rayos'], Math.round(q.km))}\nAviso temprano: radar y rayos. Tocá para ver el radar.`,
     tag: `nubento-rapida-${q.c.radar}`,
     url,
     important: q.dbz >= 55,
   };
 }
 
-export function stormPayload(h: StormHit, url: string, cores: NearCore[] = []): PushPayload {
+export function stormPayload(h: StormHit, url: string, cores: NearCore[] = [], now = Date.now()): PushPayload {
   const { s } = h;
   const ns = s.signals.length;
   // Lo más fuerte del radar dentro de esta tormenta.
@@ -244,7 +255,17 @@ export function stormPayload(h: StormHit, url: string, cores: NearCore[] = []): 
   const strong = ns >= 2 || hailC >= 2;
   const what = s.big ? 'Sistema de tormentas' : strong || ns ? 'Tormenta fuerte' : 'Tormenta';
   const where = h.km === 0 ? 'encima tuyo' : `a ${Math.round(h.km)} km al ${rumbo(h.from)}`;
-  const when = h.eta !== null ? ` · llega en ~${h.eta} min` : '';
+  // Siempre: cuándo llega a tu zona (aprox.) y a qué hora; o que ya está, o que no viene.
+  const eta5 = h.eta === null ? null : Math.max(5, Math.round(h.eta / 5) * 5);
+  const when = h.km === 0 ? '' : eta5 !== null ? ` · llega ≈${hora(now + eta5 * 60_000)}` : '';
+  const whenLine =
+    h.km === 0
+      ? '📍 Ya está en tu zona.'
+      : eta5 !== null
+        ? `⏱️ Llega a tu zona en ~${eta5} min (≈${hora(now + eta5 * 60_000)}), si sigue igual.`
+        : s.motion && s.motion.kmh >= 10
+          ? `⏱️ Por ahora no viene hacia tu zona: va hacia el ${rumbo(s.motion.heading)}.`
+          : '⏱️ Casi quieta: no se puede saber si llega. Seguila en el radar.';
 
   // Corto y claro: los riesgos en palabras y un consejo. Los números (topes, dBZ…) quedan en la web.
   const risks: string[] = [];
@@ -253,9 +274,7 @@ export function stormPayload(h: StormHit, url: string, cores: NearCore[] = []): 
   if (dbz !== null && dbz >= 50) risks.push('lluvia muy fuerte');
   if (strong) risks.push('ráfagas fuertes');
   const kind: TipKind[] = hailC >= 1 ? ['granizo', 'rayos'] : dbz !== null && dbz >= 50 ? ['rayos', 'lluvia'] : ['rayos'];
-  const lines = [`Riesgos: ${risks.join(' · ')}.`, tipFor(kind, s.id)];
-  if (s.motion && s.motion.kmh >= 10) lines.push(`Va hacia el ${rumbo(s.motion.heading)}. Tocá para ver el radar.`);
-  else lines.push('Tocá para ver el radar.');
+  const lines = [whenLine, `Riesgos: ${risks.join(' · ')}.`, tipFor(kind, s.id), 'Tocá para ver el radar.'];
   void radars;
   void radarAt;
   void topKm;
@@ -373,7 +392,7 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
       const again = !prev || ns > prev.ns || (h.km < prev.km / 2 && x.now - prev.t > 20 * 60_000) || x.now - prev.t > STORM_REPEAT_MS;
       if (!again) continue;
       mem.storms[key] = { t: x.now, km: h.km, ns };
-      out.push(stormPayload(h, x.url, coresIn(h, x.cores, x.now)));
+      out.push(stormPayload(h, x.url, coresIn(h, x.cores, x.now), x.now));
     }
   }
 
@@ -390,7 +409,7 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
       const strongOk = x.prefs.tormentas === 'todas' || quick.dbz >= 55;
       if (strongOk && !sat && (!prev || x.now - prev.t > STORM_REPEAT_MS)) {
         mem.storms[key] = { t: x.now, km: quick.km, ns: 0 };
-        out.push(quickPayload(quick, x.url));
+        out.push(quickPayload(quick, x.url, x.now));
       }
     }
   }
