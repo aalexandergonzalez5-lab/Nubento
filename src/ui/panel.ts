@@ -1,5 +1,6 @@
 /** Render del panel/bottom-sheet. Plantillas simples con escape: sin framework. */
 import { infoBtn, infoText } from './info.ts';
+import { FENOMENOS, type Fenomeno } from '../warnings/fenomeno.ts';
 import type { SourceStatus, WarningFeature, WarningLevel, WarningsResponse } from '../../shared/warnings.ts';
 import { PAISES, type Pais, LEVEL_LABEL, LEVEL_ORDER, acpType, endMs, formatAreaDesc, groupWarnings, inText, maxLevel, relativeAgo, sentenceCase, whenWord, type AcpRelation, type WarningGroup } from '../warnings/logic.ts';
 
@@ -57,6 +58,9 @@ export interface PanelModel {
   /** País elegido en Alertas (null = todos) y los que hay para elegir, con cuántas alertas tiene cada uno. */
   pais: Pais | null;
   paises: { id: Pais; count: number }[];
+  /** Tipo de alerta elegido (null = todos) y los que hay en ese momento y país. */
+  fenomeno: Fenomeno | null;
+  fenomenos: { total: number; kinds: { id: Fenomeno; count: number; level: WarningLevel | null }[] };
   /** Otras fuentes (radar) para la lista de fuentes. */
   extraSources?: SourceStatus[];
 }
@@ -262,7 +266,8 @@ function secRow(label: string, help: string, pref: 'mostrarAcp' | 'mostrarAlerta
 /** Pestañas ACP / Alertas (van fijas arriba del panel). */
 export function renderTabs(m: PanelModel): string {
   const nAcp = groupWarnings(m.acpNow).length;
-  const nAl = m.times.find((o) => o.t === m.time)?.count ?? 0;
+  // Todas las del momento, no solo las del tipo elegido.
+  const nAl = m.fenomenos.total;
   const tab = (id: PanelTab, label: string, n: number, hot: boolean) =>
     `<button type="button" role="tab" class="tab${hot ? ' hot' : ''}" data-tab="${id}" aria-selected="${m.tab === id}">${label}<span class="n">${n}</span></button>`;
   return `<div class="tabs" role="tablist" aria-label="Secciones"><button type="button" role="tab" class="tab" data-tab="inicio" aria-selected="${m.tab === 'inicio'}">Inicio</button>${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}${tab('rios', 'Ríos', m.riosAltos ?? 0, false)}</div>`;
@@ -373,6 +378,9 @@ function alertTab(m: PanelModel) {
           .map((o) => `<button type="button" class="tchip" data-pais="${o.id}" aria-pressed="${m.pais === o.id}">${PAISES[o.id].bandera} ${PAISES[o.id].nombre}<span class="n">${o.count}</span></button>`)
           .join('')}</nav>`
       : '';
+  const tipos = `<nav class="times tipos" aria-label="Tipo de alerta">${m.fenomenos.kinds
+    .map((o) => `<button type="button" class="tchip" data-fen="${o.id}" aria-pressed="${m.fenomeno === o.id}">${FENOMENOS[o.id].icono} ${FENOMENOS[o.id].nombre}<span class="n${o.level ? ` nl-${o.level}` : ''}">${o.count}</span></button>`)
+    .join('')}<button type="button" class="tchip" data-fen="" aria-pressed="${m.fenomeno === null}">Todas<span class="n">${m.fenomenos.total}</span></button></nav>`;
   // Por día, como el mapa del SMN: todo lo que toca ese día, de 00:00 a 24:00.
   const days = m.days.length
     ? `<nav class="times days" aria-label="Alertas por día"><span class="times-k">Por día</span>${m.days
@@ -385,7 +393,10 @@ function alertTab(m: PanelModel) {
   const issued = Number.isFinite(sent) ? ` Emitido ${whenWord(sent, m.now)}.` : '';
   const dayLabel = m.day !== null ? m.days.find((d) => d.t === m.day)?.label : null;
   const incompleto = m.data?.sources.map((s) => s.incompleto).find(Boolean) ?? null;
+  const deTipo = m.fenomeno ? (m.fenomeno === 'otros' ? 'de otro tipo ' : `de ${FENOMENOS[m.fenomeno].nombre.toLowerCase()} `) : '';
+  const otras = m.fenomeno ? m.fenomenos.kinds.filter((k) => k.id !== m.fenomeno && k.count) : [];
   return `
+  ${tipos}
   ${paises}
   ${chips}
   ${days}
@@ -420,7 +431,7 @@ function alertTab(m: PanelModel) {
   ${
     alerts.length
       ? alerts.map((g) => alertCard(g, m)).join('')
-      : `<p class="empty-msg muted">No hay alertas para ${esc(m.momentLabel)}.${next ? ` La próxima empieza ${esc(next.label.toLowerCase())}: tocala arriba.` : ''}</p>`
+      : `<p class="empty-msg muted">No hay alertas ${deTipo}para ${esc(m.momentLabel)}.${otras.length ? ` Sí hay de ${listJoin(otras.map((k) => (k.id === 'otros' ? 'otro tipo' : FENOMENOS[k.id].nombre.toLowerCase())))}: tocalas arriba.` : ''}${next ? ` La próxima empieza ${esc(next.label.toLowerCase())}: tocala arriba.` : ''}</p>`
   }`;
 }
 

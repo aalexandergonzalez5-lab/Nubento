@@ -1020,3 +1020,6 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .lg-row i.rio { border-radius: 50%; border-color: #fff; }
 .lg-row[hidden] { display: none; }
 @media (max-width: 380px) { .ptabs .tab { padding: 7px 5px; font-size: 13px; gap: 4px; } }
+.tchip .n.nl-amarillo { background: var(--amarillo); color: #1c1917; }
+.tchip .n.nl-naranja { background: var(--naranja); color: #1c1917; }
+.tchip .n.nl-rojo { background: var(--rojo); color: #fff; }
