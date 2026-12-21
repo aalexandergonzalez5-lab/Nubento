@@ -8,7 +8,7 @@ import type { SourceStatus } from '../../shared/warnings.ts';
 import { esc } from '../ui/panel.ts';
 import { ago, around, buildSlots, slotWindow, dbzWords, hhmm, radarsInView, spaced, traceSlot, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
-import { copyLink, saveAnimation, saveImage, shareLink, type CaptureSource } from './captura.ts';
+import { copyLink, saveAnimation, saveImage, shareLink, type CaptureInfo, type CaptureSource } from './captura.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText, type NowcastTrack } from './nowcast-layer.ts';
 import { headingShort } from './nowcast.ts';
 import { coresForFrames, groupAt, groupCores, stormMotion, type StormMotion } from './nucleos.ts';
@@ -771,11 +771,25 @@ export class RadarController {
     const wait = async () => {
       const slot = this.slots[this.index];
       for (let t = 0; t < 40 && slot && this.layers && !this.layers.isLoaded(slotKey(slot)); t++) await new Promise((r) => setTimeout(r, 150));
+      await this.split?.settled();
       if (!this.map.loaded()) await new Promise<void>((r) => { const to = setTimeout(r, 3000); this.map.once('idle', () => { clearTimeout(to); r(); }); });
-      await new Promise((r) => setTimeout(r, 120));
+      await new Promise((r) => setTimeout(r, 150));
     };
+    const names = new Map((this.info?.radars ?? []).map((r) => [r.code, r.name]));
+    const radarsOf = (fs: RadarFrame[]) => {
+      const rs = [...new Set(fs.map((f) => names.get(f.radar) ?? f.radar))];
+      return rs.length ? `Radar${rs.length > 1 ? 'es' : ''}: ${rs.slice(0, 4).join(', ')}${rs.length > 4 ? ` y ${rs.length - 4} más` : ''}` : 'Sin radar';
+    };
+    const infoOf = (p: RadarProduct | null, slot: Slot | null | undefined, pal: Palette | null): CaptureInfo => ({
+      title: p?.name ?? 'Radar',
+      time: slot?.time ?? null,
+      radars: radarsOf(slot?.frames ?? []),
+      unit: p?.unit ?? '',
+      pal,
+      ticks: p?.ticks ?? [],
+      derived: Boolean(p?.derived),
+    });
     return {
-      map: this.map,
       count: () => this.slots.length,
       index: () => this.index,
       go: async (i) => {
@@ -783,22 +797,10 @@ export class RadarController {
         await wait();
       },
       product: () => this.product?.id ?? 'radar',
-      info: () => {
-        const p = this.product;
-        const cur = this.slots[this.index];
-        const names = new Map((this.info?.radars ?? []).map((r) => [r.code, r.name]));
-        const rs = [...new Set((cur?.frames ?? []).map((f) => names.get(f.radar) ?? f.radar))];
-        const d = cur ? new Date(cur.time) : new Date();
-        return {
-          title: p?.name ?? 'Radar',
-          when: d.toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }) + ' (hora local)',
-          radars: rs.length ? `radar${rs.length > 1 ? 'es' : ''} ${rs.slice(0, 4).join(', ')}${rs.length > 4 ? ` y ${rs.length - 4} más` : ''}` : 'sin radar',
-          unit: p?.unit ?? '',
-          pal: this.opts.enabled ? this.palette : null,
-          ticks: p?.ticks ?? [],
-          derived: Boolean(p?.derived),
-        };
-      },
+      panels: () => [
+        { map: this.map, info: infoOf(this.product, this.slots[this.index], this.opts.enabled ? this.palette : null) },
+        ...(this.split?.captureList() ?? []).map((x) => ({ map: x.map, info: infoOf(x.product, x.slot, x.pal) })),
+      ],
     };
   }
 
@@ -811,7 +813,7 @@ export class RadarController {
       <button type="button" data-c="img">🖼️ Imagen (PNG)</button>
       <button type="button" data-c="anim"${this.slots.length < 2 ? ' disabled' : ''}>🎞️ Animación (video)</button>
       <button type="button" data-c="link">🔗 Link de esta vista</button>
-      <small>Con el producto, la hora, los radares y la escala de colores.</small>
+      <small>Con el producto, la hora local y UTC, los radares, la escala de colores y de km. Con la pantalla dividida sale con todos los paneles.</small>
       <p class="cap-msg" aria-live="polite"></p>
       <button type="button" class="cap-x" data-c="x">Cerrar</button></div>`;
     document.body.append(m);

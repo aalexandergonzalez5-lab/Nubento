@@ -295,6 +295,22 @@ export class SplitView {
     });
   }
 
+  /** Para guardar imagen/animación: el mapa de cada panel (2 a 4), su producto, paleta y cuadro. */
+  captureList(): { map: MlMap; el: HTMLElement; product: RadarProduct; pal: Palette | null; slot: Slot | null }[] {
+    if (!this.active) return [];
+    return this.panes.flatMap((pane) => {
+      const product = this.host.info.products.find((x) => x.id === pane.product);
+      if (!product || !pane.map) return [];
+      return [{ map: pane.map, el: pane.el, product, pal: selectedPalette(product, this.host.opts().palettes[familyOf(product.id)]), slot: pane.current }];
+    });
+  }
+
+  /** Espera (con tope) a que cada panel tenga su cuadro cargado. */
+  async settled(maxMs = 5000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < maxMs && this.panes.some((p) => p.current && p.layers && !p.layers.isLoaded(slotKey(p.current)))) await new Promise((r) => setTimeout(r, 150));
+  }
+
   /** Cambia cuando cambia lo que muestran los paneles. */
   stateKey(): string {
     return this.panes.map((p) => `${p.product}:${p.current ? slotKey(p.current) : ''}`).join(',');
