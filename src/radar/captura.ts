@@ -179,8 +179,10 @@ function compose(out: HTMLCanvasElement, shots: { p: CapturePanel; c: HTMLCanvas
   g.fillText('nubento.online', 8 * s, 7 * s);
 }
 
-async function shoot(src: CaptureSource, out: HTMLCanvasElement) {
-  const ps = src.panels();
+/** `onlyMain`: solo el mapa principal (la animación con pantalla dividida todavía no sincroniza los paneles). */
+async function shoot(src: CaptureSource, out: HTMLCanvasElement, onlyMain = false) {
+  const all = src.panels();
+  const ps = onlyMain ? all.slice(0, 1) : all;
   const shots = [];
   for (const p of ps) shots.push({ p, c: await grab(p.map) });
   compose(out, shots);
@@ -232,7 +234,7 @@ export async function saveAnimation(src: CaptureSource, progress: (f: number) =>
   const from = Math.max(0, n - 15);
   const out = document.createElement('canvas');
   await src.go(from);
-  await shoot(src, out);
+  await shoot(src, out, true);
   const stream = out.captureStream(30);
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
   const parts: Blob[] = [];
@@ -243,7 +245,7 @@ export async function saveAnimation(src: CaptureSource, progress: (f: number) =>
   for (let i = from; i < n; i++) {
     if (i > from) {
       await src.go(i);
-      await shoot(src, out);
+      await shoot(src, out, true);
     }
     progress((i - from + 1) / (n - from));
     await sleep(i === n - 1 ? 1500 : FRAME_HOLD_MS);
