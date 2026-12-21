@@ -94,7 +94,7 @@ export class AvisosCelu {
 
   private render() {
     const p = this.s.prefs;
-    const sw = (k: 'acp' | 'alertas' | 'rayos' | 'resumen' | 'rios', t: string, h: string) =>
+    const sw = (k: 'acp' | 'alertas' | 'rayos' | 'resumen' | 'rios' | 'medido', t: string, h: string) =>
       `<label class="pc-row"><span><b>${t}</b><span class="muted small">${h}</span></span><input type="checkbox" class="switch" data-pc="${k}" ${p[k] ? 'checked' : ''}></label>`;
     const tor = (v: PushPrefs['tormentas'], l: string) => `<button type="button" data-pt="${v}" aria-pressed="${p.tormentas === v}">${l}</button>`;
     let body: string;
@@ -120,6 +120,7 @@ export class AvisosCelu {
       <div class="pc-row"><span><b>Tormentas que se acercan</b><span class="muted small">Solo si va hacia tu zona: te avisa cuando viene (con hora y qué puede traer), cuando está por llegar y, sin sonido, cuando pasó, se debilitó o se desvió.</span></span></div>
       <div class="pc-seg" role="group" aria-label="Qué tormentas">${tor('todas', 'Todas')}${tor('fuertes', 'Solo fuertes')}${tor('no', 'Ninguna')}</div>
       ${sw('rayos', 'Rayos cerca', 'Si cae un rayo a 16 km o menos y no te avisamos ya de una tormenta.')}
+      ${sw('medido', 'Ráfagas y lluvia muy fuertes', 'Si una estación oficial cerca tuyo mide una ráfaga de 74 km/h o más con tormenta (93 sin ella), 30 mm en una hora o 100 mm en un día. Las estaciones particulares no cuentan.')}
       ${sw('rios', 'Ríos crecidos y sudestada', 'Solo si estás a 3 km o menos de la orilla y el río llega (o se prevé que llegue) a su nivel de alerta o evacuación.')}
       ${sw('resumen', 'Potencial del día (modelos)', 'A la mañana, solo si ECMWF, GFS o ICON muestran señales de tormenta o granizo grande en tu zona.')}
       <p class="muted small">Tu ubicación se guarda redondeada (~1 km), cifrada, solo para avisarte. Si apagás los avisos, se borra.</p>`;
@@ -161,7 +162,7 @@ export class AvisosCelu {
 
   private async onChange(e: Event) {
     const el = e.target as HTMLInputElement;
-    const k = el.dataset.pc as 'acp' | 'alertas' | 'rayos' | 'resumen' | 'rios' | undefined;
+    const k = el.dataset.pc as 'acp' | 'alertas' | 'rayos' | 'resumen' | 'rios' | 'medido' | undefined;
     if (!k) return;
     this.s.prefs[k] = el.checked;
     this.save();

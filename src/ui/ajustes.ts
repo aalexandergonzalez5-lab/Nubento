@@ -28,6 +28,9 @@ export interface Prefs {
   mostrarRios: boolean;
   /** Estaciones meteorológicas en el mapa (botón del termómetro). */
   mostrarEstaciones: boolean;
+  /** Cuáles: oficiales (organismos) y particulares (Weather Underground). */
+  estOficiales: boolean;
+  estParticulares: boolean;
   /** ACP con relleno de color (apagado: solo el borde, para ver el radar debajo). */
   acpRelleno: boolean;
 }
@@ -36,7 +39,7 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, acpRelleno: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estOficiales: true, estParticulares: true, acpRelleno: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -51,6 +54,8 @@ export function loadPrefs(): Prefs {
       mostrarAlertas: v.mostrarAlertas === true,
       mostrarRios: v.mostrarRios === true,
       mostrarEstaciones: v.mostrarEstaciones === true,
+      estOficiales: v.estOficiales !== false,
+      estParticulares: v.estParticulares !== false,
       acpRelleno: v.acpRelleno === true,
     };
   } catch {

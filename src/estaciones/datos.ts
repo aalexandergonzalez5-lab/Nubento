@@ -1,5 +1,5 @@
 /** Baja las estaciones: las oficiales cada 5 min y las particulares del lugar que se mira de cerca. Nada si está apagado. */
-import type { CercaResponse, EstacionMeteo, EstacionesResponse } from '../../shared/estaciones.ts';
+import type { CercaResponse, EstacionMeteo, EstacionesResponse, HistorialEstacion, Periodo } from '../../shared/estaciones.ts';
 import { VENCE_MS } from '../../shared/estaciones.ts';
 
 const CADA_MS = 5 * 60_000;
@@ -86,6 +86,21 @@ export class EstacionesDatos {
   todas(): EstacionMeteo[] {
     const now = Date.now();
     return [...(this.data?.estaciones ?? []), ...this.particulares.values()].filter((e) => now - Date.parse(e.t) < VENCE_MS);
+  }
+  /** Historial, guardado 10 min para ir y volver entre períodos sin esperar. */
+  private historiales = new Map<string, { at: number; p: Promise<HistorialEstacion> }>();
+  historial(id: string, dias: Periodo): Promise<HistorialEstacion> {
+    const k = `${id}:${dias}`;
+    const c = this.historiales.get(k);
+    if (c && Date.now() - c.at < 10 * 60_000) return c.p;
+    const p = fetch(`/api/estaciones/historial?id=${encodeURIComponent(id)}&dias=${dias}`).then(async (r) => {
+      const j = (await r.json().catch(() => ({}))) as HistorialEstacion & { error?: string };
+      if (!r.ok) throw new Error(j.error ?? `el servidor respondió ${r.status}`);
+      return j;
+    });
+    p.catch(() => this.historiales.delete(k));
+    this.historiales.set(k, { at: Date.now(), p });
+    return p;
   }
   una(id: string | null): EstacionMeteo | null {
     return (id && (this.particulares.get(id) ?? this.data?.estaciones.find((e) => e.id === id))) || null;

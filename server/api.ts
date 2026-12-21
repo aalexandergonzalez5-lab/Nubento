@@ -35,6 +35,7 @@ import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
 import { Rios } from './providers/rios/index.ts';
 import { Orilla } from './providers/rios/orilla.ts';
 import type { Bajar } from './providers/estaciones/comun.ts';
+import { PERIODOS } from '../shared/estaciones.ts';
 import { Estaciones } from './providers/estaciones/index.ts';
 import { Wunderground } from './providers/estaciones/wu.ts';
 import { placeAt } from './geo/zonas.ts';
@@ -77,7 +78,7 @@ export interface ApiOptions {
   /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
   rios?: Fetcher | null;
   /** Estaciones meteorológicas de la región; `wuKey`: clave de Weather Underground (nunca sale del servidor). */
-  estaciones?: { bajar: Bajar; wuKey?: string } | null;
+  estaciones?: { bajar: Bajar; wuKey?: string; dir?: string } | null;
   /** Dónde guardar el respaldo de grupos del SMN publicados con error (ver respaldo.ts). Sin esto, no hay respaldo. */
   respaldo?: TextFile | null;
   /** Pronóstico de tormentas de GFS, ECMWF e ICON (se baja solo con sondeo continuo). */
@@ -163,7 +164,7 @@ export function createApi(opts: ApiOptions): Api {
   const orilla = new Orilla();
   const rios = opts.rios && opts.polling ? new Rios(opts.rios) : null;
   rios?.start();
-  const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.wuKey ? new Wunderground(opts.estaciones.wuKey) : null) : null;
+  const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.wuKey ? new Wunderground(opts.estaciones.wuKey) : null, opts.estaciones.dir ?? null) : null;
   estaciones?.start();
   let estSnap: { at: number; json: string; etag: string } | null = null;
   async function estacionesRoute(req: Request, url: URL): Promise<Response> {
@@ -177,6 +178,17 @@ export function createApi(opts: ApiOptions): Api {
         return json(await estaciones.wu.cerca(lon, lat), 200, { 'cache-control': 'public, max-age=300' });
       } catch (e) {
         return json({ error: (e as Error).message }, 502, { 'cache-control': 'no-store' });
+      }
+    }
+    if (url.pathname === '/api/estaciones/historial') {
+      // Solo estaciones que se están mostrando: no sirve para consultar cualquier cosa afuera.
+      const e = estaciones.buscar(url.searchParams.get('id') ?? '');
+      const dias = PERIODOS.find((x) => String(x) === url.searchParams.get('dias'));
+      if (!e || !dias) return json({ error: 'No hay historial de esa estación' }, 404);
+      try {
+        return json(await estaciones.historial.get(e, dias), 200, { 'cache-control': 'public, max-age=300' });
+      } catch (x) {
+        return json({ error: (x as Error).message }, 502, { 'cache-control': 'no-store' });
       }
     }
     if (url.pathname !== '/api/estaciones') return json({ error: 'no existe' }, 404);
@@ -246,6 +258,8 @@ export function createApi(opts: ApiOptions): Api {
           return tops.records.flatMap((rec) => rec.cores.map((core) => ({ core, radar: rec.radar, time: rec.time })));
         },
         rios: () => rios?.estaciones() ?? [],
+        // Solo las oficiales: las particulares no disparan avisos.
+        estaciones: () => estaciones?.oficiales() ?? [],
         orilla: (lon, lat) => orilla.km(lon, lat),
         modelos: opts.modelos ? (lon, lat) => opts.modelos!.point(lon, lat) : undefined,
         log: (m) => console.log(m),

@@ -3,7 +3,7 @@
  * servidor). El cupo es de 1500 consultas por día y 30 por minuto (respuesta del equipo de WU en su foro), así que no se
  * baja todo: se pide solo lo que alguien está mirando de cerca, por cuadros, y se guarda un rato.
  */
-import { enZona, type EstacionMeteo } from '../../../shared/estaciones.ts';
+import { enZona, type DiaHist, type EstacionMeteo, type PuntoHist } from '../../../shared/estaciones.ts';
 import { conDatos, grados, hpa, hum, temp, val } from './comun.ts';
 
 /** Devuelve el código y el JSON. No incluye la dirección en los errores: lleva la clave. */
@@ -78,6 +78,40 @@ export function leerObs(j: unknown): EstacionMeteo | null {
     cielo: null,
   };
   return conDatos(e) ? e : null;
+}
+
+interface Resumen {
+  epoch: number;
+  obsTimeLocal: string;
+  humidityAvg: number | null;
+  qcStatus: number;
+  metric?: Record<string, number | null>;
+}
+
+/** Historial por hora o por día. `finos`: máxima, mínima y ráfaga de cada hora (en `d`, los ms). */
+export function leerHistorialWu(j: unknown): { puntos: PuntoHist[]; dias: DiaHist[]; finos: DiaHist[] } {
+  const xs = Object.values((j ?? {}) as Record<string, unknown>).find((x): x is Resumen[] => Array.isArray(x)) ?? [];
+  const puntos: PuntoHist[] = [];
+  const dias: DiaHist[] = [];
+  const finos: DiaHist[] = [];
+  let prev: { d: string; mm: number } | null = null;
+  const red = (x: number | null) => (x === null ? null : Math.round(x));
+  for (const o of [...xs].sort((a, b) => a.epoch - b.epoch)) {
+    const m = o.metric;
+    if (!m || o.qcStatus === 0 || !Number.isFinite(o.epoch)) continue;
+    const t = o.epoch * 1000;
+    const d = String(o.obsTimeLocal).slice(0, 10);
+    const total = val(m.precipTotal, 0, 1000);
+    // La lluvia viene sumada desde la medianoche: lo de cada hora es la diferencia.
+    const mm = total === null ? null : prev && prev.d === d && total >= prev.mm ? Math.round((total - prev.mm) * 10) / 10 : prev && prev.d === d ? 0 : total;
+    if (total !== null) prev = { d, mm: total };
+    const x: DiaHist = { d, max: temp(m.tempHigh), min: temp(m.tempLow), viento: red(val(m.windspeedHigh, 0, 300)), rafaga: red(val(m.windgustHigh, 0, 350)), mm: total };
+    dias.push(x);
+    finos.push({ ...x, d: String(t) });
+    const pm = [hpa(m.pressureMax), hpa(m.pressureMin)];
+    puntos.push([t, temp(m.tempAvg), hum(o.humidityAvg), red(val(m.windspeedAvg, 0, 300)), x.rafaga, mm, pm[0] !== null && pm[1] !== null ? Math.round((pm[0] + pm[1]) * 5) / 10 : null]);
+  }
+  return { puntos, dias, finos };
 }
 
 export class Wunderground {
@@ -175,6 +209,20 @@ export class Wunderground {
     );
     this.limpiar(n);
     return { estaciones, cupo };
+  }
+
+  /** Última lectura de una estación ya mostrada (no se consultan otras). */
+  una(id: string): EstacionMeteo | null {
+    return this.lecturas.get(id.slice(3))?.e ?? null;
+  }
+
+  /** 7 días por hora o 30 días por día: una consulta. */
+  async historial(id: string, dias: 7 | 30, now: number) {
+    const f = (t: number) => new Date(t - 3 * 3600_000).toISOString().slice(0, 10).replaceAll('-', '');
+    const base = `stationId=${id}&units=m&numericPrecision=decimal`;
+    const r = await this.api(dias === 7 ? `/v2/pws/observations/hourly/7day?${base}` : `/v2/pws/history/daily?${base}&startDate=${f(now - 30 * 86_400_000)}&endDate=${f(now)}`);
+    if (!r) throw new Error(this.error ?? 'Se llegó al cupo de consultas de Weather Underground: probá en un rato');
+    return leerHistorialWu(r.body);
   }
 
   private limpiar(n: number) {

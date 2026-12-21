@@ -18,6 +18,7 @@ import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { NearLightning } from '../../shared/rayos.ts';
 import { DEFAULT_PUSH_PREFS, type PushPayload, type PushPrefs, type PushStatus } from '../../shared/avisos-push.ts';
 import { check, emptyMemory, hayRioCerca, stormsFor, wantsSummary, type NearCore, type PushMemory } from './reglas.ts';
+import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import type { EstacionRio } from '../../shared/rios.ts';
 import type { ModelsPointResponse } from '../../shared/modelos.ts';
 
@@ -48,6 +49,8 @@ export interface PushDeps {
   cores?(lon: number, lat: number): Promise<NearCore[] | null>;
   /** Altura de los ríos (todas las estaciones). */
   rios?(): EstacionRio[];
+  /** Estaciones meteorológicas oficiales con dato vigente. */
+  estaciones?(): EstacionMeteo[];
   /** Km del punto a la orilla más cercana. */
   orilla?(lon: number, lat: number): Promise<number>;
   /** Pronóstico de los modelos en el punto (para el resumen de la mañana). */
@@ -78,6 +81,7 @@ function parsePrefs(p: unknown): PushPrefs {
     rayos: o.rayos !== false,
     resumen: o.resumen !== false,
     rios: o.rios !== false,
+    medido: o.medido !== false,
   };
 }
 
@@ -244,7 +248,8 @@ export class PushService {
       if (!this.subs.size) return;
       const features = this.deps.features();
       const rios = this.deps.rios?.() ?? [];
-      const needStorms = [...this.subs.values()].some((s) => s.prefs.tormentas !== 'no');
+      const estaciones = this.deps.estaciones?.() ?? [];
+      const needStorms = [...this.subs.values()].some((s) => s.prefs.tormentas !== 'no' || s.prefs.medido);
       const storms = needStorms ? await this.deps.storms().catch(() => null) : null;
       let changed = false;
       for (const s of [...this.subs.values()]) {
@@ -255,7 +260,7 @@ export class PushService {
         const quickNear = near?.nearest && near.nearest.km <= 40 && near.nearest.minAgo <= 15;
         const cores = (hits.length || quickNear) && this.deps.cores ? await this.deps.cores(s.lon, s.lat).catch(() => null) : null;
         const orillaKm = s.prefs.rios && this.deps.orilla && hayRioCerca({ now, lon: s.lon, lat: s.lat, rios }) ? await this.deps.orilla(s.lon, s.lat).catch(() => null) : null;
-        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, cores, modelos, rios, orillaKm, url: this.deps.url });
+        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, cores, modelos, rios, orillaKm, estaciones, url: this.deps.url });
         if (JSON.stringify(s.mem) !== before) changed = true;
         // Silenciado: se sigue la tormenta igual, pero no se manda nada.
         if ((s.mem.silencio ?? 0) > now) continue;

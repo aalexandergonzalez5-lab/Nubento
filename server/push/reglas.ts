@@ -14,6 +14,8 @@
  *   (umbrales del SPC), o si al menos 2 modelos dan lluvia con inestabilidad (criterio propio, shared/modelos.ts).
  * - Ríos: solo a quien está a 3 km o menos de la orilla y tiene a 25 km o menos una estación que llega a su nivel de
  *   alerta o de evacuación, o que el INA prevé que llegue. Se repite solo si sube de nivel.
+ * - Medido cerca: una estación oficial a pocos km mide una ráfaga muy fuerte o mucha lluvia (medido.ts). Si en la misma
+ *   vuelta sale el aviso de la tormenta o un ACP, va adentro de ese y no aparte.
  * Las distancias, los tiempos y el «2 modelos» son elecciones de Nubento, no umbrales científicos.
  */
 import type { WarningFeature } from '../../shared/warnings.ts';
@@ -24,6 +26,8 @@ import { cambioTexto, esActual, esRioDeLaPlata, metros, rioTexto, type EstacionR
 import type { PushPayload, PushPrefs } from '../../shared/avisos-push.ts';
 import { LEVEL_ORDER, activeAt, warningsAtPoint } from '../../src/warnings/logic.ts';
 import { fenomenoDe } from '../../src/warnings/fenomeno.ts';
+import { medidoNuevo, type MemoriaMedido } from './medido.ts';
+import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import { LLEGA_KM, seguir, type Amenaza, type MemoriaTormenta } from './seguimiento.ts';
 import { CHANCE_TEXT, dayLevel, dayProbs, KT_MS, LEVEL_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
 
@@ -51,6 +55,8 @@ export interface PushMemory {
   silencio?: number;
   /** Ríos avisados: estación → nivel más alto avisado (1: solo previsto) y cuándo. */
   rios?: Record<string, { e: number; t: number }>;
+  /** Ráfagas y lluvias medidas ya avisadas. */
+  medido?: MemoriaMedido;
 }
 
 export const emptyMemory = (): PushMemory => ({ caps: {}, rayo: null, resumen: null });
@@ -360,6 +366,8 @@ export interface CheckInput {
   cores?: NearCore[] | null;
   /** Solo cuando toca el resumen de la mañana (ver wantsSummary). */
   modelos?: ModelsPointResponse | null;
+  /** Estaciones meteorológicas oficiales. */
+  estaciones?: EstacionMeteo[];
   /** Altura de los ríos. */
   rios?: EstacionRio[];
   /** Km a la orilla más cercana (Infinity: lejos). null: no se pudo saber. */
@@ -516,6 +524,16 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
     if (p && acp && !p.silent) acp.body = `${acp.body.split('\n')[0]}\n⏱️ ${tor.hilo?.e === 2 ? 'Ya llega a tu zona' : `Llega a tu zona ${/≈\S+/.exec(p.title)?.[0] ?? ''}`.trim()}`;
     else if (p) out.push(p);
   } else mem.tormenta = {};
+
+  // ---- medido por una estación oficial ----
+  if (x.prefs.medido) {
+    const m = medidoNuevo((mem.medido ??= {}), x);
+    const junto = m && out.find((o) => !o.silent && (o.tag === 'tormenta' || o.tag.endsWith('-acp')));
+    if (junto) {
+      junto.body += `\n${m.title}`;
+      junto.important ||= m.important;
+    } else if (m) out.push(m);
+  }
 
   // ---- rayos ----
   // Con una tormenta ya avisada (o que recién terminó), el rayo no agrega nada: ese hilo ya lo cuenta.
