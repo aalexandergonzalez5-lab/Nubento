@@ -1672,9 +1672,6 @@ export class RadarController {
         `<div class="pcards" role="group" aria-label="Producto de radar">${items}</div><span class="muted small">${esc(p.name)}${p.derived ? ' · <span class="est-tag">calculado por Nubento</span>' : ''}</span>`,
       );
     }
-    const filterHelp = p?.filterable
-      ? 'Usa el filtro de WebMet: saca ecos de terreno, insectos y ruido. Apagado muestra el dato crudo, con todo eso.'
-      : 'WebMet publica este producto solo sin filtrar.';
     const range = p
       ? optCol(
           'r-range',
@@ -1688,7 +1685,6 @@ export class RadarController {
     return `
       ${sw('enabled', 'Mostrar radar', 'Lo que observan los radares meteorológicos ahora (WebMet · OHMC).')}
       ${prod}
-      ${p ? sw('filter', 'Filtrar ruido', filterHelp, !p.filterable) : ''}
       ${
         p?.derived?.kind === 'acumulado'
           ? `${optCol(

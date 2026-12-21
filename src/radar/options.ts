@@ -203,7 +203,9 @@ export function loadOptions(): RadarOptions {
     if (o.split !== 1 && o.split !== 2 && o.split !== 4) o.split = DEFAULT_OPTIONS.split;
     o.splitProducts = DEFAULT_OPTIONS.splitProducts.map((d, i) => (Array.isArray(o.splitProducts) && PRODUCT_IDS.includes(o.splitProducts[i]) ? o.splitProducts[i] : d));
     o.palettes = o.palettes && typeof o.palettes === 'object' ? { ...o.palettes } : {};
-    for (const k of ['enabled', 'filter', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas', 'topes', 'satelite', 'lluviaSat', 'tormentasSat', 'capeSat', 'megarrayos', 'rayosDensidad'] as const) o[k] = Boolean(o[k] ?? DEFAULT_OPTIONS[k]);
+    for (const k of ['enabled', 'hiRes', 'smooth', 'coverage', 'nowcast', 'keepPeaks', 'rayos', 'nowcastQc', 'rayosDestello', 'lluviaTope', 'granizoEco', 'granizoFondo', 'granizoPoh', 'rotacionEco', 'rotacionFondo', 'nowcastCeldas', 'topes', 'satelite', 'lluviaSat', 'tormentasSat', 'capeSat', 'megarrayos', 'rayosDensidad'] as const) o[k] = Boolean(o[k] ?? DEFAULT_OPTIONS[k]);
+    // El filtro de ruido de WebMet va siempre prendido (sin opción): los ecos falsos daban lluvia y tormentas que no eran.
+    o.filter = true;
     return o;
   } catch {
     return { ...DEFAULT_OPTIONS };
