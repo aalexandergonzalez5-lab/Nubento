@@ -131,6 +131,30 @@ export function colorAt(stops: Stop[], pv: number): RGBA | null {
   return [0, 1, 2, 3].map((i) => Math.round(s.c[i] + (end[i] - s.c[i]) * f)) as RGBA;
 }
 
+/** Casi negro: ningún canal llega a este valor (0–255). Un rojo puro o un azul fuerte no cuentan. */
+export const NEAR_BLACK = 60;
+/** Canal más brillante que queda tras aclarar un casi negro sobre el mapa oscuro. */
+export const DARK_MAP_MIN = 95;
+
+/**
+ * Mapa oscuro: los colores casi negros de una paleta (el núcleo más fuerte en varias, o la franja negra de ~55 dBZ de
+ * la del OHMC) se confunden con el fondo y el núcleo parece un agujero sin datos. Se los aclara hasta un gris
+ * visible, sin tocar el resto. Cambia la tabla en el lugar.
+ */
+export function liftDarkColors(lut: Uint8ClampedArray): Uint8ClampedArray {
+  for (let i = 0; i < lut.length; i += 4) {
+    if (lut[i + 3] === 0) continue;
+    const top = Math.max(lut[i], lut[i + 1], lut[i + 2]);
+    if (top >= NEAR_BLACK) continue;
+    const add = DARK_MAP_MIN - top;
+    lut[i] += add;
+    lut[i + 1] += add;
+    lut[i + 2] += add;
+    lut[i + 3] = Math.max(lut[i + 3], 200);
+  }
+  return lut;
+}
+
 /**
  * Tabla de colores para los `n` escalones de la paleta lectora (vmin..vmax en unidades del dato):
  * RGBA por escalón, lista para pintar píxel por píxel.

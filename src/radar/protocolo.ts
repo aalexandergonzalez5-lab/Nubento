@@ -11,9 +11,12 @@
  * Sin workers con canvas (navegadores viejos), el motor corre acá mismo, como antes.
  */
 import type { RadarFrame, RadarProduct } from '../../shared/radar.ts';
-import { buildLut, type Palette } from './paletas.ts';
+import { buildLut, liftDarkColors, type Palette } from './paletas.ts';
 import { HDR_RANGE, HDR_STEPS, ROT_RANGE, SRV_RANGE } from './derivados.ts';
 import { Engine, type EngineOptions, type FrameInfo, type ProductSetup, type Sample } from './motor.ts';
+
+/** Mapa oscuro (tema elegido). Fuera del navegador (pruebas): no. */
+const darkMap = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'oscuro';
 
 export const SCHEME = 'nbradar';
 
@@ -131,7 +134,7 @@ export function configure(
       colors: enc.colors,
       vmin: enc.vmin,
       vmax: enc.vmax,
-      lut: pe ? contextLut(palette, range, context?.dark ?? false) : buildLut(palette, lo, hi, n, transform),
+      lut: pe ? contextLut(palette, range, context?.dark ?? false) : darkMap() ? liftDarkColors(buildLut(palette, lo, hi, n, transform)) : buildLut(palette, lo, hi, n, transform),
       pair: pe && pairProduct ? { kind, range, both, motion, src: pairProduct.id, colors: pe.colors, vmin: pe.vmin, vmax: pe.vmax, minZ: pairMinZ, context: Boolean(context) } : undefined,
     },
     o: { hiRes: interp, merge, keepPeaks, nativeZoom: native },

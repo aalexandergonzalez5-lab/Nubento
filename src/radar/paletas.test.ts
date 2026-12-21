@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { ACCESSIBLE, buildLut, colorAt, PalError, parsePal, rgbHex, toPal, viridis } from './paletas.ts';
+import { ACCESSIBLE, buildLut, colorAt, DARK_MAP_MIN, liftDarkColors, PalError, parsePal, rgbHex, toPal, viridis } from './paletas.ts';
 
 const DIR = join(import.meta.dirname, 'paletas');
 const pal = (f: string) => parsePal(readFileSync(join(DIR, f), 'utf8'), { id: f });
@@ -105,4 +105,12 @@ test('paletas para daltonismo: viridis va de violeta oscuro a amarillo y hay una
   assert.ok(near(viridis(1), [0xfd, 0xe7, 0x25]), rgbHex(viridis(1)));
   assert.deepEqual([...new Set(ACCESSIBLE.map((p) => p.family))].sort(), ['acc', 'hdr', 'rot', 'rr', 'v', 'z', 'zdr']);
   for (const p of ACCESSIBLE) assert.deepEqual(parsePal(p.text!, { id: 'x' }).stops.length, p.stops.length);
+});
+
+test('mapa oscuro: los colores casi negros se aclaran y los demás quedan igual', () => {
+  const lut = new Uint8ClampedArray([0, 0, 0, 255, 255, 0, 0, 255, 0, 0, 0, 0]);
+  liftDarkColors(lut);
+  assert.deepEqual([...lut.slice(0, 3)], [DARK_MAP_MIN, DARK_MAP_MIN, DARK_MAP_MIN]);
+  assert.deepEqual([...lut.slice(4, 8)], [255, 0, 0, 255]);
+  assert.equal(lut[11], 0);
 });
