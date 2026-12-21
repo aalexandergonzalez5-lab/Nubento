@@ -8,7 +8,7 @@ import type { SourceStatus } from '../../shared/warnings.ts';
 import { esc } from '../ui/panel.ts';
 import { ago, around, buildSlots, slotWindow, dbzWords, hhmm, radarsInView, spaced, traceSlot, type Slot } from './logic.ts';
 import { RadarLayers, slotKey } from './layers.ts';
-import { copyLink, saveAnimation, saveImage, shareLink, type CaptureInfo, type CaptureSource } from './captura.ts';
+import { canMakeVideo, copyLink, saveAnimation, saveImage, shareLink, type CaptureInfo, type CaptureSource } from './captura.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText, type NowcastTrack } from './nowcast-layer.ts';
 import { headingShort } from './nowcast.ts';
 import { coresForFrames, groupAt, groupCores, stormMotion, type StormMotion } from './nucleos.ts';
@@ -811,7 +811,7 @@ export class RadarController {
     m.innerHTML = `<div class="cap-box" role="dialog" aria-label="Guardar">
       <b>Guardar o compartir</b>
       <button type="button" data-c="imgv">🖼️ Imagen vertical (celu)</button>
-      ${matchMedia('(pointer: coarse)').matches ? '' : `<button type="button" data-c="anim"${this.slots.length < 2 ? ' disabled' : ''}>🎞️ Animación (video)</button>`}
+      ${matchMedia('(pointer: coarse)').matches && !canMakeVideo() ? '' : `<button type="button" data-c="anim"${this.slots.length < 2 ? ' disabled' : ''}>🎞️ Animación (video)</button>`}
       <button type="button" data-c="link">🔗 Link de esta vista</button>
       <small>Con el producto, la hora local y UTC, los radares, la escala de colores y de km. Con la pantalla dividida sale con todos los paneles.</small>
       <p class="cap-msg" aria-live="polite"></p>
