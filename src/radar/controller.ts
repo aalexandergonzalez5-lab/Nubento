@@ -811,7 +811,7 @@ export class RadarController {
     m.innerHTML = `<div class="cap-box" role="dialog" aria-label="Guardar">
       <b>Guardar o compartir</b>
       <button type="button" data-c="img">🖼️ Imagen (PNG)</button>
-      <button type="button" data-c="anim"${this.slots.length < 2 ? ' disabled' : ''}>🎞️ Animación (video)</button>
+      ${matchMedia('(pointer: coarse)').matches ? '' : `<button type="button" data-c="anim"${this.slots.length < 2 ? ' disabled' : ''}>🎞️ Animación (video)</button>`}
       <button type="button" data-c="link">🔗 Link de esta vista</button>
       <small>Con el producto, la hora local y UTC, los radares, la escala de colores y de km. Con la pantalla dividida sale con todos los paneles.</small>
       <p class="cap-msg" aria-live="polite"></p>
