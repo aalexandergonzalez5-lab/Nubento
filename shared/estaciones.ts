@@ -39,7 +39,14 @@ export interface EstacionMeteo {
   /** Intensidad en este momento (mm/h). */
   lluviaAhora?: number | null;
   cielo: string | null;
+  /** Extremas y acumulados, si hay lecturas guardadas que alcancen. */
+  r?: ResumenEst;
 }
+
+/** Temperatura de hoy, ráfaga más alta (hoy, 24 h, 7 días) y lluvia sumada (hoy y últimas N horas). */
+export type ClaveResumen = 'tmax' | 'tmin' | 'rafHoy' | 'raf24' | 'raf7d' | 'mmHoy' | 'mm3' | 'mm6' | 'mm12' | 'mm24' | 'mm48' | 'mm72' | 'mm7d';
+/** [valor, hora (ms)]: cuándo se midió o, en la lluvia, hasta cuándo suma. */
+export type ResumenEst = Partial<Record<ClaveResumen, [number, number]>>;
 
 /**
  * Oficial: la opera un organismo (servicio meteorológico, aeropuerto, red hidrológica), con sensores que mantiene.

@@ -1,27 +1,14 @@
 /** Estaciones en el mapa: un círculo con la temperatura; la punta señala hacia dónde va el viento. */
 import type { GeoJSONSource, Map as MlMap, PointLike } from 'maplibre-gl';
 import { VIEJA_MS, esOficial, type EstacionMeteo } from '../../shared/estaciones.ts';
+import { TEMPS, corto, type Escala, type Vista } from './ver.ts';
 
 const SRC = 'nb-est';
 const CAPA = 'nb-est';
 
-/** Color por temperatura (°C, desde) y si el número va en blanco. */
-export const TEMPS: [number, string, boolean][] = [
-  [-99, '#5b21b6', true],
-  [-10, '#1e40af', true],
-  [0, '#2563eb', true],
-  [5, '#0284c7', true],
-  [10, '#67e8f9', false],
-  [15, '#86efac', false],
-  [20, '#d9f99d', false],
-  [25, '#fde047', false],
-  [30, '#fb923c', false],
-  [35, '#dc2626', true],
-  [40, '#86198f', true],
-];
-export const banda = (t: number) => {
-  let i = TEMPS.length - 1;
-  while (i > 0 && t < TEMPS[i][0]) i--;
+export const banda = (t: number, esc: Escala = TEMPS) => {
+  let i = esc.length - 1;
+  while (i > 0 && t < esc[i][0]) i--;
   return i;
 };
 
@@ -49,21 +36,22 @@ function simbolo(color: string, punta: boolean, particular: boolean): ImageData 
   return g.getImageData(0, 0, n, n);
 }
 
-export function ponerEstaciones(map: MlMap, es: EstacionMeteo[] | null) {
+export function ponerEstaciones(map: MlMap, es: EstacionMeteo[] | null, vista: Vista) {
   const src = map.getSource(SRC) as GeoJSONSource | undefined;
   if (!es && !src) return;
   const now = Date.now();
   const data = {
     type: 'FeatureCollection' as const,
     features: (es ?? [])
-      // Sin temperatura no hay número para mostrar: esas (pocas) no se dibujan.
-      .filter((e) => e.temp !== null)
-      .map((e) => {
-        const b = banda(e.temp!);
-        const punta = e.dir !== null && !!e.viento;
-        const icono = `nb-est-${b}-${punta ? 1 : 0}-${esOficial(e) ? 0 : 1}`;
+      // Las que no tienen ese dato no se dibujan.
+      .map((e) => ({ e, x: vista.de(e) }))
+      .filter((p): p is { e: EstacionMeteo; x: { v: number; t: number } } => p.x !== null)
+      .map(({ e, x: { v } }) => {
+        const [, color, blanco] = vista.escala[banda(v, vista.escala)];
+        const punta = !!vista.punta && e.dir !== null && !!e.viento;
+        const icono = `nb-est-${color}-${punta ? 1 : 0}-${esOficial(e) ? 0 : 1}`;
         // Al cambiar el mapa base se pierden las imágenes: se reponen acá.
-        if (!map.hasImage(icono)) map.addImage(icono, simbolo(TEMPS[b][1], punta, !esOficial(e)), { pixelRatio: 3 });
+        if (!map.hasImage(icono)) map.addImage(icono, simbolo(color, punta, !esOficial(e)), { pixelRatio: 3 });
         return {
           type: 'Feature' as const,
           geometry: { type: 'Point' as const, coordinates: [e.lon, e.lat] },
@@ -71,11 +59,11 @@ export function ponerEstaciones(map: MlMap, es: EstacionMeteo[] | null) {
             id: e.id,
             icono,
             giro: punta ? (e.dir! + 180) % 360 : 0,
-            tx: String(Math.round(e.temp!)).replace('-', '−'),
-            c: TEMPS[b][2] ? '#ffffff' : '#0f172a',
-            op: now - Date.parse(e.t) > VIEJA_MS ? 0.55 : 1,
-            // Si se pisan ganan las oficiales y, entre ellas, las que tienen dato nuevo.
-            o: (esOficial(e) ? (e.red === 'INA' ? 1 : 0) : 4) + (now - Date.parse(e.t) > VIEJA_MS ? 2 : 0),
+            tx: corto(v, vista),
+            c: blanco ? '#ffffff' : '#0f172a',
+            op: !vista.periodo && now - Date.parse(e.t) > VIEJA_MS ? 0.55 : 1,
+            // Si se pisan gana el valor más extremo (ráfagas, lluvia…). En lo demás ganan las oficiales y, entre ellas, las que tienen dato nuevo.
+            o: vista.gana ? -v * vista.gana : (esOficial(e) ? (e.red === 'INA' ? 1 : 0) : 4) + (now - Date.parse(e.t) > VIEJA_MS ? 2 : 0),
           },
         };
       }),

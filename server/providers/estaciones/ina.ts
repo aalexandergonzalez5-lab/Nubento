@@ -76,6 +76,7 @@ export class InaMeteo {
   private fichasAt = 0;
   private obs: ObsIna = new Map();
   private obsAt = 0;
+  private deLluvia = new Set<number>();
 
   constructor(bajar: Bajar) {
     this.bajar = bajar;
@@ -112,8 +113,9 @@ export class InaMeteo {
     const lluvia: number[] = [];
     const resto: number[] = [];
     for (const f of this.fichas.values()) for (const [k, id] of Object.entries(f.series)) (k === 'mm' ? lluvia : resto).push(id);
-    // La lluvia necesita 24 h para sumar; de lo demás alcanza lo último.
-    const jobs = [...partes(lluvia, 100).map((ids) => ({ ids, desde: now - (primera ? 25 : 6) * HORA })), ...partes(resto, 100).map((ids) => ({ ids, desde: now - 5 * HORA }))];
+    this.deLluvia = new Set(lluvia);
+    // La primera vez, 7 días de lluvia (para los acumulados) y un día de lo demás; después alcanza lo último.
+    const jobs = [...partes(lluvia, 100).map((ids) => ({ ids, desde: now - (primera ? 170 : 6) * HORA })), ...partes(resto, 100).map((ids) => ({ ids, desde: now - (primera ? 25 : 5) * HORA }))];
     let bien = 0;
     let err = '';
     // De a 2, para no cargar al INA.
@@ -122,7 +124,7 @@ export class InaMeteo {
         jobs.slice(i, i + 2).map(async ({ ids, desde }) => {
           try {
             const nuevas = await this.pedir(ids, desde, now + HORA);
-            for (const id of ids) this.obs.set(id, [...(this.obs.get(id) ?? []).filter((p) => p[0] < desde && now - p[0] < 25 * HORA), ...(nuevas.get(id) ?? [])]);
+            for (const id of ids) this.obs.set(id, [...(this.obs.get(id) ?? []).filter((p) => p[0] < desde && now - p[0] < (this.deLluvia.has(id) ? 170 : 25) * HORA), ...(nuevas.get(id) ?? [])]);
             bien++;
           } catch (e) {
             err = (e as Error).message;
@@ -160,6 +162,19 @@ export class InaMeteo {
       lluvia24: mm.length ? suma(24, now) : null,
       cielo: null,
     };
+  }
+
+  /** Temperatura y lluvia que hay en memoria, sin pedir nada. */
+  recientes(id: string): PuntoHist[] {
+    const f = this.fichas.get(Number(id.slice(4)));
+    const m = new Map<number, PuntoHist>();
+    for (const [k, col] of [['temp', 1], ['mm', 5]] as const)
+      for (const [t, x] of this.obs.get(f?.series[k] ?? -1) ?? []) {
+        const p = m.get(t) ?? [t, null, null, null, null, null, null];
+        (p as (number | null)[])[col] = LIMPIO[k](x);
+        m.set(t, p);
+      }
+    return [...m.values()].sort((a, b) => a[0] - b[0]);
   }
 
   tiene(id: string) {

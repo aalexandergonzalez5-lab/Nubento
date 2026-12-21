@@ -49,13 +49,27 @@ No usan el radar: solo el dato de la estación oficial.
 - No se repite salvo que suba de nivel. Si sale junto con la tormenta o un ACP, va dentro de ese aviso.
 - **Límite:** ráfagas informan los aeropuertos y algunas estaciones de INUMET. El SMN, la DMH y la Red Hidrológica no las publican.
 
+## Qué muestran en el mapa (`src/estaciones/ver.ts`)
+Panel con el dato (temperatura, viento, ráfaga máxima, lluvia sumada…), el filtro ("60 km/h o más") y las 10 más altas de la
+parte del mapa que se mira. Los resúmenes salen de `server/providers/estaciones/resumen.ts`, sin pedidos nuevos por persona.
+- Lluvia sumada y máxima o mínima de hoy: solo si la estación midió al menos el 80 % de las horas (criterio de Nubento).
+  Muchas de la Red Hidrológica informan cada 4 h y el INA no aclara si ese dato suma las 4: a esas no se les da acumulado.
+- Ráfagas: la más alta que se informó. Casi todas son de aeropuertos, que solo las ponen cuando son fuertes.
+- Temperaturas: se descarta la que da 15 °C más, o 25 °C menos, que la mediana de sus vecinas (criterio de Nubento).
+
 ## Weather Underground
 - La clave va solo en el servidor: `NUBENTO_WU_KEY` en `/etc/nubento.env`. Sin clave, salen las oficiales.
 - Cupo: 1500 consultas por día y 30 por minuto (respuesta del equipo de WU en su foro). Nubento usa hasta 1400 y 25.
-  Se pide por cuadros de ~20 km, hasta 8 estaciones, y cada lectura se guarda 15 min.
+  Se pide por cuadros de ~20 km, hasta 8 estaciones, y cada lectura se guarda 20 min.
+- El mapa no puede gastar todo: 150 consultas quedan para las estadísticas, que además se guardan (30 min las de 7 días, 6 h
+  las de 30). Lo que queda del cupo se anota en `wu-cupo.json`: reiniciar el servidor no lo cuenta de nuevo.
 - No se usan las que su control de calidad marca como dudosas. No son oficiales y la ficha lo aclara.
 - La presión se muestra sin decir si es a nivel del mar: depende de cómo la configuró cada dueño.
-- Pendiente: no se encontró el texto oficial de condiciones de uso para mostrar estos datos en un sitio público.
+- **Condiciones de uso** (https://weather.com/en-US/privacy/terms-of-use y https://www.wunderground.com/company/legal; cambiaron
+  el 18/12/2026; leídas a través de un buscador, falta leer el texto completo): uso personal y no comercial, citando a Weather
+  Underground; lo comercial, y nombra la redistribución, necesita un acuerdo por escrito. Nubento es gratis y los cita, pero es
+  un sitio público: conviene pedirles permiso. Si algún día tiene publicidad o cobra, hay que sacarlas o acordarlo antes.
+  Para sacarlas alcanza con borrar la clave del servidor.
 
 ## Lo que falta
 - **INMET (Brasil):** la lista de estaciones es pública, pero los datos horarios vuelven vacíos sin credencial.

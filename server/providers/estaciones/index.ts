@@ -5,6 +5,7 @@ import { Historial } from './historial.ts';
 import { InaMeteo } from './ina.ts';
 import { METAR_LISTA, METAR_URL, leerMetar, leerNombres } from './metar.ts';
 import { Registro } from './registro.ts';
+import { resumir } from './resumen.ts';
 import { SMN_365, SMN_HORARIO, SMN_LISTA, SMN_TIEMPO, leer365, leerHorario, leerLista, leerTiempo, textoDelZip, type FichaSmn } from './smn.ts';
 import { DMH_EMAS, INUMET_EMAS, leerEmasPy, leerInumet } from './vecinas.ts';
 import type { Wunderground } from './wu.ts';
@@ -39,7 +40,24 @@ export function juntar(p: Record<Exclude<K, 'ina'>, EstacionMeteo[]> & { ina?: E
   return [...base, ...(p.ina ?? []).filter((i) => vigente(i) && !base.some((e) => km(e, i) < 1))];
 }
 
+/**
+ * Termómetros que no pueden estar bien: 15 °C más que la mediana de sus vecinas (a menos de 200 km, al menos 4), o 25 °C
+ * menos. Para abajo se tolera más: puede ser una estación de montaña o el aire frío de una tormenta. Criterio de Nubento.
+ */
+export function dudosas(es: EstacionMeteo[]): Set<string> {
+  const xs = es.filter((e) => e.temp !== null);
+  const out = new Set<string>();
+  for (const e of xs) {
+    const v = xs.filter((o) => o !== e && Math.abs(o.lat - e.lat) < 1.8 && km(o, e) < 200).map((o) => o.temp!).sort((a, b) => a - b);
+    if (v.length < 4) continue;
+    const d = e.temp! - v[v.length >> 1];
+    if (d > 15 || d < -25) out.add(e.id);
+  }
+  return out;
+}
+
 export class Estaciones {
+  private malas = new Set<string>();
   private bajar: Bajar;
   private porFuente: Record<K, EstacionMeteo[]> = { smn: [], metar: [], dmh: [], inumet: [], ina: [] };
   readonly fuentes: Record<K, FuenteEstaciones>;
@@ -76,6 +94,7 @@ export class Estaciones {
       f.error = null;
       f.items = this.porFuente[k].length;
       f.lastSuccess = new Date().toISOString();
+      this.malas = dudosas(juntar(this.porFuente, Date.now()));
     } catch (e) {
       f.ok = false;
       f.error = (e as Error).message;
@@ -146,17 +165,30 @@ export class Estaciones {
 
   /** Las oficiales con dato vigente. Las particulares no entran acá: esto es lo que miran las notificaciones. */
   oficiales(now = Date.now()): EstacionMeteo[] {
-    return juntar(this.porFuente, now).map((e) => (e.lluvia24 !== undefined || e.lluvia?.que !== 'hora' ? e : { ...e, lluvia24: this.registro.lluvia24(e.id, now) }));
+    const es = juntar(this.porFuente, now).map((e) => (this.malas.has(e.id) ? { ...e, temp: null, rocio: null, st: null } : e)).filter(conDatos);
+    return es.map((e) => (e.lluvia24 !== undefined || e.lluvia?.que !== 'hora' ? e : { ...e, lluvia24: this.registro.lluvia24(e.id, now) }));
   }
 
   buscar(id: string): EstacionMeteo | null {
     return id.startsWith('wu-') ? (this.wu?.una(id) ?? null) : (this.oficiales().find((e) => e.id === id) ?? null);
   }
 
+  /** Con extremas y acumulados. Se recalcula a lo sumo una vez por minuto. */
+  private conResumen: { at: number; es: EstacionMeteo[] } | null = null;
+  private paraMapa(now: number): EstacionMeteo[] {
+    if (!this.conResumen || Math.abs(now - this.conResumen.at) > MIN)
+      this.conResumen = { at: now, es: this.oficiales(now).map((e) => {
+        const r = resumir(e.id.startsWith('ina-') ? this.ina.recientes(e.id) : this.registro.puntos(e.id, now - 8 * DIA), now);
+        if (this.malas.has(e.id)) delete r.tmax, delete r.tmin;
+        return { ...e, r };
+      }) };
+    return this.conResumen.es;
+  }
+
   response(now = Date.now()): EstacionesResponse | null {
     const fs = Object.values(this.fuentes);
     if (!fs.some((f) => f.lastSuccess)) return null;
     const generado = fs.map((f) => f.lastSuccess ?? '').sort().at(-1)!;
-    return { generado, estaciones: this.oficiales(now), fuentes: fs, wu: this.wu !== null };
+    return { generado, estaciones: this.paraMapa(now), fuentes: fs, wu: this.wu !== null };
   }
 }

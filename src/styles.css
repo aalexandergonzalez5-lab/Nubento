@@ -253,6 +253,29 @@ a { color: var(--accent); }
   background: var(--bg); color: var(--fg); font-size: 12.5px; font-weight: 600; white-space: nowrap; box-shadow: var(--shadow);
 }
 .maplibregl-ctrl-group .est-cuales button[aria-pressed='false'] { color: var(--muted); text-decoration: line-through; }
+.maplibregl-ctrl-group .est-cuales .est-que { background: var(--accent); color: var(--on-accent); border-color: transparent !important; }
+.est-cuales { flex-flow: row wrap; justify-content: flex-end; bottom: 0; top: auto; width: 300px; pointer-events: none; }
+.est-cuales button { pointer-events: auto; }
+.est-ver .est-x { font-size: 24px; color: var(--muted); }
+:root[data-modo='celu'] .est-ver .est-scroll { max-height: 44vh; }
+:root[data-modo='celu'] .est-ver h2 { margin-bottom: 8px; }
+/* Panel «Qué muestran las estaciones» */
+.est-ver h2 { margin: 2px 40px 10px 0; font-size: 17px; }
+.est-ver h3 { margin: 14px 0 6px; font-size: 13.5px; }
+.est-ver button { font: inherit; color: var(--fg); cursor: pointer; }
+.ev-g { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 2px; margin-bottom: 9px; padding: 3px; border-radius: 12px; background: var(--bg-2); }
+.ev-g button { min-height: 36px; padding: 0 4px; border: 0; border-radius: 9px; background: none; font-size: 13px; }
+.ev-g button[aria-pressed='true'] { background: var(--bg); font-weight: 700; box-shadow: 0 1px 3px rgb(0 0 0 / .18); }
+.ev-c { display: flex; flex-wrap: wrap; gap: 6px; }
+.ev-c button { min-height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 18px; background: none; font-size: 13px; }
+.ev-c button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 650; }
+.ev-r { margin: 0; padding: 0; list-style: none; }
+.ev-r li + li { border-top: 1px solid var(--border); }
+.ev-r button { display: grid; grid-template-columns: 74px 1fr auto; align-items: baseline; gap: 8px; width: 100%; min-height: 42px; padding: 8px 0; border: 0; background: none; text-align: left; }
+.ev-r b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.ev-r small { font-size: 11px; font-weight: 400; }
+.ev-r i, .ev-r time { font-style: normal; font-size: 12px; color: var(--muted); }
+.est-ver p { margin: 8px 0 0; }
 .est-cuales i { width: 12px; height: 12px; border-radius: 50%; background: #fde047; border: 2px solid #fff; box-shadow: 0 0 0 1px #94a3b8; }
 .est-cuales i.p { width: 10px; height: 10px; border-color: #334155; }
 .est-cuales [aria-pressed='false'] i { background: none; }
@@ -289,7 +312,7 @@ a { color: var(--accent); }
 .est-scroll { max-height: 60vh; overflow: hidden auto; overscroll-behavior: contain; padding: 12px 14px 11px; }
 .est-card[hidden] { display: none; }
 :root[data-modo='compu'] .est-card { left: 310px; right: auto; bottom: 44px; width: 360px; }
-:root[data-modo='compu'] .est-scroll { max-height: calc(100vh - 235px); }
+:root[data-modo='compu'] .est-scroll { max-height: max(280px, calc(100vh - var(--rbar-b, 190px) - 56px)); }
 .est-x { z-index: 1; position: absolute; top: 5px; right: 5px; width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--bg); color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer; }
 .est-aro { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--accent); box-shadow: 0 0 0 1.5px #fff; pointer-events: none; }
 .est-n { margin: 0 34px 0 0; font-size: 14.5px; font-weight: 700; line-height: 1.25; }

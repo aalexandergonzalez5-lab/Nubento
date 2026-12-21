@@ -34,6 +34,7 @@ import { EstacionesDatos } from './estaciones/datos.ts';
 import { estacionEn, ponerEstaciones } from './estaciones/capa.ts';
 import { esOficial, type EstacionMeteo, type HistorialEstacion, type Periodo } from '../shared/estaciones.ts';
 import { historialHtml, leer as leerEstacion, type Medida } from './estaciones/historial.ts';
+import { corteDe, dichoCorte, filtrar, verHtml, vistaDe, VISTAS, type Grupo } from './estaciones/ver.ts';
 import { fichaEstacion } from './estaciones/ficha.ts';
 import { parseLink } from './radar/captura.ts';
 import { Inicio, type Destino, type Lugar } from './inicio/inicio.ts';
@@ -51,6 +52,7 @@ const estaciones = new EstacionesDatos(() => {
   refreshMapData();
   estacionesBtn.sync();
   legends.sync();
+  pintarVer();
 });
 const state = {
   /** Pestaña Ríos: estación abierta, filtros y cuántas filas se muestran. */
@@ -271,8 +273,53 @@ function refreshMapData() {
   const keys = new Set(vis.filter((f) => groupKey(f.properties) === state.selectedKey).map((f) => f.properties.id));
   setWarningData(map, vis, keys, olderAcpIds(all));
   ponerRios(map, riosEnMapa() ? (rios.data?.estaciones ?? null) : null, state.rio, state.theme);
-  ponerEstaciones(map, prefs.mostrarEstaciones ? estaciones.todas().filter((e) => (esOficial(e) ? prefs.estOficiales : prefs.estParticulares)) : null);
+  ponerEstaciones(map, prefs.mostrarEstaciones ? estacionesVistas().map((f) => f.e) : null, vistaDe(prefs.estVer));
 }
+
+/** Las estaciones prendidas que tienen el dato elegido y pasan el filtro. */
+function estacionesVistas() {
+  const v = vistaDe(prefs.estVer);
+  return filtrar(estaciones.todas().filter((e) => (esOficial(e) ? prefs.estOficiales : prefs.estParticulares)), v, corteDe(v, prefs.estCorte));
+}
+
+/** Panel para elegir qué muestran las estaciones y desde qué valor. */
+const estVer = document.createElement('section');
+estVer.className = 'est-card est-ver';
+estVer.hidden = true;
+estVer.setAttribute('aria-label', 'Qué muestran las estaciones');
+estVer.innerHTML = '<button type="button" class="est-x" aria-label="Cerrar">×</button><div class="est-scroll"></div>';
+document.body.append(estVer);
+function pintarVer() {
+  if (estVer.hidden || !map) return;
+  const v = vistaDe(prefs.estVer);
+  const host = estVer.querySelector<HTMLElement>('.est-scroll')!;
+  // Al rearmar no se pierde el foco del teclado.
+  const a = document.activeElement as HTMLElement | null;
+  const foco = a && host.contains(a) ? (['data-ev', 'data-ev-g', 'data-ev-k'] as const).filter((k) => a.hasAttribute(k)).map((k) => `[${k}="${a.getAttribute(k)}"]`)[0] : null;
+  const m = map.getBounds();
+  host.innerHTML = verHtml(v, corteDe(v, prefs.estCorte), estacionesVistas().filter((f) => m.contains([f.e.lon, f.e.lat])), Date.now());
+  if (foco) host.querySelector<HTMLElement>(foco)?.focus({ preventScroll: true });
+}
+function abrirVer(on: boolean) {
+  if (on) cerrarEstacion();
+  estVer.hidden = !on;
+  pintarVer();
+}
+estVer.addEventListener('click', (ev) => {
+  const t = (ev.target as HTMLElement).closest('button');
+  if (!t) return;
+  if (t.matches('.est-x')) return abrirVer(false);
+  const d = t.dataset;
+  if (d.evG) setPref('estVer', (d.evG === 'viento' ? vistaDe('rafHoy') : d.evG === 'lluvia' ? vistaDe('mm24') : VISTAS.find((v) => v.grupo === (d.evG as Grupo))!).id);
+  else if (d.ev) setPref('estVer', d.ev);
+  else if (d.evK !== undefined) setPref('estCorte', d.evK);
+  else if (d.evE) {
+    const e = estaciones.una(d.evE);
+    if (!e) return;
+    map.easeTo({ center: [e.lon, e.lat], zoom: Math.max(map.getZoom(), 7.5), duration: 600 });
+    abrirEstacion(e);
+  }
+});
 
 /** Desde acá se piden las particulares: son muchas y el cupo de consultas es chico. */
 const ZOOM_PARTICULARES = 7.9;
@@ -282,6 +329,7 @@ function mirarEstaciones() {
   if (!map) return;
   const c = map.getCenter();
   estacionesBtn.sync();
+  pintarVer();
   estaciones.mirar(prefs.mostrarEstaciones, prefs.estParticulares && map.getZoom() >= ZOOM_PARTICULARES ? { lon: c.lng, lat: c.lat } : null);
 }
 
@@ -336,10 +384,14 @@ function cerrarEstacion() {
   estAro?.remove();
 }
 function abrirEstacion(e: EstacionMeteo) {
+  estVer.hidden = true;
   estCard.innerHTML = `<button type="button" class="est-x" aria-label="Cerrar">×</button><div class="est-scroll">${fichaEstacion(e, Date.now())}<div class="est-hist"></div></div>`;
   estCard.hidden = false;
   Object.assign(estHist, { id: e.id, periodos: esOficial(e) ? [1, 7, 30, 365] : [1, 7, 30] });
-  void cargarHistorial(1);
+  // El historial arranca en lo que se está mirando en el mapa.
+  const v = vistaDe(prefs.estVer);
+  estHist.medida = v.medida;
+  void cargarHistorial(/7d$|mm48|mm72/.test(v.id) ? 7 : 1);
   estAro ??= new ml.Marker({ element: dotEl('est-aro', 'Estación elegida') });
   estAro.setLngLat([e.lon, e.lat]).addTo(map);
 }
@@ -502,12 +554,16 @@ class EstacionesControl implements IControl {
   private el = document.createElement('div');
   constructor() {
     this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group est-ctrl';
-    this.el.innerHTML = `<div class="est-cuales" role="group" aria-label="Qué estaciones" hidden><button type="button" data-est-p="estOficiales"><i></i>Oficiales</button><button type="button" data-est-p="estParticulares"><i class="p"></i><span></span></button></div><button type="button" class="locate-btn est-btn" title="Estaciones meteorológicas" aria-label="Estaciones meteorológicas en el mapa"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 13.6V5a3 3 0 0 1 6 0v8.6a5 5 0 1 1-6 0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.6" r="2.2" fill="currentColor"/></svg></button>`;
+    this.el.innerHTML = `<div class="est-cuales" role="group" aria-label="Qué estaciones" hidden><button type="button" class="est-que" data-est-ver aria-haspopup="dialog"></button><button type="button" data-est-p="estOficiales"><i></i>Oficiales</button><button type="button" data-est-p="estParticulares"><i class="p"></i><span></span></button></div><button type="button" class="locate-btn est-btn" title="Estaciones meteorológicas" aria-label="Estaciones meteorológicas en el mapa"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 13.6V5a3 3 0 0 1 6 0v8.6a5 5 0 1 1-6 0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.6" r="2.2" fill="currentColor"/></svg></button>`;
     this.el.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest('button');
       const k = b?.dataset.estP as 'estOficiales' | 'estParticulares' | undefined;
       if (k) setPref(k, !prefs[k]);
-      else if (b) setPref('mostrarEstaciones', !prefs.mostrarEstaciones);
+      else if (b?.hasAttribute('data-est-ver')) abrirVer(true);
+      else if (b) {
+        setPref('mostrarEstaciones', !prefs.mostrarEstaciones);
+        if (prefs.mostrarEstaciones) abrirVer(true);
+      }
     });
     this.sync();
   }
@@ -515,6 +571,9 @@ class EstacionesControl implements IControl {
     const b = this.el.querySelector('.est-btn')!;
     b.setAttribute('aria-pressed', String(prefs.mostrarEstaciones));
     this.el.querySelector<HTMLElement>('.est-cuales')!.hidden = !prefs.mostrarEstaciones;
+    const v = vistaDe(prefs.estVer);
+    const c = corteDe(v, prefs.estCorte);
+    this.el.querySelector('[data-est-ver]')!.textContent = `${v.nombre}${c ? ` · ${dichoCorte(c, v.un)}` : ''} ▾`;
     for (const x of this.el.querySelectorAll<HTMLElement>('[data-est-p]')) x.setAttribute('aria-pressed', String(prefs[x.dataset.estP as 'estOficiales']));
     this.el.querySelector('[data-est-p="estParticulares"] span')!.textContent = map && prefs.estParticulares && map.getZoom() < ZOOM_PARTICULARES ? 'Particulares (acercate)' : 'Particulares';
     b.classList.toggle('cargando', prefs.mostrarEstaciones && !estaciones.data && !estaciones.error);
@@ -547,7 +606,7 @@ class LegendControl implements IControl {
         <div class="lg-row lg-rios" hidden><span class="lg-k">Ríos</span>
           ${([['normal', 'Normal'], ['alerta', 'Alerta'], ['evacuacion', 'Evacuación'], ['sin', 'Sin nivel']] as const).map(([k, l]) => `<span><i class="rio" style="background:${RIO_COLORES[k]}"></i>${l}</span>`).join('')}</div>
         <div class="lg-row lg-est" hidden><span class="lg-k">Estaciones</span><span class="lg-est-t"></span>${infoBtn('l-est', 'las estaciones')}</div>
-        ${infoText('l-est', 'Temperatura medida en °C. La punta muestra hacia dónde va el viento. Tocá una para ver todos los datos. Las oficiales son del SMN, la Red Hidrológica Nacional, INUMET, la DMH y aeropuertos; las chicas de borde oscuro son particulares (Weather Underground) y aparecen al acercarte. Las apagadas tienen más de 2 horas.')}
+        ${infoText('l-est', 'El número es lo que midió cada estación. Para cambiar el dato (ráfaga máxima, lluvia…) usá el botón que está al lado del termómetro. La punta, cuando aparece, muestra hacia dónde va el viento. Tocá una para ver todos los datos. Las oficiales son del SMN, la Red Hidrológica Nacional, INUMET, la DMH y aeropuertos; las chicas de borde oscuro son particulares (datos de Weather Underground) y aparecen al acercarte. Las apagadas tienen más de 2 horas.')}
       </div>`;
     this.radarHost.className = 'lg-radar';
     this.el.prepend(this.radarHost);
@@ -567,7 +626,7 @@ class LegendControl implements IControl {
     // Lo que está oculto en el mapa se ve tachado en las referencias.
     this.el.querySelector<HTMLElement>('.lg-rios')!.hidden = !riosEnMapa();
     this.el.querySelector<HTMLElement>('.lg-est')!.hidden = !prefs.mostrarEstaciones;
-    this.el.querySelector<HTMLElement>('.lg-est-t')!.textContent = estaciones.error ? 'no se pudieron cargar' : estaciones.data ? '°C y viento' : 'cargando…';
+    this.el.querySelector<HTMLElement>('.lg-est-t')!.textContent = estaciones.error ? 'no se pudieron cargar' : estaciones.data ? `${vistaDe(prefs.estVer).nombre} (${vistaDe(prefs.estVer).un})` : 'cargando…';
     for (const el of this.el.querySelectorAll<HTMLElement>('[data-k]'))
       el.classList.toggle('off', el.dataset.k === 'acp' ? !prefs.mostrarAcp : !prefs.mostrarAlertas);
   }
@@ -588,9 +647,10 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   applyPrefs(prefs);
   if (k === 'mapaResaltado' || k === 'mapaBase' || k === 'mapaPueblos') void reloadStyle();
   if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
-  if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas' || k === 'mostrarRios' || k === 'mostrarEstaciones') legends.sync();
-  if (k === 'mostrarEstaciones' || k === 'estOficiales' || k === 'estParticulares') {
-    if (!v) cerrarEstacion();
+  if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas' || k === 'mostrarRios' || k === 'mostrarEstaciones' || k === 'estVer') legends.sync();
+  if (k === 'mostrarEstaciones' || k === 'estOficiales' || k === 'estParticulares' || k === 'estVer' || k === 'estCorte') {
+    if (!v && k !== 'estCorte') cerrarEstacion();
+    if (!prefs.mostrarEstaciones) estVer.hidden = true;
     mirarEstaciones();
     estacionesBtn.sync();
     refreshMapData();
@@ -1116,6 +1176,7 @@ addEventListener('popstate', (e) => {
     render();
   } else if (!enMapa && inicio && !inicio.visible) {
     cerrarEstacion();
+    abrirVer(false);
     inicio.mostrar(true);
   }
 });
