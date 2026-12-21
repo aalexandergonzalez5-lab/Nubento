@@ -269,16 +269,37 @@ export function stormPayload(h: StormHit, url: string, cores: NearCore[] = [], n
 
   // Corto y claro: los riesgos en palabras y un consejo. Los números (topes, dBZ…) quedan en la web.
   const risks: string[] = [];
-  if (hailC >= 1 || s.signals.includes('ot')) risks.push(hailC >= 1 ? `granizo (prob. ${CHANCE_TEXT[Math.max(hailC, 1) as Chance].toLowerCase()}${mesh !== null && mesh >= 20 ? ', grande' : ''})` : 'posible granizo');
-  risks.push(s.perMin >= 10 || s.signals.includes('salto') ? 'muchos rayos' : 'rayos');
+  if (hailC >= 1) risks.push(`granizo${mesh !== null && mesh >= 5 ? ` ${hailSize(mesh)}` : ''} (prob. ${CHANCE_TEXT[hailC].toLowerCase()})`);
+  else if (s.signals.includes('ot')) risks.push('posible granizo');
+  risks.push(s.signals.includes('salto') ? 'rayos que aumentan rápido' : s.perMin >= 10 ? 'muchos rayos' : 'rayos');
+  if (s.mega) risks.push('rayos muy largos (pueden caer lejos de la nube)');
   if (dbz !== null && dbz >= 50) risks.push('lluvia muy fuerte');
   if (strong) risks.push('ráfagas fuertes');
-  const kind: TipKind[] = hailC >= 1 ? ['granizo', 'rayos'] : dbz !== null && dbz >= 50 ? ['rayos', 'lluvia'] : ['rayos'];
-  const lines = [whenLine, `Riesgos: ${risks.join(' · ')}.`, tipFor(kind, s.id), 'Tocá para ver el radar.'];
+  // Cómo viene: creciendo, muy desarrollada o grande.
+  const state: string[] = [];
+  if (s.cool && !s.cool.merged && s.cool.dC <= -5) state.push('está creciendo');
+  if (s.ot || s.uv) state.push('es muy intensa');
+  if (s.big) state.push('es un sistema grande');
+  const kind: TipKind[] = hailC >= 2 ? ['granizo'] : hailC >= 1 ? ['granizo', 'rayos'] : dbz !== null && dbz >= 50 ? ['rayos', 'lluvia'] : ['rayos'];
+  const lines = [whenLine, `Riesgos: ${risks.join(' · ')}.`, ...(state.length ? [`Ojo: ${state.join(' y ')}.`] : []), tipFor(kind, s.id), 'Tocá para ver el radar.'];
   void radars;
   void radarAt;
   void topKm;
   return { title: `${strong ? '⛈️' : '🌩️'} ${what} ${where}${when}`, body: lines.join('\n'), tag: `tormenta-${s.id}`, url, important: strong };
+}
+
+/**
+ * Tamaño del granizo en palabras (sin números), con objetos de referencia como la tabla de tamaños del Servicio
+ * Meteorológico de EE.UU. (NWS): 2,5 cm (moneda grande) ya es granizo severo; 4,4 cm, pelota de golf; 6,4 cm, de tenis.
+ */
+export function hailSize(mm: number): string {
+  if (mm < 10) return 'chico, como arvejas';
+  if (mm < 20) return 'como garbanzos o bolitas';
+  if (mm < 30) return 'como nueces';
+  if (mm < 40) return 'grande, como pelotas de ping-pong';
+  if (mm < 55) return 'grande, como pelotas de golf';
+  if (mm < 80) return 'muy grande, como pelotas de tenis';
+  return 'gigante, como pomelos';
 }
 
 export type TipKind = 'granizo' | 'rayos' | 'lluvia' | 'viento' | 'calor' | 'frio';
