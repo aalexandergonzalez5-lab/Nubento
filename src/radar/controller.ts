@@ -242,9 +242,12 @@ export class RadarController {
     return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   }
 
+  /** Se está grabando un video: no cambiar la lista de cuadros. */
+  private capturing = false;
+
   async refresh(force = false) {
     const p = this.product;
-    if (!this.info || !p) return;
+    if (!this.info || !p || this.capturing) return;
     const long = this.opts.range === 'largo' && p.longRange;
     // Con largo alcance cada radar llega más lejos: más radares tocan la vista.
     const sites = long ? this.info.radars.map((r) => ({ ...r, extent: around(r.lat, r.lon, p.longRangeKm ?? 446) })) : this.info.radars;
@@ -807,11 +810,20 @@ export class RadarController {
   /** Lo que necesita el guardado (imagen, animación). */
   private captureSource(): CaptureSource {
     const wait = async () => {
+      const t0 = Date.now();
+      const maps = [this.map, ...(this.split?.captureList() ?? []).map((x) => x.map)];
       const slot = this.slots[this.index];
-      for (let t = 0; t < 40 && slot && this.layers && !this.layers.isLoaded(slotKey(slot)); t++) await new Promise((r) => setTimeout(r, 150));
-      await this.split?.settled();
+      // Un cuadro recién puesto dice «cargado» hasta que el mapa dibuja y pide sus teselas: se dibuja antes de cada
+      // consulta y vale recién con tres «cargado» seguidos en todos los paneles.
+      for (let ok = 0; ok < 3 && Date.now() - t0 < 10_000; ) {
+        for (const m of maps) m.redraw();
+        await new Promise((r) => setTimeout(r, 100));
+        const main = !slot || !this.layers || this.layers.isLoaded(slotKey(slot));
+        ok = main && (this.split?.loaded() ?? true) ? ok + 1 : 0;
+      }
       if (!this.map.loaded()) await new Promise<void>((r) => { const to = setTimeout(r, 3000); this.map.once('idle', () => { clearTimeout(to); r(); }); });
-      await new Promise((r) => setTimeout(r, 150));
+      // El mapa pasa de un cuadro al otro con un fundido de 300 ms: antes de eso se verían dos barridos mezclados.
+      await new Promise((r) => setTimeout(r, Math.max(50, 400 - (Date.now() - t0))));
     };
     const names = new Map((this.info?.radars ?? []).map((r) => [r.code, r.name]));
     const radarsOf = (fs: RadarFrame[]) => {
@@ -830,6 +842,17 @@ export class RadarController {
     return {
       count: () => this.slots.length,
       index: () => this.index,
+      begin: async () => {
+        this.capturing = true;
+        this.pause();
+        for (let t = 0; t < 40 && this.loading; t++) await new Promise((r) => setTimeout(r, 150));
+        await this.split?.prepared();
+      },
+      end: () => {
+        this.capturing = false;
+        void this.refresh();
+      },
+      complete: (i) => this.slots[i]!.frames.length > 0 && (this.split?.hasAll(this.slots[i]!.time) ?? true),
       go: async (i) => {
         this.stepTo(i);
         await wait();
