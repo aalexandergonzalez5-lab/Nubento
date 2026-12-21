@@ -23,6 +23,8 @@ pedir NUBENTO_PRIV_CLAVE "NUBENTO_PRIV_CLAVE"
 # Si se borra o cambia, los que activaron avisos tienen que volver a activarlos.
 grep -q '^NUBENTO_PUSH_SECRETO=' /etc/nubento.env 2>/dev/null && grep '^NUBENTO_PUSH_SECRETO=' /etc/nubento.env >> /etc/nubento.env.nuevo \
   || echo "NUBENTO_PUSH_SECRETO=$(head -c 32 /dev/urandom | base64 | tr -d '/+=\n')" >> /etc/nubento.env.nuevo
+# Clave de Weather Underground (opcional): si ya estaba, se conserva.
+grep '^NUBENTO_WU_KEY=' /etc/nubento.env 2>/dev/null >> /etc/nubento.env.nuevo || true
 { echo "NUBENTO_URL=https://$DOMINIO"; echo "PORT=8787"; echo "NODE_ENV=production"; } >> /etc/nubento.env.nuevo
 mv /etc/nubento.env.nuevo /etc/nubento.env
 chmod 600 /etc/nubento.env

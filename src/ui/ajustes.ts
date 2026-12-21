@@ -26,6 +26,8 @@ export interface Prefs {
   mostrarAlertas: boolean;
   /** Estaciones de río en el mapa (en la pestaña Ríos se ven siempre). */
   mostrarRios: boolean;
+  /** Estaciones meteorológicas en el mapa (botón del termómetro). */
+  mostrarEstaciones: boolean;
   /** ACP con relleno de color (apagado: solo el borde, para ver el radar debajo). */
   acpRelleno: boolean;
 }
@@ -34,7 +36,7 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, acpRelleno: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, acpRelleno: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -48,6 +50,7 @@ export function loadPrefs(): Prefs {
       // Arranca solo con los ACP (lo urgente); las alertas se suman con un toque.
       mostrarAlertas: v.mostrarAlertas === true,
       mostrarRios: v.mostrarRios === true,
+      mostrarEstaciones: v.mostrarEstaciones === true,
       acpRelleno: v.acpRelleno === true,
     };
   } catch {
