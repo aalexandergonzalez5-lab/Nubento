@@ -293,7 +293,7 @@ export function satRainLegendHtml(info: SatRainInfo | null, when: string, everyw
     ] as [Exclude<PrecipType, 'lluvia'>, string][]
   )
     .map(([t, l]) => `<span><i style="background:linear-gradient(90deg,${PTYPE_STOPS[t].map(([, c]) => c).join(',')})"></i>${l}</span>`)
-    .join('')}</div><div class="rl-words rl-static">${everywhere ? 'Radar apagado: se pinta en todos lados. Con el radar prendido, solo donde el radar no llega.' : 'Solo donde no llega el radar (ahí manda el radar). Si apagás el radar, se pinta en todos lados.'} Nieve, aguanieve y hielo según la temperatura del modelo GFS; en mm/h de agua. Calibrada con ${info.radars.length} radares (${info.calibratedAt ? new Date(info.calibratedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'}).</div></div>`;
+    .join('')}</div><div class="rl-words rl-static">${everywhere ? 'Radar apagado: se pinta en todos lados. Con el radar prendido, solo donde el radar no llega.' : 'Solo donde no llega el radar (ahí manda el radar). Si apagás el radar, se pinta en todos lados.'} Nieve, aguanieve y hielo según la temperatura del modelo GFS; en mm/h de agua. Sin rayos cerca se limita a 8 mm/h: una nube fría sin rayos suele ser el yunque, que casi no llueve (criterio de Nubento). Calibrada con ${info.radars.length} radares (${info.calibratedAt ? new Date(info.calibratedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }) : '—'}).</div></div>`;
 }
 
 export { irWord };

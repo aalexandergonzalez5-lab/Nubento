@@ -106,7 +106,7 @@ export function createApi(opts: ApiOptions): Api {
   const sat = opts.abi ?? new GoesSat();
   const gfs = new GfsIsotherms(opts.gfsUpstream);
   // Lluvia por satélite: el tipo (lluvia, nieve…) sale del perfil de temperatura del GFS.
-  const satRain = new SatRain(sat, radar, () => gfs.current());
+  const satRain = new SatRain(sat, radar, () => gfs.current(), glm);
   // Tormentas fuertes: topes que sobresalen (tropopausa del GFS) y rayos del GLM.
   const satTops = new SatTops(sat, () => gfs.current(), glm);
   // Inestabilidad (CAPE, LI) del GOES-19: se baja solo mientras alguien la mira.
@@ -425,7 +425,9 @@ export function createApi(opts: ApiOptions): Api {
       const t = m[1] === 'cape' ? satDsi.tile(m[2], z, x, y) : m[1] === 'lluvia' ? satRain.tile(m[2], z, x, y, url.searchParams.get('todo') === '1') : sat.tile(m[1] === 'topes' || m[1] === 'vapor' ? m[1] : 'nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
       if (t.status === 204) return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
       if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
-      return new Response(new Uint8Array(t.body), { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, immutable' } });
+      // Lluvia por satélite con los rayos de esa hora todavía incompletos: se vuelve a pedir en un rato.
+      const partial = 'partial' in t && t.partial;
+      return new Response(new Uint8Array(t.body), { status: 200, headers: { 'content-type': 'image/png', 'cache-control': partial ? 'public, max-age=120' : 'public, max-age=86400, immutable' } });
     }
     return new Response(null, { status: 404 });
   }
