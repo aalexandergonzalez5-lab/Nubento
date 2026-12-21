@@ -811,7 +811,6 @@ export class RadarController {
     m.innerHTML = `<div class="cap-box" role="dialog" aria-label="Guardar">
       <b>Guardar o compartir</b>
       <button type="button" data-c="imgv">🖼️ Imagen vertical (celu)</button>
-      <button type="button" data-c="imgh">🖼️ Imagen horizontal (compu)</button>
       ${matchMedia('(pointer: coarse)').matches ? '' : `<button type="button" data-c="anim"${this.slots.length < 2 ? ' disabled' : ''}>🎞️ Animación (video)</button>`}
       <button type="button" data-c="link">🔗 Link de esta vista</button>
       <small>Con el producto, la hora local y UTC, los radares, la escala de colores y de km. Con la pantalla dividida sale con todos los paneles.</small>
@@ -826,9 +825,9 @@ export class RadarController {
       if (!c || busy) return;
       busy = true;
       try {
-        if (c === 'imgv' || c === 'imgh') {
+        if (c === 'imgv') {
           msg.textContent = 'Armando la imagen…';
-          await saveImage(this.captureSource(), c === 'imgv' ? 'v' : 'h');
+          await saveImage(this.captureSource(), 'v');
           msg.textContent = 'Listo ✅';
         } else if (c === 'anim') {
           await saveAnimation(this.captureSource(), (f) => (msg.textContent = `Grabando la animación… ${Math.round(f * 100)} %`));
