@@ -97,6 +97,6 @@ export function noiseReasons(ctx: PointCtx | null, still: boolean): string[] | n
   if (still && (tC === null || tC > NOISE_STILL_C))
     out.push('El eco está quieto: el mismo lugar y la misma fuerza en los últimos barridos. La lluvia se mueve; el terreno, edificios y antenas no.');
   if (!out.length) return null;
-  out.push('Sin rayos cerca. Por eso Nubento lo toma como ruido del radar (eco falso), no como lluvia. Con el filtro de ruido prendido casi no aparece.');
+  out.push('Sin rayos cerca. Por eso Nubento lo toma como ruido del radar (eco falso), no como lluvia.');
   return out;
 }
