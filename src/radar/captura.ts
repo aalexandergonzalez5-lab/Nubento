@@ -215,11 +215,28 @@ async function deliver(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
 }
 
-export async function saveImage(src: CaptureSource) {
+/** Encaja la imagen en 9:16 (vertical, para celu y stories) o 16:9 (horizontal), con fondo oscuro, sin recortar nada. */
+function fitOrientation(src: HTMLCanvasElement, orient: 'v' | 'h'): HTMLCanvasElement {
+  const W = src.width, H = src.height;
+  const tw = orient === 'v' ? Math.max(W, Math.round((H * 9) / 16)) : Math.max(W, Math.round((H * 16) / 9));
+  const th = orient === 'v' ? Math.max(H, Math.round((W * 16) / 9)) : H;
   const out = document.createElement('canvas');
-  await shoot(src, out);
+  out.width = tw;
+  out.height = th;
+  const g = out.getContext('2d')!;
+  g.fillStyle = '#05080f';
+  g.fillRect(0, 0, tw, th);
+  const k = Math.min(tw / W, th / H);
+  g.drawImage(src, (tw - W * k) / 2, (th - H * k) / 2, W * k, H * k);
+  return out;
+}
+
+export async function saveImage(src: CaptureSource, orient: 'v' | 'h' | null = null) {
+  const shot = document.createElement('canvas');
+  await shoot(src, shot);
+  const out = orient ? fitOrientation(shot, orient) : shot;
   const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/png'));
-  if (blob) await deliver(blob, `nubento-${src.product()}-${stamp()}.png`);
+  if (blob) await deliver(blob, `nubento-${src.product()}-${stamp()}${orient ? `-${orient === 'v' ? 'vertical' : 'horizontal'}` : ''}.png`);
 }
 
 const FRAME_HOLD_MS = 450;
