@@ -19,10 +19,10 @@ import { closePanel } from './panel.ts';
 import { SatStormsLayer, satStormsLegendHtml } from './tormentas-sat-layer.ts';
 import { LongFlashLayer, longFlashLegendHtml, longFlashText } from './largos-layer.ts';
 import { SatLayer, irWord, satLegendHtml, satRainLegendHtml, type SatStyle } from './satelite-layer.ts';
-import { IR_ENH_STOPS, wvWord } from '../../shared/satelite.ts';
+import { wvWord } from '../../shared/satelite.ts';
 import { CapeLayer, capeLegendHtml } from './cape-layer.ts';
 import { liWord, type DsiInfo } from '../../shared/inestabilidad.ts';
-import { OT_COLOR_RAYOS, SatTopsLayer, otLegendHtml } from './topes-sat-layer.ts';
+import { SatTopsLayer, otLegendHtml } from './topes-sat-layer.ts';
 import { mixWord, noiseReasons, satHeadline, stormClass, stormWhy, type PointCtx } from './mezcla.ts';
 import { otHeightKm } from '../../shared/topes.ts';
 import type { SatRainInfo } from '../../shared/lluvia-sat.ts';
@@ -35,7 +35,8 @@ import { accWord, divWord, fmtMm, fmtRate, HAIL_CAP_DBZ, hailWord, ROT_MIN_DBZ, 
 import { FRAME_MS, loadOptions, saveOptions, traceOf, type RadarOptions } from './options.ts';
 import { colorAt, familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
 import { deleteCustom, OFFICIAL_ID, saveCustom, selectedPalette } from './paletas-store.ts';
-import { previewUrl } from './vista-previa.ts';
+import { escenaImg, pintarEscenas } from './escena.ts';
+import { CATEGORIAS, CAPAS, FRASE, SUB, type Categoria } from './menu.ts';
 import { SplitView, type SplitHost } from './split.ts';
 import { configure, registerProtocol, sampleAt, setFrames } from './protocolo.ts';
 import { ACC_RANGE, accSrc } from '../../shared/acumulado.ts';
@@ -61,13 +62,29 @@ type SegKey = 'acumHoras' | 'rotacionTraza' | 'granizoTraza' | 'divergenciaTraza
 const MAX_LAYERS = 36;
 const MAX_RADARS = 8;
 
+const LS_TRAY = 'nb.bandeja';
+
+/** Un bloque de opciones con su título. Vacío: no se dibuja. */
+const grupo = (titulo: string, html: string) => (html.trim() ? `<section class="og">${titulo ? `<h3>${titulo}</h3>` : ''}${html}</section>` : '');
+
+const svg = (d: string) => `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICO: Record<Categoria | 'guardar' | 'opciones', string> = {
+  radar: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 18 5.5"/>'),
+  satelite: svg('<path d="M7 17.5h9.5a3.8 3.8 0 0 0 .3-7.6 5.6 5.6 0 0 0-10.7 1.3A3.2 3.2 0 0 0 7 17.5z"/>'),
+  rayos: svg('<path d="M13 2.5 5.5 13.5H11l-1 8 7.5-11H12z"/>'),
+  tormentas: svg('<path d="M4 5h16M6.5 9.5h12M9.5 14h7M12 18.5h3"/>'),
+  mas: svg('<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M12 4v16M3.5 12h17"/>'),
+  guardar: svg('<path d="M12 15V4M8 7.8 12 4l4 3.8M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V13"/>'),
+  opciones: svg('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
+};
+
 /** Selector para volver a enfocar el mismo control después de rearmar el HTML. */
 function focusSelector(el: HTMLElement): string | null {
   const q = (k: string, v: string | undefined | null) => (v ? `[${k}="${CSS.escape(v)}"]` : '');
   if (el.dataset.seg) return `[data-seg="${CSS.escape(el.dataset.seg)}"]${q('value', (el as HTMLButtonElement).value)}`;
   const n = el.getAttribute('name');
   if (n) return `[name="${CSS.escape(n)}"]${el instanceof HTMLInputElement && el.type === 'radio' ? q('value', el.value) : ''}`;
-  for (const k of ['data-r', 'data-pal', 'data-pe']) if (el.getAttribute(k)) return q(k, el.getAttribute(k));
+  for (const k of ['data-q', 'data-tab', 'data-r', 'data-pal', 'data-pe']) if (el.getAttribute(k)) return q(k, el.getAttribute(k));
   return null;
 }
 
@@ -122,7 +139,7 @@ export class RadarController {
   private cape: CapeLayer | null = null;
   private satLegendKey = '';
   /** Pestaña del menú del radar. */
-  private tab: 'radar' | 'imagen' | 'tormentas' | 'rayos' = 'radar';
+  private tab: 'elegir' | 'radar' | 'imagen' | 'tormentas' | 'rayos' = 'radar';
   /** Estado de la fuente de rayos (para la lista de fuentes). */
   get lightningStatus(): SourceStatus | null {
     return this.rayos?.status ?? null;
@@ -1273,6 +1290,42 @@ export class RadarController {
   }
 
   // ---------- interfaz ----------
+  /** Un toque en cualquier botón del menú (bandeja o galería): producto, capa, estilo de nubes, pantalla dividida… */
+  private elegir(q: string) {
+    if (q === 'guardar') return this.openSave();
+    if (q === 'galeria' || q === 'opts') {
+      this.tab = q === 'galeria' ? 'elegir' : 'radar';
+      return this.openDialog(true);
+    }
+    if (q.startsWith('p:')) {
+      const id = q.slice(2) as RadarProductId;
+      // Tocar el producto que ya se ve apaga el radar; elegir uno con el radar apagado lo prende.
+      if (id === this.opts.product) return this.setOption('enabled', !this.opts.enabled);
+      if (!this.opts.enabled) this.setOption('enabled', true, false);
+      return this.setOption('product', id);
+    }
+    if (q.startsWith('split:')) {
+      const n = Number(q.slice(6)) as RadarOptions['split'];
+      return this.setOption('split', this.opts.split === n ? 1 : n);
+    }
+    if (q.startsWith('estilo:')) {
+      const v = q.slice(7) as RadarOptions['satEstilo'];
+      if (this.opts.satelite && this.opts.satEstilo === v) return this.setOption('satelite', false);
+      if (!this.opts.satelite) this.setOption('satelite', true, false);
+      return this.setOption('satEstilo', v);
+    }
+    if (q === 'alertas') return void document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
+    if (q === 'rayosDensidad') {
+      // Prender la densidad prende los rayos; apagarla vuelve a cada rayo.
+      const on = !(this.opts.rayos && this.opts.rayosDensidad);
+      if (on && !this.opts.rayos) this.setOption('rayos', true, false);
+      return this.setOption('rayosDensidad', on);
+    }
+    if (q === 'rayos' && this.opts.rayos && this.opts.rayosDensidad) return this.setOption('rayosDensidad', false);
+    const k = q as 'rayos' | 'nowcast' | 'topes' | 'satelite' | 'lluviaSat' | 'tormentasSat' | 'capeSat' | 'megarrayos' | 'enabled' | 'coverage';
+    this.setOption(k, !this.opts[k]);
+  }
+
   private bindUi() {
     this.bar.addEventListener('click', (e) => {
       const a = (e.target as HTMLElement).closest<HTMLElement>('[data-r]')?.dataset.r;
@@ -1285,32 +1338,14 @@ export class RadarController {
         this.setOption('minutes', HISTORY_MIN[(i + 1) % HISTORY_MIN.length]);
       }
       const q = (e.target as HTMLElement).closest<HTMLElement>('[data-q]')?.dataset.q;
-      const o2 = [1, 2, 4];
-      if (q === 'open:prod' || q === 'open:capas' || q === 'open:sat') this.toggleQuick(q.slice(5) as 'prod' | 'capas' | 'sat');
-      else if (q === 'guardar') this.openSave();
-      else if (q === 'opts') {
-        this.toggleQuick(null);
-        this.openDialog(true);
-      } else if (q?.startsWith('p:')) {
-        this.quickOpen = null;
-        // Elegir un producto con el radar apagado lo prende.
-        if (!this.opts.enabled) this.setOption('enabled', true);
-        if (q.slice(2) !== this.opts.product) this.setOption('product', q.slice(2) as RadarProductId);
-        else this.renderQuick();
-      } else if (q === 'rayos' || q === 'nowcast' || q === 'topes' || q === 'satelite' || q === 'lluviaSat' || q === 'tormentasSat' || q === 'capeSat' || q === 'megarrayos' || q === 'enabled') this.setOption(q, !this.opts[q]);
-      else if (q === 'rayosDensidad') {
-        // Prender la densidad prende los rayos; apagarla vuelve a cada rayo.
-        const on = !(this.opts.rayos && this.opts.rayosDensidad);
-        if (on && !this.opts.rayos) this.setOption('rayos', true, false);
-        this.setOption('rayosDensidad', on);
-      } else if (q === 'split:next') this.setOption('split', (o2[(o2.indexOf(this.opts.split) + 1) % o2.length]) as RadarOptions['split']);
-      else if (q?.startsWith('split:')) this.setOption('split', Number(q.slice(6)) as RadarOptions['split']);
-      else if (q?.startsWith('estilo:')) {
-        // Elegir cómo se ven las nubes las prende.
-        if (!this.opts.satelite) this.setOption('satelite', true);
-        this.setOption('satEstilo', q.slice(7) as RadarOptions['satEstilo']);
-      }
-      else if (q === 'alertas') document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
+      const cat = (e.target as HTMLElement).closest<HTMLElement>('[data-cat]')?.dataset.cat;
+      if (cat) return this.toggleTray(cat as Categoria);
+      if (a === 'live') return this.stepTo(this.slots.length - 1);
+      if (q) this.elegir(q);
+    });
+    // En el celu, tocar el mapa cierra las fotos: queda más lugar para mirar.
+    document.addEventListener('pointerdown', (e) => {
+      if (this.tray && document.documentElement.dataset.modo === 'celu' && (e.target as Element).closest?.('.maplibregl-canvas-container')) this.toggleTray(this.tray);
     });
     // El selector de producto de un panel de la pantalla dividida.
     document.addEventListener('nb-split-product', (e) => {
@@ -1321,13 +1356,6 @@ export class RadarController {
       list[pane] = product;
       this.setOption('splitProducts', list);
     });
-    // Tocar afuera o Escape cierra el menú desplegado.
-    document.addEventListener('pointerdown', (e) => {
-      if (this.quickOpen && !this.bar.contains(e.target as Node)) this.toggleQuick(null);
-    });
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.quickOpen) this.toggleQuick(null);
-    });
     this.bar.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
       if (el.dataset.r === 'seek') this.stepTo(Number(el.value));
@@ -1335,6 +1363,8 @@ export class RadarController {
     this.dialog.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
       if (t === this.dialog || t.closest('[data-r="close"]')) return this.openDialog(false);
+      const q = t.closest<HTMLElement>('[data-q]')?.dataset.q;
+      if (q) return this.elegir(q);
       const pal = t.closest<HTMLElement>('[data-pal]')?.dataset.pal;
       if (pal) return this.paletteAction(pal);
       const pe = t.closest<HTMLElement>('[data-pe]')?.dataset.pe;
@@ -1343,6 +1373,7 @@ export class RadarController {
       if (tab) {
         this.tab = tab as typeof this.tab;
         this.renderDialogHtml();
+        this.dialog.querySelector('.rs-body')?.scrollTo(0, 0);
         return;
       }
       if (t.closest('[data-r="ray-hist"]')) {
@@ -1509,23 +1540,28 @@ export class RadarController {
     if (!open) this.view = 'main';
     if (open) {
       this.renderDialog();
-      this.dialog.querySelector<HTMLElement>('[data-r="close"]')?.focus();
+      this.dialog.querySelector<HTMLElement>('[data-r="close"]')?.focus({ preventScroll: true });
     }
   }
 
   /** Estructura de la barra: se arma una vez y después solo se actualiza (no se corta el arrastre del deslizador). */
-  private skeleton(kind: 'on' | 'off') {
-    if (this.bar.dataset.kind === kind) return;
-    this.bar.dataset.kind = kind;
-    const gear = `<button type="button" class="rbtn" data-r="opts" aria-label="Opciones del radar" title="Opciones del radar"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.4 7.4 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.4 7.4 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.4 7.4 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.4 7.4 0 0 0 1.7-1l2.4 1 2-3.4zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg></button>`;
-    this.bar.className = kind === 'off' ? 'rbar off' : 'rbar';
-    this.bar.innerHTML =
-      kind === 'off'
-        ? `<button type="button" class="rchip" data-r="on">Radar apagado · <strong>Activar</strong></button>${gear}`
-        : `<button type="button" class="rbtn play" data-r="play"></button>
-           <div class="rmain"><div class="rtext" aria-live="polite"></div>
-           <div class="rseek"><button type="button" class="rstep" data-r="prev" aria-label="Cuadro anterior">‹</button><input type="range" data-r="seek" min="0" max="0" value="0" aria-label="Momento del radar"><button type="button" class="rstep" data-r="next" aria-label="Cuadro siguiente">›</button><button type="button" class="rmini" data-r="hist"></button></div></div>
-           <div class="rquick" role="toolbar" aria-label="Producto y capas"></div>`;
+  private skeleton() {
+    if (this.bar.dataset.kind === 'on') return;
+    this.bar.dataset.kind = 'on';
+    this.bar.className = 'rbar';
+    this.bar.innerHTML = `
+      <div class="rb-top">
+        <button type="button" class="rb-prod" data-q="galeria" aria-label="Elegir qué ver en el mapa"><span class="rb-img"></span><span class="rb-txt"><strong class="rb-name"></strong><span class="rtext" aria-live="polite"></span></span></button>
+        <button type="button" class="rb-live" data-r="live" hidden>Ahora</button>
+        <button type="button" class="rb-ico" data-q="guardar" aria-label="Guardar o compartir" title="Guardar o compartir">${ICO.guardar}</button>
+      </div>
+      <div class="rseek"><button type="button" class="rbtn play" data-r="play"></button>
+        <button type="button" class="rstep" data-r="prev" aria-label="Cuadro anterior">‹</button>
+        <div class="rb-line"><input type="range" data-r="seek" min="0" max="0" value="0" aria-label="Momento del radar"><p class="rb-hs"><span></span><span></span></p></div>
+        <button type="button" class="rstep" data-r="next" aria-label="Cuadro siguiente">›</button>
+        <button type="button" class="rmini" data-r="hist"></button></div>
+      <div class="rb-tray" hidden></div>
+      <div class="rtabs" role="toolbar" aria-label="Qué ver en el mapa">${CATEGORIAS.map((c) => `<button type="button" data-cat="${c.id}" aria-expanded="false">${ICO[c.id]}<span>${c.nombre}</span></button>`).join('')}</div>`;
     this.quickKey = '';
     // Lo que va debajo de la barra (p. ej. el historial de rayos) se acomoda a su alto.
     this.barObs ??= new ResizeObserver(() => document.documentElement.style.setProperty('--rbar-b', `${Math.round(this.bar.getBoundingClientRect().bottom)}px`));
@@ -1542,84 +1578,73 @@ export class RadarController {
     this.renderQuick();
   }
 
-  /**
-   * Accesos rápidos debajo de la barra: cada producto con una miniatura de cómo se ve (ejemplo, con la paleta
-   * elegida) y las capas que se suman con un toque. Se rearma solo si cambió algo.
-   */
-  /** Qué menú de la barra está desplegado: productos, capas o ninguno. */
-  private quickOpen: 'prod' | 'capas' | 'sat' | null = null;
+  /** Categoría desplegada debajo de la barra. En la compu arranca abierta (hay lugar). */
+  private tray: Categoria | null = ((v) => (v === null ? (document.documentElement.dataset.modo === 'compu' ? 'radar' : null) : CATEGORIAS.some((c) => c.id === v) ? (v as Categoria) : null))(localStorage.getItem(LS_TRAY));
 
-  private toggleQuick(which: 'prod' | 'capas' | 'sat' | null) {
-    this.quickOpen = this.quickOpen === which ? null : which;
+  private toggleTray(c: Categoria) {
+    this.tray = this.tray === c ? null : c;
+    localStorage.setItem(LS_TRAY, this.tray ?? '');
     this.renderQuick();
   }
 
-  /**
-   * Debajo de la barra, todo a la vista (nada escondido en menús): una fila deslizable con cada capa, que se prende o
-   * apaga con un toque, y otra con los productos del radar (miniatura con tu paleta) y cómo se ven las nubes.
-   * Se rearma solo si cambió algo.
-   */
-  private renderQuick() {
-    const host = this.bar.querySelector<HTMLElement>('.rquick');
-    const ps = this.info?.products ?? [];
-    if (!host || !ps.length) return;
+  /** ¿Está prendido lo que hace este botón? */
+  private prendido(q: string): boolean {
     const o = this.opts;
-    const key = `${o.enabled}|${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}|${o.satEstilo}|${o.lluviaSat}|${o.tormentasSat}|${o.capeSat}|${o.megarrayos}|${o.rayos}|${o.rayosDensidad}|${o.nowcast}|${o.topes}|${this.alertsShown}|${o.split}`;
+    if (q.startsWith('p:')) return o.enabled && o.product === q.slice(2);
+    if (q.startsWith('estilo:')) return o.satelite && o.satEstilo === q.slice(7);
+    if (q.startsWith('split:')) return o.split === Number(q.slice(6));
+    if (q === 'alertas') return this.alertsShown;
+    if (q === 'rayos') return o.rayos && !o.rayosDensidad;
+    if (q === 'rayosDensidad') return o.rayos && o.rayosDensidad;
+    return Boolean(o[q as keyof RadarOptions]);
+  }
+
+  /** Todo lo que se puede ver, por categoría: los productos del radar y las capas. */
+  private opciones(c: Categoria): { q: string; esc: string; nombre: string; frase: string; calc?: boolean }[] {
+    if (c === 'radar') return (this.info?.products ?? []).map((x) => ({ q: `p:${x.id}`, esc: x.id, nombre: x.short, frase: FRASE[x.id] ?? x.name, calc: Boolean(x.derived) }));
+    return CAPAS[c];
+  }
+
+  private paletaDe = (id: string): Palette | null => {
+    const x = this.info?.products.find((p) => p.id === id);
+    return x ? selectedPalette(x, this.opts.palettes[familyOf(x.id)]) : null;
+  };
+
+  /** Bandeja y pestañas: se rearman solo si cambió algo (render() corre en cada paso de la animación). */
+  private renderQuick() {
+    const host = this.bar.querySelector<HTMLElement>('.rb-tray');
+    if (!host || !this.info?.products.length) return;
+    const o = this.opts;
+    const todas = CATEGORIAS.map((c) => ({ c: c.id, on: this.opciones(c.id).filter((x) => this.prendido(x.q)) }));
+    const tema = document.documentElement.dataset.theme;
+    const key = `${this.tray}|${tema}|${o.enabled}|${o.product}|${JSON.stringify(o.palettes)}|${this.palVersion}|${todas.map((t) => t.on.map((x) => x.q)).join()}`;
     if (key === this.quickKey) return;
-    // Conservar adónde se deslizó cada fila.
-    const scroll = [...host.querySelectorAll<HTMLElement>('.qstrip')].map((e) => e.scrollLeft);
     this.quickKey = key;
-    const thumb = (x: RadarProduct, w: number, h: number) => previewUrl(x, selectedPalette(x, o.palettes[familyOf(x.id)]), w, h);
-    const grad = (cs: readonly string[]) => `linear-gradient(90deg,${cs.join(',')})`;
-    const t = (k: string, on: boolean, label: string, sw: string, title: string) =>
-      `<button type="button" class="qt" data-q="${k}" aria-pressed="${on}" title="${esc(title)}"><i class="qt-sw" style="background:${sw}"></i>${label}</button>`;
-    const layers = [
-      t('enabled', o.enabled, 'Radar', grad(['#22c55e', '#facc15', '#ef4444', '#a21caf']), 'Lo que ven los radares (WebMet · OHMC)'),
-      t('satelite', o.satelite, 'Satélite', grad(IR_ENH_STOPS.map(([, c]) => c)), 'Nubes del GOES-19'),
-      t('rayos', o.rayos, 'Rayos', '#fde047', 'Rayos del satélite, casi en vivo'),
-      t('rayosDensidad', o.rayos && o.rayosDensidad, 'Densidad', grad(DENS_CLASSES.map((c) => c.color)), 'Cuántos rayos cayeron en cada cuadro de ~10 km: dónde está más activo'),
-      t('megarrayos', o.megarrayos, 'Megarrayos', grad(['#ffffff', '#67e8f9', '#3b82f6']), 'Rayos de 100 km o más: tocá uno para verlo como fue'),
-      t('tormentasSat', o.tormentasSat, 'Tormentas en vivo', OT_COLOR_RAYOS, 'Cada tormenta por satélite y rayos, con sus señales de tormenta severa: tocá una para ver su ficha'),
-      t('lluviaSat', o.lluviaSat, 'Lluvia satélite', grad(['#60a5fa', '#22c55e', '#facc15', '#ef4444']), 'Lluvia estimada donde no llega el radar'),
-      t('capeSat', o.capeSat, 'Inestabilidad', grad(['#fde68a', '#f97316', '#b91c1c']), 'CAPE medido por el satélite'),
-      t('nowcast', o.nowcast, 'Seguimiento', '#22d3ee', 'Hacia dónde va cada tormenta (estimado)'),
-      t('topes', o.topes, 'Topes', '#94a3b8', 'Hasta qué altura sube cada tormenta (OHMC)'),
-      t('alertas', this.alertsShown, 'Alertas', grad(['#facc15', '#fb923c', '#ef4444']), 'Alertas del SMN en el mapa'),
-      t('split:next', o.split > 1, o.split > 1 ? `Dividida ×${o.split}` : 'Dividir', '#64748b', 'Pantalla dividida: 1, 2 o 4 productos a la vez'),
-      `<button type="button" class="qt" data-q="guardar" title="Guardar imagen, animación o link"><i class="qt-sw" style="background:#e2e8f0"></i>Guardar</button>`,
-      `<button type="button" class="qt qt-more" data-q="opts" title="Todas las opciones" aria-label="Todas las opciones"><svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>`,
-    ].join('');
-    const prods = o.enabled
-      ? ps
-          .map(
-            (x) =>
-              `<button type="button" class="qp" data-q="p:${x.id}" aria-pressed="${x.id === o.product}" title="${esc(x.name)}"><img src="${thumb(x, 36, 22)}" alt="" width="30" height="18">${esc(x.short)}${x.derived ? '<i class="pc-est">calc.</i>' : ''}</button>`,
-          )
-          .join('')
+    for (const b of this.bar.querySelectorAll<HTMLElement>('[data-cat]')) {
+      b.setAttribute('aria-expanded', String(b.dataset.cat === this.tray));
+      b.classList.toggle('hay', todas.find((t) => t.c === b.dataset.cat)!.on.length > 0);
+    }
+    this.bar.querySelector('.rb-img')!.innerHTML = o.enabled ? escenaImg(o.product, true) : ICO.radar;
+    host.hidden = !this.tray;
+    document.documentElement.classList.toggle('rb-abierta', Boolean(this.tray));
+    // Conservar adónde se deslizó.
+    const x = host.dataset.de === this.tray ? (host.firstElementChild?.scrollLeft ?? 0) : 0;
+    host.dataset.de = this.tray ?? '';
+    host.innerHTML = this.tray
+      ? `<div class="rb-tiles" role="group">${this.opciones(this.tray)
+          .map((t) => `<button type="button" class="rt" data-q="${t.q}" aria-pressed="${this.prendido(t.q)}" title="${esc(t.frase)}">${escenaImg(t.esc, true)}<span>${esc(t.nombre)}</span></button>`)
+          .join('')}${this.tray === 'mas' ? `<button type="button" class="rt rt-ico" data-q="opts">${ICO.opciones}<span>Opciones</span></button>` : ''}</div>`
       : '';
-    const styles = o.satelite
-      ? (
-          [
-            ['foto', 'Nubes'],
-            ['color', 'Temperatura'],
-            ['vapor', 'Vapor'],
-          ] as const
-        )
-          .map(([v, l]) => `<button type="button" class="qp qp-sat" data-q="estilo:${v}" aria-pressed="${o.satEstilo === v}">${l}</button>`)
-          .join('')
-      : '';
-    host.innerHTML = `<div class="qstrip" role="group" aria-label="Capas: un toque prende o apaga">${layers}</div>${
-      prods || styles ? `<div class="qstrip qstrip-2" role="group" aria-label="Producto del radar y estilo del satélite">${styles}${styles && prods ? '<span class="qsep"></span>' : ''}${prods}</div>` : ''
-    }`;
-    host.querySelectorAll<HTMLElement>('.qstrip').forEach((e, i) => (e.scrollLeft = scroll[i] ?? 0));
+    if (host.firstElementChild) host.firstElementChild.scrollLeft = x;
+    pintarEscenas(this.bar, this.paletaDe);
   }
 
   private render() {
-    this.skeleton('on');
+    this.skeleton();
     const sim = this.info?.simulation ? '<span class="sim">SIMULACIÓN</span>' : '';
     const cur = this.slots[this.index];
     let text = '';
-    if (!this.opts.enabled) text = cur ? `<strong>${hhmm(cur.time)}</strong><span class="muted"> · ${ago(cur.time, Date.now())} · radar apagado</span>` : '<span class="muted">Radar apagado</span>';
+    if (!this.opts.enabled) text = cur ? `<strong>${hhmm(cur.time)}</strong> · ${ago(cur.time, Date.now())}` : 'Tocá para elegir qué ver';
     else if (this.error && !cur) text = `<span class="warn">Radar no disponible</span><span class="muted"> · ${esc(this.error)}</span>`;
     else if (!this.info || (this.loading && !cur)) text = '<span class="muted">Cargando radar…</span>';
     else if (!this.codes) text = '<span class="muted">No hay radares que cubran esta zona</span>';
@@ -1639,15 +1664,18 @@ export class RadarController {
         const h = this.opts.acumHoras;
         const low = cur.frames.some((f) => (f.acc?.[h]?.coverage ?? 1) < 0.8);
         hint = low ? ' · <span class="warn">faltan barridos: puede quedar corto</span>' : '';
-        text = `<strong>Lluvia ${h} h hasta ${hhmm(cur.time)}</strong><span class="muted"> · ${ago(cur.time, Date.now())}${hint}${this.opts.filter ? '' : ' · sin filtrar'}</span>`;
+        text = `<strong>${h} h hasta las ${hhmm(cur.time)}</strong><span class="muted"> · ${ago(cur.time, Date.now())}${hint}${this.opts.filter ? '' : ' · sin filtrar'}</span>`;
         hint = '';
       }
       const raw = (p.filterable && !this.opts.filter ? ' · sin filtrar' : '') + (this.range === 'largo' ? ' · largo alcance' : '');
-      if (p.derived?.kind !== 'acumulado') text = `<strong>${esc(p.short)} ${hhmm(cur.time)}</strong><span class="muted"> · ${ago(cur.time, Date.now())}${hint}${raw}</span>`;
+      if (p.derived?.kind !== 'acumulado') text = `<strong>${hhmm(cur.time)}</strong><span class="muted"> · ${ago(cur.time, Date.now())}${hint}${raw}</span>`;
     }
     const warn = this.error && cur ? ` <span class="warn" title="${esc(this.error)}">⚠</span>` : '';
     const rtext = this.bar.querySelector('.rtext')!;
     rtext.innerHTML = sim + text + warn;
+    const nombre = this.opts.enabled ? (this.product?.name ?? 'Radar') : 'Radar apagado';
+    const nm = this.bar.querySelector('.rb-name')!;
+    if (nm.textContent !== nombre) nm.textContent = nombre;
     this.renderQuick();
     // Durante la animación no se anuncia cada cuadro con el lector de pantalla.
     rtext.setAttribute('aria-live', this.playing ? 'off' : 'polite');
@@ -1666,6 +1694,10 @@ export class RadarController {
     const seek = this.bar.querySelector<HTMLInputElement>('[data-r="seek"]')!;
     const row = this.bar.querySelector<HTMLElement>('.rseek')!;
     row.hidden = n < 2 && !this.loading;
+    this.bar.querySelector<HTMLElement>('[data-r="live"]')!.hidden = n < 2 || this.playing || this.index >= n - 1;
+    const hs = row.querySelectorAll('.rb-hs span');
+    hs[0].textContent = n > 1 ? hhmm(this.slots[0].time) : '';
+    hs[1].textContent = n > 1 ? hhmm(this.slots[n - 1].time) : '';
     for (const b of row.querySelectorAll<HTMLButtonElement>('.rstep')) b.disabled = n < 2 || (b.dataset.r === 'prev' ? this.index <= 0 : this.index >= n - 1);
     const hb = row.querySelector<HTMLButtonElement>('[data-r="hist"]')!;
     const m = this.opts.minutes;
@@ -1678,18 +1710,21 @@ export class RadarController {
     hb.hidden = this.product?.derived?.kind === 'acumulado' || this.traceMin > 0;
     seek.max = String(Math.max(0, n - 1));
     if (document.activeElement !== seek || this.playing) seek.value = String(this.index);
+    // Cuánto va pintado y una marca por cada barrido.
+    seek.style.setProperty('--p', String(n > 1 ? this.index / (n - 1) : 1));
+    seek.style.setProperty('--n', String(Math.max(1, n - 1)));
     seek.setAttribute('aria-valuetext', cur ? hhmm(cur.time) : '');
   }
 
   /** Rearma el diálogo sin perder dónde estaba: posición del scroll y control enfocado. */
   private renderDialog() {
     if (this.dialog.hidden) return;
-    const sheet = this.dialog.querySelector<HTMLElement>('.sheet');
+    const sheet = this.dialog.querySelector<HTMLElement>('.rs-body, .sheet');
     const top = sheet?.scrollTop ?? 0;
     const a = document.activeElement as HTMLElement | null;
     const sel = a && this.dialog.contains(a) ? focusSelector(a) : null;
     this.renderDialogHtml();
-    const next = this.dialog.querySelector<HTMLElement>('.sheet');
+    const next = this.dialog.querySelector<HTMLElement>('.rs-body, .sheet');
     if (next && sheet) next.scrollTop = top;
     if (sel) this.dialog.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
   }
@@ -1700,7 +1735,7 @@ export class RadarController {
     if (this.view === 'edit' && p && this.draft) return void (this.dialog.innerHTML = editorView(this.draft, productRange(p), p.unit, this.palError));
     const o = this.opts;
     const sw = (name: keyof RadarOptions, label: string, help: string, disabled = false) =>
-      optRow(`r-${name}`, label, help, `<input type="checkbox" class="switch" name="${name}" ${o[name] && !disabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>`, 'label');
+      optRow(`r-${name}`, SUB[name] ? `${label}<small>${SUB[name]}</small>` : label, help, `<input type="checkbox" class="switch" name="${name}" ${o[name] && !disabled ? 'checked' : ''} ${disabled ? 'disabled' : ''}>`, 'label');
     const seg = (k: SegKey, items: [string, string, boolean?][], cls = '') =>
       `<div class="seg ${cls}" role="group">${items
         .map(([v, l, off]) => `<button type="button" data-seg="${k}" value="${v}" aria-pressed="${String(o[k]) === v}" ${off ? 'disabled' : ''}>${l}</button>`)
@@ -1708,41 +1743,35 @@ export class RadarController {
     const sim = this.info?.simulation
       ? '<p class="simnote"><strong>Modo simulación:</strong> las tormentas son inventadas para probar la interfaz. No son datos reales.</p>'
       : '';
-    const tabs: [typeof this.tab, string][] = [['radar', 'Radar'], ['imagen', 'Imagen'], ['tormentas', 'Tormentas'], ['rayos', 'Rayos']];
-    const body =
-      this.tab === 'radar' ? this.tabRadar(sw, seg) : this.tab === 'imagen' ? this.tabImagen(sw, seg) : this.tab === 'tormentas' ? this.tabTormentas(sw, seg) : this.tabRayos(sw, seg);
+    const tabs: [typeof this.tab, string][] = [['elegir', 'Qué ver'], ['radar', 'Radar'], ['imagen', 'Imagen'], ['tormentas', 'Tormentas'], ['rayos', 'Rayos']];
+    const body = { elegir: () => this.tabElegir(), radar: () => this.tabRadar(sw, seg), imagen: () => this.tabImagen(sw, seg), tormentas: () => this.tabTormentas(sw, seg), rayos: () => this.tabRayos(sw, seg) }[this.tab]();
     this.dialog.innerHTML = `
-      <div class="sheet" role="document">
-        <div class="sheet-head"><h2>Radar</h2><button type="button" class="link" data-r="close">Cerrar</button></div>
-        <div class="tabs t4" role="tablist">${tabs
-          .map(([id, l]) => `<button type="button" role="tab" class="tab" data-tab="${id}" aria-selected="${this.tab === id}">${l}${id === 'rayos' && o.rayos && o.enabled ? ' <i class="tab-dot"></i>' : ''}</button>`)
-          .join('')}</div>
-        ${sim}
-        ${body}
+      <div class="rsheet" role="document">
+        <header class="rs-top"><h2>${this.tab === 'elegir' ? '¿Qué querés ver?' : 'Opciones'}</h2><button type="button" class="rs-x" data-r="close">Listo</button>
+          <div class="rs-tabs" role="tablist">${tabs.map(([id, l]) => `<button type="button" role="tab" data-tab="${id}" aria-selected="${this.tab === id}">${l}</button>`).join('')}</div></header>
+        <div class="rs-body">${sim}${body}</div>
       </div>`;
+    pintarEscenas(this.dialog, this.paletaDe);
+  }
+
+  /** Galería: todo lo que se puede poner en el mapa, con una foto de cómo se ve y qué es en una frase. */
+  private tabElegir(): string {
+    return `${CATEGORIAS.map(
+      (c) => `<section class="ga"><h3>${c.titulo}</h3><p>${c.bajada}</p><div class="ga-g">${this.opciones(c.id)
+        .map(
+          (t) => `<button type="button" class="ga-c" data-q="${t.q}" aria-pressed="${this.prendido(t.q)}">${escenaImg(t.esc)}<b>${esc(t.nombre)}</b><span>${esc(t.frase)}${t.calc ? ' <i>Estimado por Nubento.</i>' : ''}</span></button>`,
+        )
+        .join('')}</div></section>`,
+    ).join('')}<p class="muted small ga-pie">Las fotos son una tormenta inventada sobre el AMBA, siempre la misma, para comparar cómo se ve cada cosa: no son datos reales. Mapa © OpenMapTiles, © OpenStreetMap.</p>`;
   }
 
   private tabRadar(sw: SwFn, seg: SegFn): string {
     const p = this.product;
     const pal = this.palette;
-    const ps = this.info?.products ?? [];
-    let prod = '';
-    if (p && ps.length) {
-      // Tarjetas con una vista previa de cada producto (tormenta de ejemplo pintada con la paleta elegida).
-      const items = ps
-        .map(
-          (x) => `<button type="button" class="pcard" data-seg="product" value="${x.id}" aria-pressed="${x.id === p.id}" title="${esc(x.name)}">
-            <img src="${previewUrl(x, selectedPalette(x, this.opts.palettes[familyOf(x.id)]))}" alt="" width="72" height="44">
-            <span class="pc-n">${esc(x.short)}${x.derived ? '<i class="pc-est">calc.</i>' : ''}</span></button>`,
-        )
-        .join('');
-      prod = optCol(
-        'r-product',
-        'Producto',
-        `${ps.map((x) => `<p><strong>${esc(x.short)} · ${esc(x.name)}.</strong> ${esc(x.help)}${x.note ? ` <span class="muted">${esc(x.note)}</span>` : ''}</p>`).join('')}<p class="muted">Las miniaturas son una tormenta de ejemplo (no datos reales) pintada con tu paleta, para ver cómo se ve cada producto. «calc.»: calculado por Nubento, es una estimación.</p>`,
-        `<div class="pcards" role="group" aria-label="Producto de radar">${items}</div><span class="muted small">${esc(p.name)}${p.derived ? ' · <span class="est-tag">calculado por Nubento</span>' : ''}</span>`,
-      );
-    }
+    const prod = p
+      ? `<figure class="hero">${escenaImg(p.id)}<figcaption><b>${esc(p.name)}</b><span>${esc(FRASE[p.id] ?? '')}</span><button type="button" class="chipbtn" data-tab="elegir">Cambiar</button></figcaption></figure>
+        <details class="mas-info"><summary>Cómo se lee y sus límites</summary><p>${esc(p.help)}</p>${p.note ? `<p class="muted">${esc(p.note)}</p>` : ''}${p.derived ? '<p class="muted">Lo calcula Nubento con los datos del radar: es una estimación.</p>' : ''}<p class="muted">La foto es una tormenta de ejemplo, inventada.</p></details>`
+      : '';
     const range = p
       ? optCol(
           'r-range',
@@ -1754,9 +1783,8 @@ export class RadarController {
         )
       : '';
     return `
-      ${sw('enabled', 'Mostrar radar', 'Lo que observan los radares meteorológicos ahora (WebMet · OHMC).')}
       ${prod}
-      ${
+      ${grupo('Este producto', `${
         p?.derived?.kind === 'acumulado'
           ? `${optCol(
               'r-acc',
@@ -1818,26 +1846,29 @@ export class RadarController {
       ${sw('granizoEco', `Solo con eco fuerte (≥ ${HAIL_MIN_DBZ} dBZ)`, `El granizo casi siempre viene con reflectividad alta. Encendido, no se marca nada por debajo de ${HAIL_MIN_DBZ} dBZ: evita falsas señales en lluvia común cuando el ZDR del radar está un poco descalibrado (un error de 0,5 dB ya alcanza). Apagado: el índice HDR puro, más sensible y con más falsas alarmas.`)}`
           : ''
       }
-      ${range}
-      ${p && pal ? paletteSection(p, pal) : ''}
+`)}
+      ${p && pal ? grupo('Colores', paletteSection(p, pal)) : ''}
+      ${grupo('Tiempo, alcance y pantalla', `${range}
+      ${optCol('r-minutes', 'Hasta cuándo para atrás', 'Hasta dónde llega la barra de tiempo (▶ y arrastrar). Más horas: tarda un poco más en cargar.', seg('minutes', [['30', '30 min'], ['60', '1 h'], ['120', '2 h'], ['180', '3 h'], ['360', '6 h']]))}
       ${optCol(
         'r-split',
         'Pantalla dividida',
         '<p>Ver la misma tormenta con distintos productos a la vez: 2 o 4 paneles, todos con el mismo lugar, zoom y hora. El producto de cada panel se elige en su etiqueta.</p><p class="muted">Cada panel es otro mapa: en celulares viejos puede andar más lento.</p>',
         seg('split', [['1', 'Uno'], ['2', 'Dos'], ['4', 'Cuatro']]),
       )}
-      ${optCol('r-minutes', 'Animación', 'Hasta cuándo para atrás llega la barra de tiempo (▶ y arrastrar). Más horas: tarda un poco más en cargar.', seg('minutes', [['30', '30 min'], ['60', '1 h'], ['120', '2 h'], ['180', '3 h'], ['360', '6 h']]))}
+      ${sw('enabled', 'Mostrar radar', 'Lo que observan los radares meteorológicos ahora (WebMet · OHMC).')}`)}
       <p class="muted small">El radar muestra lo que ya está pasando, no un pronóstico. Fuente: ${this.info ? esc(this.info.attribution.replace(/<[^>]+>/g, '')) : 'WebMet · OHMC'}.</p>`;
   }
 
   private tabImagen(sw: SwFn, seg: SegFn): string {
     const o = this.opts;
-    return `
+    return `${grupo('Cómo se pinta', `
       <label class="opt col"><span class="ot"><strong>Opacidad</strong> <span class="muted">${Math.round(o.opacity * 100)} %</span></span>
         <input type="range" name="opacity" min="20" max="100" step="5" value="${Math.round(o.opacity * 100)}"></label>
       ${sw('hiRes', 'Hi-Res', 'Estima valores entre las celdas del radar y dibuja el doble de puntos: se ve más fino. No baja más datos. Ojo: WebMet publica una grilla de ~1,2 km, así que el detalle extra es interpolado, no medido.')}
       ${sw('smooth', 'Suavizado', 'Bordes redondeados en vez de cuadraditos. Es solo visual: no agrega información.')}
       ${sw('keepPeaks', 'Conservar núcleos', 'Con el mapa alejado, cada punto muestra lo más intenso de su zona, armado con las imágenes de detalle. Así un núcleo de granizo no desaparece al ver todo el país (WebMet manda imágenes promediadas que lo esconden). Baja algo más de datos. En ZDR no se aplica.')}
+      `)}${grupo('Varios radares juntos', `
       ${optCol(
         'r-merge',
         'Superposición',
@@ -1845,12 +1876,13 @@ export class RadarController {
         seg('merge', [['max', 'Máximo'], ['nearest', 'Más cercano']]),
       )}
       ${sw('coverage', 'Cobertura', 'Dibuja hasta dónde ve cada radar. Fuera de esos círculos no hay dato de radar.')}
+      `)}
       <p class="muted small">El mapa de fondo se cambia en Ajustes → Mapa.</p>`;
   }
 
   private tabTormentas(sw: SwFn, seg: SegFn): string {
     const o = this.opts;
-    return `
+    return `${grupo('Hacia dónde van', `
       ${sw('nowcast', 'Seguimiento', 'Para cada núcleo de tormenta: por dónde pasó en los últimos ~20 min (línea gris, observado en los barridos) y hacia dónde iría si sigue igual (zona sombreada o línea punteada). Lo de adelante es una estimación, no un dato observado ni un pronóstico del SMN: no sabe si la tormenta va a crecer, debilitarse o desaparecer. Solo en reflectividad y en el último cuadro. Donde no llega el radar, o con el radar apagado, sigue las tormentas con rayos por satélite (GOES-19), con el mismo dibujo.')}
       ${
         o.nowcast
@@ -1861,8 +1893,9 @@ export class RadarController {
       ${sw('nowcastQc', 'Control de calidad', 'No sigue lo que parece eco falso del radar: franjas finas (interferencia), manchas fuertes sin lluvia alrededor (terreno, aves, insectos), ecos quietos pegados al radar y núcleos que no estaban en el barrido anterior. Apagado: sigue todo lo que pase el umbral.')}`
           : ''
       }
+      `)}${grupo('Datos de cada una', `
       ${sw('nowcastCeldas', 'Datos de cada tormenta', `<p>Al tocar una tormenta: su máximo, el tope del eco, hasta dónde llegan los 45 dBZ, el granizo estimado (probabilidad, tamaño y densidad de VIL) y, si se la sigue, su movimiento, tendencia, tamaño y rayos por minuto. Si varios núcleos se tocan, se muestra el sistema entero. Con el seguimiento prendido, arriba de cada tormenta van sus rayos por minuto (satélite GOES-19) y si suben o bajan.</p><p><strong>Salto de rayos:</strong> cuando el ritmo de rayos sube de golpe (más de 2 veces lo que variaba en los 10 min anteriores, método «2σ» de Schultz y otros, 2009, y al menos ${JUMP_MIN_RATE} rayos/min). Suele adelantarse 10–30 min a granizo, viento fuerte o un tornado. Es un aviso de intensificación, no una garantía.</p><p class="muted">Necesita 20 min de rayos sin huecos. El satélite ve algo menos rayos que las redes en tierra y ubica cada uno con ±10 km de error.</p>`)}
-      ${sw('topes', 'Topes de las tormentas', '<p>Un punto sobre cada tormenta con el color de la altura del tope del eco (hasta dónde sube la tormenta) y, al acercar el mapa, la altura en km. Más alto suele ser más fuerte: arriba de 12 km son tormentas muy desarrolladas. Se ve sobre cualquier producto.</p><p class="muted">Lo calcula el OHMC con todas las elevaciones del radar (volumen completo, cada ~10 min), en una grilla de ~600 m de alto. Si la tormenta está muy cerca del radar el tope puede quedar corto (cono de silencio). Solo radares RMA.</p>')}`;
+      ${sw('topes', 'Topes de las tormentas', '<p>Un punto sobre cada tormenta con el color de la altura del tope del eco (hasta dónde sube la tormenta) y, al acercar el mapa, la altura en km. Más alto suele ser más fuerte: arriba de 12 km son tormentas muy desarrolladas. Se ve sobre cualquier producto.</p><p class="muted">Lo calcula el OHMC con todas las elevaciones del radar (volumen completo, cada ~10 min), en una grilla de ~600 m de alto. Si la tormenta está muy cerca del radar el tope puede quedar corto (cono de silencio). Solo radares RMA.</p>')}`)}`;
   }
 
   private tabRayos(sw: SwFn, seg: SegFn): string {
@@ -1872,18 +1905,19 @@ export class RadarController {
       'Rayos',
       'Lo que detectó el satélite GOES-19 de NOAA (sensor GLM): rayos entre nubes y a tierra, ubicación aproximada (±10 km). El satélite no distingue rayos positivos de negativos: eso solo lo miden redes en tierra, que no publican sus datos abiertos.',
     );
-    if (!o.rayos) return head;
+    if (!o.rayos) return grupo('', head);
     const st = this.rayosStats();
     const r = this.rayos;
     const oldest = r?.store.oldest() ?? null;
     const canHist = Boolean(r && oldest !== null && r.store.latest - oldest > o.rayosMin * 60_000 + 60_000);
-    return `
+    return `${grupo('', `
       ${head}
-      ${this.rayosSummary(st)}
+      ${this.rayosSummary(st)}`)}${grupo('Cómo se ven', `
       ${optCol('k-min', 'Ventana', 'Cuántos minutos de rayos se muestran juntos, contados hacia atrás desde la hora que se mira.', seg('rayosMin', [['5', '5 min'], ['15', '15 min'], ['30', '30 min'], ['60', '1 h']]))}
       ${optCol('k-sym', 'Símbolo', '', seg('rayosSimbolo', [['rayo', `${boltSvg('#fde047', 12)} Rayo`], ['punto', '● Punto']]))}
       ${optCol('k-tam', 'Tamaño', '', seg('rayosTam', [['chico', 'S'], ['normal', 'M'], ['grande', 'L'], ['enorme', 'XL']], 'seg4'))}
       ${sw('rayosDestello', 'Destello', 'Un anillo que se agranda sobre los rayos de menos de 1 minuto, para ver dónde está cayendo ahora. Si el celular va lento, apagalo (también se apaga con «Animaciones» en Ajustes).')}
+      `)}${grupo('Tiempo e historial', `
       ${optCol(
         'k-tiempo',
         'Hora',
@@ -1897,7 +1931,7 @@ export class RadarController {
         seg('rayosGuardar', [['0', 'No'], ['1', '1 h'], ['6', '6 h'], ['24', '24 h']], 'seg4'),
       )}
       <button type="button" class="chipbtn" data-r="ray-hist" ${canHist ? '' : 'disabled'}>${boltSvg('#fde047', 12)} Ver historial en el mapa</button>
-      ${oldest !== null ? `<p class="muted small">Guardado desde las ${hhmm(oldest)}.${o.rayosGuardar ? '' : ' Sin guardar en el navegador: se pierde al cerrar.'}</p>` : ''}`;
+      ${oldest !== null ? `<p class="muted small">Guardado desde las ${hhmm(oldest)}.${o.rayosGuardar ? '' : ' Sin guardar en el navegador: se pierde al cerrar.'}</p>` : ''}`)}`;
   }
 
   /** Resumen de los rayos: en pantalla, total, ritmo, antigüedad, por minuto y acumulado. */

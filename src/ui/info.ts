@@ -16,14 +16,17 @@ export function infoText(key: string, html: string): string {
   return `<div class="ihelp" data-info-for="${esc(key)}"${open.has(key) ? '' : ' hidden'}>${html}</div>`;
 }
 
+/** El nombre solo, sin la bajada (`<small>`) ni etiquetas. */
+const sinBajada = (l: string) => l.replace(/<small>.*?<\/small>/g, '').replace(/<[^>]+>/g, '');
+
 /** Nombre + (i) + control a la derecha, y la explicación abajo. `control` vacío: solo título. */
 export function optRow(key: string, label: string, help: string, control = '', tag: 'label' | 'div' = 'div'): string {
-  return `<${tag} class="opt"><span class="ot"><strong>${label}</strong>${help ? infoBtn(key, label.replace(/<[^>]+>/g, '')) : ''}</span>${control}</${tag}>${help ? infoText(key, help) : ''}`;
+  return `<${tag} class="opt"><span class="ot"><strong>${label}</strong>${help ? infoBtn(key, sinBajada(label)) : ''}</span>${control}</${tag}>${help ? infoText(key, help) : ''}`;
 }
 
 /** Fila con un control debajo (botones de opción, deslizador). */
 export function optCol(key: string, label: string, help: string, control: string, extra = ''): string {
-  return `<div class="opt col"><span class="ot"><strong>${label}</strong>${extra}${help ? infoBtn(key, label.replace(/<[^>]+>/g, '')) : ''}</span>${help ? infoText(key, help) : ''}${control}</div>`;
+  return `<div class="opt col"><span class="ot"><strong>${label}</strong>${extra}${help ? infoBtn(key, sinBajada(label)) : ''}</span>${help ? infoText(key, help) : ''}${control}</div>`;
 }
 
 let installed = false;
