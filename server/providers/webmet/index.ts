@@ -16,7 +16,7 @@ import type { SourceStatus } from '../../../shared/warnings.ts';
 import { parseCogs, parseColormap, parseRadars, parseTopsFeatures, parseTopsList, type CogStyle } from './parse.ts';
 import { DEFAULT_PRODUCT, LONG_RANGE_KM, PRODUCTS, productById, scansFor, webmetKey, type ProductDef } from './productos.ts';
 import { decodePngRgba, encodePngRgba } from './png.ts';
-import { clutterMask, coreHoles, countFlips, dropStreaks, presenceBits, type StreakOpts } from './ecos.ts';
+import { clutterMask, coreHoles, countFlips, HOLES_Z, HOLES_ZDR, dropStreaks, presenceBits, type StreakOpts } from './ecos.ts';
 import { ACC24_ZOOM, ACC_ZOOM, ACC_MAX, ACC_N, ACC_STEP, accColor, accColors, accWeights, parseAccSrc, type AccHours, type AccZR } from '../../../shared/acumulado.ts';
 import { rainRate } from '../../../src/radar/derivados.ts';
 
@@ -183,8 +183,11 @@ export class WebMet {
   private accState = new Map<string, AccState>();
   private accRuns = new Map<string, Promise<void>>();
   private limit = limiter(MAX_UPSTREAM);
-  /** Barrido sin filtrar (DBZHo, COLMAXo) del mismo radar y hora de cada barrido filtrado: para rellenar huecos del filtro. */
-  private rawOf = new Map<number, number>();
+  /**
+   * Barrido sin filtrar (DBZHo, COLMAXo, ZDRo) del mismo radar y hora de cada barrido filtrado, para rellenar huecos
+   * del filtro; en ZDR, también la Z sin filtrar (`ref`) que dice dónde está el núcleo.
+   */
+  private rawOf = new Map<number, { raw: number; ref?: number }>();
 
   private upstream: Upstream;
   private now: () => number;
@@ -456,13 +459,17 @@ export class WebMet {
    * WebMet a veces borra el núcleo más fuerte (ver coreHoles).
    */
   private async pairRaw(code: string, key: string, range: RadarRange, win: number, list: RadarFrame[]) {
-    if ((key !== 'DBZH' && key !== 'COLMAX') || !list.length || list.every((f) => this.rawOf.has(f.id))) return;
-    const raws = await this.framesOf(code, `${key}o`, range, win).catch(() => [] as RadarFrame[]);
-    const byTime = raws.map((r) => ({ t: Date.parse(r.time), id: r.id }));
+    if ((key !== 'DBZH' && key !== 'COLMAX' && key !== 'ZDR') || !list.length || list.every((f) => this.rawOf.has(f.id))) return;
+    const near = (l: RadarFrame[], t: number) => l.find((q) => Math.abs(Date.parse(q.time) - t) <= 2000)?.id;
+    const [raws, refs] = await Promise.all([
+      this.framesOf(code, `${key}o`, range, win).catch(() => [] as RadarFrame[]),
+      key === 'ZDR' ? this.framesOf(code, 'DBZHo', range, win).catch(() => [] as RadarFrame[]) : null,
+    ]);
     for (const f of list) {
       const t = Date.parse(f.time);
-      const r = byTime.find((q) => Math.abs(q.t - t) <= 2000);
-      if (r) this.rawOf.set(f.id, r.id);
+      const raw = near(raws, t);
+      const ref = refs ? near(refs, t) : undefined;
+      if (raw !== undefined && (!refs || ref !== undefined)) this.rawOf.set(f.id, { raw, ref });
     }
     // Tope de memoria: los más viejos primero.
     for (const k of this.rawOf.keys()) {
@@ -472,29 +479,46 @@ export class WebMet {
   }
 
   /**
-   * Rellena con el valor sin filtrar los agujeros que el filtro dejó en medio de una tormenta. Solo si la tesela
-   * filtrada tiene un núcleo (≥ 40 dBZ): si no, no pide la sin filtrar. Ante cualquier falla, la filtrada tal cual.
+   * Rellena con el valor sin filtrar los agujeros que el filtro dejó en medio de una tormenta. Solo si hay un núcleo
+   * en la tesela (Z ≥ 40 dBZ; en ZDR, según la Z sin filtrar): si no, no pide nada más. Ante cualquier falla, la
+   * filtrada tal cual.
    */
-  private async fillHoles(prod: ProductDef, body: Buffer, rawId: number, z: number, x: number, y: number): Promise<Buffer> {
+  private async fillHoles(prod: ProductDef, body: Buffer, pair: { raw: number; ref?: number }, z: number, x: number, y: number): Promise<Buffer> {
     try {
-      const legend = await this.legend(prod, prod.encode);
       const a = decodePngRgba(body);
-      if (!legend || !a) return body;
-      const lookup = colorLookup(legend.colors);
-      const n = legend.colors.length - 1;
-      const values = (px: Uint8Array) => {
-        const v = new Float32Array(a.width * a.height).fill(NaN);
-        for (let i = 0, j = 0; i < v.length; i++, j += 4) if (px[j + 3] >= 128) v[i] = legend.vmin + (lookup((px[j] << 16) | (px[j + 1] << 8) | px[j + 2]) / n) * (legend.vmax - legend.vmin);
+      if (!a) return body;
+      const S = a.width * a.height;
+      const values = async (p: ProductDef, px: Uint8Array) => {
+        const legend = await this.legend(p, p.encode);
+        if (!legend) return null;
+        const lookup = colorLookup(legend.colors);
+        const n = legend.colors.length - 1;
+        const v = new Float32Array(S).fill(NaN);
+        for (let i = 0, j = 0; i < S; i++, j += 4) if (px[j + 3] >= 128) v[i] = legend.vmin + (lookup((px[j] << 16) | (px[j + 1] << 8) | px[j + 2]) / n) * (legend.vmax - legend.vmin);
         return v;
       };
-      const fv = values(a.rgba);
+      const rawTile = async (id: number, p: ProductDef) => {
+        const r = await this.limit(() => this.upstream.tile(id, z, x, y, p.encode));
+        const b = r.status === 200 && r.body ? decodePngRgba(r.body) : null;
+        return b && b.width === a.width && b.height === a.height ? b : null;
+      };
+      const fv = await values(prod, a.rgba);
+      if (!fv) return body;
+      // Dónde está el núcleo: en Z, la misma tesela; en ZDR, la Z sin filtrar del mismo barrido.
+      const zp = productById('dbzh')!;
+      let ref: Float32Array | null = fv;
+      if (pair.ref !== undefined) {
+        const zt = await rawTile(pair.ref, zp);
+        ref = zt ? await values(zp, zt.rgba) : null;
+      }
+      if (!ref) return body;
       let core = false;
-      for (let i = 0; i < fv.length && !core; i++) core = fv[i] >= 40;
+      for (let i = 0; i < S && !core; i++) core = ref[i] >= 40;
       if (!core) return body;
-      const r = await this.limit(() => this.upstream.tile(rawId, z, x, y, prod.encode));
-      const b = r.status === 200 && r.body ? decodePngRgba(r.body) : null;
-      if (!b || b.width !== a.width || b.height !== a.height) return body;
-      const mask = coreHoles(fv, values(b.rgba), a.width, a.height);
+      const b = await rawTile(pair.raw, prod);
+      const rv = b ? await values(prod, b.rgba) : null;
+      if (!b || !rv) return body;
+      const mask = pair.ref !== undefined ? coreHoles(fv, rv, a.width, a.height, ref, HOLES_ZDR) : coreHoles(fv, rv, a.width, a.height, rv, HOLES_Z);
       let filled = 0;
       for (let i = 0; i < mask.length; i++) {
         if (!mask[i]) continue;
