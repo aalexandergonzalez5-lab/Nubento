@@ -274,6 +274,8 @@ export async function saveAnimation(src: CaptureSource, progress: (f: number) =>
   const size = canMakeVideo() ? await videoSize(out.width, out.height) : null;
   try {
     if (size) await encodeMp4(src, out, from, n, size, progress);
+    // En el celu la grabación de pantalla sale en un formato que muchos no abren: mejor avisar que dar un archivo roto.
+    else if (matchMedia('(pointer: coarse)').matches) throw new Error('Este navegador no puede armar el video. Probá con Chrome o Safari actualizados.');
     else await recordScreen(src, out, from, n, progress);
   } finally {
     await src.go(back);

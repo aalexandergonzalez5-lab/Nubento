@@ -968,3 +968,5 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .cap-box small { opacity: .7; }
 .cap-box .cap-x { text-align: center; }
 .cap-msg { margin: 0; min-height: 1.2em; font-size: .9em; }
+/* Radar apagado: el seguimiento por satélite queda primero, al lado del botón de achicar. */
+.rlegend > .rl-now:first-child { padding-right: 30px; }
