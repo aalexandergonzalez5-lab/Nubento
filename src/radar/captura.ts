@@ -240,18 +240,80 @@ export async function saveImage(src: CaptureSource, orient: 'v' | 'h' | null = n
 }
 
 const FRAME_HOLD_MS = 450;
+const LAST_HOLD_MS = 1500;
+/** Cuadros por segundo del video: fijos (los celulares y WhatsApp no se llevan bien con los variables). */
+const VIDEO_FPS = 15;
 
-/** Graba la animación (hasta los últimos 15 cuadros) como video. `progress` recibe 0..1. */
+/** ¿Puede este navegador armar un MP4 común (H.264)? Los celulares de los últimos años, sí. */
+export const canMakeVideo = () => typeof VideoEncoder !== 'undefined';
+
+/** Tamaño par que el codificador H.264 del equipo acepta (de mayor a menor), o null. */
+async function videoSize(w: number, h: number): Promise<[number, number] | null> {
+  const { canEncodeVideo } = await import('mediabunny');
+  for (const max of [1920, 1280, 854]) {
+    const k = Math.min(1, max / Math.max(w, h));
+    const W = Math.floor((w * k) / 2) * 2, H = Math.floor((h * k) / 2) * 2;
+    if (await canEncodeVideo('avc', { width: W, height: H }).catch(() => false)) return [W, H];
+  }
+  return null;
+}
+
+/**
+ * Graba la animación (hasta los últimos 15 cuadros) como video. `progress` recibe 0..1.
+ * Con WebCodecs: MP4 H.264 estándar (yuv420p, cuadros por segundo fijos, índice al principio): se reproduce en la
+ * galería del celu, WhatsApp, Instagram, etc. Si el navegador no tiene WebCodecs, se graba la pantalla (compu).
+ */
 export async function saveAnimation(src: CaptureSource, progress: (f: number) => void) {
   const n = src.count();
   if (n < 2) return saveImage(src);
-  const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
-  if (!mime) throw new Error('Este navegador no puede grabar video. Probá con Chrome.');
   const back = src.index();
   const from = Math.max(0, n - 15);
   const out = document.createElement('canvas');
   await src.go(from);
   await shoot(src, out, true);
+  const size = canMakeVideo() ? await videoSize(out.width, out.height) : null;
+  try {
+    if (size) await encodeMp4(src, out, from, n, size, progress);
+    else await recordScreen(src, out, from, n, progress);
+  } finally {
+    await src.go(back);
+  }
+}
+
+async function encodeMp4(src: CaptureSource, out: HTMLCanvasElement, from: number, n: number, [W, H]: [number, number], progress: (f: number) => void) {
+  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH } = await import('mediabunny');
+  const vc = document.createElement('canvas');
+  vc.width = W;
+  vc.height = H;
+  const g = vc.getContext('2d')!;
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+  const video = new CanvasSource(vc, { codec: 'avc', bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
+  output.addVideoTrack(video, { frameRate: VIDEO_FPS });
+  await output.start();
+  let t = 0;
+  for (let i = from; i < n; i++) {
+    if (i > from) {
+      await src.go(i);
+      await shoot(src, out, true);
+    }
+    g.drawImage(out, 0, 0, W, H);
+    const reps = Math.round(((i === n - 1 ? LAST_HOLD_MS : FRAME_HOLD_MS) / 1000) * VIDEO_FPS);
+    for (let k = 0; k < reps; k++) {
+      await video.add(t, 1 / VIDEO_FPS);
+      t += 1 / VIDEO_FPS;
+    }
+    progress((i - from + 1) / (n - from));
+  }
+  await output.finalize();
+  const buf = (output.target as InstanceType<typeof BufferTarget>).buffer;
+  if (!buf) throw new Error('No se pudo armar el video.');
+  await deliver(new Blob([buf], { type: 'video/mp4' }), `nubento-${src.product()}-${stamp()}.mp4`);
+}
+
+/** Respaldo para navegadores sin WebCodecs: graba el lienzo en tiempo real. */
+async function recordScreen(src: CaptureSource, out: HTMLCanvasElement, from: number, n: number, progress: (f: number) => void) {
+  const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
+  if (!mime) throw new Error('Este navegador no puede grabar video. Probá con Chrome.');
   const stream = out.captureStream(30);
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
   const parts: Blob[] = [];
@@ -265,12 +327,11 @@ export async function saveAnimation(src: CaptureSource, progress: (f: number) =>
       await shoot(src, out, true);
     }
     progress((i - from + 1) / (n - from));
-    await sleep(i === n - 1 ? 1500 : FRAME_HOLD_MS);
+    await sleep(i === n - 1 ? LAST_HOLD_MS : FRAME_HOLD_MS);
   }
   rec.stop();
   await done;
-  stream.getTracks().forEach((t) => t.stop());
-  await src.go(back);
+  stream.getTracks().forEach((tr) => tr.stop());
   const type = mime.split(';')[0]!;
   await deliver(new Blob(parts, { type }), `nubento-${src.product()}-${stamp()}.${type === 'video/mp4' ? 'mp4' : 'webm'}`);
 }
