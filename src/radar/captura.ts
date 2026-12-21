@@ -121,7 +121,7 @@ function compose(out: HTMLCanvasElement, shots: { p: CapturePanel; c: HTMLCanvas
     }
     const i = p.info;
     const s = Math.max(1, Math.min(2.6, w / 560)) * Math.min(1.2, k);
-    const bh = (i.pal ? 62 : 36) * s;
+    const bh = (i.pal ? 80 : 46) * s;
     const by = y0 + h - bh;
     // Barra de escala (km), arriba de la franja.
     const sc = scaleKm(p.map, Math.min(140, r.width / 4));
@@ -150,20 +150,15 @@ function compose(out: HTMLCanvasElement, shots: { p: CapturePanel; c: HTMLCanvas
     const px = x0 + 9 * s;
     const pw = w - 18 * s;
     g.textBaseline = 'top';
+    // Una línea por dato: producto (con unidad), hora (local y UTC), escala de colores; sin amontonar.
+    const title = `${i.title}${i.pal ? ` [${i.pal.units || i.unit}]` : ''}${i.derived ? ' · calculado' : ''}`;
     g.font = `700 ${Math.round(12.5 * s)}px system-ui, sans-serif`;
     g.fillStyle = '#fff';
-    const title = `${i.title}${i.derived ? ' · calculado' : ''}${i.pal ? ` [${i.pal.units || i.unit}]` : ''}`;
-    const tm = fmtTimes(i.time);
+    g.fillText(title, px, by + 6 * s, pw);
     g.font = `600 ${Math.round(10.5 * s)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
-    const tw = g.measureText(tm).width;
     g.fillStyle = '#facc15';
-    g.textAlign = 'right';
-    g.fillText(tm, px + pw, by + 7 * s);
-    g.textAlign = 'left';
-    g.font = `700 ${Math.round(12.5 * s)}px system-ui, sans-serif`;
-    g.fillStyle = '#fff';
-    g.fillText(title, px, by + 6 * s, Math.max(40 * s, pw - tw - 10 * s));
-    if (i.pal && i.pal.stops.length > 1) colorBar(g, i, px, by + 25 * s, pw, 9 * s, s);
+    g.fillText(fmtTimes(i.time), px, by + 23 * s, pw);
+    if (i.pal && i.pal.stops.length > 1) colorBar(g, i, px, by + 42 * s, pw, 8 * s, s);
     g.font = `${Math.round(9.5 * s)}px system-ui, sans-serif`;
     g.fillStyle = '#94a3b8';
     g.textBaseline = 'bottom';
