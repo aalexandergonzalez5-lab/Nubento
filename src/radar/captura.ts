@@ -8,7 +8,8 @@ import { colorAt, type Palette } from './paletas.ts';
 
 export interface CaptureInfo {
   title: string;
-  when: string;
+  /** Hora del cuadro (ms) o null. */
+  time: number | null;
   radars: string;
   unit: string;
   pal: Palette | null;
@@ -16,92 +17,178 @@ export interface CaptureInfo {
   derived: boolean;
 }
 
-export interface CaptureSource {
+export interface CapturePanel {
   map: MlMap;
+  info: CaptureInfo;
+}
+
+export interface CaptureSource {
   count(): number;
   index(): number;
-  /** Muestra el cuadro i y espera a que esté cargado. */
+  /** Muestra el cuadro i (en todos los paneles) y espera a que esté cargado. */
   go(i: number): Promise<void>;
-  info(): CaptureInfo;
+  /** El mapa principal primero; después los paneles de la pantalla dividida. */
+  panels(): CapturePanel[];
   product(): string;
 }
 
 /** Lo que dibujó el mapa, copiado justo después de dibujar (sin preserveDrawingBuffer, que gasta memoria). */
 function grab(map: MlMap): Promise<HTMLCanvasElement> {
   return new Promise((res) => {
-    map.once('render', () => {
+    const to = setTimeout(() => res(copy()), 1500);
+    const copy = () => {
       const src = map.getCanvas();
       const c = document.createElement('canvas');
       c.width = src.width;
       c.height = src.height;
       c.getContext('2d')!.drawImage(src, 0, 0);
-      res(c);
+      return c;
+    };
+    map.once('render', () => {
+      clearTimeout(to);
+      res(copy());
     });
     map.triggerRepaint();
   });
 }
 
-function compose(out: HTMLCanvasElement, base: HTMLCanvasElement, i: CaptureInfo) {
-  out.width = base.width;
-  out.height = base.height;
+const pad2 = (n: number) => String(n).padStart(2, '0');
+function fmtTimes(t: number | null): string {
+  if (t === null) return '';
+  const d = new Date(t);
+  const local = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return `${local} · ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`;
+}
+
+/** Largo «redondo» de la barra de escala (km) para que mida hasta `maxPx` píxeles de pantalla. */
+function scaleKm(map: MlMap, maxPx: number): { km: number; px: number } {
+  const lat = map.getCenter().lat;
+  const mPerPx = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / (512 * 2 ** map.getZoom());
+  const maxKm = (mPerPx * maxPx) / 1000;
+  const nice = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000].filter((k) => k <= maxKm).pop() ?? 1;
+  return { km: nice, px: (nice * 1000) / mPerPx };
+}
+
+/** Escala de colores con números, al estilo de los visores profesionales. */
+function colorBar(g: CanvasRenderingContext2D, i: CaptureInfo, x: number, y: number, w: number, h: number, s: number) {
+  const st = i.pal!.stops;
+  const lo = st[0]!.v;
+  const hi = st[st.length - 1]!.v;
+  g.fillStyle = '#000';
+  g.fillRect(x - 1, y - 1, w + 2, h + 2);
+  const n = Math.round(w);
+  for (let k = 0; k < n; k++) {
+    const c = colorAt(st, lo + ((hi - lo) * k) / Math.max(1, n - 1));
+    g.fillStyle = c && c[3] ? `rgb(${c[0]},${c[1]},${c[2]})` : '#1f2937';
+    g.fillRect(x + k, y, 1.5, h);
+  }
+  g.fillStyle = '#e5e7eb';
+  g.font = `${Math.round(9.5 * s)}px system-ui, sans-serif`;
+  g.textBaseline = 'top';
+  const ticks = i.ticks.map((t) => t * (i.pal!.scale || 1)).filter((t) => t >= lo && t <= hi);
+  for (const t of ticks) {
+    const tx = x + ((t - lo) / (hi - lo)) * w;
+    g.fillRect(tx, y + h, 1, 3 * s);
+    const txt = String(Math.round(t * 10) / 10);
+    const tw = g.measureText(txt).width;
+    g.fillText(txt, Math.min(x + w - tw, Math.max(x, tx - tw / 2)), y + h + 3.5 * s);
+  }
+}
+
+/** Arma la imagen: cada panel en su lugar, con su barra de datos abajo; «nubento.online» chiquito arriba a la izquierda. */
+function compose(out: HTMLCanvasElement, shots: { p: CapturePanel; c: HTMLCanvasElement }[]) {
+  const rects = shots.map(({ p }) => p.map.getContainer().getBoundingClientRect());
+  const ux = Math.min(...rects.map((r) => r.left));
+  const uy = Math.min(...rects.map((r) => r.top));
+  const k = shots[0]!.c.width / Math.max(1, rects[0]!.width);
+  out.width = Math.round((Math.max(...rects.map((r) => r.right)) - ux) * k);
+  out.height = Math.round((Math.max(...rects.map((r) => r.bottom)) - uy) * k);
   const g = out.getContext('2d')!;
-  g.drawImage(base, 0, 0);
-  const W = out.width;
-  const s = Math.max(1, Math.min(2.4, W / 700));
-  // Marca: chiquita, arriba a la izquierda.
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, out.width, out.height);
+  shots.forEach(({ p, c }, j) => {
+    const r = rects[j]!;
+    const x0 = Math.round((r.left - ux) * k);
+    const y0 = Math.round((r.top - uy) * k);
+    const w = Math.round(r.width * k);
+    const h = Math.round(r.height * k);
+    g.drawImage(c, x0, y0, w, h);
+    // Separación entre paneles.
+    if (shots.length > 1) {
+      g.strokeStyle = '#000';
+      g.lineWidth = 2 * k;
+      g.strokeRect(x0, y0, w, h);
+    }
+    const i = p.info;
+    const s = Math.max(1, Math.min(2.6, w / 560)) * Math.min(1.2, k);
+    const bh = (i.pal ? 62 : 36) * s;
+    const by = y0 + h - bh;
+    // Barra de escala (km), arriba de la franja.
+    const sc = scaleKm(p.map, Math.min(140, r.width / 4));
+    const sx = x0 + 10 * s;
+    const sy = by - 12 * s;
+    g.lineWidth = 4 * s;
+    g.strokeStyle = 'rgba(255,255,255,.9)';
+    g.beginPath();
+    g.moveTo(sx, sy - 4 * s); g.lineTo(sx, sy); g.lineTo(sx + sc.px * k, sy); g.lineTo(sx + sc.px * k, sy - 4 * s);
+    g.stroke();
+    g.lineWidth = 1.6 * s;
+    g.strokeStyle = '#111827';
+    g.stroke();
+    g.font = `600 ${Math.round(10 * s)}px system-ui, sans-serif`;
+    g.textBaseline = 'bottom';
+    g.lineWidth = 3 * s;
+    g.strokeStyle = 'rgba(255,255,255,.9)';
+    g.strokeText(`${sc.km} km`, sx + sc.px * k + 5 * s, sy + 2 * s);
+    g.fillStyle = '#111827';
+    g.fillText(`${sc.km} km`, sx + sc.px * k + 5 * s, sy + 2 * s);
+    // Franja de datos (como los visores profesionales): producto, hora local y UTC, escala, radares y fuente.
+    g.fillStyle = 'rgba(8,11,18,.86)';
+    g.fillRect(x0, by, w, bh);
+    g.fillStyle = '#38bdf8';
+    g.fillRect(x0, by, w, 2 * s);
+    const px = x0 + 9 * s;
+    const pw = w - 18 * s;
+    g.textBaseline = 'top';
+    g.font = `700 ${Math.round(12.5 * s)}px system-ui, sans-serif`;
+    g.fillStyle = '#fff';
+    const title = `${i.title}${i.derived ? ' · calculado' : ''}${i.pal ? ` [${i.pal.units || i.unit}]` : ''}`;
+    const tm = fmtTimes(i.time);
+    g.font = `600 ${Math.round(10.5 * s)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const tw = g.measureText(tm).width;
+    g.fillStyle = '#facc15';
+    g.textAlign = 'right';
+    g.fillText(tm, px + pw, by + 7 * s);
+    g.textAlign = 'left';
+    g.font = `700 ${Math.round(12.5 * s)}px system-ui, sans-serif`;
+    g.fillStyle = '#fff';
+    g.fillText(title, px, by + 6 * s, Math.max(40 * s, pw - tw - 10 * s));
+    if (i.pal && i.pal.stops.length > 1) colorBar(g, i, px, by + 25 * s, pw, 9 * s, s);
+    g.font = `${Math.round(9.5 * s)}px system-ui, sans-serif`;
+    g.fillStyle = '#94a3b8';
+    g.textBaseline = 'bottom';
+    g.fillText(i.radars, px, by + bh - 4 * s, pw * 0.65);
+    g.textAlign = 'right';
+    g.fillText('Datos: WebMet · OHMC', px + pw, by + bh - 4 * s);
+    g.textAlign = 'left';
+  });
+  // Marca: chiquita, arriba a la izquierda, en texto.
+  const s = Math.max(1, Math.min(2.4, out.width / 900));
   g.font = `600 ${Math.round(12 * s)}px system-ui, sans-serif`;
   g.textBaseline = 'top';
-  // Contorno claro + letra oscura: se lee sobre mapa claro u oscuro sin poner un cartel.
   g.lineJoin = 'round';
   g.lineWidth = 3 * s;
   g.strokeStyle = 'rgba(255,255,255,.85)';
   g.strokeText('nubento.online', 8 * s, 7 * s);
   g.fillStyle = 'rgba(15,23,42,.85)';
   g.fillText('nubento.online', 8 * s, 7 * s);
-  // Abajo a la izquierda: producto, hora, radares y escala.
-  const pad = 8 * s;
-  const bw = Math.min(W - 2 * pad, 330 * s);
-  const bh = (i.pal ? 76 : 48) * s;
-  const x0 = pad;
-  const y0 = out.height - bh - pad;
-  g.fillStyle = 'rgba(10,14,22,.78)';
-  g.beginPath();
-  g.roundRect(x0, y0, bw, bh, 8 * s);
-  g.fill();
-  g.fillStyle = '#fff';
-  g.font = `700 ${Math.round(13 * s)}px system-ui, sans-serif`;
-  g.fillText(`${i.title}${i.pal ? ` · ${i.pal.units || i.unit}` : ''}${i.derived ? ' (calculado por Nubento)' : ''}`, x0 + 9 * s, y0 + 7 * s, bw - 18 * s);
-  g.fillStyle = '#cbd5e1';
-  g.font = `${Math.round(11 * s)}px system-ui, sans-serif`;
-  g.fillText(`${i.when} · ${i.radars}`, x0 + 9 * s, y0 + 25 * s, bw - 18 * s);
-  if (i.pal && i.pal.stops.length > 1) {
-    const st = i.pal.stops;
-    const lo = st[0]!.v;
-    const hi = st[st.length - 1]!.v;
-    const bx = x0 + 9 * s;
-    const by = y0 + 44 * s;
-    const bwid = bw - 18 * s;
-    const n = Math.round(bwid);
-    for (let k = 0; k < n; k++) {
-      const c = colorAt(st, lo + ((hi - lo) * k) / (n - 1));
-      if (!c || !c[3]) continue;
-      g.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${c[3] / 255})`;
-      g.fillRect(bx + k, by, 1.5, 10 * s);
-    }
-    g.fillStyle = '#e2e8f0';
-    g.font = `${Math.round(10 * s)}px system-ui, sans-serif`;
-    const ticks = i.ticks.map((t) => t * (i.pal!.scale || 1)).filter((t) => t >= lo && t <= hi);
-    for (const t of ticks) {
-      const tx = bx + ((t - lo) / (hi - lo)) * bwid;
-      const txt = String(Math.round(t * 10) / 10);
-      g.fillText(txt, Math.min(bx + bwid - g.measureText(txt).width, Math.max(bx, tx - g.measureText(txt).width / 2)), by + 13 * s);
-    }
-  }
-  g.fillStyle = 'rgba(203,213,225,.75)';
-  g.font = `${Math.round(9 * s)}px system-ui, sans-serif`;
-  g.textAlign = 'right';
-  g.fillText('Datos: WebMet · OHMC', W - pad, out.height - 14 * s);
-  g.textAlign = 'left';
+}
+
+async function shoot(src: CaptureSource, out: HTMLCanvasElement) {
+  const ps = src.panels();
+  const shots = [];
+  for (const p of ps) shots.push({ p, c: await grab(p.map) });
+  compose(out, shots);
 }
 
 function stamp() {
@@ -133,7 +220,7 @@ async function deliver(blob: Blob, name: string) {
 
 export async function saveImage(src: CaptureSource) {
   const out = document.createElement('canvas');
-  compose(out, await grab(src.map), src.info());
+  await shoot(src, out);
   const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/png'));
   if (blob) await deliver(blob, `nubento-${src.product()}-${stamp()}.png`);
 }
@@ -150,7 +237,7 @@ export async function saveAnimation(src: CaptureSource, progress: (f: number) =>
   const from = Math.max(0, n - 15);
   const out = document.createElement('canvas');
   await src.go(from);
-  compose(out, await grab(src.map), src.info());
+  await shoot(src, out);
   const stream = out.captureStream(30);
   const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
   const parts: Blob[] = [];
@@ -161,7 +248,7 @@ export async function saveAnimation(src: CaptureSource, progress: (f: number) =>
   for (let i = from; i < n; i++) {
     if (i > from) {
       await src.go(i);
-      compose(out, await grab(src.map), src.info());
+      await shoot(src, out);
     }
     progress((i - from + 1) / (n - from));
     await sleep(i === n - 1 ? 1500 : FRAME_HOLD_MS);
