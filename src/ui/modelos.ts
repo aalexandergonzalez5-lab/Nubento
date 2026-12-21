@@ -6,7 +6,7 @@
  */
 import {
   GUST_SEVERE_MS, GUST_SIG_MS, KT_MS, LEVEL_TEXT, LR_DRY, LR_STABLE, SHIP_FAVORABLE, SHIP_VERY_HIGH, SUP_CAPE, SUP_SHEAR_MS,
-  CHANCE_TEXT, chanceOf, consensus, consensusDay, dayLevel, dayProbs, daySignals, type DayLevel, type Prob, type ModelDay, type ModelPoint, type ModelsPointResponse,
+  CHANCE_TEXT, chanceOf, consensus, consensusDay, dayTemps, dayLevel, dayProbs, daySignals, type DayLevel, type Prob, type ModelDay, type ModelPoint, type ModelsPointResponse,
 } from '../../shared/modelos.ts';
 import { infoBtn, infoText } from './info.ts';
 import { esc } from './panel.ts';
@@ -350,14 +350,13 @@ function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
   const deg = (x: number | null) => (x === null ? '–' : `${Math.round(x)}°`);
   const cards = dates
     .map((dt, j) => {
-      const ds = dsOf(dt);
-      const cd = consensusDay(ds);
+      const tp = dayTemps(r.models, dt);
       const L = lv[j];
       const ch = chanceOf(L.wet, L.of);
       return `<button type="button" class="mh-d${j === i ? ' on' : ''}" data-md-day="${j}" aria-pressed="${j === i}">
         <span class="mh-dn">${dayWord(j, dt)}</span>
         ${STORM(LEVEL_CLS[L.level])}
-        <span class="mh-t"><b>${deg(cd.tmax)}</b> ${deg(cd.tmin)}</span>
+        <span class="mh-t" title="Temperatura: ${tp.from}"><b>${deg(tp.tmax)}</b> ${deg(tp.tmin)}</span>
         <span class="mh-p ${LEVEL_CLS[L.level]}">${L.level ? `Prob. ${CHANCE_TEXT[ch].toLowerCase()}` : 'Sin tormentas'}</span>
       </button>`;
     })
@@ -390,7 +389,7 @@ function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
     <div class="rc-st"><span>Próximos días</span>${infoBtn('mh-help', 'el resumen')}</div>
     ${infoText(
       'mh-help',
-      'Resumen de tres modelos de pronóstico (ECMWF, GFS e ICON). Cada número es el <b>acuerdo entre modelos</b> (el del medio; con dos, el promedio), no el más alto. La <b>probabilidad</b> sale de cuántos modelos lo muestran: ninguno, muy baja; menos de la mitad, baja; la mitad o más, media; todos, alta. Es un criterio de Nubento, no una probabilidad calculada. Tocá cada fila para ver el detalle. Los umbrales son los del SPC (Servicio Meteorológico de EE.UU.). Temperaturas aproximadas (de los pasos cada 3 o 6 h).',
+      'Resumen de tres modelos de pronóstico (ECMWF, GFS e ICON). Cada número es el <b>acuerdo entre modelos</b> (el del medio; con dos, el promedio), no el más alto. La <b>probabilidad</b> sale de cuántos modelos lo muestran: ninguno, muy baja; menos de la mitad, baja; la mitad o más, media; todos, alta. Es un criterio de Nubento, no una probabilidad calculada. Tocá cada fila para ver el detalle. Los umbrales son los del SPC (Servicio Meteorológico de EE.UU.). Temperaturas del <b>ECMWF</b> (si no tiene el día, el acuerdo entre modelos), aproximadas: salen de los pasos cada 3 o 6 h.',
     )}
     <div class="mh-days" role="group" aria-label="Día">${cards}</div>
     ${bestTxt}

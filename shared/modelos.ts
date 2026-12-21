@@ -123,6 +123,17 @@ export function consensus(xs: (number | null)[]): number | null {
   return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
 }
 
+/**
+ * Temperaturas del día: las del ECMWF (el modelo con mejor verificación de temperatura en superficie); si no tiene
+ * ese día, el acuerdo entre los otros.
+ */
+export function dayTemps(models: ModelPoint[], date: string): { tmax: number | null; tmin: number | null; from: string } {
+  const ec = models.find((m) => m.id === 'ecmwf')?.days.find((d) => d.date === date);
+  if (ec && ec.tmax !== null && ec.tmin !== null) return { tmax: ec.tmax, tmin: ec.tmin, from: 'ECMWF' };
+  const ds = models.flatMap((m) => m.days.filter((d) => d.date === date));
+  return { tmax: consensus(ds.map((d) => d.tmax)), tmin: consensus(ds.map((d) => d.tmin)), from: 'acuerdo entre modelos' };
+}
+
 /** Un día «de acuerdo»: cada dato es el consenso de los modelos que lo dan. */
 export function consensusDay(days: ModelDay[]): ModelDay {
   const c = (k: keyof ModelDay) => consensus(days.map((d) => d[k] as number | null));
