@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calm, check, coresIn, distToHull, emptyMemory, quickRadarStorm, stormPayload, stormsFor } from '../push/reglas.ts';
+import { calm, check, coresIn, distToHull, emptyMemory, quickRadarStorm, amenazaDe, stormsFor, type CheckInput } from '../push/reglas.ts';
 import { PushService, validEndpoint } from '../push/index.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
@@ -29,27 +29,100 @@ test('tormenta que viene hacia el punto: llegada estimada', () => {
   assert.equal(stormsFor([s], -60, -34, 'fuertes').length, 0);
 });
 
-test('no repite avisos: tormenta, ACP y rayos con su «ya pasó»', () => {
+const T0 = Date.parse('2026-12-18T18:00:00Z');
+const MIN = 60_000;
+const cerca = { latest: null, complete: true, nearest: { km: 8, minAgo: 1, lon: -60, lat: -34 }, within: { km: 16, n: 3, lastMin: 1 } };
+const lejos = { latest: null, complete: true, nearest: null, within: null };
+/** Tormenta al oeste a `km` del borde, yendo hacia el punto a 60 km/h (o hacia donde se diga). */
+const alOeste = (km: number, o: Partial<SatStorm> = {}) => {
+  const cx = -60 - (km + 5) / 92.3;
+  return storm({ cx, lon: cx, hull: box(cx, -34, 0.054), areaKm2: 100, motion: { kmh: 60, heading: 90 }, ...o });
+};
+/** Simula una vuelta cada 2 min y junta los avisos. */
+function simular(hasta: number, f: (min: number) => Partial<CheckInput>, prefs = {}) {
   const mem = emptyMemory();
-  const now = Date.parse('2026-12-18T18:00:00Z');
-  const acp: WarningFeature = {
+  const out: { min: number; title: string; body: string; silent?: boolean; tag: string }[] = [];
+  for (let m = 0; m <= hasta; m += 2)
+    for (const p of check(mem, { now: T0 + m * MIN, lon: -60, lat: -34, prefs: { ...DEFAULT_PUSH_PREFS, ...prefs }, features: [], storms: [], near: lejos, url: 'u', ...f(m) })) out.push({ min: m, ...p });
+  return { out, mem };
+}
+
+test('una tormenta entera: viene, llega y pasó; aunque cambie de número y caigan rayos', () => {
+  const { out } = simular(200, (m) => {
+    const km = 70 - m;
+    // El satélite le cambia el número cada 14 min; de los rayos cerca se encarga el mismo hilo.
+    return { storms: km > -25 ? [alOeste(Math.max(km, -4), { id: Math.floor(m / 14) + 1 })] : [], near: km < 20 && km > -40 ? cerca : lejos };
+  });
+  assert.deepEqual(out.map((p) => p.title.replace(/≈.*/, '')), ['🌩️ Viene una tormenta · llega ', '🌩️ Ya llega a tu zona: tormenta', '✅ La tormenta ya pasó']);
+  assert.match(out[0].body, /^📍 A \d+ km al oeste · ~\d+ min\nPuede traer: ⚡ rayos$/);
+  assert.doesNotMatch(out[1].body, /⚡ rayos/, 'los riesgos ya se dijeron');
+  assert.deepEqual(out.map((p) => !!p.silent), [false, false, true]);
+  assert.ok(out.every((p) => p.tag === 'tormenta'), 'cada aviso reemplaza al anterior');
+});
+
+test('se debilita o se desvía: un final sin sonido', () => {
+  const debil = simular(90, (m) => ({ storms: m < 20 ? [alOeste(70 - m)] : [] })).out;
+  assert.equal(debil.length, 2);
+  assert.match(debil[0].title, /Viene una tormenta/);
+  assert.match(debil[1].title, /se debilitó/);
+  const desvio = simular(90, (m) => ({ storms: [alOeste(70 - Math.min(m, 20), m < 20 ? {} : { motion: { kmh: 60, heading: 0 } })] })).out;
+  assert.match(desvio[1].title, /se desvió/);
+  assert.equal(desvio.length, 2);
+  assert.ok(desvio[1].silent);
+});
+
+test('no molesta: cerca pero va para otro lado, rumbo de una sola imagen, rebrote y satélite caído', () => {
+  assert.equal(simular(120, () => ({ storms: [alOeste(12, { motion: { kmh: 60, heading: 270 }, signals: ['ot', 'salto'] })] })).out.length, 0);
+  assert.equal(simular(60, (m) => ({ storms: [alOeste(70, m < 6 ? {} : { motion: { kmh: 60, heading: 0 } })] })).out.length, 0);
+  // Vuelve a los pocos minutos del final: no arranca de nuevo.
+  const r = simular(80, (m) => ({ storms: m < 20 || m > 44 ? [alOeste(70)] : [] })).out;
+  assert.equal(r.length, 2);
+  // Sin datos del satélite no se dice que terminó.
+  assert.equal(simular(120, (m) => ({ storms: m < 20 ? [alOeste(70)] : null })).out.length, 1);
+  // Nube encima, sin rayos a menos de 25 km: no «llega».
+  assert.equal(simular(60, () => ({ storms: [alOeste(-4, { motion: null })] })).out.length, 0);
+});
+
+test('si se pone fuerte avisa una sola vez más', () => {
+  const { out } = simular(40, (m) => ({ storms: [alOeste(80 - m, { signals: m < 14 ? [] : m % 4 ? ['ot', 'salto'] : ['ot'] })] }));
+  assert.equal(out.length, 2);
+  assert.match(out[1].title, /se puso más fuerte/);
+});
+
+test('ACP y tormenta a la vez: un solo aviso, con la hora de llegada', () => {
+  const { out } = simular(20, () => ({ storms: [alOeste(25)], features: [aviso({})] }));
+  assert.equal(out.length, 1);
+  assert.match(out[0].title, /ACP del SMN/);
+  assert.match(out[0].body, /\n⏱️ Llega a tu zona ≈\d\d:\d\d$/);
+});
+
+test('rayo suelto: avisa si no hay tormenta en seguimiento, y no más de una vez cada 3 h', () => {
+  const { out } = simular(170, (m) => ({ near: m % 60 < 20 ? cerca : lejos }));
+  assert.deepEqual(out.map((p) => p.title), ['⚡ Rayo a 8 km de vos', '✅ 30 min sin rayos cerca']);
+});
+
+const aviso = (o: Partial<WarningFeature['properties']>): WarningFeature =>
+  ({
     type: 'Feature',
     geometry: { type: 'Polygon', coordinates: [box(-60, -34, 0.5).concat([[-60.5, -34.5]])] },
-    properties: { id: 'a', capId: 'cap1', provider: 'SMN-AR', kind: 'acp', event: 'Tormentas fuertes', headline: '', description: 'Tormentas con granizo.', instruction: '', areaDesc: '', areaName: 'Rosario', areaNameSource: 'smn', zones: [], severity: 'Severe', urgency: '', certainty: '', level: 'naranja', msgType: 'Alert', sent: '2026-12-18T17:50:00Z', onset: '2026-12-18T17:50:00Z', expires: '2026-12-18T20:00:00Z', web: null, sourceUrl: '' },
-  } as WarningFeature;
-  const near = { latest: null, complete: true, nearest: { km: 8, minAgo: 1, lon: -60, lat: -34 }, within: { km: 16, n: 3, lastMin: 1 } };
-  const x = { now, lon: -60, lat: -34, prefs: DEFAULT_PUSH_PREFS, features: [acp], storms: [storm({ signals: ['ot'] })], near, url: 'https://x' };
-  const first = check(mem, x);
-  assert.deepEqual(first.map((p) => p.tag.split('-')[0]), ['smn', 'tormenta', 'rayos']);
-  assert.match(first[0].title, /ACP del SMN: tormentas fuertes/);
+    properties: { id: 'a', capId: 'cap1', provider: 'SMN-AR', kind: 'acp', event: 'Tormentas fuertes', headline: '', description: 'Tormentas con granizo.', instruction: '', areaDesc: '', areaName: 'Rosario', areaNameSource: 'smn', zones: [], severity: 'Severe', urgency: '', certainty: '', level: 'naranja', msgType: 'Alert', sent: '2026-12-18T17:50:00Z', onset: '2026-12-18T17:50:00Z', expires: '2026-12-18T20:00:00Z', web: null, sourceUrl: '', ...o },
+  }) as WarningFeature;
+
+test('avisos oficiales: las actualizaciones no suenan, subir de nivel sí, y varias alertas van juntas', () => {
+  const mem = emptyMemory();
+  const va = (features: WarningFeature[], min: number) => check(mem, { now: T0 + min * MIN, lon: -60, lat: -34, prefs: DEFAULT_PUSH_PREFS, features, storms: [], near: lejos, url: 'u' });
+  assert.match(va([aviso({})], 0)[0].title, /ACP del SMN: tormentas fuertes/);
+  assert.equal(va([aviso({ capId: 'cap2', msgType: 'Update', expires: '2026-12-18T21:00:00Z' })], 60).length, 0, 'actualización');
+  assert.equal(va([aviso({ capId: 'cap3', expires: '2026-12-18T22:00:00Z' })], 190).length, 0, 'ACP encadenado');
+  assert.equal(va([aviso({ capId: 'cap4', event: 'TORMENTAS SEVERAS', expires: '2026-12-18T22:00:00Z' })], 200).length, 1, 'pasa a severo');
+  const al = (id: string, event: string, level: 'amarillo' | 'naranja', expires = '2026-12-19T21:00:00Z') => aviso({ capId: id, kind: 'alerta', event, level, expires });
+  const j = va([al('a1', 'Viento', 'amarillo'), al('a2', 'Tormentas', 'naranja'), al('a3', 'Lluvias', 'amarillo')], 210);
+  assert.equal(j.length, 1);
+  assert.match(j[0].title, /Alerta naranja del SMN: tormentas/);
+  assert.match(j[0].body, /También: viento \(amarilla\), lluvias \(amarilla\)/);
+  assert.equal(va([al('a4', 'Viento', 'amarillo'), al('a5', 'Tormentas', 'amarillo')], 500).length, 0, 'otra emisión igual o menor');
+  assert.equal(va([al('a6', 'Viento', 'naranja')], 510).length, 1);
   assert.equal(calm('TORMENTAS FUERTES. CON GRANIZO'), 'Tormentas fuertes. Con granizo');
-  assert.equal(check(mem, { ...x, now: now + 120_000 }).length, 0);
-  // Suma una señal: se vuelve a avisar.
-  assert.equal(check(mem, { ...x, now: now + 240_000, storms: [storm({ signals: ['ot', 'salto'] })] }).length, 1);
-  // 30 min sin rayos cerca → «pasaron 30 min».
-  const clear = check(mem, { ...x, now: now + 40 * 60_000, storms: [], near: { ...near, within: null } });
-  assert.equal(clear.length, 1);
-  assert.match(clear[0].title, /30 min/);
 });
 
 test('solo se manda a servicios de notificaciones conocidos', () => {
@@ -125,14 +198,12 @@ test('aviso de tormenta: datos observados del satélite y del radar, lo más pel
   // Uno adentro de la nube, uno lejos y uno viejo: solo cuenta el primero.
   const cs = coresIn(h, [core(-60.5, 0.85, 32), core(-58, 1, 80), core(-60.5, 1, 90, '2026-12-18T17:10:00Z')], now);
   assert.equal(cs.length, 1);
-  const p = stormPayload(h, 'u', cs);
-  assert.match(p.title, /^⛈️ Tormenta muy intensa a \d+ km al oeste · llega a tu zona ≈\d\d:\d\d$/);
-  assert.match(p.body, /^⏱️ ~\d+ min · 🧊 granizo grande \(ping-pong\), prob\. alta · ⚡ rayos en aumento · 🌧️ lluvia fuerte · 💨 ráfagas\n/);
-  assert.doesNotMatch(p.body, /dBZ|tope|°C/);
-  assert.equal(p.body.split('\n').length, 2);
-  assert.ok(p.important);
+  const p = amenazaDe(h, cs);
+  assert.match(p.donde, /^A \d+ km al oeste$/);
+  assert.equal(p.riesgos, '🧊 granizo grande (ping-pong), prob. alta · ⚡ rayos en aumento · 🌧️ lluvia fuerte · 💨 ráfagas');
+  assert.ok(p.fuerte);
   // Sin radar: igual sale con lo del satélite.
-  assert.doesNotMatch(stormPayload(h, 'u', []).body, /lluvia muy fuerte/);
+  assert.doesNotMatch(amenazaDe(h, []).riesgos, /lluvia/);
 });
 
 test('aviso rápido: núcleo fuerte de radar + rayos cerca, sin rayos no avisa', () => {
@@ -145,7 +216,8 @@ test('aviso rápido: núcleo fuerte de radar + rayos cerca, sin rayos no avisa',
   assert.equal(quickRadarStorm({ ...base, near: { ...near, nearest: null } }), null);
   const mem = emptyMemory();
   const out = check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' });
-  assert.ok(out.some((p) => p.title.includes('formándose')));
+  assert.match(out[0].title, /Ya llega a tu zona: tormenta fuerte/);
+  assert.match(out[0].body, /A 13 km al norte/);
   assert.equal(check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' }).length, 0);
 });
 
@@ -157,9 +229,22 @@ test('seguimiento: avisa que llega solo si el camino de la tormenta pasa por tu 
   // Misma tormenta, pero pasa 40 km al norte (va al este desde más arriba): no llega, y a más de 40 km no se avisa.
   const n = storm({ cx: -60.55, cy: -33.6, lon: -60.55, lat: -33.6, hull: box(-60.55, -33.6, 0.05), areaKm2: 300, motion: { kmh: 60, heading: 90 } });
   assert.equal(stormsFor([n], -60, -34, 'todas').length, 0);
-  // Cerca (≈25 km) pero yendo hacia otro lado: avisa que está cerca y que no llega.
+  // Cerca (≈25 km) pero yendo hacia otro lado: no se avisa.
   const c = storm({ cx: -60.28, cy: -34, lon: -60.28, hull: box(-60.28, -34, 0.02), areaKm2: 50, motion: { kmh: 60, heading: 270 }, signals: ['salto'] });
-  const [h] = stormsFor([c], -60, -34, 'todas');
-  assert.equal(h.eta, null);
-  assert.match(stormPayload(h, 'u').title, /no llega a tu zona/);
+  assert.equal(stormsFor([c], -60, -34, 'todas').length, 0);
+});
+
+test('silenciar: no manda nada por 6 h, pero sigue la cuenta', async () => {
+  const file: TextFile = { persistente: false, donde: 'mem', read: async () => null, write: async () => {}, readBytes: async () => null, writeBytes: async () => {} };
+  let n = 0;
+  const s = new PushService({ file, secret: 'x', url: 'https://x', features: () => [], storms: async () => [], near: async () => cerca, send: async () => (n++, { statusCode: 201 }) });
+  const endpoint = 'https://fcm.googleapis.com/fcm/send/abc';
+  await s.subscribe({ sub: { endpoint, keys: { p256dh: 'k', auth: 'a' } }, lon: -60, lat: -34 });
+  assert.equal((await s.silence('https://fcm.googleapis.com/otro')).ok, false);
+  assert.equal((await s.silence(endpoint, T0)).ok, true);
+  await s.tick(T0 + MIN);
+  assert.equal(n, 0);
+  await s.subscribe({ sub: { endpoint: `${endpoint}2`, keys: { p256dh: 'k', auth: 'a' } }, lon: -60, lat: -34 });
+  await s.tick(T0 + 2 * MIN);
+  assert.equal(n, 1);
 });

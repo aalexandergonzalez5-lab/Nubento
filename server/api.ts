@@ -33,6 +33,7 @@ import type { ModelStore } from './providers/modelos/index.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
 import { Rios } from './providers/rios/index.ts';
+import { Orilla } from './providers/rios/orilla.ts';
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, httpGlm, type GlmUpstream } from './providers/glm/index.ts';
@@ -154,6 +155,7 @@ export function createApi(opts: ApiOptions): Api {
     glmAt = Date.now();
     await glm.refresh(Date.now(), 30);
   };
+  const orilla = new Orilla();
   const rios = opts.rios && opts.polling ? new Rios(opts.rios) : null;
   rios?.start();
   // La lista se arma como mucho una vez por minuto.
@@ -212,6 +214,7 @@ export function createApi(opts: ApiOptions): Api {
           return tops.records.flatMap((rec) => rec.cores.map((core) => ({ core, radar: rec.radar, time: rec.time })));
         },
         rios: () => rios?.estaciones() ?? [],
+        orilla: (lon, lat) => orilla.km(lon, lat),
         modelos: opts.modelos ? (lon, lat) => opts.modelos!.point(lon, lat) : undefined,
         log: (m) => console.log(m),
       })
@@ -235,6 +238,7 @@ export function createApi(opts: ApiOptions): Api {
       return json(r, 'error' in r ? 400 : 200, { 'cache-control': 'no-store' });
     }
     if (path === '/api/push/baja') return json(await push.unsubscribe(body.endpoint), 200, { 'cache-control': 'no-store' });
+    if (path === '/api/push/silencio') return json(await push.silence(body.endpoint), 200, { 'cache-control': 'no-store' });
     if (path === '/api/push/prueba') return json(await push.test(body.endpoint), 200, { 'cache-control': 'no-store' });
     return new Response(null, { status: 404 });
   }

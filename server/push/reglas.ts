@@ -1,36 +1,34 @@
 /**
- * Cuándo y qué avisar a cada persona (sin red ni estado global: se prueba solo).
+ * Cuándo y qué avisar a cada persona (sin red ni estado global: se prueba solo). La regla de fondo: avisar poco. Una
+ * notificación tiene que decir algo que la persona no sabía y que le toca a ella.
  *
- * - ACP y alertas del SMN que tocan su punto: una vez por mensaje CAP (una actualización es un mensaje nuevo).
- * - Tormentas del satélite (nube fría con rayos, server/providers/goes/tormentas.ts): si la nube está a 40 km o menos,
- *   o si se mueve hacia el punto y llegaría en 90 min o menos siguiendo igual. Se vuelve a avisar si suma señales de
- *   tormenta severa o se acerca a la mitad de la distancia; si no, como mucho una vez por hora por tormenta.
- *   El aviso trae lo observado de ESA tormenta: rayos por minuto, salto de rayos y megarrayos (GLM), tope frío y si
- *   sobresale (ABI), y, si un radar del OHMC la cubre, el núcleo más fuerte, la altura del tope y el granizo que estima
- *   Nubento con esos datos (último volumen, núcleos adentro de la nube o a 10 km del borde).
- * - Rayos a 16 km o menos (alcance del rayo según el Servicio Meteorológico de EE.UU.) y, cuando pasan 30 min sin
- *   rayos a esa distancia, el aviso de que ya pasó (la regla de los 30 min del mismo servicio).
- * - Resumen de la mañana (de 8 a 12, hora argentina, una vez por día) del potencial de tormentas de hoy según ECMWF,
- *   GFS e ICON: solo si algún modelo da SHIP mayor a 1 o cortante de supercelda con inestabilidad (umbrales del SPC),
- *   o si al menos 2 modelos dan lluvia con inestabilidad (criterio propio, shared/modelos.ts).
- * - Ríos: una estación a 25 km o menos llega a su nivel de alerta o de evacuación, o el INA prevé que llegue al de
- *   alerta. Se vuelve a avisar solo si sube de nivel; si baja de la alerta, se olvida recién después de 1 día (para que una
- *   marea o una altura justo en el límite no avise a cada rato).
- * Las distancias de 40 km, 90 min y 25 km, y el «2 modelos», son elecciones de Nubento, no umbrales científicos.
+ * - Avisos del SMN y de los países vecinos que tocan su punto: uno por fenómeno. Se repite solo si sube de nivel, o si
+ *   al día siguiente hay otro. Las actualizaciones del mismo aviso no suenan. Varias alertas juntas van en un aviso.
+ * - Tormentas: un hilo por persona (seguimiento.ts): viene, ya llega, y cómo terminó. Solo si el camino de la tormenta
+ *   pasa por su zona. Lo que puede traer sale de lo observado de ESA tormenta: rayos (GLM), tope (ABI) y, si un radar
+ *   del OHMC la cubre, el núcleo más fuerte y el granizo que estima Nubento.
+ * - Rayos a 16 km o menos (alcance del rayo según el Servicio Meteorológico de EE.UU.) solo si no hay ya un aviso de
+ *   tormenta que lo diga, y el «ya pasó» a los 30 min sin rayos (regla del mismo servicio), sin sonido.
+ * - Resumen de la mañana (de 8 a 12, hora argentina, una vez por día, sin sonido) del potencial de tormentas de hoy
+ *   según ECMWF, GFS e ICON: solo si algún modelo da SHIP mayor a 1 o cortante de supercelda con inestabilidad
+ *   (umbrales del SPC), o si al menos 2 modelos dan lluvia con inestabilidad (criterio propio, shared/modelos.ts).
+ * - Ríos: solo a quien está a 3 km o menos de la orilla y tiene a 25 km o menos una estación que llega a su nivel de
+ *   alerta o de evacuación, o que el INA prevé que llegue. Se repite solo si sube de nivel.
+ * Las distancias, los tiempos y el «2 modelos» son elecciones de Nubento, no umbrales científicos.
  */
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { StormCore } from '../../shared/radar.ts';
-import { SAFE_KM, SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
+import { SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
 import { cambioTexto, esActual, esRioDeLaPlata, metros, rioTexto, type EstacionRio } from '../../shared/rios.ts';
 import type { PushPayload, PushPrefs } from '../../shared/avisos-push.ts';
-import { activeAt, warningsAtPoint } from '../../src/warnings/logic.ts';
+import { LEVEL_ORDER, activeAt, warningsAtPoint } from '../../src/warnings/logic.ts';
+import { fenomenoDe } from '../../src/warnings/fenomeno.ts';
+import { LLEGA_KM, seguir, type Amenaza, type MemoriaTormenta } from './seguimiento.ts';
 import { CHANCE_TEXT, dayLevel, dayProbs, KT_MS, LEVEL_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
 
-export const STORM_NEAR_KM = 40;
 export const STORM_ETA_MIN = 90;
 const STORM_LOOK_KM = 150;
-const STORM_REPEAT_MS = 60 * 60_000;
 /** Que la tormenta vaya hacia el punto: rumbo a menos de 45° de la línea que los une. */
 /** «Tu zona»: el camino de la tormenta pasa a esta distancia o menos de vos. */
 export const ZONE_KM = 10;
@@ -39,18 +37,23 @@ export const ZONE_KM = 10;
 export interface PushMemory {
   /** Mensajes CAP ya avisados → hasta cuándo recordarlos (ms). */
   caps: Record<string, number>;
-  /** Tormentas avisadas: id → cuándo, a qué distancia y con cuántas señales. */
-  /** c: ya se avisó que llega a tu zona (si antes solo estaba cerca, se vuelve a avisar cuando empieza a venir). */
-  storms: Record<string, { t: number; km: number; ns: number; c?: boolean }>;
+  /** Avisos oficiales: tipo → nivel ya avisado, cuándo y hasta cuándo sigue en pie. */
+  avisos?: Record<string, { n: number; t: number; hasta: number }>;
+  /** La tormenta que se está siguiendo para esta persona. */
+  tormenta?: MemoriaTormenta;
   /** Hubo rayos cerca y todavía no se avisó que pasaron 30 min. */
   rayo: { since: number } | null;
+  /** Cuándo salió el último aviso de rayo suelto. */
+  rayoT?: number;
   /** Último día (AAAA-MM-DD, hora argentina) en que se miró el resumen de los modelos. */
   resumen?: string | null;
+  /** La persona tocó «Silenciar»: hasta cuándo no se le manda nada. */
+  silencio?: number;
   /** Ríos avisados: estación → nivel más alto avisado (1: solo previsto) y cuándo. */
   rios?: Record<string, { e: number; t: number }>;
 }
 
-export const emptyMemory = (): PushMemory => ({ caps: {}, storms: {}, rayo: null, resumen: null });
+export const emptyMemory = (): PushMemory => ({ caps: {}, rayo: null, resumen: null });
 
 const SUMMARY_FROM_H = 8;
 const SUMMARY_TO_H = 12;
@@ -100,7 +103,7 @@ export function summaryPayload(r: ModelsPointResponse, date: string, url: string
   lines.push(tipFor(kinds, Date.parse(date) / 86_400_000));
   lines.push('Pronóstico, no observación. Tocá para ver el detalle.');
   void kmh;
-  return { title, body: lines.join('\n'), tag: 'resumen-modelos', url };
+  return { title, body: lines.join('\n'), tag: 'resumen-modelos', url, silent: true };
 }
 
 const R = 6371;
@@ -166,9 +169,10 @@ export function stormsFor(storms: SatStorm[], lon: number, lat: number, only: Pu
       const half = Math.sqrt(Math.max(0, s.areaKm2) / Math.PI);
       if (along > 0 && cross <= half + ZONE_KM) eta = Math.max(1, Math.round((km / s.motion.kmh) * 60 * (dc / Math.max(1, along))));
     }
-    if (km <= STORM_NEAR_KM || (eta !== null && eta <= STORM_ETA_MIN)) out.push({ s, km, eta, from: bearing(lon, lat, s.cx, s.cy) });
+    // Encima, o en camino a tu zona. Una que está cerca y va para otro lado no es para avisar.
+    if (km <= 1 || (eta !== null && eta <= STORM_ETA_MIN)) out.push({ s, km, eta, from: bearing(lon, lat, s.cx, s.cy) });
   }
-  return out.sort((a, b) => b.s.signals.length - a.s.signals.length || a.km - b.km);
+  return out.sort((a, b) => (a.eta ?? 0) - (b.eta ?? 0) || b.s.signals.length - a.s.signals.length);
 }
 
 /** Un núcleo del radar (OHMC, /tops-cores) con la hora del volumen, para sumarlo al aviso de una tormenta. */
@@ -194,11 +198,8 @@ export function coresIn(h: StormHit, cores: NearCore[] | null | undefined, now: 
   );
 }
 
-/**
- * El aviso de una tormenta que está cerca o viene hacia vos, con lo que se OBSERVA de ella: rayos y tope por satélite
- * (GOES-19), núcleo y tope por radar (OHMC) y el granizo que estima Nubento con esos datos. Arriba, lo más peligroso.
- */
 export const QUICK_DBZ = 45;
+/** Rayos recientes a esta distancia para buscar un núcleo de radar que recién nace. */
 export const QUICK_KM = 40;
 
 /** El núcleo de radar más fuerte cerca, si hay rayos recientes cerca (ver «aviso rápido» en check). */
@@ -224,32 +225,27 @@ export function quickRadarStorm(x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'nea
   return best;
 }
 
-/**
- * Una tormenta que recién nace todavía no tiene movimiento medido: si viniera hacia vos, a la velocidad típica de
- * las tormentas (30 a 50 km/h, criterio de Nubento) llegaría en este rango.
- */
-function quickWhen(km: number, now: number): string {
-  if (km <= 5) return '📍 en tu zona';
-  const a = Math.max(5, Math.round(((km / 50) * 60) / 5) * 5);
-  const b = Math.max(a + 5, Math.round(((km / 30) * 60) / 5) * 5);
-  return `⏱️ si viene: ~${a}–${b} min (≈${hora(now + a * 60_000)})`;
-}
-
-export function quickPayload(q: { c: NearCore; km: number; dbz: number }, url: string, now = Date.now()): PushPayload {
-  const risks = ['⚡ rayos', ...(q.dbz >= 50 ? ['🌧️ lluvia fuerte'] : []), ...(q.dbz >= 55 ? ['🧊 posible granizo'] : [])];
+/** Tormenta que recién nace, vista por radar y rayos: solo cuenta si ya está a 15 km (todavía no se sabe adónde va). */
+export function amenazaRapida(q: { c: NearCore; km: number; dbz: number }, x: { lon: number; lat: number }): Amenaza {
+  const fuerte = q.dbz >= 55;
   return {
-    title: `🌩️ Tormenta formándose a ${Math.round(q.km)} km`,
-    body: `${quickWhen(q.km, now)} · ${risks.join(' · ')}\n${tipFor(q.dbz >= 55 ? ['granizo', 'rayos'] : ['rayos'], Math.round(q.km))}`,
-    tag: `nubento-rapida-${q.c.radar}`,
-    url,
-    important: q.dbz >= 55,
+    id: null,
+    km: q.km,
+    eta: null,
+    fuerte,
+    que: fuerte ? 'tormenta fuerte' : 'tormenta',
+    donde: `A ${Math.round(q.km)} km al ${rumbo(bearing(x.lon, x.lat, q.c.core.lon, q.c.core.lat))}`,
+    riesgos: ['⚡ rayos', ...(q.dbz >= 50 ? ['🌧️ lluvia fuerte'] : []), ...(fuerte ? ['🧊 posible granizo'] : [])].join(' · '),
+    consejo: tipFor(fuerte ? ['granizo', 'rayos'] : ['rayos'], Math.round(q.km)),
   };
 }
 
-export function stormPayload(h: StormHit, url: string, cores: NearCore[] = [], now = Date.now()): PushPayload {
+/**
+ * Lo que puede traer una tormenta, con lo que se OBSERVA de ella: rayos y tope por satélite (GOES-19), núcleo por radar
+ * (OHMC) y el granizo que estima Nubento con esos datos. Lo más peligroso primero, en palabras.
+ */
+export function amenazaDe(h: StormHit, cores: NearCore[] = []): Amenaza {
   const { s } = h;
-  const ns = s.signals.length;
-  // Lo más fuerte del radar dentro de esta tormenta.
   const maxOf = (f: (c: StormCore) => number | null | undefined) => {
     let best: number | null = null;
     for (const { core } of cores) {
@@ -259,34 +255,18 @@ export function stormPayload(h: StormHit, url: string, cores: NearCore[] = [], n
     return best;
   };
   const dbz = maxOf((c) => c.maxDbz ?? c.dbz);
-  const topKm = maxOf((c) => (c.topM === null ? null : c.topM / 1000));
   const poh = maxOf((c) => c.hail?.poh);
   const mesh = maxOf((c) => c.hail?.mesh);
-  const radars = [...new Set(cores.map((c) => c.radar))];
-  const radarAt = cores.length ? hora(Math.min(...cores.map((c) => Date.parse(c.time)))) : '';
-
   const hailC: Chance = poh === null ? 0 : poh >= 0.7 ? 3 : poh >= 0.4 ? 2 : poh >= 0.1 ? 1 : 0;
-  const strong = ns >= 2 || hailC >= 2;
-  const what = s.big ? 'Sistema de tormentas' : strong || ns ? 'Tormenta fuerte' : 'Tormenta';
-  const where = h.km === 0 ? 'encima tuyo' : `a ${Math.round(h.km)} km al ${rumbo(h.from)}`;
-  // Compacto: título con distancia y hora de llegada; una línea de riesgos con íconos; un consejo.
-  const eta5 = h.eta === null ? null : Math.max(5, Math.round(h.eta / 5) * 5);
-  const when =
-    h.km === 0 ? '' : eta5 !== null ? ` · llega a tu zona ≈${hora(now + eta5 * 60_000)}` : s.motion && s.motion.kmh >= 10 ? ` · no llega a tu zona (va al ${rumbo(s.motion.heading)})` : ' · casi quieta, seguila';
+  const fuerte = s.signals.length >= 2 || hailC >= 2;
   const risks: string[] = [];
   if (hailC >= 1) risks.push(`🧊 granizo${mesh !== null && mesh >= 5 ? ` ${hailSize(mesh)}` : ''}, prob. ${CHANCE_TEXT[hailC].toLowerCase()}`);
   else if (s.signals.includes('ot')) risks.push('🧊 posible granizo');
   risks.push(s.signals.includes('salto') ? '⚡ rayos en aumento' : s.perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
-  if (s.mega) risks.push('rayos muy largos');
   if (dbz !== null && dbz >= 50) risks.push('🌧️ lluvia fuerte');
-  if (strong) risks.push('💨 ráfagas');
-  const state = s.cool && !s.cool.merged && s.cool.dC <= -5 ? ' creciendo' : s.ot || s.uv ? ' muy intensa' : '';
+  if (fuerte) risks.push('💨 ráfagas');
   const kind: TipKind[] = hailC >= 2 ? ['granizo'] : hailC >= 1 ? ['granizo', 'rayos'] : dbz !== null && dbz >= 50 ? ['rayos', 'lluvia'] : ['rayos'];
-  const lines = [`${eta5 !== null ? `⏱️ ~${eta5} min · ` : ''}${risks.join(' · ')}`, tipFor(kind, s.id)];
-  void radars;
-  void radarAt;
-  void topKm;
-  return { title: `${strong ? '⛈️' : '🌩️'} ${s.big || !state ? what : `Tormenta${state}`} ${where}${when}`, body: lines.join('\n'), tag: `tormenta-${s.id}`, url, important: strong && (h.eta !== null || h.km === 0) };
+  return { id: s.id, km: h.km, eta: h.eta, fuerte, que: fuerte ? 'tormenta fuerte' : 'tormenta', donde: `A ${Math.round(h.km)} km al ${rumbo(h.from)}`, riesgos: risks.join(' · '), consejo: tipFor(kind, s.id) };
 }
 
 /**
@@ -365,7 +345,7 @@ export function warningPayload(f: WarningFeature, update: boolean, url: string):
   const found = rk.filter(([re]) => re.test(ev)).map(([, t]) => t);
   const what = found.length ? found.join(' · ') : short && `${short.replace(/[.…\s]+$/, '')}${short.endsWith('…') ? '…' : '.'}`;
   const body = [[head && `📍 ${head}`, what].filter(Boolean).join(' · '), tip].filter(Boolean).join('\n');
-  return { title, body, tag: `${p.pais ?? 'smn'}-${p.kind}-${p.event}`, url, important: acp || p.level === 'naranja' || p.level === 'rojo' };
+  return { title, body, tag: `${p.pais ?? 'smn'}-${p.kind}`, url, important: acp || p.level === 'rojo', silent: !acp && p.level === 'amarillo' };
 }
 
 export interface CheckInput {
@@ -382,10 +362,14 @@ export interface CheckInput {
   modelos?: ModelsPointResponse | null;
   /** Altura de los ríos. */
   rios?: EstacionRio[];
+  /** Km a la orilla más cercana (Infinity: lejos). null: no se pudo saber. */
+  orillaKm?: number | null;
   url: string;
 }
 
 export const RIO_KM = 25;
+/** A esta distancia o menos de la orilla se avisan las crecidas. */
+export const ORILLA_KM = 3;
 
 const cap1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
@@ -418,105 +402,140 @@ const cuando = (t: number) => {
   return `el ${DIAS[d.getUTCDay()]} ${d.getUTCDate()}${h === '00:00' ? '' : ` a las ${h}`}`;
 };
 
-/** Ríos para avisar ahora; actualiza la memoria. */
-export function riosNuevos(mem: PushMemory, x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'rios'>): { e: EstacionRio; previsto: boolean }[] {
+type RioNuevo = { e: EstacionRio; previsto: boolean; km: number };
+/** 3 evacuación · 2 alerta · 1 solo previsto · 0 nada. */
+const nivelRio = (e: EstacionRio) => (e.estado !== null && e.estado >= 2 ? e.estado : e.estado !== null && e.pr?.alerta ? 1 : 0);
+const estacionesCerca = (x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'rios'>) =>
+  (x.rios ?? [])
+    .filter((e) => e.lon !== null && e.lat !== null && esActual(e, x.now))
+    .map((e) => ({ e, km: distKm(x.lon, x.lat, e.lon!, e.lat!) }))
+    .filter((r) => r.km <= RIO_KM);
+
+/** ¿Hay una crecida cerca por la que valga la pena averiguar a cuánto está del agua? */
+export const hayRioCerca = (x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'rios'>) => estacionesCerca(x).some((r) => nivelRio(r.e) > 0);
+
+/**
+ * Ríos para avisar ahora; actualiza la memoria. Un hilo por persona: que otra estación de la misma crecida llegue al
+ * nivel que ya se avisó no es novedad.
+ */
+export function riosNuevos(mem: PushMemory, x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'rios' | 'orillaKm'>): RioNuevo[] {
+  if (x.orillaKm === null || x.orillaKm === undefined || x.orillaKm > ORILLA_KM) return [];
   const m = (mem.rios ??= {});
-  const out: { e: EstacionRio; previsto: boolean; km: number }[] = [];
-  for (const e of x.rios ?? []) {
-    if (e.lon === null || e.lat === null || !esActual(e, x.now)) continue;
-    const km = distKm(x.lon, x.lat, e.lon, e.lat);
-    if (km > RIO_KM) continue;
+  const cerca = estacionesCerca(x);
+  for (const { e } of cerca) {
     const prev = m[e.id];
-    const ahora = e.estado !== null && e.estado >= 2 ? e.estado : e.estado !== null && e.pr?.alerta ? 1 : 0;
-    if (!ahora) {
-      if (prev && e.estado !== null && x.now - prev.t > 36 * 3600_000) delete m[e.id];
-      continue;
-    }
-    if (prev && prev.e >= ahora) {
-      // Se anota cada 12 h (no en cada vuelta) para no guardar de más.
+    if (!prev || e.estado === null) continue;
+    // Se anota cada 12 h (no en cada vuelta) para no guardar de más.
+    if (nivelRio(e)) {
       if (x.now - prev.t > 12 * 3600_000) prev.t = x.now;
-      continue;
-    }
-    m[e.id] = { e: ahora, t: x.now };
-    out.push({ e, previsto: ahora === 1, km });
+    } else if (x.now - prev.t > 36 * 3600_000) delete m[e.id];
+  }
+  const avisado = Math.max(0, ...Object.values(m).map((v) => v.e));
+  const out: RioNuevo[] = [];
+  for (const { e, km } of cerca) {
+    const n = nivelRio(e);
+    if (!n || (m[e.id]?.e ?? 0) >= n) continue;
+    m[e.id] = { e: n, t: x.now };
+    if (n > avisado) out.push({ e, previsto: n === 1, km });
   }
   return out.sort((a, b) => Number(a.previsto) - Number(b.previsto) || (b.e.estado ?? 0) - (a.e.estado ?? 0) || a.km - b.km);
 }
 
-/** Los avisos para una persona ahora; actualiza su memoria. */
-export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
-  const out: PushPayload[] = [];
-  // Olvidar lo vencido.
-  for (const [k, until] of Object.entries(mem.caps)) if (until < x.now) delete mem.caps[k];
-  for (const [k, v] of Object.entries(mem.storms)) if (x.now - v.t > 3 * 3600_000) delete mem.storms[k];
-
-  // ---- SMN ----
+/** Avisos oficiales nuevos para la persona; actualiza la memoria. */
+function oficiales(mem: PushMemory, x: CheckInput): PushPayload[] {
+  const av = (mem.avisos ??= {});
+  for (const [k, v] of Object.entries(av)) if (v.hasta < x.now) delete av[k];
   const here = warningsAtPoint(x.features, x.lon, x.lat).filter((f) => {
     const p = f.properties;
     if (p.kind === 'acp' ? !x.prefs.acp : !x.prefs.alertas) return false;
     // ACP: vigente ahora. Alertas: vigente o por empezar.
     return p.kind === 'acp' ? activeAt(f, x.now) : !p.expires || Date.parse(p.expires) > x.now;
   });
-  const seen = new Set<string>();
-  for (const f of here) {
+  const nivel = (f: WarningFeature) => (f.properties.kind === 'acp' ? (/sever/i.test(f.properties.event) ? 2 : 1) : LEVEL_ORDER[f.properties.level]);
+  const clave = (f: WarningFeature) => `${f.properties.kind}:${f.properties.pais ?? 'AR'}:${fenomenoDe(f.properties.event)}`;
+  const nuevos: WarningFeature[] = [];
+  // El más grave de cada tipo primero: los demás del mismo tipo ya quedan dichos.
+  for (const f of here.sort((a, b) => nivel(b) - nivel(a) || Date.parse(a.properties.onset ?? '') - Date.parse(b.properties.onset ?? ''))) {
     const p = f.properties;
-    if (seen.has(p.capId) || mem.caps[p.capId]) continue;
-    seen.add(p.capId);
-    mem.caps[p.capId] = (p.expires ? Date.parse(p.expires) : x.now + 24 * 3600_000) + 3600_000;
-    out.push(warningPayload(f, /update/i.test(p.msgType), x.url));
+    const hasta = p.expires ? Date.parse(p.expires) : x.now + 24 * 3600_000;
+    const visto = !!mem.caps[p.capId];
+    mem.caps[p.capId] = hasta + 3600_000;
+    const k = clave(f), prev = av[k];
+    // Los ACP duran 1 a 2 h y se encadenan: el siguiente de la misma tormenta no es novedad por media hora más.
+    const fin = hasta + (p.kind === 'acp' ? 30 * 60_000 : 0);
+    if (prev && nivel(f) <= prev.n && (p.kind === 'acp' || x.now - prev.t < 24 * 3600_000)) {
+      if (fin > prev.hasta) prev.hasta = fin;
+      continue;
+    }
+    if (visto) {
+      // Ya avisado antes (por ejemplo, con otra versión de estas reglas): se anota sin mandar.
+      av[k] = { n: Math.max(nivel(f), prev?.n ?? 0), t: prev?.t ?? x.now, hasta: Math.max(fin, prev?.hasta ?? 0) };
+      continue;
+    }
+    av[k] = { n: nivel(f), t: x.now, hasta: Math.max(fin, prev?.hasta ?? 0) };
+    nuevos.push(f);
   }
+  const out: PushPayload[] = [];
+  const acp = nuevos.filter((f) => f.properties.kind === 'acp');
+  if (acp.length) out.push(warningPayload(acp[0], false, x.url));
+  // Varias alertas nuevas a la vez (tormenta, viento, lluvia): un solo aviso con la más grave y las otras en una línea.
+  const al = nuevos.filter((f) => f.properties.kind !== 'acp');
+  if (al.length) {
+    const p = warningPayload(al[0], false, x.url);
+    if (al.length > 1) p.body = `${p.body.split('\n')[0]}\nTambién: ${al.slice(1, 4).map((f) => `${calm(f.properties.event).toLowerCase()}${LEVEL_TXT[f.properties.level] ? ` (${LEVEL_TXT[f.properties.level]})` : ''}`).join(', ')}`;
+    out.push(p);
+  }
+  return out;
+}
+
+/** Los avisos para una persona ahora; actualiza su memoria. */
+export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
+  // Olvidar lo vencido.
+  for (const [k, until] of Object.entries(mem.caps)) if (until < x.now) delete mem.caps[k];
+  delete (mem as { storms?: unknown }).storms; // formato viejo
+
+  // ---- avisos oficiales ----
+  const out = oficiales(mem, x);
 
   // ---- tormentas ----
-  if (x.storms) {
-    for (const h of stormsFor(x.storms, x.lon, x.lat, x.prefs.tormentas).slice(0, 2)) {
-      const key = String(h.s.id);
-      const prev = mem.storms[key];
-      const ns = h.s.signals.length;
-      const again = !prev || ns > prev.ns || (h.eta !== null && !prev.c) || (h.km < prev.km / 2 && x.now - prev.t > 20 * 60_000) || x.now - prev.t > STORM_REPEAT_MS;
-      if (!again) continue;
-      mem.storms[key] = { t: x.now, km: h.km, ns, c: h.eta !== null || prev?.c };
-      out.push(stormPayload(h, x.url, coresIn(h, x.cores, x.now), x.now));
+  const tor = (mem.tormenta ??= {});
+  if (x.prefs.tormentas !== 'no') {
+    // «Solo fuertes» decide si empieza el seguimiento; una vez avisada, se la sigue aunque afloje.
+    const avisada = (tor.hilo?.e ?? 0) > 0;
+    const hits = x.storms ? stormsFor(x.storms, x.lon, x.lat, avisada ? 'todas' : x.prefs.tormentas) : [];
+    const am = hits.map((h) => amenazaDe(h, coresIn(h, x.cores, x.now)));
+    // La que llega primero; si hay una fuerte en camino, esa.
+    let a = am.find((y) => y.fuerte) ?? am[0] ?? null;
+    if (!a) {
+      const q = quickRadarStorm(x);
+      if (q && q.km <= LLEGA_KM && (avisada || x.prefs.tormentas === 'todas' || q.dbz >= 55)) a = amenazaRapida(q, x);
     }
-  }
-
-  // ---- aviso rápido: radar + rayos, antes de que el satélite vea la nube fría ----
-  // Una tormenta que recién nace todavía no tiene el tope frío que busca el satélite, pero el radar ya ve el núcleo
-  // y el GLM ya ve los rayos. Criterio de Nubento: núcleo de ≥ 45 dBZ a ≤ 40 km de vos y rayos a ≤ 40 km en los
-  // últimos 15 min. Sin rayos no hay aviso: un eco fuerte solo puede ser ruido (terreno, antenas).
-  if (x.prefs.tormentas === 'todas' || x.prefs.tormentas === 'fuertes') {
-    const quick = quickRadarStorm(x);
-    if (quick) {
-      const key = `r:${quick.c.radar}`;
-      const prev = mem.storms[key];
-      const sat = Object.keys(mem.storms).some((k) => !k.startsWith('r:') && x.now - (mem.storms[k]?.t ?? 0) < STORM_REPEAT_MS);
-      const strongOk = x.prefs.tormentas === 'todas' || quick.dbz >= 55;
-      if (strongOk && !sat && (!prev || x.now - prev.t > STORM_REPEAT_MS)) {
-        mem.storms[key] = { t: x.now, km: quick.km, ns: 0 };
-        out.push(quickPayload(quick, x.url, x.now));
-      }
-    }
-  }
+    const p = seguir(tor, a, x);
+    // Un ACP recién salido habla de lo mismo: va todo en ese aviso.
+    const acp = out.find((o) => o.tag.endsWith('-acp'));
+    if (p && acp && !p.silent) acp.body = `${acp.body.split('\n')[0]}\n⏱️ ${tor.hilo?.e === 2 ? 'Ya llega a tu zona' : `Llega a tu zona ${/≈\S+/.exec(p.title)?.[0] ?? ''}`.trim()}`;
+    else if (p) out.push(p);
+  } else mem.tormenta = {};
 
   // ---- rayos ----
+  // Con una tormenta ya avisada (o que recién terminó), el rayo no agrega nada: ese hilo ya lo cuenta.
+  const hilo = mem.tormenta?.hilo;
+  const enTormenta = (hilo?.e ?? 0) > 0 || (!!mem.tormenta?.fin && x.now - mem.tormenta.fin.t < 60 * 60_000);
   if (x.prefs.rayos && x.near?.complete) {
     const w = x.near.within;
-    if (w && w.lastMin < 5 && !mem.rayo) {
+    if (enTormenta) mem.rayo = null;
+    else if (w && w.lastMin < 5 && !mem.rayo && x.now - (mem.rayoT ?? 0) > 3 * 3600_000) {
       mem.rayo = { since: x.now };
+      mem.rayoT = x.now;
       out.push({
         title: `⚡ Rayo a ${Math.round(x.near.nearest?.km ?? w.km)} km de vos`,
-        body: `${w.n} rayo${w.n > 1 ? 's' : ''} a menos de ${SAFE_KM} km en la última media hora. Si estás afuera, buscá un lugar cerrado: un rayo puede caer hasta a ${SAFE_KM} km de la tormenta. Te avisamos cuando pasen ${SAFE_WAIT_MIN} min sin rayos cerca. Ubicación del satélite GOES-19, ±10 km.`,
-        tag: 'rayos',
+        body: `Si estás afuera, buscá un lugar cerrado. Te avisamos cuando pasen ${SAFE_WAIT_MIN} min sin rayos.`,
+        tag: 'tormenta',
         url: x.url,
-        important: true,
       });
     } else if (!w && mem.rayo) {
       mem.rayo = null;
-      out.push({
-        title: '✅ Pasaron 30 min sin rayos cerca',
-        body: `No hubo rayos a menos de ${SAFE_KM} km de vos en la última media hora (satélite GOES-19). Igual mirá el cielo: si volvés a escuchar truenos, adentro de nuevo.`,
-        tag: 'rayos',
-        url: x.url,
-      });
+      out.push({ title: '✅ 30 min sin rayos cerca', body: `Si volvés a escuchar truenos, adentro de nuevo.`, tag: 'tormenta', url: x.url, silent: true });
     }
   }
 

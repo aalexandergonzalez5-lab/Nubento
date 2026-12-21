@@ -80,12 +80,15 @@ self.addEventListener('push', (e) => {
     self.registration.showNotification(p.title || 'Nubento', {
       body: p.body || '',
       tag: p.tag || 'nubento',
-      renotify: true,
+      // Las silenciosas (finales, amarillas) reemplazan a la anterior sin sonar ni vibrar.
+      renotify: !p.silent,
+      silent: Boolean(p.silent),
       requireInteraction: Boolean(p.important),
       icon: '/icono-192.png',
       badge: '/favicon-32.png',
       lang: 'es-AR',
-      vibrate: p.important ? [200, 100, 200, 100, 300] : [150],
+      ...(p.silent ? {} : { vibrate: p.important ? [200, 100, 200, 100, 300] : [150] }),
+      actions: p.silent ? [] : [{ action: 'ver', title: 'Ver en el mapa' }, { action: 'callar', title: 'Silenciar 6 h' }],
       data: { url: p.url || '/' },
     }),
   );
@@ -93,6 +96,12 @@ self.addEventListener('push', (e) => {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
+  if (e.action === 'callar') {
+    e.waitUntil(
+      self.registration.pushManager.getSubscription().then((s) => s && fetch('/api/push/silencio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint: s.endpoint }) })).catch(() => {}),
+    );
+    return;
+  }
   const url = (e.notification.data && e.notification.data.url) || '/';
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {

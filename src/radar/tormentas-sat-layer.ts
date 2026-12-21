@@ -76,7 +76,7 @@ export class SatStormsLayer {
   }
 
   attach(beforeId: string | undefined) {
-    if (!this.map.getSource(SRC)) this.map.addSource(SRC, { type: 'geojson', data: this.geojson(), attribution: 'Tormentas: NOAA GOES-19 (ABI, GLM) y GFS' });
+    if (!this.map.getSource(SRC)) this.map.addSource(SRC, { type: 'geojson', data: this.geojson() as never, attribution: 'Tormentas: NOAA GOES-19 (ABI, GLM) y GFS' });
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.removeLayer(id);
     const k = (v: string) => ['==', ['get', 'k'], v] as never;
     const col = ['match', ['get', 'ns'], 0, SIG_COLORS[0], 1, SIG_COLORS[1], 2, SIG_COLORS[2], SIG_COLORS[3]] as never;

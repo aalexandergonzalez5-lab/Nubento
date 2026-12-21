@@ -169,7 +169,7 @@ export class LongFlashLayer {
 
   attach(beforeId: string | undefined) {
     const dark = document.documentElement.dataset.theme === 'oscuro';
-    if (!this.map.getSource(SRC)) this.map.addSource(SRC, { type: 'geojson', data: this.geojson(), attribution: 'Megarrayos: NOAA GOES-19 (GLM)' });
+    if (!this.map.getSource(SRC)) this.map.addSource(SRC, { type: 'geojson', data: this.geojson() as never, attribution: 'Megarrayos: NOAA GOES-19 (GLM)' });
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.removeLayer(id);
     const line = ['==', ['geometry-type'], 'LineString'] as never;
     const mega = ['==', ['get', 'mega'], 1] as never;

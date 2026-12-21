@@ -88,7 +88,7 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
       <h2>¿Te avisamos al celu?</h2>
       ${place ? `<p class="wsub">Para <strong>${esc(place)}</strong>:</p>` : ''}
       <ul class="wlist">
-        <li><b>Alertas y avisos a corto plazo del SMN</b> de tu zona, y cuando se actualizan.</li>
+        <li><b>Alertas y avisos a corto plazo del SMN</b> de tu zona, y si suben de nivel.</li>
         <li><b>Tormentas que se acercan</b>: hacia dónde van, a qué velocidad y si tienen señales de granizo o ráfagas.</li>
         <li><b>Rayos a menos de 16 km</b>, y cuándo es seguro volver a salir.</li>
         <li><b>A la mañana</b>, el potencial de tormentas del día (solo si hay).</li>
