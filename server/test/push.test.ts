@@ -126,7 +126,7 @@ test('aviso de tormenta: datos observados del satélite y del radar, lo más pel
   const cs = coresIn(h, [core(-60.5, 0.85, 32), core(-58, 1, 80), core(-60.5, 1, 90, '2026-12-18T17:10:00Z')], now);
   assert.equal(cs.length, 1);
   const p = stormPayload(h, 'u', cs);
-  assert.match(p.title, /^⛈️ Tormenta muy intensa a \d+ km al oeste · llega ≈\d\d:\d\d$/);
+  assert.match(p.title, /^⛈️ Tormenta muy intensa a \d+ km al oeste · llega a tu zona ≈\d\d:\d\d$/);
   assert.match(p.body, /^⏱️ ~\d+ min · 🧊 granizo grande \(ping-pong\), prob\. alta · ⚡ rayos en aumento · 🌧️ lluvia fuerte · 💨 ráfagas\n/);
   assert.doesNotMatch(p.body, /dBZ|tope|°C/);
   assert.equal(p.body.split('\n').length, 2);
@@ -147,4 +147,19 @@ test('aviso rápido: núcleo fuerte de radar + rayos cerca, sin rayos no avisa',
   const out = check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' });
   assert.ok(out.some((p) => p.title.includes('formándose')));
   assert.equal(check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' }).length, 0);
+});
+
+test('seguimiento: avisa que llega solo si el camino de la tormenta pasa por tu zona', () => {
+  // Tormenta a ~50 km al oeste yendo al este: llega.
+  const s = storm({ cx: -60.55, cy: -34, lon: -60.55, hull: box(-60.55, -34, 0.05), areaKm2: 300, motion: { kmh: 60, heading: 90 } });
+  const [a] = stormsFor([s], -60, -34, 'todas');
+  assert.ok(a && a.eta !== null);
+  // Misma tormenta, pero pasa 40 km al norte (va al este desde más arriba): no llega, y a más de 40 km no se avisa.
+  const n = storm({ cx: -60.55, cy: -33.6, lon: -60.55, lat: -33.6, hull: box(-60.55, -33.6, 0.05), areaKm2: 300, motion: { kmh: 60, heading: 90 } });
+  assert.equal(stormsFor([n], -60, -34, 'todas').length, 0);
+  // Cerca (≈25 km) pero yendo hacia otro lado: avisa que está cerca y que no llega.
+  const c = storm({ cx: -60.28, cy: -34, lon: -60.28, hull: box(-60.28, -34, 0.02), areaKm2: 50, motion: { kmh: 60, heading: 270 }, signals: ['salto'] });
+  const [h] = stormsFor([c], -60, -34, 'todas');
+  assert.equal(h.eta, null);
+  assert.match(stormPayload(h, 'u').title, /no llega a tu zona/);
 });

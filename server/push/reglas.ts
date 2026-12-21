@@ -28,14 +28,16 @@ export const STORM_ETA_MIN = 90;
 const STORM_LOOK_KM = 150;
 const STORM_REPEAT_MS = 60 * 60_000;
 /** Que la tormenta vaya hacia el punto: rumbo a menos de 45° de la línea que los une. */
-const APPROACH_DEG = 45;
+/** «Tu zona»: el camino de la tormenta pasa a esta distancia o menos de vos. */
+export const ZONE_KM = 10;
 
 /** Lo que se recuerda de cada persona para no repetir avisos. */
 export interface PushMemory {
   /** Mensajes CAP ya avisados → hasta cuándo recordarlos (ms). */
   caps: Record<string, number>;
   /** Tormentas avisadas: id → cuándo, a qué distancia y con cuántas señales. */
-  storms: Record<string, { t: number; km: number; ns: number }>;
+  /** c: ya se avisó que llega a tu zona (si antes solo estaba cerca, se vuelve a avisar cuando empieza a venir). */
+  storms: Record<string, { t: number; km: number; ns: number; c?: boolean }>;
   /** Hubo rayos cerca y todavía no se avisó que pasaron 30 min. */
   rayo: { since: number } | null;
   /** Último día (AAAA-MM-DD, hora argentina) en que se miró el resumen de los modelos. */
@@ -147,10 +149,16 @@ export function stormsFor(storms: SatStorm[], lon: number, lat: number, only: Pu
     if (Math.abs(s.cy - lat) > 2 || Math.abs(s.cx - lon) > 2.5) continue;
     const km = distToHull(lon, lat, s.hull, s.cx, s.cy);
     if (km > STORM_LOOK_KM) continue;
+    // Seguimiento: se proyecta la tormenta (su ancho) hacia donde va. Llega a tu zona si su camino pasa a
+    // ZONE_KM o menos de vos; si no, es una tormenta cerca que no llega. Criterio de Nubento.
     let eta: number | null = null;
     if (km > 0 && s.motion && s.motion.kmh >= 10) {
-      const diff = Math.abs(((bearing(s.cx, s.cy, lon, lat) - s.motion.heading + 540) % 360) - 180);
-      if (diff <= APPROACH_DEG) eta = Math.round((km / (s.motion.kmh * Math.cos(diff * rad))) * 60);
+      const dc = distKm(s.cx, s.cy, lon, lat);
+      const diff = Math.abs(((bearing(s.cx, s.cy, lon, lat) - s.motion.heading + 540) % 360) - 180) * rad;
+      const along = dc * Math.cos(diff);
+      const cross = Math.abs(dc * Math.sin(diff));
+      const half = Math.sqrt(Math.max(0, s.areaKm2) / Math.PI);
+      if (along > 0 && cross <= half + ZONE_KM) eta = Math.max(1, Math.round((km / s.motion.kmh) * 60 * (dc / Math.max(1, along))));
     }
     if (km <= STORM_NEAR_KM || (eta !== null && eta <= STORM_ETA_MIN)) out.push({ s, km, eta, from: bearing(lon, lat, s.cx, s.cy) });
   }
@@ -258,7 +266,7 @@ export function stormPayload(h: StormHit, url: string, cores: NearCore[] = [], n
   // Compacto: título con distancia y hora de llegada; una línea de riesgos con íconos; un consejo.
   const eta5 = h.eta === null ? null : Math.max(5, Math.round(h.eta / 5) * 5);
   const when =
-    h.km === 0 ? '' : eta5 !== null ? ` · llega ≈${hora(now + eta5 * 60_000)}` : s.motion && s.motion.kmh >= 10 ? ' · no viene hacia vos' : ' · casi quieta';
+    h.km === 0 ? '' : eta5 !== null ? ` · llega a tu zona ≈${hora(now + eta5 * 60_000)}` : s.motion && s.motion.kmh >= 10 ? ` · no llega a tu zona (va al ${rumbo(s.motion.heading)})` : ' · casi quieta, seguila';
   const risks: string[] = [];
   if (hailC >= 1) risks.push(`🧊 granizo${mesh !== null && mesh >= 5 ? ` ${hailSize(mesh)}` : ''}, prob. ${CHANCE_TEXT[hailC].toLowerCase()}`);
   else if (s.signals.includes('ot')) risks.push('🧊 posible granizo');
@@ -272,7 +280,7 @@ export function stormPayload(h: StormHit, url: string, cores: NearCore[] = [], n
   void radars;
   void radarAt;
   void topKm;
-  return { title: `${strong ? '⛈️' : '🌩️'} ${s.big || !state ? what : `Tormenta${state}`} ${where}${when}`, body: lines.join('\n'), tag: `tormenta-${s.id}`, url, important: strong };
+  return { title: `${strong ? '⛈️' : '🌩️'} ${s.big || !state ? what : `Tormenta${state}`} ${where}${when}`, body: lines.join('\n'), tag: `tormenta-${s.id}`, url, important: strong && (h.eta !== null || h.km === 0) };
 }
 
 /**
@@ -397,9 +405,9 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
       const key = String(h.s.id);
       const prev = mem.storms[key];
       const ns = h.s.signals.length;
-      const again = !prev || ns > prev.ns || (h.km < prev.km / 2 && x.now - prev.t > 20 * 60_000) || x.now - prev.t > STORM_REPEAT_MS;
+      const again = !prev || ns > prev.ns || (h.eta !== null && !prev.c) || (h.km < prev.km / 2 && x.now - prev.t > 20 * 60_000) || x.now - prev.t > STORM_REPEAT_MS;
       if (!again) continue;
-      mem.storms[key] = { t: x.now, km: h.km, ns };
+      mem.storms[key] = { t: x.now, km: h.km, ns, c: h.eta !== null || prev?.c };
       out.push(stormPayload(h, x.url, coresIn(h, x.cores, x.now), x.now));
     }
   }
