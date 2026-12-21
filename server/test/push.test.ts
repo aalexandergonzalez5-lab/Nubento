@@ -99,9 +99,8 @@ test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', a
   // Con lluvia en uno y SHIP > 1: ambiente para tormentas fuertes.
   const p = summaryPayload(resp([day({ ship: 1.6, precip: 4 }), day({}), day({ ship: null })]), '2026-12-18', 'u')!;
   assert.match(p.title, /tormentas fuertes/);
-  assert.match(p.body, /^Mayor potencial: GRANIZO GRANDE, PROB\. MEDIA\n/);
-  assert.match(p.body, /🟨⬜⬜ Tormentas: prob\. baja\n🟧🟧⬜ Granizo grande: prob\. media\n/);
-  assert.match(p.body, /más energía cerca de las 18 h/);
+  assert.match(p.body, /^Riesgos: tormentas \(baja\) · granizo grande \(media\)/);
+  assert.match(p.body, /cerca de las 18 h/);
   assert.doesNotMatch(p.body, /Lluvia/);
 
   // 07:59 hora argentina: todavía no. 08:30: sí, una sola vez.
@@ -129,14 +128,12 @@ test('aviso de tormenta: datos observados del satélite y del radar, lo más pel
   const p = stormPayload(h, 'u', cs);
   assert.match(p.title, /^⛈️ Tormenta fuerte a \d+ km al oeste · llega en ~\d+ min$/);
   const L = p.body.split('\n');
-  assert.equal(L[0], 'Mayor peligro: GRANIZO ≈3,2 CM, PROB. ALTA · SALTO DE RAYOS · TOPE MUY FUERTE');
-  assert.equal(L[1], '🟥🟥🟥 Granizo: prob. 85 % · hasta ≈3,2 cm (radar, estimado)');
-  assert.match(L[2], /^⚡ Rayos: 12 por minuto · salto de rayos$/);
-  assert.equal(L[3], '📡 Núcleo: 63 dBZ · tope 14 km (radar RMA1, 14:55)');
-  assert.match(p.body, /🛰️ Satélite: tope −?-?75 °C · sobresale/);
+  assert.equal(L[0], 'Riesgos: granizo (prob. alta, grande) · muchos rayos · lluvia muy fuerte · ráfagas fuertes.');
+  assert.match(L[1], /auto|ventanas|techo|agua|trueno/);
+  assert.doesNotMatch(p.body, /dBZ|tope|°C/);
   assert.ok(p.important);
   // Sin radar: igual sale con lo del satélite.
-  assert.doesNotMatch(stormPayload(h, 'u', []).body, /Granizo|Núcleo/);
+  assert.doesNotMatch(stormPayload(h, 'u', []).body, /lluvia muy fuerte/);
 });
 
 test('aviso rápido: núcleo fuerte de radar + rayos cerca, sin rayos no avisa', () => {
@@ -149,6 +146,6 @@ test('aviso rápido: núcleo fuerte de radar + rayos cerca, sin rayos no avisa',
   assert.equal(quickRadarStorm({ ...base, near: { ...near, nearest: null } }), null);
   const mem = emptyMemory();
   const out = check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' });
-  assert.ok(out.some((p) => p.title.includes('formándose')));
+  assert.ok(out.some((p) => p.title.includes('formando')));
   assert.equal(check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' }).length, 0);
 });
