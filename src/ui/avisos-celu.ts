@@ -87,6 +87,10 @@ export class AvisosCelu {
     this.btn.classList.toggle('on', this.s.on);
   }
 
+  get prendidos() {
+    return this.s.on;
+  }
+
   open(on: boolean) {
     this.dlg.hidden = !on;
     if (on) this.render();

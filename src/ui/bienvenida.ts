@@ -212,7 +212,7 @@ const AVISO_PAGES = [
   `<h2>🧪 Nubento está en beta</h2>
    <p class="wsub">Esta es una versión <b>muy temprana</b>: la estamos armando y mejorando todos los días. Puede haber errores, cosas que tarden en cargar o datos que falten.</p>
    <ul class="wlist">
-     <li><b>Si algo anda mal, contanos.</b> Abajo de todo en <b>Inicio</b> (y en Ajustes) está la <b>caja de comentarios 💬</b> para reportar errores y mandar ideas: cada mensaje se lee.</li>
+     <li><b>Si algo anda mal, contanos.</b> Abajo de todo en la <b>pantalla de inicio</b> (y en Ajustes) está la <b>caja de comentarios 💬</b> para reportar errores y mandar ideas: cada mensaje se lee.</li>
      <li>Cada vez que entres puede haber algo nuevo. Si algo se ve raro, cerrá y volvé a abrir la página.</li>
    </ul>`,
   `<h2>⚠️ Aviso importante</h2>
@@ -228,9 +228,6 @@ const AVISO_PAGES = [
      <li><b>Seguimiento por satélite mucho mejor</b>, para las zonas sin radar.</li>
      <li><b>Cazador de tormentas + Nubento IA</b>: rutas para posicionarte e interceptar la tormenta, y una IA a la que le preguntás de todo («¿qué ropa me pongo?», «¿qué parámetros severos hay en mi zona?»).</li>
      <li><b>Tormentas en 3D</b>, para ver su estructura y altura.</li>
-     <li><b>Avisos de estaciones cerca tuyo</b>: ráfagas descendentes intensas y caídas bruscas de presión.</li>
-     <li><b>Ríos, crecidas y sudestada</b>.</li>
-     <li><b>Uruguay, Paraguay, Brasil y Chile</b>: sus alertas oficiales y sus estaciones.</li>
    </ul>`,
 ];
 

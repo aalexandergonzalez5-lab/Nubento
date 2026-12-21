@@ -905,6 +905,14 @@ export class RadarController {
     });
   }
 
+  /** Prende (o apaga) una capa desde afuera: los botones de la pantalla de inicio. */
+  capa(k: 'enabled' | 'satelite' | 'rayos' | 'tormentasSat', on: boolean) {
+    if (this.opts[k] !== on) this.setOption(k, on);
+  }
+  capaPrendida(k: 'enabled' | 'satelite' | 'rayos' | 'tormentasSat') {
+    return this.opts[k];
+  }
+
   /** Abre un link compartido: el producto (si existe). */
   openShared(product: string) {
     const ok = this.info?.products.some((x) => x.id === product);

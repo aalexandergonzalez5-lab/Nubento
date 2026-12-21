@@ -28,7 +28,11 @@ import { buscar } from './geo/buscar.ts';
 import { createHash } from 'node:crypto';
 import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { PushService } from './push/index.ts';
-import { distKm } from './push/reglas.ts';
+import { distKm, stormsFor } from './push/reglas.ts';
+import { estacionesDe, rayosDe, tormentasDe } from './inicio.ts';
+import type { InicioResponse } from '../shared/inicio.ts';
+import { esActual } from '../shared/rios.ts';
+import { enAlerta } from '../src/rios/logic.ts';
 import type { ModelStore } from './providers/modelos/index.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
@@ -227,6 +231,53 @@ export function createApi(opts: ApiOptions): Api {
     return new Response(riosSnap.json, { status: 200, headers });
   }
 
+  const nucleosCerca = async (lon: number, lat: number) => {
+    const sites = (await radar.info()).radars;
+    const codes = sites
+      .map((r) => ({ r, km: distKm(lon, lat, r.lon, r.lat) }))
+      .filter((x) => x.km <= x.r.rangeKm)
+      .sort((a, b) => a.km - b.km)
+      .slice(0, 3)
+      .map((x) => x.r.code);
+    if (!codes.length) return [];
+    const tops = await radar.topes(codes);
+    const grid = await gfs.get();
+    if (grid) addHail(tops.records, sites, grid);
+    return tops.records.flatMap((rec) => rec.cores.map((core) => ({ core, radar: rec.radar, time: rec.time })));
+  };
+
+  /** Todo lo de un lugar para la pantalla de inicio, en un solo pedido. No espera a lo que tarde: llega en el próximo. */
+  async function inicioRoute(url: URL): Promise<Response> {
+    const n = (k: string) => (url.searchParams.get(k) ? Math.round(Number(url.searchParams.get(k)) * 100) / 100 : NaN);
+    const [lat, lon] = [n('lat'), n('lon')];
+    if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return json({ error: 'lat/lon inválidos' }, 400);
+    const now = Date.now();
+    const espera = <T>(p: Promise<T>, ms: number) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
+    await espera(Promise.all([sat.refresh(), gfs.get(), glm.refresh(now, 30)]), Math.min(waitBudgetMs, 4000));
+    const st = satStorms.get(null);
+    const viene = st.time ? stormsFor(st.storms, lon, lat, 'todas').length > 0 : false;
+    const cores = viene ? await espera(nucleosCerca(lon, lat), 2500) : null;
+    const hasta = glm.latest();
+    const fl = hasta ? glm.flashesBetween(hasta - 30 * 60_000, hasta) : null;
+    const ray = rayosDe(fl ?? [], lon, lat, hasta);
+    const oficiales = estaciones?.oficiales(now) ?? [];
+    const body: InicioResponse = {
+      generado: new Date(now).toISOString(),
+      ...estacionesDe(oficiales, lon, lat, now),
+      tormentas: st.time ? { hora: st.time, lista: tormentasDe(st.storms, lon, lat, cores ?? []) } : null,
+      rayos: hasta ? glm.near(lon, lat) : null,
+      puntos: ray.puntos,
+      rayosN: ray.n,
+      total: {
+        tormentas: st.time ? st.storms.filter((s) => s.flashes10 > 0).length : null,
+        rayos: fl ? fl.length : null,
+        estaciones: oficiales.length,
+        riosAltos: (rios?.estaciones() ?? []).filter((e) => enAlerta(e) && esActual(e, now)).length,
+      },
+    };
+    return json(body, 200, { 'cache-control': 'public, max-age=45' });
+  }
+
   const push = opts.push
     ? new PushService({
         file: opts.push.file,
@@ -243,20 +294,7 @@ export function createApi(opts: ApiOptions): Api {
           return glm.near(lon, lat);
         },
         // Radares que cubren el punto (hasta 3, los más cercanos), con el granizo estimado como en /api/radar/topes.
-        cores: async (lon, lat) => {
-          const sites = (await radar.info()).radars;
-          const codes = sites
-            .map((r) => ({ r, km: distKm(lon, lat, r.lon, r.lat) }))
-            .filter((x) => x.km <= x.r.rangeKm)
-            .sort((a, b) => a.km - b.km)
-            .slice(0, 3)
-            .map((x) => x.r.code);
-          if (!codes.length) return [];
-          const tops = await radar.topes(codes);
-          const grid = await gfs.get();
-          if (grid) addHail(tops.records, sites, grid);
-          return tops.records.flatMap((rec) => rec.cores.map((core) => ({ core, radar: rec.radar, time: rec.time })));
-        },
+        cores: nucleosCerca,
         rios: () => rios?.estaciones() ?? [],
         // Solo las oficiales: las particulares no disparan avisos.
         estaciones: () => estaciones?.oficiales() ?? [],
@@ -550,6 +588,7 @@ export function createApi(opts: ApiOptions): Api {
       if (path === '/api/radar' || path.startsWith('/api/radar/')) return radarRoute(url);
       if (path === '/api/warnings') return warnings(req);
       if (path === '/api/lugar') return lugar(url);
+      if (path === '/api/inicio') return inicioRoute(url);
       if (path === '/api/buscar') {
         const q = (url.searchParams.get('q') ?? '').slice(0, 60);
         return json({ lugares: buscar(q), fuente: 'Localidades censales del INDEC vía Georef (datos.gob.ar), CC BY 4.0' }, 200, { 'cache-control': 'public, max-age=86400' });

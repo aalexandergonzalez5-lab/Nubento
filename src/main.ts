@@ -36,6 +36,7 @@ import { esOficial, type EstacionMeteo, type HistorialEstacion, type Periodo } f
 import { historialHtml, leer as leerEstacion, type Medida } from './estaciones/historial.ts';
 import { fichaEstacion } from './estaciones/ficha.ts';
 import { parseLink } from './radar/captura.ts';
+import { Inicio, type Destino, type Lugar } from './inicio/inicio.ts';
 
 // ---------- estado ----------
 const ARG_BOUNDS: [[number, number], [number, number]] = [[-74, -55.2], [-53.5, -21.7]];
@@ -43,6 +44,8 @@ const LS = { theme: 'nb.theme', loc: 'nb.lastLoc' };
 
 /** Tormentas según los modelos (se vuelve a dibujar el panel cuando llegan los datos). */
 const modelsCard = new ModelsCard(() => render());
+/** Pantalla de inicio (se crea al arrancar). */
+let inicio: Inicio | null = null;
 const rios = new RiosDatos(() => render());
 const estaciones = new EstacionesDatos(() => {
   refreshMapData();
@@ -66,7 +69,7 @@ const state = {
   /** Si la persona eligió un momento. Mientras no, se muestran todas las alertas de hoy. */
   picked: false,
   user: null as { lon: number; lat: number } | null,
-  probe: null as { lon: number; lat: number } | null,
+  probe: null as Lugar | null,
   selectedKey: null as string | null,
   /** País elegido en Alertas (se recuerda); null = todos. */
   pais: (localStorage.getItem('nb.pais') || null) as Pais | null,
@@ -189,10 +192,8 @@ async function initMap() {
 
   map.on('load', () => {
     mapReady = true;
-    if (pendingUser) {
-      applyUser(pendingUser.p, pendingUser.fly);
-      pendingUser = null;
-    }
+    if (state.user) ponerUsuario(state.user, false);
+    placeProbe();
     // En pantallas chicas la atribución arranca plegada en el botón (i) para no tapar el mapa.
     if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno);
@@ -211,6 +212,13 @@ async function initMap() {
         radar?.openShared(shared.product);
         history.replaceState(null, '', location.pathname + location.search);
       }
+      radarListo = true;
+      if (pendiente) {
+        const f = pendiente;
+        pendiente = null;
+        f();
+      }
+      if (localStorage.getItem(LS_BIENVENIDA)) setTimeout(() => !inicio?.visible && showTour(), 900);
     });
   });
 
@@ -390,6 +398,7 @@ function pickAt(ll: LngLat) {
 }
 
 function placeProbe() {
+  if (!mapReady) return;
   radar?.setProbe(state.probe ? [state.probe.lon, state.probe.lat] : null);
   if (!state.probe) {
     probeMarker?.remove();
@@ -430,24 +439,22 @@ const LS_LUGAR = 'nb.lugar';
 
 /** Fija «tu ubicación» (del GPS o elegida de la lista): punto, chip de rayos cerca, marcador y mapa. */
 let mapReady = false;
-let pendingUser: { p: { lon: number; lat: number }; fly: boolean } | null = null;
 function applyUser(p: { lon: number; lat: number }, fly = true) {
-  // Si el mapa todavía no cargó (se eligió en la bienvenida), se aplica apenas cargue.
-  if (!mapReady) {
-    pendingUser = { p, fly };
-    return;
-  }
   state.user = { lon: p.lon, lat: p.lat };
   state.probe = null;
   placeProbe();
   // Se guarda redondeada (~1 km) solo en este dispositivo, para abrir más rápido la próxima vez.
   localStorage.setItem(LS.loc, JSON.stringify({ lon: +p.lon.toFixed(2), lat: +p.lat.toFixed(2) }));
+  // El mapa puede no estar cargado todavía: su marcador se pone cuando esté.
+  if (mapReady) ponerUsuario(state.user, fly);
+  render();
+}
+function ponerUsuario(p: { lon: number; lat: number }, fly: boolean) {
   nearRay ??= new NearLightningChip(map);
-  nearRay.setUser(state.user);
+  nearRay.setUser(p);
   if (!userMarker) userMarker = new ml.Marker({ element: dotEl('user-dot', 'Tu ubicación') });
   userMarker.setLngLat([p.lon, p.lat]).addTo(map);
   if (fly) map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
-  render();
 }
 
 function locate() {
@@ -616,12 +623,15 @@ function renderAjustes() {
 function verLugar() {
   showBienvenida($('welcome'), {
     ver: (l) => {
-      state.probe = { lon: l.lon, lat: l.lat };
+      const lugar = { lon: l.lon, lat: l.lat, nombre: `${l.nombre}, ${l.provincia}` };
+      inicio?.recordar(lugar);
+      if (inicio?.visible) return mirarLugar(lugar);
+      state.probe = lugar;
       state.selectedKey = null;
       placeProbe();
       state.tab = 'inicio';
       setExpanded(true, false);
-      map.easeTo({ center: [l.lon, l.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
+      map?.easeTo({ center: [l.lon, l.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
       render();
     },
     locate: locateAsync,
@@ -633,6 +643,16 @@ function verLugar() {
 }
 $('buscar-btn').addEventListener('click', verLugar);
 
+/** Otro lugar en la pantalla de inicio (null: volver a tu zona). */
+function mirarLugar(l: Lugar | null) {
+  state.probe = l;
+  state.selectedKey = null;
+  placeProbe();
+  if (l) map?.jumpTo({ center: [l.lon, l.lat], zoom: Math.max(map.getZoom(), 7) });
+  render();
+  inicio?.actualizar();
+}
+
 function welcome(soloLugar = false) {
   showBienvenida($('welcome'), {
     soloLugar,
@@ -643,9 +663,7 @@ function welcome(soloLugar = false) {
     },
     push: AvisosCelu.disponible(),
     activar: () => avisos.activar(),
-    done: () => {
-      if (!soloLugar) setTimeout(() => showTour(), 600);
-    },
+    done: () => inicio?.actualizar(),
   });
 }
 
@@ -699,6 +717,7 @@ document.addEventListener('keydown', (e) => {
 // ---------- PRIV: acceso privado (se descarga solo si alguien lo abre) ----------
 let warningsPoll: { refresh: () => void } | null = null;
 async function abrirEditor() {
+  if (inicio?.visible) irAlMapa();
   const m = await import('./ui/editor.ts');
   await m.openEditor({
     map: () => map,
@@ -825,6 +844,12 @@ function renderThemeBtn() {
 }
 
 function render() {
+  if (inicio?.visible) {
+    // El panel del mapa no se ve: se arma al abrirlo.
+    const p = state.probe ?? state.user;
+    if (p) void resolvePlace(p);
+    return inicio.actualizar();
+  }
   renderStatus();
   const tab = currentTab();
   // Los ACP son de ahora: en su pestaña no hay otro momento.
@@ -1047,25 +1072,136 @@ setInterval(() => {
   if (!document.hidden) render();
 }, 60_000);
 
+// ---------- pantalla de inicio y paso al mapa ----------
+let mapaPedido = false;
+let radarListo = false;
+/** Lo que hay que hacer en el mapa apenas esté listo. */
+let pendiente: (() => void) | null = null;
+/** Capas que prendió un botón del inicio (y no la persona en el mapa): se apagan al entrar por otro botón. */
+const LS_CAPAS = 'nb.capasInicio';
+const CAPA: Partial<Record<Destino, 'satelite' | 'rayos' | 'tormentasSat'>> = { satelite: 'satelite', rayos: 'rayos', tormentas: 'tormentasSat' };
+
+function cargarMapa() {
+  if (mapaPedido) return;
+  mapaPedido = true;
+  initMap().catch((e) => {
+    state.error = (e as Error).message;
+    render();
+  });
+}
+
+/** Sale de la pantalla de inicio al mapa; con `hacer`, lo que corresponda al botón tocado. */
+function irAlMapa(hacer?: () => void) {
+  if (inicio?.visible) {
+    inicio.mostrar(false);
+    // El botón «atrás» del celu vuelve al inicio en vez de cerrar la web.
+    history.pushState({ nb: 'mapa' }, '');
+  }
+  cargarMapa();
+  map?.resize();
+  render();
+  if (radarListo) hacer?.();
+  else pendiente = hacer ?? null;
+}
+
+function irAlInicio() {
+  if ((history.state as { nb?: string } | null)?.nb === 'mapa') return history.back();
+  inicio?.mostrar(true);
+}
+addEventListener('popstate', (e) => {
+  const enMapa = (e.state as { nb?: string } | null)?.nb === 'mapa';
+  if (enMapa && inicio?.visible) {
+    inicio.mostrar(false);
+    cargarMapa();
+    render();
+  } else if (!enMapa && inicio && !inicio.visible) {
+    cerrarEstacion();
+    inicio.mostrar(true);
+  }
+});
+$('ir-inicio').addEventListener('click', irAlInicio);
+
+function abrirDestino(d: Destino) {
+  if (d === 'alertas' || d === 'acp' || d === 'rios') state.tab = d;
+  else state.tab = null;
+  if (d === 'acp') {
+    state.time = null;
+    state.allDays = false;
+    state.day = null;
+  }
+  if (d === 'alertas') state.fenomeno = null;
+  setExpanded(d === 'alertas' || d === 'acp' || d === 'rios', false);
+  irAlMapa(() => {
+    const p = state.probe ?? state.user;
+    if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'alertas' || d === 'satelite' ? 5.5 : 7.2, padding: sheetPadding(), duration: 600 });
+    const k = CAPA[d];
+    const antes = (localStorage.getItem(LS_CAPAS) ?? '').split(',').filter(Boolean) as NonNullable<typeof k>[];
+    for (const x of antes) if (x !== k && (x as string) !== 'sinRadar') radar?.capa(x, false);
+    const nuestras = k && (antes.includes(k) || !radar?.capaPrendida(k)) ? [k] : [];
+    if (k) radar?.capa(k, true);
+    if (d === 'radar') radar?.capa('enabled', true);
+    // Para ver el satélite solo se apaga el radar, y vuelve al entrar por otro botón.
+    const apagado = (antes as string[]).includes('sinRadar');
+    if (d === 'satelite') radar?.capa('enabled', false);
+    else if (apagado) radar?.capa('enabled', true);
+    localStorage.setItem(LS_CAPAS, [...nuestras, ...(d === 'satelite' ? ['sinRadar'] : [])].join(','));
+    if (d === 'alertas' && !prefs.mostrarAlertas) setPref('mostrarAlertas', true);
+    if (d === 'estaciones' && !prefs.mostrarEstaciones) setPref('mostrarEstaciones', true);
+  });
+}
+
+inicio = new Inicio($('inicio'), {
+  user: () => state.user,
+  otro: () => state.probe,
+  nombre: (p) => state.places.get(placeKey(p)) ?? null,
+  avisos: () => state.data,
+  modelos: modelsCard,
+  rio: (p) => rioInicio(rios.data, p, Date.now()),
+  abrir: abrirDestino,
+  abrirEstacion: (e) =>
+    irAlMapa(() => {
+      if (!prefs.mostrarEstaciones) setPref('mostrarEstaciones', true);
+      map.jumpTo({ center: [e.lon, e.lat], zoom: 8.5 });
+      abrirEstacion(e);
+    }),
+  abrirRio: (id) => irAlMapa(() => abrirRio(id)),
+  ubicar: locateAsync,
+  buscar: verLugar,
+  mirar: mirarLugar,
+  campana: () => avisos.open(true),
+  campanaPrendida: () => avisos.prendidos,
+  ajustes: () => openAjustes(true),
+  comentar: () => showComentarios('pantalla de inicio'),
+});
+
 // ---------- arranque ----------
 renderThemeBtn();
-render();
-// Primera vez: bienvenida corta (qué es, dónde estás, avisos). El mapa carga igual atrás.
+// Un link compartido, el acceso privado o «Ver en el mapa» de una notificación abren el mapa; si no, siempre el inicio.
+const directo = !!parseLink(location.hash) || ['#priv', '#editor', '#mapa'].includes(location.hash);
+if (location.hash === '#mapa') history.replaceState(null, '', location.pathname + location.search);
+if (directo) irAlMapa();
+else {
+  if ((history.state as { nb?: string } | null)?.nb === 'mapa') history.replaceState(null, '');
+  inicio.mostrar(true);
+}
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if ((e.data as { nb?: string } | null)?.nb === 'mapa') irAlMapa();
+  else if ((e.data as { nb?: string } | null)?.nb === 'inicio' && !inicio?.visible) irAlInicio();
+});
+// Primera vez: bienvenida corta (qué es, dónde estás, avisos). El recorrido por los botones sale al abrir el mapa.
 showAviso(() => {
   if (!localStorage.getItem(LS_BIENVENIDA)) welcome();
-  else setTimeout(() => showTour(), 1500);
 });
-// Lugar elegido de la lista en una visita anterior (si no se usó el GPS).
+// Tu lugar de la última vez: el elegido de la lista o, si se usó el GPS, dónde estabas (y se actualiza solo si ya hay permiso).
 try {
   const l = JSON.parse(localStorage.getItem(LS_LUGAR) ?? 'null');
-  if (l && Number.isFinite(l.lon) && Number.isFinite(l.lat)) applyUser(l, false);
+  const elegido = l && Number.isFinite(l.lon) && Number.isFinite(l.lat);
+  const p = elegido ? l : readSavedLoc();
+  if (p) applyUser(p, false);
+  if (!elegido && p) void navigator.permissions?.query({ name: 'geolocation' }).then((r) => r.state === 'granted' && locate()).catch(() => {});
 } catch {
   /* nada guardado */
 }
-initMap().catch((e) => {
-  state.error = (e as Error).message;
-  render();
-});
 warningsPoll = pollWarnings(
   (d) => {
     state.data = d;

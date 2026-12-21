@@ -86,6 +86,8 @@ docs/fuentes-webmet.md      radar WebMet/OHMC: qué está comprobado y qué es h
 scripts/relevar-webmet.ts   relevamiento de la API de WebMet; correr desde Argentina (ver el doc)
 ```
 
+La pantalla de inicio está explicada en `docs/inicio.md`.
+
 ## Decisiones
 
 - **Sin framework de UI** (TS + DOM): JS inicial ≈ 9 KB gzip. MapLibre (≈ 300 KB gzip) se carga en paralelo con
