@@ -387,8 +387,7 @@ export interface CheckInput {
 
 export const RIO_KM = 25;
 
-/** «Corrientes (río Paraná): 7,99 m»; en Brasil el mapa trae el estado, no la altura. */
-const rioLinea = (e: EstacionRio) => `📍 ${e.nombre}${e.rio ? ` (${rioTexto(e.rio)})` : ''}${e.h !== null ? `: ${metros(e.h)}` : ''}`;
+const cap1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 export function riosPayload(es: { e: EstacionRio; previsto: boolean }[], url: string): PushPayload {
   const { e, previsto } = es[0];
@@ -399,12 +398,12 @@ export function riosPayload(es: { e: EstacionRio; previsto: boolean }[], url: st
     ? `🌊 ${plata ? 'Posible sudestada' : 'Crecida prevista'}: ${e.nombre} llegaría a nivel de alerta`
     : `${alto ? '🚨' : '🌊'} ${plata ? 'Río de la Plata crecido' : 'Río crecido'}: ${e.nombre}, en nivel de ${nivel}`;
   const ref = alto ? e.evac : e.alerta;
-  const datos = [rioLinea(e) + (e.d24 !== null ? `, ${cambioTexto(e.d24)} en 24 h` : ''), ref !== null ? `nivel de ${nivel}: ${metros(ref)}` : ''].filter(Boolean).join(' · ');
-  const pr = e.pr && (previsto || (e.h !== null && e.pr.max > e.h)) ? `Pronóstico del INA: hasta ${metros(e.pr.max)}, ${cuando(Date.parse(e.pr.t))}.` : '';
+  const datos = `📍 ${e.rio ? cap1(rioTexto(e.rio)) : e.nombre}${e.h !== null ? `: ${metros(e.h)}` : ''}${ref !== null ? ` (${nivel}: ${metros(ref)})` : ''}${e.d24 !== null ? ` · ${cambioTexto(e.d24)} en 24 h` : ''}`;
+  const pr = e.pr && (previsto || (e.h !== null && e.pr.max > e.h)) ? `📈 Llegaría a ${metros(e.pr.max)} ${cuando(Date.parse(e.pr.t))} (INA)` : '';
   const otras = es.length > 1 ? `También: ${es.slice(1, 4).map((x) => x.e.nombre).join(', ')}.` : '';
   return {
     title,
-    body: [datos, pr, otras, 'No te acerques a la costa ni cruces zonas con agua; seguí lo que diga Defensa Civil.'].filter(Boolean).join('\n'),
+    body: [datos, pr, otras, '⚠️ Alejate de la costa y hacele caso a Defensa Civil.'].filter(Boolean).join('\n'),
     tag: `rio-${e.id}`,
     url,
     important: alto,
@@ -414,7 +413,9 @@ export function riosPayload(es: { e: EstacionRio; previsto: boolean }[], url: st
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const cuando = (t: number) => {
   const d = arNow(t);
-  return `el ${DIAS[d.getUTCDay()]} ${d.getUTCDate()} a las ${hora(t)}`;
+  // Los pronósticos diarios vienen a las 00:00: ahí la hora no dice nada.
+  const h = hora(t);
+  return `el ${DIAS[d.getUTCDay()]} ${d.getUTCDate()}${h === '00:00' ? '' : ` a las ${h}`}`;
 };
 
 /** Ríos para avisar ahora; actualiza la memoria. */

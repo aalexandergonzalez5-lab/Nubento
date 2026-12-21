@@ -13,7 +13,8 @@ import { loadBasemap, type BaseId, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
-import { PAISES, type Pais, acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { PAISES, type Pais, acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, maxLevel, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { FENOMENOS, fenomenoDe, type Fenomeno } from './warnings/fenomeno.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { ModelsCard } from './ui/modelos.ts';
@@ -59,6 +60,8 @@ const state = {
   selectedKey: null as string | null,
   /** País elegido en Alertas (se recuerda); null = todos. */
   pais: (localStorage.getItem('nb.pais') || null) as Pais | null,
+  /** Tipo de alerta elegido; null = todos. Siempre arranca en tormenta. */
+  fenomeno: 'tormenta' as Fenomeno | null,
   /** Pestaña elegida; null = la que corresponda (ACP si hay vigentes, si no Alertas). */
   tab: null as PanelTab | null,
   locating: false,
@@ -103,23 +106,27 @@ document.documentElement.classList.add('cargando');
 
 const isMobile = () => document.documentElement.dataset.modo === 'celu';
 const effectiveNow = () => state.time ?? Date.now();
+const delFenomeno = (f: WarningFeature) => !state.fenomeno || f.properties.kind === 'acp' || fenomenoDe(f.properties.event) === state.fenomeno;
 /** Las alertas del país elegido en la pestaña Alertas (los ACP no se filtran). */
-const allFeatures = (): WarningFeature[] => {
+const countryFeatures = (): WarningFeature[] => {
   const all = everyFeature();
   return state.pais ? all.filter((f) => f.properties.kind === 'acp' || (f.properties.pais ?? 'AR') === state.pais) : all;
 };
+/** Las del país y del tipo (tormenta, viento…) elegidos. */
+const allFeatures = (): WarningFeature[] => countryFeatures().filter(delFenomeno);
 /** Todo lo recibido, también las zonas cargadas a mano (PRIV, marcadas ✎) y las completadas con la emisión anterior (↺). */
 const everyFeature = (): WarningFeature[] => state.data?.data.features ?? [];
 /**
  * Lo que se muestra: lo vigente en el momento elegido o, con "Todos los días", todas las alertas que siguen en pie
  * (vigentes o por empezar). Los ACP son siempre de ahora.
  */
-const visibleFeatures = () => {
+const visibleFeatures = () => enMomento(allFeatures());
+const enMomento = (fs: WarningFeature[]) => {
   const now = Date.now();
   const day = state.day;
-  if (day !== null) return allFeatures().filter((f) => (f.properties.kind === 'acp' ? activeAt(f, now) : onDay(f, day, now)));
-  if (state.allDays) return allFeatures().filter((f) => (f.properties.kind === 'acp' ? activeAt(f, now) : notExpired(f, now)));
-  return allFeatures().filter((f) => activeAt(f, effectiveNow()));
+  if (day !== null) return fs.filter((f) => (f.properties.kind === 'acp' ? activeAt(f, now) : onDay(f, day, now)));
+  if (state.allDays) return fs.filter((f) => (f.properties.kind === 'acp' ? activeAt(f, now) : notExpired(f, now)));
+  return fs.filter((f) => activeAt(f, effectiveNow()));
 };
 
 document.documentElement.dataset.theme = state.theme;
@@ -428,6 +435,8 @@ class LegendControl implements IControl {
     b.textContent = prefs.refMin ? '+' : '−';
     b.setAttribute('aria-label', prefs.refMin ? 'Mostrar referencias completas' : 'Minimizar referencias');
     b.setAttribute('aria-expanded', String(!prefs.refMin));
+    // Con un tipo elegido, el mapa muestra solo ese: que se lea acá.
+    this.el.querySelector<HTMLElement>('[data-k="al"] .lg-k')!.textContent = state.fenomeno ? `Alertas · ${FENOMENOS[state.fenomeno].nombre}` : 'Alertas';
     // Lo que está oculto en el mapa se ve tachado en las referencias.
     this.el.querySelector<HTMLElement>('.lg-rios')!.hidden = !riosEnMapa();
     for (const el of this.el.querySelectorAll<HTMLElement>('[data-k]'))
@@ -636,10 +645,20 @@ function alertCountries() {
   const now = Date.now();
   const con = new Set((state.data?.sources ?? []).map((s) => /-(uy|py|br|cl)$/.exec(s.id)?.[1].toUpperCase()));
   if (state.data && state.pais && state.pais !== 'AR' && !con.has(state.pais)) state.pais = null;
-  const vivas = everyFeature().filter((f) => f.properties.kind !== 'acp' && notExpired(f, now));
+  const vivas = everyFeature().filter((f) => f.properties.kind !== 'acp' && notExpired(f, now) && delFenomeno(f));
   return (Object.keys(PAISES) as Pais[])
     .filter((id) => id === 'AR' || con.has(id))
     .map((id) => ({ id, count: groupWarnings(vivas.filter((f) => (f.properties.pais ?? 'AR') === id)).length }));
+}
+
+/** Tipos de alerta que hay en el momento y el país elegidos, con cuántas y el nivel más alto de cada uno. */
+function alertKinds() {
+  const fs = enMomento(countryFeatures()).filter((f) => f.properties.kind !== 'acp');
+  const kinds = (Object.keys(FENOMENOS) as Fenomeno[]).map((id) => {
+    const xs = fs.filter((f) => fenomenoDe(f.properties.event) === id);
+    return { id, count: groupWarnings(xs).length, level: maxLevel(xs) };
+  });
+  return { total: groupWarnings(fs).length, kinds: kinds.filter((k) => k.count || k.id === 'tormenta' || k.id === state.fenomeno) };
 }
 
 /** Cuántas alertas distintas hay entre todos los días (para el botón "Todos los días"). */
@@ -688,7 +707,8 @@ function render() {
   }
   // Al entrar: todas las alertas de hoy (no solo las de este momento), hasta que se elija otra cosa.
   if (!state.picked && state.time === null && !state.allDays && state.day === null) state.day = dayStartOf(Date.now());
-  const prevChips = panelBody.querySelector('.times')?.scrollLeft ?? 0;
+  // Las filas de botones quedan corridas donde estaban.
+  const prevChips = new Map([...panelBody.querySelectorAll('.times')].map((n) => [n.getAttribute('aria-label'), n.scrollLeft]));
   const open = new Set(
     [...panelBody.querySelectorAll<HTMLElement>('[data-group]')].filter((c) => c.querySelector('details')?.open).map((c) => c.dataset.group),
   );
@@ -719,6 +739,8 @@ function render() {
     day: state.day,
     pais: state.pais,
     paises: alertCountries(),
+    fenomeno: state.fenomeno,
+    fenomenos: alertKinds(),
     riosInicio: tab === 'inicio' ? rioInicio(rios.data, state.probe ?? state.user, Date.now()) : '',
     riosAltos: riosAltos(rios.data),
     riosHtml:
@@ -753,8 +775,7 @@ function render() {
   // El «Detalle y fuentes» de la lectura del radar sigue abierto si se lo abrió (la tarjeta se redibuja seguido).
   const more = panelBody.querySelector<HTMLDetailsElement>('.rc-more');
   if (more && radar) more.open = radar.moreOpen;
-  const chips = panelBody.querySelector('.times');
-  if (chips) chips.scrollLeft = prevChips;
+  for (const n of panelBody.querySelectorAll('.times')) n.scrollLeft = prevChips.get(n.getAttribute('aria-label')) ?? 0;
   refreshMapData();
 }
 
@@ -822,6 +843,11 @@ panelBody.addEventListener('click', (e) => {
     if (b.dataset.rf) state.rioFiltro = b.dataset.rf as FiltroRios;
     else state.rioPais = (b.dataset.rp || null) as EstacionRio['pais'] | null;
     state.rioTope = 30;
+    return render();
+  }
+  if (b.dataset.fen !== undefined) {
+    state.fenomeno = (b.dataset.fen || null) as Fenomeno | null;
+    state.selectedKey = null;
     return render();
   }
   if (b.dataset.pais !== undefined) {
