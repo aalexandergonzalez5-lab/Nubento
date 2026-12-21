@@ -25,6 +25,11 @@ export interface CapturePanel {
 export interface CaptureSource {
   count(): number;
   index(): number;
+  /** Espera a que los paneles estén listos y frena la actualización automática (no puede cambiar la lista de cuadros a mitad del video). */
+  begin(): Promise<void>;
+  end(): void;
+  /** ¿Hay dato de esa hora en todos los paneles? */
+  complete(i: number): boolean;
   /** Muestra el cuadro i (en todos los paneles) y espera a que esté cargado. */
   go(i: number): Promise<void>;
   /** El mapa principal primero; después los paneles de la pantalla dividida. */
@@ -33,23 +38,15 @@ export interface CaptureSource {
 }
 
 /** Lo que dibujó el mapa, copiado justo después de dibujar (sin preserveDrawingBuffer, que gasta memoria). */
-function grab(map: MlMap): Promise<HTMLCanvasElement> {
-  return new Promise((res) => {
-    const to = setTimeout(() => res(copy()), 1500);
-    const copy = () => {
-      const src = map.getCanvas();
-      const c = document.createElement('canvas');
-      c.width = src.width;
-      c.height = src.height;
-      c.getContext('2d')!.drawImage(src, 0, 0);
-      return c;
-    };
-    map.once('render', () => {
-      clearTimeout(to);
-      res(copy());
-    });
-    map.triggerRepaint();
-  });
+function grab(map: MlMap): HTMLCanvasElement {
+  // Dibuja ya mismo y copia en el mismo paso: después el navegador puede vaciar el lienzo (saldría en blanco).
+  map.redraw();
+  const src = map.getCanvas();
+  const c = document.createElement('canvas');
+  c.width = src.width;
+  c.height = src.height;
+  c.getContext('2d')!.drawImage(src, 0, 0);
+  return c;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -157,7 +154,7 @@ function compose(out: HTMLCanvasElement, shots: { p: CapturePanel; c: HTMLCanvas
     g.fillText(title, px, by + 6 * s, pw);
     g.font = `600 ${Math.round(10.5 * s)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
     g.fillStyle = '#facc15';
-    g.fillText(fmtTimes(i.time), px, by + 23 * s, pw);
+    g.fillText(i.time === null && shots.length > 1 ? 'sin dato a esta hora' : fmtTimes(i.time), px, by + 23 * s, pw);
     if (i.pal && i.pal.stops.length > 1) colorBar(g, i, px, by + 42 * s, pw, 8 * s, s);
     g.font = `${Math.round(9.5 * s)}px system-ui, sans-serif`;
     g.fillStyle = '#94a3b8';
@@ -179,13 +176,16 @@ function compose(out: HTMLCanvasElement, shots: { p: CapturePanel; c: HTMLCanvas
   g.fillText('nubento.online', 8 * s, 7 * s);
 }
 
-/** `onlyMain`: solo el mapa principal (la animación con pantalla dividida todavía no sincroniza los paneles). */
-async function shoot(src: CaptureSource, out: HTMLCanvasElement, onlyMain = false) {
-  const all = src.panels();
-  const ps = onlyMain ? all.slice(0, 1) : all;
-  const shots = [];
-  for (const p of ps) shots.push({ p, c: await grab(p.map) });
-  compose(out, shots);
+/** Todos los paneles en el mismo instante. */
+function shoot(src: CaptureSource, out: HTMLCanvasElement) {
+  compose(out, src.panels().map((p) => ({ p, c: grab(p.map) })));
+}
+
+/** Cuadros del video: los últimos 15 que tienen dato en todos los paneles (si no alcanza, los últimos 15 que haya). */
+export function videoFrames(n: number, complete: (i: number) => boolean, max = 15): number[] {
+  const all = Array.from({ length: n }, (_, i) => i);
+  const full = all.filter(complete);
+  return (full.length >= 2 ? full : all).slice(-max);
 }
 
 function stamp() {
@@ -233,7 +233,7 @@ function fitOrientation(src: HTMLCanvasElement, orient: 'v' | 'h'): HTMLCanvasEl
 
 export async function saveImage(src: CaptureSource, orient: 'v' | 'h' | null = null) {
   const shot = document.createElement('canvas');
-  await shoot(src, shot);
+  shoot(src, shot);
   const out = orient ? fitOrientation(shot, orient) : shot;
   const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/png'));
   if (blob) await deliver(blob, `nubento-${src.product()}-${stamp()}${orient ? `-${orient === 'v' ? 'vertical' : 'horizontal'}` : ''}.png`);
@@ -267,22 +267,24 @@ export async function saveAnimation(src: CaptureSource, progress: (f: number) =>
   const n = src.count();
   if (n < 2) return saveImage(src);
   const back = src.index();
-  const from = Math.max(0, n - 15);
   const out = document.createElement('canvas');
-  await src.go(from);
-  await shoot(src, out, true);
-  const size = canMakeVideo() ? await videoSize(out.width, out.height) : null;
+  await src.begin();
   try {
-    if (size) await encodeMp4(src, out, from, n, size, progress);
+    const idx = videoFrames(n, (i) => src.complete(i));
+    await src.go(idx[0]!);
+    shoot(src, out);
+    const size = canMakeVideo() ? await videoSize(out.width, out.height) : null;
+    if (size) await encodeMp4(src, out, idx, size, progress);
     // En el celu la grabación de pantalla sale en un formato que muchos no abren: mejor avisar que dar un archivo roto.
     else if (matchMedia('(pointer: coarse)').matches) throw new Error('Este navegador no puede armar el video. Probá con Chrome o Safari actualizados.');
-    else await recordScreen(src, out, from, n, progress);
+    else await recordScreen(src, out, idx, progress);
   } finally {
     await src.go(back);
+    src.end();
   }
 }
 
-async function encodeMp4(src: CaptureSource, out: HTMLCanvasElement, from: number, n: number, [W, H]: [number, number], progress: (f: number) => void) {
+async function encodeMp4(src: CaptureSource, out: HTMLCanvasElement, idx: number[], [W, H]: [number, number], progress: (f: number) => void) {
   const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH } = await import('mediabunny');
   const vc = document.createElement('canvas');
   vc.width = W;
@@ -293,18 +295,18 @@ async function encodeMp4(src: CaptureSource, out: HTMLCanvasElement, from: numbe
   output.addVideoTrack(video, { frameRate: VIDEO_FPS });
   await output.start();
   let t = 0;
-  for (let i = from; i < n; i++) {
-    if (i > from) {
+  for (const [j, i] of idx.entries()) {
+    if (j > 0) {
       await src.go(i);
-      await shoot(src, out, true);
+      shoot(src, out);
     }
     g.drawImage(out, 0, 0, W, H);
-    const reps = Math.round(((i === n - 1 ? LAST_HOLD_MS : FRAME_HOLD_MS) / 1000) * VIDEO_FPS);
+    const reps = Math.round(((j === idx.length - 1 ? LAST_HOLD_MS : FRAME_HOLD_MS) / 1000) * VIDEO_FPS);
     for (let k = 0; k < reps; k++) {
       await video.add(t, 1 / VIDEO_FPS);
       t += 1 / VIDEO_FPS;
     }
-    progress((i - from + 1) / (n - from));
+    progress((j + 1) / idx.length);
   }
   await output.finalize();
   const buf = (output.target as InstanceType<typeof BufferTarget>).buffer;
@@ -313,7 +315,7 @@ async function encodeMp4(src: CaptureSource, out: HTMLCanvasElement, from: numbe
 }
 
 /** Respaldo para navegadores sin WebCodecs: graba el lienzo en tiempo real. */
-async function recordScreen(src: CaptureSource, out: HTMLCanvasElement, from: number, n: number, progress: (f: number) => void) {
+async function recordScreen(src: CaptureSource, out: HTMLCanvasElement, idx: number[], progress: (f: number) => void) {
   const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
   if (!mime) throw new Error('Este navegador no puede grabar video. Probá con Chrome.');
   const stream = out.captureStream(30);
@@ -323,13 +325,13 @@ async function recordScreen(src: CaptureSource, out: HTMLCanvasElement, from: nu
   const done = new Promise<void>((r) => (rec.onstop = () => r()));
   rec.start();
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  for (let i = from; i < n; i++) {
-    if (i > from) {
+  for (const [j, i] of idx.entries()) {
+    if (j > 0) {
       await src.go(i);
-      await shoot(src, out, true);
+      shoot(src, out);
     }
-    progress((i - from + 1) / (n - from));
-    await sleep(i === n - 1 ? LAST_HOLD_MS : FRAME_HOLD_MS);
+    progress((j + 1) / idx.length);
+    await sleep(j === idx.length - 1 ? LAST_HOLD_MS : FRAME_HOLD_MS);
   }
   rec.stop();
   await done;

@@ -89,6 +89,13 @@ export function slotWindow(slots: Slot[], index: number, maxLayers: number, ahea
   return slots.slice(start, start + size);
 }
 
+/** El cuadro más cercano a una hora, a no más de `tol` ms. Los cuadros sin ningún barrido (hueco de datos) no cuentan. */
+export function nearestSlot(slots: Slot[], t: number, tol: number): Slot | null {
+  let best: Slot | null = null;
+  for (const s of slots) if (s.frames.length && Math.abs(s.time - t) <= tol && (!best || Math.abs(s.time - t) < Math.abs(best.time - t))) best = s;
+  return best;
+}
+
 /** Qué significa un valor de reflectividad, en palabras. Orientativo: no es una medición de lluvia. */
 export function dbzWords(dbz: number): string {
   if (dbz < 20) return 'llovizna o lluvia muy débil';

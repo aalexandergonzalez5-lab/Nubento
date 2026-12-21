@@ -10,7 +10,7 @@
 import type { Map as MlMap, Marker, StyleSpecification } from 'maplibre-gl';
 import type { RadarFrame, RadarFramesResponse, RadarInfoResponse, RadarProduct, RadarProductId } from '../../shared/radar.ts';
 import { RadarLayers, slotKey } from './layers.ts';
-import { buildSlots, slotWindow, hhmm, traceSlot, type Slot } from './logic.ts';
+import { buildSlots, nearestSlot, slotWindow, hhmm, traceSlot, type Slot } from './logic.ts';
 import { traceOf, type RadarOptions } from './options.ts';
 import { productRange } from './paleta-ui.ts';
 import { colorAt, familyOf, type Palette } from './paletas.ts';
@@ -223,9 +223,7 @@ export class SplitView {
 
   private nearest(pane: Pane): Slot | null {
     if (!pane.slots.length) return null;
-    const t = this.time ?? pane.slots[pane.slots.length - 1].time;
-    const best = pane.slots.reduce((a, b) => (Math.abs(b.time - t) < Math.abs(a.time - t) ? b : a));
-    return Math.abs(best.time - t) <= MATCH_MS ? best : null;
+    return nearestSlot(pane.slots, this.time ?? pane.slots[pane.slots.length - 1].time, MATCH_MS);
   }
 
   private showPane(pane: Pane) {
@@ -305,10 +303,23 @@ export class SplitView {
     });
   }
 
-  /** Espera (con tope) a que cada panel tenga su cuadro cargado. */
-  async settled(maxMs = 5000) {
+  /**
+   * ¿Todos los paneles tienen un barrido de esa hora (±10 min)? Los de una sola imagen (acumulado, trazas) no cuentan:
+   * no tienen historia para animar.
+   */
+  hasAll(t: number): boolean {
+    return this.panes.every((p) => p.slots.length < 2 || nearestSlot(p.slots, t, MATCH_MS) !== null);
+  }
+
+  /** Espera (con tope) a que los paneles estén armados y con su lista de barridos bajada. */
+  async prepared(maxMs = 8000) {
     const t0 = Date.now();
-    while (Date.now() - t0 < maxMs && this.panes.some((p) => p.current && p.layers && !p.layers.isLoaded(slotKey(p.current)))) await new Promise((r) => setTimeout(r, 150));
+    while (Date.now() - t0 < maxMs && this.panes.some((p) => !p.ready || (!p.fetchedAt && !p.status))) await new Promise((r) => setTimeout(r, 150));
+  }
+
+  /** ¿Cada panel tiene cargado el cuadro que muestra? */
+  loaded(): boolean {
+    return this.panes.every((p) => !p.current || !p.layers || p.layers.isLoaded(slotKey(p.current)));
   }
 
   /** Cambia cuando cambia lo que muestran los paneles. */
