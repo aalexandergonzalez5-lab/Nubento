@@ -29,12 +29,14 @@ export function fichaEstacion(e: EstacionMeteo, now: number): string {
   if (e.rafaga !== null && e.rafaga > (e.viento ?? 0)) f.push(['Ráfaga', `${e.rafaga} km/h`]);
   if (e.lluviaAhora) f.push(['Llueve', `${n1(e.lluviaAhora)} mm/h`]);
   if (e.lluvia) f.push(['Lluvia', `${n1(e.lluvia.mm)} mm ${LLUVIA[e.lluvia.que]}`]);
-  if (e.lluvia24 !== null && e.lluvia24 !== undefined) f.push(['Últimas 24 h', `${n1(e.lluvia24)} mm`]);
+  // Con lecturas salteadas la suma quedaría corta: ahí no va.
+  const mm24 = e.r ? e.r.mm24?.[0] : e.lluvia24;
+  if (mm24 !== null && mm24 !== undefined) f.push(['Últimas 24 h', `${n1(mm24)} mm`]);
   if (e.presion !== null) f.push(['Presión', `${n1(e.presion)} hPa${e.presionEn ? ` <span class="muted">${e.presionEn === 'mar' ? '(nivel del mar)' : '(en la estación)'}</span>` : ''}`]);
   const vieja = now - Date.parse(e.t) > VIEJA_MS;
   const particular = !esOficial(e);
   const fuente = particular
-    ? `Estación particular de <a href="https://www.wunderground.com/dashboard/pws/${encodeURIComponent(e.id.slice(3))}" target="_blank" rel="noopener">Weather Underground</a>. No es oficial: puede estar mal ubicada o medir mal.`
+    ? `Datos de <a href="https://www.wunderground.com/dashboard/pws/${encodeURIComponent(e.id.slice(3))}" target="_blank" rel="noopener">Weather Underground</a>, de una estación particular. No es oficial: puede estar mal ubicada o medir mal.`
     : `Fuente: ${RED[e.red]}${e.de && e.red !== 'INA' ? ` · estación de ${esc(e.de)}` : ''}.`;
   return `<p class="est-n">${esc(e.nombre)}</p>
   <span class="est-tipo ${particular ? 'p' : 'o'}">${particular ? 'Particular' : 'Oficial'}</span>

@@ -7,6 +7,7 @@ import { Estaciones, juntar } from '../providers/estaciones/index.ts';
 import { csv, fenomenos, leerMetar, leerNombres, nombreAeropuerto } from '../providers/estaciones/metar.ts';
 import { leerLista, leerTiempo, textoDelZip } from '../providers/estaciones/smn.ts';
 import { leerEmasPy, leerInumet } from '../providers/estaciones/vecinas.ts';
+import { dudosas } from '../providers/estaciones/index.ts';
 import { Wunderground, leerObs, type PedirWu } from '../providers/estaciones/wu.ts';
 import { fichaEstacion } from '../../src/estaciones/ficha.ts';
 import { banda } from '../../src/estaciones/capa.ts';
@@ -120,6 +121,13 @@ test('Weather Underground: cupo, caché y clave que no se filtra', async () => {
   }
   assert.ok(porMin <= 30 && urls.length <= 1500 && urls.length > 1000, `${porMin}/min, ${urls.length}/día`);
 
+  // Con el mapa sin cupo, las estadísticas tienen lo suyo y se guardan.
+  assert.equal((await w2.cerca(-58, -30)).cupo, true);
+  const h0 = urls.length;
+  await w2.historial('IA1', 7, ahora);
+  await w2.historial('IA1', 7, ahora + 60_000);
+  assert.equal(urls.length, h0 + 1);
+
   // Clave rechazada: se avisa y no se insiste.
   let n = 0;
   const w3 = new Wunderground('X', async () => (n++, { status: 401, body: null }), () => ahora);
@@ -127,6 +135,13 @@ test('Weather Underground: cupo, caché y clave que no se filtra', async () => {
   await w3.cerca(-58.45, -34.6);
   assert.equal(n, 1);
   assert.match(w3.error!, /rechazó la clave/);
+});
+
+test('termómetros rotos: se comparan con las vecinas', () => {
+  const e = (id: string, temp: number, i: number) => ({ id, temp, lat: -37 + i * 0.3, lon: -69 }) as EstacionMeteo;
+  const xs = [28, 30, 27, 29, 31].map((t, i) => e(`v${i}`, t, i));
+  assert.deepEqual([...dudosas([...xs, e('rota', 50, 5), e('fria', -30, 5), e('sierra', 12, 5), e('calor', 41, 5)])].sort(), ['fria', 'rota']);
+  assert.equal(dudosas([...xs.slice(0, 3), e('sola', 50, 4)]).size, 0, 'con pocas vecinas no se opina');
 });
 
 test('ficha: dice que la particular no es oficial y escapa lo que viene de afuera', () => {

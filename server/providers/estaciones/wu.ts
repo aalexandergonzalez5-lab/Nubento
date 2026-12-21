@@ -3,6 +3,8 @@
  * servidor). El cupo es de 1500 consultas por día y 30 por minuto (respuesta del equipo de WU en su foro), así que no se
  * baja todo: se pide solo lo que alguien está mirando de cerca, por cuadros, y se guarda un rato.
  */
+import { readFileSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { enZona, type DiaHist, type EstacionMeteo, type PuntoHist } from '../../../shared/estaciones.ts';
 import { conDatos, grados, hpa, hum, temp, val } from './comun.ts';
 
@@ -23,9 +25,14 @@ const POR_DIA = 1400;
 const POR_MIN = 25;
 /** Consultas que se pueden gastar de golpe; después se recuperan de a poco, para que alcance todo el día. */
 const RAFAGA = 300;
+/** De eso, lo que el mapa no puede tocar: queda para las estadísticas que alguien abre (una consulta cada una). */
+const RESERVA = 150;
+const RESERVA_MIN = 5;
 const POR_CUADRO = 8;
-const LECTURA_MS = 15 * MIN;
-const LISTA_MS = 24 * 60 * MIN;
+const LECTURA_MS = 20 * MIN;
+/** Qué estaciones hay en cada cuadro casi no cambia. */
+const LISTA_MS = 7 * 24 * 60 * MIN;
+const HIST_MS = { 7: 30 * MIN, 30: 6 * 60 * MIN } as const;
 const PASO = 0.2;
 const API = 'https://api.weather.com';
 
@@ -124,15 +131,36 @@ export class Wunderground {
   private frenada = 0;
   private listas = new Map<string, { at: number; ids: string[] }>();
   private lecturas = new Map<string, { at: number; e: EstacionMeteo | null }>();
+  private historiales = new Map<string, { at: number; v: ReturnType<typeof leerHistorialWu> }>();
+  private ruta: string | null;
+  private guardando = false;
   private enCurso = new Map<string, Promise<{ estaciones: EstacionMeteo[]; cupo: boolean }>>();
   error: string | null = null;
   lastSuccess: string | null = null;
 
-  constructor(clave: string, pedir: PedirWu = pedirWuHttp, ahora: () => number = Date.now) {
+  /** `ruta`: archivo con lo que queda del cupo, para que reiniciar el servidor no lo cuente de nuevo. */
+  constructor(clave: string, pedir: PedirWu = pedirWuHttp, ahora: () => number = Date.now, ruta: string | null = null) {
     this.clave = clave;
     this.pedir = pedir;
     this.ahora = ahora;
     this.alDia = ahora();
+    this.ruta = ruta;
+    if (!ruta) return;
+    try {
+      const x = JSON.parse(readFileSync(ruta, 'utf8')) as { fichas: number; alDia: number };
+      if (Number.isFinite(x.fichas) && x.alDia <= this.alDia) [this.fichas, this.alDia] = [Math.min(RAFAGA, x.fichas), x.alDia];
+    } catch {
+      // Primera vez.
+    }
+  }
+
+  private anotar() {
+    if (!this.ruta || this.guardando) return;
+    this.guardando = true;
+    setTimeout(() => {
+      this.guardando = false;
+      void writeFile(this.ruta!, JSON.stringify({ fichas: this.fichas, alDia: this.alDia })).catch(() => {});
+    }, 3000).unref();
   }
 
   /** Lo último de las particulares, para el contador de fuentes. */
@@ -140,18 +168,19 @@ export class Wunderground {
     return [...this.lecturas.values()].filter((x) => x.e).length;
   }
 
-  private hayCupo(): boolean {
+  private hayCupo(mapa: boolean): boolean {
     const n = this.ahora();
     this.fichas = Math.min(RAFAGA, this.fichas + ((n - this.alDia) * (POR_DIA - RAFAGA)) / 86_400_000);
     this.alDia = n;
     this.minuto = this.minuto.filter((x) => n - x < MIN);
-    return n >= this.frenada && this.fichas >= 1 && this.minuto.length < POR_MIN;
+    return n >= this.frenada && this.fichas >= 1 + (mapa ? RESERVA : 0) && this.minuto.length < POR_MIN - (mapa ? RESERVA_MIN : 0);
   }
 
-  /** null: sin cupo. */
-  private async api(ruta: string): Promise<{ body: unknown } | null> {
-    if (!this.hayCupo()) return null;
+  /** null: sin cupo. `mapa`: no usa lo reservado para las estadísticas. */
+  private async api(ruta: string, mapa = true): Promise<{ body: unknown } | null> {
+    if (!this.hayCupo(mapa)) return null;
     this.fichas--;
+    this.anotar();
     this.minuto.push(this.ahora());
     const r = await this.pedir(`${API}${ruta}&format=json&apiKey=${encodeURIComponent(this.clave)}`);
     if (r.status === 401 || r.status === 403 || r.status === 429) {
@@ -218,15 +247,24 @@ export class Wunderground {
 
   /** 7 días por hora o 30 días por día: una consulta. */
   async historial(id: string, dias: 7 | 30, now: number) {
+    const k = `${id}:${dias}`;
+    const c = this.historiales.get(k);
+    if (c && now - c.at < HIST_MS[dias]) return c.v;
     const f = (t: number) => new Date(t - 3 * 3600_000).toISOString().slice(0, 10).replaceAll('-', '');
     const base = `stationId=${id}&units=m&numericPrecision=decimal`;
-    const r = await this.api(dias === 7 ? `/v2/pws/observations/hourly/7day?${base}` : `/v2/pws/history/daily?${base}&startDate=${f(now - 30 * 86_400_000)}&endDate=${f(now)}`);
-    if (!r) throw new Error(this.error ?? 'Se llegó al cupo de consultas de Weather Underground: probá en un rato');
-    return leerHistorialWu(r.body);
+    const r = await this.api(dias === 7 ? `/v2/pws/observations/hourly/7day?${base}` : `/v2/pws/history/daily?${base}&startDate=${f(now - 30 * 86_400_000)}&endDate=${f(now)}`, false);
+    if (!r) {
+      if (c) return c.v;
+      throw new Error(this.error ?? 'Weather Underground permite pocas consultas por día y por ahora no quedan. Probá en unos minutos, o mirala en su página con el enlace de arriba');
+    }
+    const v = leerHistorialWu(r.body);
+    this.historiales.set(k, { at: now, v });
+    return v;
   }
 
   private limpiar(n: number) {
     for (const [k, v] of this.listas) if (n - v.at > LISTA_MS) this.listas.delete(k);
+    for (const [k, v] of this.historiales) if (n - v.at > HIST_MS[30]) this.historiales.delete(k);
     for (const [k, v] of this.lecturas) if (n - v.at > 3 * 60 * MIN) this.lecturas.delete(k);
   }
 }

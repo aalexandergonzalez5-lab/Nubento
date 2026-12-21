@@ -24,6 +24,7 @@
  *  - a pedido: sin procesos de fondo (funciones serverless); cada pedido actualiza
  *    los feeds vencidos, con un tope de espera para no pasarse del tiempo de la función.
  */
+import { join } from 'node:path';
 import { buscar } from './geo/buscar.ts';
 import { createHash } from 'node:crypto';
 import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
@@ -168,7 +169,7 @@ export function createApi(opts: ApiOptions): Api {
   const orilla = new Orilla();
   const rios = opts.rios && opts.polling ? new Rios(opts.rios) : null;
   rios?.start();
-  const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.wuKey ? new Wunderground(opts.estaciones.wuKey) : null, opts.estaciones.dir ?? null) : null;
+  const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.wuKey ? new Wunderground(opts.estaciones.wuKey, undefined, undefined, opts.estaciones.dir ? join(opts.estaciones.dir, 'wu-cupo.json') : null) : null, opts.estaciones.dir ?? null) : null;
   estaciones?.start();
   let estSnap: { at: number; json: string; etag: string } | null = null;
   async function estacionesRoute(req: Request, url: URL): Promise<Response> {
