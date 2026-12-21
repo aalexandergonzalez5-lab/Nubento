@@ -65,7 +65,25 @@ interface Snap {
   cover: Uint8Array;
 }
 
+/** Rayos recientes (GLM), para afinar la lluvia estimada. */
+export interface FlashSource {
+  latest(): number;
+  flashesBetween(from: number, to: number): { lon: number; lat: number }[] | null;
+}
+
+/**
+ * Sin rayos cerca, el satélite no distingue bien el yunque (nube fría que casi no llueve) del núcleo de la tormenta:
+ * ahí la lluvia estimada se limita a NO_FLASH_CAP_MM. Con rayos se deja la curva calibrada con los radares.
+ * «Cerca»: algún rayo en los últimos FLASH_WINDOW_MIN min dentro de ~FLASH_BIN_DEG (y las celdas vecinas).
+ * Criterio de Nubento (la actividad eléctrica marca dónde está la convección profunda).
+ */
+export const NO_FLASH_CAP_MM = 8;
+const FLASH_WINDOW_MIN = 20;
+const FLASH_BIN_DEG = 0.15;
+
 export class SatRain {
+  private flashes: FlashSource | null = null;
+  private flashCache = new Map<number, { set: Set<number>; partial: boolean; at: number }>();
   private sat: GoesSat;
   private radar: RainSource;
   private snaps = new Map<string, Snap>();
@@ -81,7 +99,8 @@ export class SatRain {
   /** Perfil de temperatura del GFS (tipo de precipitación); null mientras no se bajó: todo como lluvia. */
   private gfs: () => IsoGrid | null;
 
-  constructor(sat: GoesSat, radar: RainSource, gfs: () => IsoGrid | null = () => null) {
+  constructor(sat: GoesSat, radar: RainSource, gfs: () => IsoGrid | null = () => null, flashes: FlashSource | null = null) {
+    this.flashes = flashes;
     this.sat = sat;
     this.radar = radar;
     this.gfs = gfs;
@@ -161,6 +180,37 @@ export class SatRain {
     return best?.cover ?? null;
   }
 
+  /**
+   * Celdas (FLASH_BIN_DEG) con rayos alrededor de la hora de la imagen (de FLASH_WINDOW_MIN antes hasta 10 min
+   * después: lo que tarda el barrido), ensanchadas una celda a cada lado. `partial`: todavía faltan rayos de esa
+   * ventana. null: sin datos de rayos.
+   */
+  private flashCells(t: number): { set: Set<number>; partial: boolean; at: number } | null {
+    const f = this.flashes;
+    const latest = f?.latest() ?? 0;
+    if (!f || !latest) return null;
+    const end = Math.min(latest, t + 10 * 60_000);
+    const hit = this.flashCache.get(t);
+    if (hit && hit.at === end) return hit;
+    const fl = f.flashesBetween(t - FLASH_WINDOW_MIN * 60_000, end);
+    if (!fl) return null;
+    const set = new Set<number>();
+    for (const x of fl) {
+      const i = Math.floor(x.lon / FLASH_BIN_DEG), j = Math.floor(x.lat / FLASH_BIN_DEG);
+      for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) set.add((i + di) * 100_000 + (j + dj));
+    }
+    const out = { set, partial: end < t + 10 * 60_000, at: end };
+    this.flashCache.set(t, out);
+    if (this.flashCache.size > 30) this.flashCache.delete(this.flashCache.keys().next().value!);
+    return out;
+  }
+
+  /** La lluvia de la curva, limitada donde no hay rayos cerca (ver NO_FLASH_CAP_MM). */
+  private withFlashes(r: number, lon: number, lat: number, cells: { set: Set<number> } | null): number {
+    if (!cells || r <= NO_FLASH_CAP_MM) return r;
+    return cells.set.has(Math.floor(lon / FLASH_BIN_DEG) * 100_000 + Math.floor(lat / FLASH_BIN_DEG)) ? r : NO_FLASH_CAP_MM;
+  }
+
   /** mm/h estimados en un punto (null: sin estimación, o hay radar ahí). */
   value(id: string, lon: number, lat: number, everywhere = false): number | null {
     const f = this.sat.irFrame(id);
@@ -169,7 +219,7 @@ export class SatRain {
     const i = Math.floor((lon - g.w) / g.step), j = Math.floor((g.n - lat) / g.step);
     if (i < 0 || j < 0 || i >= g.W || j >= g.H) return null;
     if (!everywhere && this.cover()?.[j * g.W + i]) return null;
-    const r = this.rateAt(sample(f.ir, g, lon, lat));
+    const r = this.withFlashes(this.rateAt(sample(f.ir, g, lon, lat)), lon, lat, this.flashCells(f.time));
     return Math.round(r * 10) / 10;
   }
 
@@ -181,13 +231,14 @@ export class SatRain {
   }
 
   /** Tesela PNG (256 px) de la lluvia estimada. 404: no hay imagen o calibración; 204: fuera de la zona. */
-  tile(id: string, z: number, x: number, y: number, everywhere = false): { status: number; body: Buffer | null } {
+  tile(id: string, z: number, x: number, y: number, everywhere = false): { status: number; body: Buffer | null; partial?: boolean } {
     const f = this.sat.irFrame(id);
     if (!f || !this.curve) return { status: 404, body: null };
     const gfs = this.gfs();
-    const key = `${this.version}/${gfs?.run ?? '-'}${gfs?.valid ?? ''}/${id}/${z}/${x}/${y}${everywhere ? '/t' : ''}`;
+    const cells = this.flashCells(f.time);
+    const key = `${this.version}/${cells?.at ?? 0}/${gfs?.run ?? '-'}${gfs?.valid ?? ''}/${id}/${z}/${x}/${y}${everywhere ? '/t' : ''}`;
     const hit = this.tiles.get(key);
-    if (hit) return { status: 200, body: hit };
+    if (hit) return { status: 200, body: hit, partial: !cells || cells.partial };
     const S = 256, n = 2 ** z, R = SAT_GRID;
     const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
     const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI;
@@ -202,7 +253,7 @@ export class SatRain {
         const lon = lon0 + ((px + 0.5) / S) * (lon1 - lon0);
         if (lon < R.w || lon > R.e) continue;
         if (cover?.[j * R.W + Math.floor((lon - R.w) / R.step)]) continue;
-        const r = this.rateAt(bilinear(f.ir, R, lon, lat));
+        const r = this.withFlashes(this.rateAt(bilinear(f.ir, R, lon, lat)), lon, lat, cells);
         if (r < MIN_MM) continue;
         const a = gfs ? ptypeAt(gfs, lon, lat) : null;
         out[py * S + px] = rrIndex(r, a ? ptypeOf(a) : 'lluvia');
@@ -216,7 +267,7 @@ export class SatRain {
       this.tiles.delete(k);
       this.tileBytes -= v.length;
     }
-    return { status: 200, body };
+    return { status: 200, body, partial: !cells || cells.partial };
   }
 
   /** Versión de la curva: va en la dirección de las teselas para que el navegador no use una vieja. */

@@ -170,3 +170,29 @@ test('tope que se enfría: promedio en un cuadrado de ~10 km, esta imagen menos 
   // La primera no tiene anterior.
   assert.equal(s.topTrend(f[0].id, -63, -33), null);
 });
+
+test('lluvia por satélite: sin rayos cerca se limita (yunque); con rayos, la curva', async () => {
+  const { SatRain, NO_FLASH_CAP_MM } = await import('../providers/goes/lluvia.ts');
+  const key = (n: number) => `ABI-L2-CMIPF/2026/352/${String(n).padStart(2, '0')}/OR_ABI-L2-CMIPF-M6C13_G19_s2026352${String(n).padStart(2, '0')}00213_e2026352${String(n).padStart(2, '0')}09522_c2026352${String(n).padStart(2, '0')}10000.nc`;
+  const up = { text: async (u: string) => (u.includes('C13') ? `<Key>${key(10)}</Key>` : ''), bytes: async () => new Uint8Array() };
+  const ir = new Uint8Array(SAT_GRID.W * SAT_GRID.H);
+  for (let k = 0; k < ir.length; k++) ir[k] = satCode(k % SAT_GRID.W < SAT_GRID.W / 2 ? 208 : 290);
+  const sat = new GoesSat(up, { ir: async () => ir, vis: async () => new Uint8Array() });
+  await sat.refresh(Date.UTC(2026, 11, 18, 11, 0));
+  const radar = {
+    rainGrid: async () => {
+      const grid = new Float32Array(ir.length).fill(NaN);
+      for (let k = 0; k < ir.length; k += 7) grid[k] = ir[k] === satCode(208) ? 20 : 0;
+      return { grid, radars: ['RMA1'], cover: new Uint8Array(ir.length) };
+    },
+  };
+  const t0 = Date.UTC(2026, 11, 18, 10, 0);
+  const flashes = { latest: () => t0 + 15 * 60_000, flashesBetween: () => [{ lon: -74, lat: -30 }] };
+  const r = new SatRain(sat, radar, () => null, flashes);
+  await r.update(Date.UTC(2026, 11, 18, 11, 0));
+  assert.equal(r.info.ok, true, r.info.reason ?? '');
+  const withF = r.value('20263521000', -74, -30, true)!;
+  const without = r.value('20263521000', -74, -45, true)!;
+  assert.ok(withF > NO_FLASH_CAP_MM, String(withF));
+  assert.equal(without, NO_FLASH_CAP_MM);
+});
