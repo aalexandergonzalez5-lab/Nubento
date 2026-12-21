@@ -47,6 +47,10 @@ export class SatStormsLayer {
   private frames: SatFrame[] = [];
   private byFrame = new Map<string, SatStormsResponse>();
   private visible = false;
+  /** El seguimiento (mismo dibujo que el del radar) usa estas tormentas aunque la capa esté apagada. */
+  private tracking = false;
+  /** Ids de las tormentas que dibuja el seguimiento. */
+  private tracked = new Set<number>();
   private time: number | null = null;
   private lastFrames = 0;
   private pending = new Set<string>();
@@ -59,7 +63,7 @@ export class SatStormsLayer {
     this.map = map;
     this.onUpdate = onUpdate;
     setInterval(() => {
-      if (this.visible && !document.hidden) void this.load(true);
+      if ((this.visible || this.tracking) && !document.hidden) void this.load(true);
     }, REFRESH_MS);
     document.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-tsat]');
@@ -136,9 +140,63 @@ export class SatStormsLayer {
   show(on: boolean, t: number | null) {
     this.visible = on;
     this.time = t;
-    if (on) void this.load(false);
+    if (on || this.tracking) void this.load(false);
     else this.closeBox();
     this.sync();
+  }
+
+  /** Prende o apaga el seguimiento: con él, el camino de cada tormenta lo dibuja la capa de seguimiento, no esta. */
+  setTracking(on: boolean) {
+    if (on === this.tracking) return;
+    this.tracking = on;
+    if (!on) this.tracked.clear();
+    if (on) void this.load(false);
+    this.sync();
+  }
+
+  setTracked(ids: number[]) {
+    this.tracked = new Set(ids);
+  }
+
+  /** Tormentas de la imagen que se ve y de las dos anteriores (para el recorrido observado), o null si falta bajarlas. */
+  trackData(): { time: number; storms: SatStorm[]; past: { min: number; storms: SatStorm[] }[] } | null {
+    const f = this.frame();
+    const r = f && this.byFrame.get(f.id);
+    if (!f || !r) return null;
+    const time = Date.parse(f.time);
+    const past: { min: number; storms: SatStorm[] }[] = [];
+    for (const p of this.previous(f)) {
+      const q = this.byFrame.get(p.id);
+      if (!q) break;
+      past.push({ min: (time - Date.parse(p.time)) / 60_000, storms: q.storms });
+    }
+    return { time, storms: r.storms, past };
+  }
+
+  /** Las dos imágenes anteriores, de la más nueva a la más vieja (hasta ~30 min antes). */
+  private previous(f: SatFrame): SatFrame[] {
+    const i = this.frames.findIndex((x) => x.id === f.id);
+    return this.frames.slice(Math.max(0, i - 2), Math.max(0, i)).reverse().filter((p) => Date.parse(f.time) - Date.parse(p.time) <= 31 * 60_000);
+  }
+
+  /** Baja las imágenes anteriores que falten (una sola vez cada una: no cambian). */
+  private async loadPast() {
+    const f = this.frame();
+    if (!this.tracking || !f) return;
+    for (const p of this.previous(f)) {
+      if (this.byFrame.has(p.id) || this.pending.has(p.id)) continue;
+      this.pending.add(p.id);
+      try {
+        const res = await fetch(`/api/satelite/tormentas?id=${p.id}`);
+        if (!res.ok) continue;
+        this.byFrame.set(p.id, (await res.json()) as SatStormsResponse);
+        this.onUpdate();
+      } catch {
+        // Sin el recorrido anterior el seguimiento se dibuja igual, solo hacia adelante.
+      } finally {
+        this.pending.delete(p.id);
+      }
+    }
   }
 
   private frame(): SatFrame | null {
@@ -179,6 +237,7 @@ export class SatStormsLayer {
     }
     this.sync();
     this.onUpdate();
+    void this.loadPast();
   }
 
   private geojson() {
@@ -191,7 +250,7 @@ export class SatStormsLayer {
       const sel = s.id === this.sel ? 1 : 0;
       if (sel && s.hull.length > 2) out.push({ type: 'Feature', properties: { k: 'hull', ns }, geometry: { type: 'Polygon', coordinates: [[...s.hull, s.hull[0]]] } });
       // Seguimiento (como el del radar): camino a 60 min con marcas cada 15 y cono de desvío posible (±15°).
-      if (s.motion && s.motion.kmh >= 10) {
+      if (!this.tracking && s.motion && s.motion.kmh >= 10) {
         const cos = Math.cos((s.lat * Math.PI) / 180);
         const at = (min: number, dDeg = 0, extraKm = 0) => {
           const km = (s.motion!.kmh * min) / 60;
@@ -222,7 +281,7 @@ export class SatStormsLayer {
     if (!src) return;
     src.setData(this.geojson());
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible ? 'visible' : 'none');
-    const f = this.visible ? this.frame() : null;
+    const f = this.visible || this.tracking ? this.frame() : null;
     if (f && !this.byFrame.has(f.id) && !this.pending.has(f.id)) void this.load(false);
     if (this.box && this.sel !== null) this.renderBox();
   }
@@ -233,16 +292,18 @@ export class SatStormsLayer {
 
   /** La tormenta tocada: el punto a menos de ~18 px, o la nube que contiene el punto. */
   at(lng: number, lat: number, px?: { x: number; y: number }): SatStorm | null {
-    const r = this.visible ? this.current() : null;
+    const r = this.visible || this.tracking ? this.current() : null;
     if (!r) return null;
     let best: SatStorm | null = null, bd = 18;
     if (px)
       for (const s of r.storms) {
+        if (!this.visible && !this.tracked.has(s.id)) continue;
         const p = this.map.project([s.lon, s.lat]);
         const d = Math.hypot(p.x - px.x, p.y - px.y);
         if (d < bd) (bd = d), (best = s);
       }
-    if (best) return best;
+    // Solo con el seguimiento, la nube entera no se ve: tocarla tiene que leer el radar o el satélite, no abrir la ficha.
+    if (best || !this.visible) return best;
     for (const s of r.storms) if (inside(s.hull, lng, lat)) return s;
     return null;
   }

@@ -83,6 +83,8 @@ export interface NowcastTrack {
   /** Datos de la tormenta (ver celdas.ts): rayos y salto de rayos, tope y granizo del OHMC. */
   lightning?: CellLightning | null;
   storm?: CellStorm | null;
+  /** Seguida por satélite (sin radar): su id y sus textos (no hay dBZ). Ver seguimiento-sat.ts. */
+  sat?: { id: number; label: string; badge: string };
 }
 
 /** Píxel global (a zoom z, teselas de `ts` px) → lon/lat. */
@@ -131,6 +133,9 @@ export class Nowcaster {
   /** Qué pasó con cada núcleo del último cálculo (para revisar por qué no se sigue una tormenta). */
   audit: { lon: number; lat: number; max: number; km2: number; what: string }[] = [];
   private visible = false;
+  private radarOn = false;
+  /** Trayectorias por satélite, donde no hay radar: se dibujan igual que las del radar. */
+  extra: NowcastTrack[] = [];
   style: NowcastStyle = 'ambas';
   /** Datos junto a cada tormenta: dBZ máximo, rumbo y velocidad. */
   labels = true;
@@ -365,7 +370,24 @@ export class Nowcaster {
     (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
   }
 
-  setVisible(on: boolean) {
+  /** Tormentas seguidas por satélite (vacío: ninguna). */
+  setExtra(tracks: NowcastTrack[]) {
+    if (!tracks.length && !this.extra.length) return;
+    this.extra = tracks;
+    this.redraw();
+  }
+
+  private redraw() {
+    (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
+  }
+
+  /** `radar`: las trayectorias del radar; `sat`: las del satélite (pueden verse solas, con el radar apagado). */
+  setVisible(radar: boolean, sat = false) {
+    if (radar !== this.radarOn) {
+      this.radarOn = radar;
+      this.redraw();
+    }
+    const on = radar || sat;
     this.visible = on;
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
   }
@@ -380,13 +402,13 @@ export class Nowcaster {
     const bars = this.style === 'barras';
     const zone = this.style === 'zona' || this.style === 'ambas';
     const line = this.style !== 'zona';
-    for (const t of this.tracks) {
+    for (const t of [...(this.radarOn ? this.tracks : []), ...this.extra]) {
       // Etiqueta de rayos (también en las casi quietas): "12 rayos/min, sube" o "SALTO DE RAYOS".
-      const badge = badgeText(t.lightning ?? null);
+      const badge = t.sat ? t.sat.badge : badgeText(t.lightning ?? null);
       if (badge) features.push({ type: 'Feature', properties: { k: 'badge', label: badge, j: badge.includes('SALTO') ? '1' : '0' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
       if (this.labels) {
         const dbz = `${Math.round(t.max)} dBZ`;
-        const label = t.path.length ? `${dbz} · ${headingShort(t.heading)} ${Math.round(t.kmh)} km/h` : `${dbz} · casi quieta`;
+        const label = t.sat ? t.sat.label : t.path.length ? `${dbz} · ${headingShort(t.heading)} ${Math.round(t.kmh)} km/h` : `${dbz} · casi quieta`;
         features.push({ type: 'Feature', properties: { k: 'info', label }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
       }
       // Las casi quietas no se dibujan (un círculo suelto confunde); al tocarlas el panel dice "casi quieta".

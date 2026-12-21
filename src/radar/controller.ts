@@ -11,6 +11,7 @@ import { RadarLayers, slotKey } from './layers.ts';
 import { canMakeVideo, copyLink, saveAnimation, saveImage, shareLink, type CaptureInfo, type CaptureSource } from './captura.ts';
 import { NOWCAST_DBZ, Nowcaster, trackText, type NowcastTrack } from './nowcast-layer.ts';
 import { headingShort } from './nowcast.ts';
+import { satTracks } from './seguimiento-sat.ts';
 import { coresForFrames, groupAt, groupCores, stormMotion, type StormMotion } from './nucleos.ts';
 import { card, num, section, type Tile } from './lectura.ts';
 import { cosZenith } from '../../shared/sol.ts';
@@ -186,7 +187,7 @@ export class RadarController {
     this.legend.cape = this.capeNote();
       this.legend.update(this.info, this.product, this.palette, this.opts, null, null);
       // Al mover el mapa cambian los rayos «en pantalla».
-      this.map.on('moveend', () => this.rayosOn && this.lightningUpdated());
+      this.map.on('moveend', () => (this.rayosOn || this.satTrackOn) && this.lightningUpdated());
     } catch (e) {
       this.error = `No se pudo cargar el radar (${(e as Error).message}).`;
       this.loading = false;
@@ -381,7 +382,7 @@ export class RadarController {
   /** Toque en el mapa: un megarrayo o una tormenta abren su cartel y nada más; si no, se cierra el que hubiera. */
   tap(lng: number, lat: number, px: { x: number; y: number }): boolean {
     if (this.opts.megarrayos && this.largos?.tap(lng, lat)) return true;
-    if (this.opts.tormentasSat && this.tsat?.tap(lng, lat, px)) return true;
+    if ((this.opts.tormentasSat || this.satTrackOn) && this.tsat?.tap(lng, lat, px)) return true;
     closePanel();
     return false;
   }
@@ -435,6 +436,41 @@ export class RadarController {
     return Boolean(this.opts.enabled && this.opts.nowcast && p && familyOf(p.id) === 'z' && !this.playing && this.slots.length && this.index === this.slots.length - 1);
   }
 
+  /**
+   * Seguimiento por satélite: con el radar apagado, todas las tormentas; con el radar en reflectividad, solo donde no
+   * llega ningún radar. Como el del radar: en el momento más nuevo y sin animación.
+   */
+  private get satTrackOn(): boolean {
+    if (!this.opts.nowcast || !this.tsat || this.playing || (this.slots.length && this.index < this.slots.length - 1)) return false;
+    return !this.opts.enabled || Boolean(this.product && familyOf(this.product.id) === 'z');
+  }
+
+  /** Pasa las tormentas del satélite a la capa de seguimiento (mismo dibujo que las del radar). */
+  private applySatTracks() {
+    const nc = this.nowcaster;
+    const ts = this.tsat;
+    if (!nc || !ts) return;
+    const on = this.satTrackOn;
+    ts.setTracking(on);
+    const d = on ? ts.trackData() : null;
+    this.legend.satTrack = on ? { time: d?.time ?? null, count: 0, error: ts.error, everywhere: !this.opts.enabled } : null;
+    if (!d) {
+      ts.setTracked([]);
+      return nc.setExtra([]);
+    }
+    const p = this.product;
+    const sites = new Map(this.info?.radars.map((r) => [r.code, r]));
+    const areas = this.opts.enabled && p ? newestPerRadar(this.slots[this.index]?.frames ?? []).flatMap((f) => (sites.has(f.radar) ? [{ r: sites.get(f.radar)!, km: f.rangeKm ?? this.rangeKm(p) }] : [])) : [];
+    const covered = (lon: number, lat: number) =>
+      areas.some(({ r, km }) => Math.hypot((lon - r.lon) * 111.2 * Math.cos((lat * Math.PI) / 180), (lat - r.lat) * 111.2) <= km);
+    const tracks = satTracks(d.storms, d.past, d.time, this.opts.nowcastMin, covered);
+    ts.setTracked(tracks.map((t) => t.sat!.id));
+    nc.setExtra(tracks);
+    // La leyenda cuenta las que están en pantalla (el satélite ve todo el sur de Sudamérica).
+    const [w, s, e, n] = this.viewBounds();
+    this.legend.satTrack!.count = tracks.filter((t) => t.lon >= w && t.lon <= e && t.lat >= s && t.lat <= n).length;
+  }
+
   private nowcastState() {
     if (!this.nowcastOn || !this.nowcaster) return null;
     return { count: this.nowcaster.tracks.length, note: this.nowcaster.note, horizon: this.opts.nowcastMin, discarded: discardedText(this.nowcaster.discarded) };
@@ -466,6 +502,7 @@ export class RadarController {
 
   /** Llegaron rayos nuevos, se movió el mapa o cambió la hora: leyenda, menú y lectura del punto. */
   private lightningUpdated() {
+    this.applySatTracks();
     this.legend.srvNote = this.motionText();
     this.legend.sat = this.satNote();
     this.legend.satRr = this.satRrNote();
@@ -621,7 +658,8 @@ export class RadarController {
     if (!nc) return;
     const on = this.nowcastOn;
     nc.setStyle(this.opts.nowcastStyle, this.opts.nowcastEtiqueta);
-    nc.setVisible(on);
+    nc.setVisible(on, this.satTrackOn);
+    this.applySatTracks();
     clearTimeout(this.nowTimer);
     if (!on || !this.info) return;
     const p = this.product!;
@@ -1782,7 +1820,7 @@ export class RadarController {
   private tabTormentas(sw: SwFn, seg: SegFn): string {
     const o = this.opts;
     return `
-      ${sw('nowcast', 'Seguimiento', 'Para cada núcleo de tormenta: por dónde pasó en los últimos ~20 min (línea gris, observado en los barridos) y hacia dónde iría si sigue igual (zona sombreada o línea punteada). Lo de adelante es una estimación, no un dato observado ni un pronóstico del SMN: no sabe si la tormenta va a crecer, debilitarse o desaparecer. Solo en reflectividad y en el último cuadro.')}
+      ${sw('nowcast', 'Seguimiento', 'Para cada núcleo de tormenta: por dónde pasó en los últimos ~20 min (línea gris, observado en los barridos) y hacia dónde iría si sigue igual (zona sombreada o línea punteada). Lo de adelante es una estimación, no un dato observado ni un pronóstico del SMN: no sabe si la tormenta va a crecer, debilitarse o desaparecer. Solo en reflectividad y en el último cuadro. Donde no llega el radar, o con el radar apagado, sigue las tormentas con rayos por satélite (GOES-19), con el mismo dibujo.')}
       ${
         o.nowcast
           ? `${optCol('r-nthr', 'Umbral', 'Qué núcleos seguir: solo las tormentas fuertes (menos líneas) o todo lo que pase 35 dBZ.', seg('nowcastThr', [['45', `Fuertes · ${NOWCAST_DBZ}+ dBZ`], ['35', 'Todas · 35+ dBZ']]))}
@@ -1917,6 +1955,8 @@ class RadarLegend {
   largos: LongFlashLayer | null = null;
   /** Tormentas por satélite (null: capa apagada). */
   tsat: SatStormsLayer | null = null;
+  /** Seguimiento por satélite (null: apagado). */
+  satTrack: { time: number | null; count: number; error: string | null; everywhere: boolean } | null = null;
   /** Inestabilidad del satélite (null: capa apagada). */
   cape: { info: DsiInfo | null; when: string; error: string | null } | null = null;
   constructor(host: HTMLElement) {
@@ -1926,6 +1966,7 @@ class RadarLegend {
   }
   /** Referencias de las capas del satélite (van al final). */
   private extras() {
+    if (this.satTrack !== null) this.el.insertAdjacentHTML('beforeend', satTrackLegendHtml(this.satTrack));
     if (this.tsat !== null) this.el.insertAdjacentHTML('beforeend', satStormsLegendHtml(this.tsat, this.tsat.mapRef));
     if (this.largos !== null) this.el.insertAdjacentHTML('beforeend', longFlashLegendHtml(this.largos));
     if (this.ot !== null) this.el.insertAdjacentHTML('beforeend', otLegendHtml(this.ot.r, this.ot.when));
@@ -2070,6 +2111,19 @@ class RadarLegend {
       `Escala de ${p.name} (paleta ${pal.name}), de ${lo} a ${hi} ${p.unit}: ${words.map((w) => `${w.text} cerca de ${w.at}`).join(', ')}`,
     );
   }
+}
+
+/** Seguimiento por satélite: de qué imagen es, cuántas tormentas y qué significa el dibujo. */
+function satTrackLegendHtml(s: NonNullable<RadarLegend['satTrack']>): string {
+  const where = s.everywhere ? '' : ' donde no llega el radar';
+  const state =
+    s.time === null
+      ? s.error ? `sin datos (${esc(s.error)})` : 'buscando…'
+      : s.count ? `${s.count} en pantalla${where} · imagen de las ${hhmm(s.time)}` : `ninguna tormenta con rayos en pantalla${where} · imagen de las ${hhmm(s.time)}`;
+  return `<div class="rl-now"><span><strong>Seguimiento por satélite</strong> · ${state}</span>${infoBtn('l-satnow', 'el seguimiento por satélite')}</div>${infoText(
+    'l-satnow',
+    'Se dibuja igual que el del radar: gris, por dónde pasó; sombreado y punteado, hacia dónde iría si sigue igual. Los minutos se cuentan desde la hora de la imagen. Es una <strong>estimación</strong> con el movimiento de la nube fría (GOES-19) y es menos precisa que con radar: la nube es más grande que la lluvia, y varias tormentas juntas bajo una misma nube se siguen como una sola. Solo tormentas con rayos. Tocá el círculo para ver la ficha.',
+  )}`;
 }
 
 /** El barrido más reciente de cada radar (en una traza el cuadro junta muchos). */
