@@ -215,17 +215,17 @@ export function quickRadarStorm(x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'nea
  * las tormentas (30 a 50 km/h, criterio de Nubento) llegaría en este rango.
  */
 function quickWhen(km: number, now: number): string {
-  if (km <= 5) return '📍 Está en tu zona.';
+  if (km <= 5) return '📍 en tu zona';
   const a = Math.max(5, Math.round(((km / 50) * 60) / 5) * 5);
   const b = Math.max(a + 5, Math.round(((km / 30) * 60) / 5) * 5);
-  return `⏱️ Si viene hacia vos, llegaría en ~${a}–${b} min (≈${hora(now + a * 60_000)}–${hora(now + b * 60_000)}). Todavía no se sabe hacia dónde va.`;
+  return `⏱️ si viene: ~${a}–${b} min (≈${hora(now + a * 60_000)})`;
 }
 
 export function quickPayload(q: { c: NearCore; km: number; dbz: number }, url: string, now = Date.now()): PushPayload {
-  const risks = ['rayos', ...(q.dbz >= 50 ? ['lluvia muy fuerte'] : []), ...(q.dbz >= 55 ? ['posible granizo'] : [])];
+  const risks = ['⚡ rayos', ...(q.dbz >= 50 ? ['🌧️ lluvia fuerte'] : []), ...(q.dbz >= 55 ? ['🧊 posible granizo'] : [])];
   return {
-    title: `🌩️ Se está formando una tormenta a ${Math.round(q.km)} km`,
-    body: `${quickWhen(q.km, now)}\nRiesgos: ${risks.join(' · ')}.\n${tipFor(q.dbz >= 55 ? ['granizo', 'rayos'] : ['rayos'], Math.round(q.km))}\nAviso temprano: radar y rayos. Tocá para ver el radar.`,
+    title: `🌩️ Tormenta formándose a ${Math.round(q.km)} km`,
+    body: `${quickWhen(q.km, now)} · ${risks.join(' · ')}\n${tipFor(q.dbz >= 55 ? ['granizo', 'rayos'] : ['rayos'], Math.round(q.km))}`,
     tag: `nubento-rapida-${q.c.radar}`,
     url,
     important: q.dbz >= 55,
@@ -255,37 +255,24 @@ export function stormPayload(h: StormHit, url: string, cores: NearCore[] = [], n
   const strong = ns >= 2 || hailC >= 2;
   const what = s.big ? 'Sistema de tormentas' : strong || ns ? 'Tormenta fuerte' : 'Tormenta';
   const where = h.km === 0 ? 'encima tuyo' : `a ${Math.round(h.km)} km al ${rumbo(h.from)}`;
-  // Siempre: cuándo llega a tu zona (aprox.) y a qué hora; o que ya está, o que no viene.
+  // Compacto: título con distancia y hora de llegada; una línea de riesgos con íconos; un consejo.
   const eta5 = h.eta === null ? null : Math.max(5, Math.round(h.eta / 5) * 5);
-  const when = h.km === 0 ? '' : eta5 !== null ? ` · llega ≈${hora(now + eta5 * 60_000)}` : '';
-  const whenLine =
-    h.km === 0
-      ? '📍 Ya está en tu zona.'
-      : eta5 !== null
-        ? `⏱️ Llega a tu zona en ~${eta5} min (≈${hora(now + eta5 * 60_000)}), si sigue igual.`
-        : s.motion && s.motion.kmh >= 10
-          ? `⏱️ Por ahora no viene hacia tu zona: va hacia el ${rumbo(s.motion.heading)}.`
-          : '⏱️ Casi quieta: no se puede saber si llega. Seguila en el radar.';
-
-  // Corto y claro: los riesgos en palabras y un consejo. Los números (topes, dBZ…) quedan en la web.
+  const when =
+    h.km === 0 ? '' : eta5 !== null ? ` · llega ≈${hora(now + eta5 * 60_000)}` : s.motion && s.motion.kmh >= 10 ? ' · no viene hacia vos' : ' · casi quieta';
   const risks: string[] = [];
-  if (hailC >= 1) risks.push(`granizo${mesh !== null && mesh >= 5 ? ` ${hailSize(mesh)}` : ''} (prob. ${CHANCE_TEXT[hailC].toLowerCase()})`);
-  else if (s.signals.includes('ot')) risks.push('posible granizo');
-  risks.push(s.signals.includes('salto') ? 'rayos que aumentan rápido' : s.perMin >= 10 ? 'muchos rayos' : 'rayos');
-  if (s.mega) risks.push('rayos muy largos (pueden caer lejos de la nube)');
-  if (dbz !== null && dbz >= 50) risks.push('lluvia muy fuerte');
-  if (strong) risks.push('ráfagas fuertes');
-  // Cómo viene: creciendo, muy desarrollada o grande.
-  const state: string[] = [];
-  if (s.cool && !s.cool.merged && s.cool.dC <= -5) state.push('está creciendo');
-  if (s.ot || s.uv) state.push('es muy intensa');
-  if (s.big) state.push('es un sistema grande');
+  if (hailC >= 1) risks.push(`🧊 granizo${mesh !== null && mesh >= 5 ? ` ${hailSize(mesh)}` : ''}, prob. ${CHANCE_TEXT[hailC].toLowerCase()}`);
+  else if (s.signals.includes('ot')) risks.push('🧊 posible granizo');
+  risks.push(s.signals.includes('salto') ? '⚡ rayos en aumento' : s.perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
+  if (s.mega) risks.push('rayos muy largos');
+  if (dbz !== null && dbz >= 50) risks.push('🌧️ lluvia fuerte');
+  if (strong) risks.push('💨 ráfagas');
+  const state = s.cool && !s.cool.merged && s.cool.dC <= -5 ? ' creciendo' : s.ot || s.uv ? ' muy intensa' : '';
   const kind: TipKind[] = hailC >= 2 ? ['granizo'] : hailC >= 1 ? ['granizo', 'rayos'] : dbz !== null && dbz >= 50 ? ['rayos', 'lluvia'] : ['rayos'];
-  const lines = [whenLine, `Riesgos: ${risks.join(' · ')}.`, ...(state.length ? [`Ojo: ${state.join(' y ')}.`] : []), tipFor(kind, s.id), 'Tocá para ver el radar.'];
+  const lines = [`${eta5 !== null ? `⏱️ ~${eta5} min · ` : ''}${risks.join(' · ')}`, tipFor(kind, s.id)];
   void radars;
   void radarAt;
   void topKm;
-  return { title: `${strong ? '⛈️' : '🌩️'} ${what} ${where}${when}`, body: lines.join('\n'), tag: `tormenta-${s.id}`, url, important: strong };
+  return { title: `${strong ? '⛈️' : '🌩️'} ${s.big || !state ? what : `Tormenta${state}`} ${where}${when}`, body: lines.join('\n'), tag: `tormenta-${s.id}`, url, important: strong };
 }
 
 /**
@@ -293,13 +280,13 @@ export function stormPayload(h: StormHit, url: string, cores: NearCore[] = [], n
  * Meteorológico de EE.UU. (NWS): 2,5 cm (moneda grande) ya es granizo severo; 4,4 cm, pelota de golf; 6,4 cm, de tenis.
  */
 export function hailSize(mm: number): string {
-  if (mm < 10) return 'chico, como arvejas';
-  if (mm < 20) return 'como garbanzos o bolitas';
-  if (mm < 30) return 'como nueces';
-  if (mm < 40) return 'grande, como pelotas de ping-pong';
-  if (mm < 55) return 'grande, como pelotas de golf';
-  if (mm < 80) return 'muy grande, como pelotas de tenis';
-  return 'gigante, como pomelos';
+  if (mm < 10) return 'chico (arveja)';
+  if (mm < 20) return '(garbanzo)';
+  if (mm < 30) return '(nuez)';
+  if (mm < 40) return 'grande (ping-pong)';
+  if (mm < 55) return 'grande (pelota de golf)';
+  if (mm < 80) return 'muy grande (pelota de tenis)';
+  return 'gigante (pomelo)';
 }
 
 export type TipKind = 'granizo' | 'rayos' | 'lluvia' | 'viento' | 'calor' | 'frio';
@@ -342,8 +329,8 @@ export function warningPayload(f: WarningFeature, update: boolean, url: string):
   const until = p.expires ? ` hasta las ${hora(Date.parse(p.expires))}` : '';
   const from = p.onset && Date.parse(p.onset) > Date.now() ? ` desde las ${hora(Date.parse(p.onset))}` : '';
   const title = acp
-    ? `🚨 ${update ? 'Actualización: ' : ''}ACP: ${event} en tu zona`
-    : `⚠️ ${update ? 'Actualización: ' : ''}Alerta ${LEVEL_TXT[p.level] ?? ''} por ${event.toLowerCase()}`.replace(/\s+/g, ' ');
+    ? `🚨 ACP del SMN: ${event.toLowerCase()}${update ? ' (actualizado)' : ''}`
+    : `⚠️ Alerta ${LEVEL_TXT[p.level] ?? ''} del SMN: ${event.toLowerCase()}${update ? ' (actualizada)' : ''}`.replace(/\s+/g, ' ');
   const desc = calm((p.description || p.headline || '').replace(/\s+/g, ' ').trim());
   const area = placeCase(p.areaName ?? '').replace(/[.\s]+$/, '');
   const when = `${from}${until}`.trim();
@@ -357,12 +344,12 @@ export function warningPayload(f: WarningFeature, update: boolean, url: string):
   if (/calor|temperatura.*alta/.test(ev)) kinds.push('calor');
   if (/fr[ií]o|nieve|helada/.test(ev)) kinds.push('frio');
   const tip = kinds.length ? tipFor(kinds, Date.parse(p.expires ?? '') || 0) : '';
-  const head = [area, when && `${when[0].toUpperCase()}${when.slice(1)}`].filter(Boolean).join(' · ');
+  const head = [area, when].filter(Boolean).join(' · ');
   // Los riesgos que nombra el SMN, en una línea; si no nombra ninguno conocido, su texto cortito.
-  const rk: [RegExp, string][] = [[/granizo/, 'granizo'], [/el[eé]ctric|rayo/, 'muchos rayos'], [/r[aá]faga|viento/, 'ráfagas'], [/lluvia|agua|precipitaci/, 'lluvia intensa'], [/nieve/, 'nieve'], [/helada/, 'heladas'], [/calor|temperatura.*alta/, 'calor extremo'], [/niebla/, 'niebla'], [/humo/, 'humo'], [/polvo/, 'polvo en suspensión']];
+  const rk: [RegExp, string][] = [[/granizo/, '🧊 granizo'], [/el[eé]ctric|rayo/, '⚡ rayos'], [/r[aá]faga|viento/, '💨 ráfagas'], [/lluvia|agua|precipitaci/, '🌧️ lluvia'], [/nieve/, 'nieve'], [/helada/, 'heladas'], [/calor|temperatura.*alta/, 'calor extremo'], [/niebla/, 'niebla'], [/humo/, 'humo'], [/polvo/, 'polvo en suspensión']];
   const found = rk.filter(([re]) => re.test(ev)).map(([, t]) => t);
-  const what = found.length ? `Riesgos: ${found.join(' · ')}.` : short && `${short.replace(/[.…\s]+$/, '')}${short.endsWith('…') ? '…' : '.'}`;
-  const body = [head && `📍 ${head}.`, what, tip, 'Fuente: SMN. Tocá para ver el detalle.'].filter(Boolean).join('\n');
+  const what = found.length ? found.join(' · ') : short && `${short.replace(/[.…\s]+$/, '')}${short.endsWith('…') ? '…' : '.'}`;
+  const body = [[head && `📍 ${head}`, what].filter(Boolean).join(' · '), tip].filter(Boolean).join('\n');
   return { title, body, tag: `smn-${p.kind}-${p.event}`, url, important: acp || p.level === 'naranja' || p.level === 'rojo' };
 }
 
