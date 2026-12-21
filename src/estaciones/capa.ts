@@ -1,6 +1,6 @@
 /** Estaciones en el mapa: un círculo con la temperatura; la punta señala hacia dónde va el viento. */
 import type { GeoJSONSource, Map as MlMap, PointLike } from 'maplibre-gl';
-import { VIEJA_MS, type EstacionMeteo } from '../../shared/estaciones.ts';
+import { VIEJA_MS, esOficial, type EstacionMeteo } from '../../shared/estaciones.ts';
 
 const SRC = 'nb-est';
 const CAPA = 'nb-est';
@@ -61,9 +61,9 @@ export function ponerEstaciones(map: MlMap, es: EstacionMeteo[] | null) {
       .map((e) => {
         const b = banda(e.temp!);
         const punta = e.dir !== null && !!e.viento;
-        const icono = `nb-est-${b}-${punta ? 1 : 0}-${e.red === 'WU' ? 1 : 0}`;
+        const icono = `nb-est-${b}-${punta ? 1 : 0}-${esOficial(e) ? 0 : 1}`;
         // Al cambiar el mapa base se pierden las imágenes: se reponen acá.
-        if (!map.hasImage(icono)) map.addImage(icono, simbolo(TEMPS[b][1], punta, e.red === 'WU'), { pixelRatio: 3 });
+        if (!map.hasImage(icono)) map.addImage(icono, simbolo(TEMPS[b][1], punta, !esOficial(e)), { pixelRatio: 3 });
         return {
           type: 'Feature' as const,
           geometry: { type: 'Point' as const, coordinates: [e.lon, e.lat] },
@@ -75,7 +75,7 @@ export function ponerEstaciones(map: MlMap, es: EstacionMeteo[] | null) {
             c: TEMPS[b][2] ? '#ffffff' : '#0f172a',
             op: now - Date.parse(e.t) > VIEJA_MS ? 0.55 : 1,
             // Si se pisan ganan las oficiales y, entre ellas, las que tienen dato nuevo.
-            o: (e.red === 'WU' ? 2 : 0) + (now - Date.parse(e.t) > VIEJA_MS ? 1 : 0),
+            o: (esOficial(e) ? (e.red === 'INA' ? 1 : 0) : 4) + (now - Date.parse(e.t) > VIEJA_MS ? 2 : 0),
           },
         };
       }),

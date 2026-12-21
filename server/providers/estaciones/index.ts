@@ -1,14 +1,17 @@
 /** Estaciones meteorológicas oficiales de la región. Cada fuente va por su lado: si una falla, las otras siguen. */
 import { VENCE_MS, type EstacionMeteo, type EstacionesResponse, type FuenteEstaciones } from '../../../shared/estaciones.ts';
 import { conDatos, type Bajar } from './comun.ts';
+import { Historial } from './historial.ts';
+import { InaMeteo } from './ina.ts';
 import { METAR_LISTA, METAR_URL, leerMetar, leerNombres } from './metar.ts';
-import { SMN_LISTA, SMN_TIEMPO, leerLista, leerTiempo, textoDelZip, type FichaSmn } from './smn.ts';
+import { Registro } from './registro.ts';
+import { SMN_365, SMN_HORARIO, SMN_LISTA, SMN_TIEMPO, leer365, leerHorario, leerLista, leerTiempo, textoDelZip, type FichaSmn } from './smn.ts';
 import { DMH_EMAS, INUMET_EMAS, leerEmasPy, leerInumet } from './vecinas.ts';
 import type { Wunderground } from './wu.ts';
 
 const MIN = 60_000;
 const DIA = 24 * 60 * MIN;
-type K = 'smn' | 'metar' | 'dmh' | 'inumet';
+type K = 'smn' | 'metar' | 'dmh' | 'inumet' | 'ina';
 
 const utf8 = (b: Uint8Array) => new TextDecoder().decode(b);
 
@@ -19,8 +22,9 @@ const km = (a: EstacionMeteo, b: EstacionMeteo) => Math.hypot(a.lat - b.lat, (a.
  * Junta las redes sin repetir:
  * - Aeropuerto con estación del SMN: queda la del SMN, con la lectura más nueva de las dos (el METAR suele salir antes).
  * - Aeropuerto a menos de 3 km de una de INUMET o la DMH con dato de las últimas 2 h: queda la del país.
+ * - Una de la Red Hidrológica a menos de 1 km de otra oficial con dato: queda la otra (tiene menos demora).
  */
-export function juntar(p: Record<K, EstacionMeteo[]>, now: number): EstacionMeteo[] {
+export function juntar(p: Record<Exclude<K, 'ina'>, EstacionMeteo[]> & { ina?: EstacionMeteo[] }, now: number): EstacionMeteo[] {
   const vigente = (e: EstacionMeteo) => now - Date.parse(e.t) < VENCE_MS && Date.parse(e.t) - now < 30 * MIN && conDatos(e);
   const smn = new Map(p.smn.map((e) => [e.id.slice(4), e]));
   const pais = [...p.dmh, ...p.inumet].filter(vigente);
@@ -31,26 +35,36 @@ export function juntar(p: Record<K, EstacionMeteo[]>, now: number): EstacionMete
       if (vigente(m) && Date.parse(m.t) > Date.parse(s.t)) smn.set(m.id.slice(6), { ...m, id: s.id, nombre: s.nombre, lon: s.lon, lat: s.lat, alt: s.alt });
     } else if (!pais.some((e) => now - Date.parse(e.t) < 120 * MIN && km(e, m) < 3)) metar.push(m);
   }
-  return [...[...smn.values()], ...pais, ...metar].filter(vigente);
+  const base = [...[...smn.values()], ...pais, ...metar].filter(vigente);
+  return [...base, ...(p.ina ?? []).filter((i) => vigente(i) && !base.some((e) => km(e, i) < 1))];
 }
 
 export class Estaciones {
   private bajar: Bajar;
-  private porFuente: Record<K, EstacionMeteo[]> = { smn: [], metar: [], dmh: [], inumet: [] };
+  private porFuente: Record<K, EstacionMeteo[]> = { smn: [], metar: [], dmh: [], inumet: [], ina: [] };
   readonly fuentes: Record<K, FuenteEstaciones>;
   readonly wu: Wunderground | null;
   private listaSmn: { at: number; m: Map<string, FichaSmn> } | null = null;
+  private smn365: { at: number; m: ReturnType<typeof leer365> } | null = null;
+  private horarioDe = '';
+  private registro: Registro;
+  private ina: InaMeteo;
+  readonly historial: Historial;
   private nombres: { at: number; m: Map<string, string> } | null = null;
 
-  constructor(bajar: Bajar, wu: Wunderground | null = null) {
+  constructor(bajar: Bajar, wu: Wunderground | null = null, dir: string | null = null) {
     this.bajar = bajar;
     this.wu = wu;
+    this.registro = new Registro(dir);
+    this.ina = new InaMeteo(bajar);
+    this.historial = new Historial({ bajar, registro: this.registro, ina: this.ina, wu, smn365: (id) => this.extremas(id) });
     const f = (id: K, label: string, url: string): FuenteEstaciones => ({ id, label, url, ok: false, lastSuccess: null, error: null, items: 0 });
     this.fuentes = {
       smn: f('smn', 'Argentina · Servicio Meteorológico Nacional (SMN), datos abiertos', 'https://www.smn.gob.ar/descarga-de-datos'),
       metar: f('metar', 'Aeropuertos de la región (METAR), por la NOAA', 'https://aviationweather.gov/data/metar/'),
       dmh: f('dmh', 'Paraguay · Dirección de Meteorología e Hidrología (DMH)', 'https://www.meteorologia.gov.py/emas/'),
       inumet: f('inumet', 'Uruguay · INUMET, con estaciones del INIA', INUMET_EMAS),
+      ina: f('ina', 'Argentina · Red Hidrológica Nacional, por el Instituto Nacional del Agua (INA)', 'https://www.ina.gob.ar/alerta/'),
     };
   }
 
@@ -72,9 +86,10 @@ export class Estaciones {
     return this.una(k, async () => {
       if (k === 'dmh') return leerEmasPy(utf8(await this.bajar(DMH_EMAS)));
       if (k === 'inumet') return leerInumet(utf8(await this.bajar(INUMET_EMAS)));
+      if (k === 'ina') return this.ina.refresh();
       if (k === 'smn') {
-        if (!this.listaSmn || Date.now() - this.listaSmn.at > 7 * DIA) this.listaSmn = { at: Date.now(), m: leerLista(textoDelZip(await this.bajar(SMN_LISTA))) };
-        return leerTiempo(textoDelZip(await this.bajar(SMN_TIEMPO)), this.listaSmn.m);
+        const l = await this.lista();
+        return leerTiempo(textoDelZip(await this.bajar(SMN_TIEMPO)), l);
       }
       // Los nombres son un agregado: sin ellos se muestra el código del aeropuerto.
       if (!this.nombres || Date.now() - this.nombres.at > 7 * DIA)
@@ -85,8 +100,40 @@ export class Estaciones {
     });
   }
 
+  private async lista() {
+    if (!this.listaSmn || Date.now() - this.listaSmn.at > 7 * DIA) this.listaSmn = { at: Date.now(), m: leerLista(textoDelZip(await this.bajar(SMN_LISTA))) };
+    return this.listaSmn.m;
+  }
+
+  /** Máximas y mínimas diarias del SMN de una estación (el archivo trae todas: se baja cuando alguien lo pide). */
+  private async extremas(id: string) {
+    if (!this.smn365 || Date.now() - this.smn365.at > DIA / 2) this.smn365 = { at: Date.now(), m: leer365(textoDelZip(await this.bajar(SMN_365)), await this.lista()) };
+    return this.smn365.m.get(id) ?? [];
+  }
+
+  /** El archivo horario de ayer del SMN completa lo que se haya perdido (una vez por día, desde la mañana). */
+  private async horario() {
+    const ar = new Date(Date.now() - 3 * 60 * MIN);
+    const hoy = ar.toISOString().slice(0, 10);
+    if (this.horarioDe === hoy || (this.horarioDe && ar.getUTCHours() < 8)) return;
+    for (const [id, ps] of leerHorario(textoDelZip(await this.bajar(SMN_HORARIO)), await this.lista())) for (const p of ps) this.registro.sumar(id, p);
+    this.horarioDe = hoy;
+  }
+
+  /** Anota lo que se está mostrando; las de la Red Hidrológica no hace falta: el INA guarda todo. */
+  async anotar(now = Date.now()) {
+    await this.registro.listo;
+    this.registro.anotar(juntar({ ...this.porFuente, ina: [] }, now));
+    await this.horario().catch(() => {});
+    await this.registro.guardar(now);
+  }
+
   start() {
-    const cada: Record<K, number> = { smn: 15 * MIN, metar: 10 * MIN, dmh: 10 * MIN, inumet: 20 * MIN };
+    setTimeout(() => {
+      void this.anotar();
+      setInterval(() => void this.anotar(), 10 * MIN).unref();
+    }, MIN).unref();
+    const cada: Record<K, number> = { smn: 15 * MIN, metar: 10 * MIN, dmh: 10 * MIN, inumet: 20 * MIN, ina: 30 * MIN };
     for (const k of Object.keys(cada) as K[]) {
       const tick = async () => {
         await this.refresh(k);
@@ -97,10 +144,19 @@ export class Estaciones {
     }
   }
 
+  /** Las oficiales con dato vigente. Las particulares no entran acá: esto es lo que miran las notificaciones. */
+  oficiales(now = Date.now()): EstacionMeteo[] {
+    return juntar(this.porFuente, now).map((e) => (e.lluvia24 !== undefined || e.lluvia?.que !== 'hora' ? e : { ...e, lluvia24: this.registro.lluvia24(e.id, now) }));
+  }
+
+  buscar(id: string): EstacionMeteo | null {
+    return id.startsWith('wu-') ? (this.wu?.una(id) ?? null) : (this.oficiales().find((e) => e.id === id) ?? null);
+  }
+
   response(now = Date.now()): EstacionesResponse | null {
     const fs = Object.values(this.fuentes);
     if (!fs.some((f) => f.lastSuccess)) return null;
     const generado = fs.map((f) => f.lastSuccess ?? '').sort().at(-1)!;
-    return { generado, estaciones: juntar(this.porFuente, now), fuentes: fs, wu: this.wu !== null };
+    return { generado, estaciones: this.oficiales(now), fuentes: fs, wu: this.wu !== null };
   }
 }

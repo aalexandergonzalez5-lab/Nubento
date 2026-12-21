@@ -14,9 +14,11 @@ export interface PushPrefs {
   resumen: boolean;
   /** Para quien vive cerca de la orilla: un río llega (o se prevé que llegue) a su nivel de alerta o de evacuación, también por sudestada. */
   rios: boolean;
+  /** Una estación oficial cercana mide una ráfaga muy fuerte o mucha lluvia. */
+  medido: boolean;
 }
 
-export const DEFAULT_PUSH_PREFS: PushPrefs = { acp: true, alertas: true, tormentas: 'todas', rayos: true, resumen: true, rios: true };
+export const DEFAULT_PUSH_PREFS: PushPrefs = { acp: true, alertas: true, tormentas: 'todas', rayos: true, resumen: true, rios: true, medido: true };
 
 /** Lo que llega al celu (lo muestra el service worker). */
 export interface PushPayload {

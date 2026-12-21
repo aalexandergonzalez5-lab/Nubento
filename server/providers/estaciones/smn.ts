@@ -3,7 +3,7 @@
  * datos.gob.ar (conjuntos smn-estado-tiempo-presente y smn-listado-estaciones-meteorologicas-smn).
  */
 import { inflateRawSync } from 'node:zlib';
-import type { EstacionMeteo } from '../../../shared/estaciones.ts';
+import type { EstacionMeteo, PuntoHist } from '../../../shared/estaciones.ts';
 import { grados, hpa, hum, temp, val } from './comun.ts';
 
 export const SMN_TIEMPO = 'https://ssl.smn.gob.ar/dpd/zipopendata.php?dato=tiepre';
@@ -20,8 +20,12 @@ export function textoDelZip(z: Uint8Array): string {
   const loc = b.readUInt32LE(c + 42);
   const ini = loc + 30 + b.readUInt16LE(loc + 26) + b.readUInt16LE(loc + 28);
   const d = b.subarray(ini, ini + largo);
-  return (metodo === 8 ? inflateRawSync(d, { maxOutputLength: 5_000_000 }) : d).toString('latin1');
+  return (metodo === 8 ? inflateRawSync(d, { maxOutputLength: 20_000_000 }) : d).toString('latin1');
 }
+
+/** Lecturas por hora del día anterior y extremas de los últimos 365 días (también publicados en datos.gob.ar). */
+export const SMN_HORARIO = 'https://ssl.smn.gob.ar/dpd/zipopendata.php?dato=datohorario';
+export const SMN_365 = 'https://ssl.smn.gob.ar/dpd/zipopendata.php?dato=regtemp';
 
 export interface FichaSmn {
   oaci: string;
@@ -72,6 +76,49 @@ export function leerLista(txt: string): Map<string, FichaSmn> {
   }
   if (out.size) out.set(MALVINAS.oaci, MALVINAS);
   else throw new Error('Cambió el formato de la lista de estaciones del SMN');
+  return out;
+}
+
+const ficha = (nombre: string, lista: Map<string, FichaSmn>) => {
+  const k = clave(nombre);
+  return lista.get(ALIAS[k] ?? k) ?? null;
+};
+
+/** FECHA HORA TEMP HUM PNM DD FF NOMBRE (hora argentina, presión al nivel del mar, viento en km/h). */
+export function leerHorario(txt: string, lista: Map<string, FichaSmn>): Map<string, PuntoHist[]> {
+  const out = new Map<string, PuntoHist[]>();
+  for (const l of txt.split(/\r?\n/)) {
+    // Ancho fijo; un dato que falta viene en blanco.
+    const m = /^\s*(\d{2})(\d{2})(\d{4})(.{6})(.{6})(.{5})(.{8})(.{5})(.{5})\s+(\S.*?)\s*$/.exec(l);
+    const f = m && ficha(m[10], lista);
+    if (!m || !f) continue;
+    const t = Date.parse(`${m[3]}-${m[2]}-${m[1]}T${m[4].trim().padStart(2, '0')}:00:00-03:00`);
+    if (!Number.isFinite(t)) continue;
+    const id = `smn-${f.oaci}`;
+    const xs = out.get(id) ?? [];
+    xs.push([t, temp(m[5].trim()), hum(m[6].trim()), val(m[9].trim(), 0, 300), null, null, hpa(m[7].trim())]);
+    out.set(id, xs);
+  }
+  return out;
+}
+
+/** FECHA TMAX TMIN NOMBRE → por estación, [día, máxima, mínima]. */
+export function leer365(txt: string, lista: Map<string, FichaSmn>): Map<string, [string, number | null, number | null][]> {
+  const out = new Map<string, [string, number | null, number | null][]>();
+  const ids = new Map<string, string | null>();
+  for (const l of txt.split(/\r?\n/)) {
+    const m = /^(\d{2})(\d{2})(\d{4})\s(.{5})\s(.{5})\s(.+?)\s*$/.exec(l);
+    if (!m) continue;
+    let id = ids.get(m[6]);
+    if (id === undefined) {
+      const f = ficha(m[6], lista);
+      ids.set(m[6], (id = f ? `smn-${f.oaci}` : null));
+    }
+    if (!id) continue;
+    const xs = out.get(id) ?? [];
+    xs.push([`${m[3]}-${m[2]}-${m[1]}`, temp(m[4].trim()), temp(m[5].trim())]);
+    out.set(id, xs);
+  }
   return out;
 }
 

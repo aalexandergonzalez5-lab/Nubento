@@ -1,6 +1,6 @@
 /** Estaciones meteorológicas de superficie: tipos y reglas compartidos entre el servidor y la web. */
 
-export type RedEstacion = 'SMN' | 'METAR' | 'DMH' | 'INUMET' | 'WU';
+export type RedEstacion = 'SMN' | 'METAR' | 'DMH' | 'INUMET' | 'INA' | 'WU';
 export type PaisEstacion = 'AR' | 'UY' | 'PY' | 'CL' | 'BR';
 
 export interface EstacionMeteo {
@@ -34,9 +34,50 @@ export interface EstacionMeteo {
   presionEn: 'mar' | 'est' | null;
   /** mm, con el período que declara la fuente. */
   lluvia: { mm: number; que: 'hora' | 'dia' | 'dato' } | null;
+  /** Suma de las últimas 24 h (mm), si la fuente permite sumarla. */
+  lluvia24?: number | null;
   /** Intensidad en este momento (mm/h). */
   lluviaAhora?: number | null;
   cielo: string | null;
+}
+
+/**
+ * Oficial: la opera un organismo (servicio meteorológico, aeropuerto, red hidrológica), con sensores que mantiene.
+ * Las de Weather Underground son de particulares: se ven en el mapa, pero nunca disparan una notificación.
+ */
+export const esOficial = (e: Pick<EstacionMeteo, 'red'>): boolean => e.red !== 'WU';
+
+/** Días que se pueden pedir del historial. */
+export const PERIODOS = [1, 7, 30, 365] as const;
+export type Periodo = (typeof PERIODOS)[number];
+
+/** Una lectura: hora (ms), °C, %, km/h, km/h, mm caídos desde la anterior, hPa. */
+export type PuntoHist = [t: number, temp: number | null, hum: number | null, viento: number | null, rafaga: number | null, mm: number | null, presion: number | null];
+/** Un día (hora argentina): máxima, mínima, viento y ráfaga más fuertes, lluvia. */
+export interface DiaHist {
+  d: string;
+  max: number | null;
+  min: number | null;
+  viento: number | null;
+  rafaga: number | null;
+  mm: number | null;
+}
+/** [valor, hora en ms o día 'AAAA-MM-DD'] */
+export type Extremo = [number, number | string] | null;
+export interface HistorialEstacion {
+  id: string;
+  dias: Periodo;
+  /** Hasta 7 días: las lecturas. Más largo: vacío, van los días. */
+  puntos: PuntoHist[];
+  porDia: DiaHist[];
+  extremos: { max: Extremo; min: Extremo; viento: Extremo; rafaga: Extremo; mm: number | null };
+  /** Primer dato del período (ms), o null si no hay nada. */
+  desde: number | null;
+  /** Primer día con viento, si empieza bastante después que el resto (el año del SMN trae solo temperaturas). */
+  vientoDesde: string | null;
+  /** Períodos que tiene sentido pedir para esta estación. */
+  periodos: Periodo[];
+  fuente: string;
 }
 
 export interface FuenteEstaciones {
