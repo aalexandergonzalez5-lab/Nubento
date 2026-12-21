@@ -15,7 +15,14 @@ const L_EDGE = 'nb-tsat-edge';
 const L_ARROW = 'nb-tsat-arrow';
 const L_DOT = 'nb-tsat-dot';
 const L_TXT = 'nb-tsat-txt';
-const LAYERS = [L_FILL, L_EDGE, L_ARROW, L_DOT, L_TXT];
+const L_CONE = 'nb-tsat-cone';
+const L_TICK = 'nb-tsat-tick';
+const L_TICKTXT = 'nb-tsat-ticktxt';
+const LAYERS = [L_CONE, L_FILL, L_EDGE, L_ARROW, L_TICK, L_DOT, L_TICKTXT, L_TXT];
+/** Seguimiento: hasta dónde se proyecta (min), cada cuánto una marca, y cuánto se abre el cono (°, cada lado). */
+const TRACK_MIN = 60;
+const TICK_MIN = 15;
+const CONE_DEG = 15;
 const REFRESH_MS = 60_000;
 /** Minutos que se proyecta la flecha (si sigue igual). */
 export const ARROW_MIN = 30;
@@ -69,10 +76,15 @@ export class SatStormsLayer {
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.removeLayer(id);
     const k = (v: string) => ['==', ['get', 'k'], v] as never;
     const col = ['match', ['get', 'ns'], 0, SIG_COLORS[0], 1, SIG_COLORS[1], 2, SIG_COLORS[2], SIG_COLORS[3]] as never;
+    this.map.addLayer({ id: L_CONE, type: 'fill', source: SRC, filter: k('cone'), layout: { visibility: 'none' }, paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.16, 'fill-outline-color': '#ffffff' } }, beforeId);
     this.map.addLayer({ id: L_FILL, type: 'fill', source: SRC, filter: k('hull'), layout: { visibility: 'none' }, paint: { 'fill-color': col, 'fill-opacity': 0.12 } }, beforeId);
     this.map.addLayer({ id: L_EDGE, type: 'line', source: SRC, filter: k('hull'), layout: { visibility: 'none' }, paint: { 'line-color': col, 'line-width': 2, 'line-dasharray': [2, 1] } }, beforeId);
     this.map.addLayer(
-      { id: L_ARROW, type: 'line', source: SRC, filter: k('arrow'), layout: { visibility: 'none', 'line-cap': 'round' }, paint: { 'line-color': col, 'line-width': 2, 'line-opacity': 0.85, 'line-dasharray': [1, 1.6] } },
+      { id: L_ARROW, type: 'line', source: SRC, filter: k('arrow'), layout: { visibility: 'none', 'line-cap': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 2.5, 'line-opacity': 0.95, 'line-dasharray': [2, 1.2] } },
+      beforeId,
+    );
+    this.map.addLayer(
+      { id: L_TICK, type: 'circle', source: SRC, filter: k('tick'), layout: { visibility: 'none' }, paint: { 'circle-radius': 3, 'circle-color': '#ffffff', 'circle-stroke-color': col, 'circle-stroke-width': 1.5 } },
       beforeId,
     );
     this.map.addLayer(
@@ -91,6 +103,15 @@ export class SatStormsLayer {
       },
       beforeId,
     );
+    this.map.addLayer({
+      id: L_TICKTXT,
+      type: 'symbol',
+      source: SRC,
+      filter: k('tick'),
+      minzoom: 6,
+      layout: { visibility: 'none', 'text-field': ['get', 'label'] as never, 'text-font': ['Noto Sans Bold'], 'text-size': 10, 'text-offset': [0, 0.9], 'text-anchor': 'top', 'text-allow-overlap': false },
+      paint: { 'text-color': '#ffffff', 'text-halo-color': '#0f172a', 'text-halo-width': 1.4 },
+    });
     this.map.addLayer({
       id: L_TXT,
       type: 'symbol',
@@ -164,15 +185,32 @@ export class SatStormsLayer {
     type F = { type: 'Feature'; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } };
     const out: F[] = [];
     const r = this.visible ? this.current() : null;
+    const f0 = this.visible ? this.frame() : null;
     for (const s of r?.storms ?? []) {
       const ns = s.signals.length;
       const sel = s.id === this.sel ? 1 : 0;
       if (sel && s.hull.length > 2) out.push({ type: 'Feature', properties: { k: 'hull', ns }, geometry: { type: 'Polygon', coordinates: [[...s.hull, s.hull[0]]] } });
-      if (s.motion && s.motion.kmh > 0) {
-        const km = (s.motion.kmh * ARROW_MIN) / 60, a = (s.motion.heading * Math.PI) / 180;
+      // Seguimiento (como el del radar): camino a 60 min con marcas cada 15 y cono de desvío posible (±15°).
+      if (s.motion && s.motion.kmh >= 10) {
         const cos = Math.cos((s.lat * Math.PI) / 180);
-        const end = [s.lon + (km * Math.sin(a)) / (111.32 * cos), s.lat + (km * Math.cos(a)) / 111.32];
-        out.push({ type: 'Feature', properties: { k: 'arrow', ns }, geometry: { type: 'LineString', coordinates: [[s.lon, s.lat], end] } });
+        const at = (min: number, dDeg = 0, extraKm = 0) => {
+          const km = (s.motion!.kmh * min) / 60;
+          const a = ((s.motion!.heading + dDeg) * Math.PI) / 180;
+          const d = km + extraKm;
+          return [s.lon + (d * Math.sin(a)) / (111.32 * cos), s.lat + (d * Math.cos(a)) / 111.32];
+        };
+        out.push({ type: 'Feature', properties: { k: 'arrow', ns }, geometry: { type: 'LineString', coordinates: [[s.lon, s.lat], at(TRACK_MIN)] } });
+        const left: number[][] = [], right: number[][] = [];
+        for (let m = 0; m <= TRACK_MIN; m += 10) {
+          left.push(at(m, -CONE_DEG));
+          right.push(at(m, CONE_DEG));
+        }
+        out.push({ type: 'Feature', properties: { k: 'cone', ns }, geometry: { type: 'Polygon', coordinates: [[[s.lon, s.lat], ...left, ...right.reverse(), [s.lon, s.lat]]] } });
+        const t0 = Date.parse(f0?.time ?? '');
+        for (let m = TICK_MIN; m <= TRACK_MIN; m += TICK_MIN) {
+          const hh = Number.isFinite(t0) ? hhmm(t0 + m * 60_000) : `+${m} min`;
+          out.push({ type: 'Feature', properties: { k: 'tick', ns, label: hh }, geometry: { type: 'Point', coordinates: at(m) } });
+        }
       }
       out.push({ type: 'Feature', properties: { k: 'dot', ns, sel, label: `${n1(s.perMin)} rayos/min${ns ? ` · ${ns} señal${ns > 1 ? 'es' : ''}` : ''}` }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } });
     }
@@ -342,7 +380,7 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse): string {
 <div class="lf-s">${ns ? `<b>${ns} de 3</b> señales de tormenta severa` : 'Sin señales de tormenta severa'} · satélite GOES-19, ${r.time ? hhmm(Date.parse(r.time)) : ''}${s.big ? ' · del tamaño de un complejo convectivo (Maddox 1980)' : ''}</div>
 <ul class="ts-sig">${chips}</ul>
 <div class="ts-ray"><div>${stat('Rayos', `${n1(s.perMin)}/min`, `${s.flashes10} en 10 min`)}${s.mega ? stat('Megarrayos', `${s.mega.n}`, `el más largo ${s.mega.maxKm} km`) : ''}</div>${s.rates ? spark(s.rates, s.jump ? Date.parse(s.jump.at) : null, end) : ''}</div>
-<div class="ts-grid">${stat('Tope más frío', `${s.minC} °C`, cool)}${stat('Se mueve', dir, s.motion && s.motion.kmh ? `flecha: dónde estaría en ${ARROW_MIN} min si sigue igual` : '')}${stat('Nube fría', `${Math.round(s.areaKm2).toLocaleString('es-AR')} km²`, `a −38 °C o menos · vista hace ${age}`)}${
+<div class="ts-grid">${stat('Tope más frío', `${s.minC} °C`, cool)}${stat('Se mueve', dir, s.motion && s.motion.kmh ? `seguimiento: dónde estaría cada ${TICK_MIN} min si sigue igual (el cono es el desvío posible)` : '')}${stat('Nube fría', `${Math.round(s.areaKm2).toLocaleString('es-AR')} km²`, `a −38 °C o menos · vista hace ${age}`)}${
     s.cape ? stat('Inestabilidad cerca', `${s.cape.cape} J/kg`, `CAPE · LI ${n1(s.cape.li)} · cielo despejado a ${s.cape.km} km`) : ''
   }</div>
 <div class="lf-s ts-foot">Señales con método publicado: topes que sobresalen y U/V fría (Bedka y otros 2010), salto de rayos (Schultz y otros 2009). Que haya señales no asegura granizo ni viento en el suelo: indica una tormenta que se intensifica.</div>`;
