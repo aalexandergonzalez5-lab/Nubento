@@ -4,7 +4,7 @@
 export interface PushPrefs {
   /** ACP del SMN (avisos a muy corto plazo) que tocan su zona, y sus actualizaciones. */
   acp: boolean;
-  /** Alertas del SMN (amarilla, naranja, roja) para su zona. */
+  /** Alertas oficiales (SMN o el organismo del país vecino) para su zona. */
   alertas: boolean;
   /** Tormentas vistas por satélite y rayos: 'todas' las que tienen rayos, solo las 'fuertes' (con señales) o 'no'. */
   tormentas: 'todas' | 'fuertes' | 'no';
@@ -12,9 +12,11 @@ export interface PushPrefs {
   rayos: boolean;
   /** Resumen de la mañana del potencial de tormentas de los modelos (solo los días con señales). */
   resumen: boolean;
+  /** Un río cerca llega (o se prevé que llegue) a su nivel de alerta o de evacuación, también por sudestada. */
+  rios: boolean;
 }
 
-export const DEFAULT_PUSH_PREFS: PushPrefs = { acp: true, alertas: true, tormentas: 'todas', rayos: true, resumen: true };
+export const DEFAULT_PUSH_PREFS: PushPrefs = { acp: true, alertas: true, tormentas: 'todas', rayos: true, resumen: true, rios: true };
 
 /** Lo que llega al celu (lo muestra el service worker). */
 export interface PushPayload {

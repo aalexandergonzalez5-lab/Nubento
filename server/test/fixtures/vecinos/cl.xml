@@ -1,0 +1,31 @@
+<?xml-stylesheet href="https://archivos.meteochile.gob.cl/portaldmc/rss/meteochile.xsl" type="text/xsl" ?>
+<alert xmlns = "urn:oasis:names:tc:emergency:cap:1.2">
+   <identifier>urn:oid:2.49.0.0.152.0.2026.12.20.16.5.9</identifier>
+   <sender>meteochile@meteochile.cl</sender>
+   <sent>2026-12-20T13:10:06-03:00</sent>
+   <status>Actual</status>
+   <msgType>Alert</msgType>
+   <scope>Public</scope>
+   <info>
+      <language>es-CL</language>
+      <category>Met</category>
+      <event>Viento Moderado</event>
+      <urgency>Future</urgency>
+      <severity>Minor</severity>
+      <certainty>Likely</certainty>
+      <eventCode>
+         <valueName>OET:v1.2</valueName>
+         <value>OET-218</value>
+      </eventCode>
+      <onset>2026-12-22T06:00:00-03:00</onset>
+      <expires>2026-12-24T23:59:59-03:00</expires>
+      <senderName>Dirección Meteorológica de Chile</senderName>
+      <headline>Viento Normal a Moderado en Litoral de la Provincia del Huasco</headline>
+      <description>Viento Normal a Moderado en Litoral de la Provincia del Huasco - Probabilidad de tormentas de arena</description>
+      <web>https://archivos.meteochile.gob.cl/portaldmc/AAA/doc/evento_A701_2026.php</web>
+      <area>
+         <areaDesc>Litoral de la Provincia del Huasco</areaDesc>
+         <polygon>-27.953164,-71.147460 -28.115593,-71.026611 -28.671310,-71.078796 -29.092177,-71.180419 -29.190532,-71.221618 -29.178543,-71.249084 -29.183339,-71.282043 -29.152161,-71.320495 -29.144965,-71.367187 -29.178543,-71.394653 -29.176145,-71.490783 -29.137768,-71.499023 -29.104176,-71.466064 -29.060971,-71.488037 -29.027354,-71.493530 -28.984117,-71.490783 -28.972103,-71.515502 -28.924035,-71.510009 -28.856702,-71.499023 -28.847079,-71.468811 -28.815799,-71.416625 -28.777289,-71.380920 -28.714678,-71.336975 -28.664081,-71.290283 -28.615870,-71.280670 -28.600197,-71.294403 -28.574874,-71.313629 -28.570049,-71.298522 -28.568843,-71.305389 -28.541100,-71.258697 -28.513349,-71.258697 -28.502488,-71.273803 -28.489212,-71.255950 -28.479555,-71.257324 -28.466276,-71.255950 -28.472312,-71.227111 -28.436091,-71.201019 -28.416767,-71.195526 -28.392608,-71.185913 -28.384151,-71.192779 -28.363610,-71.158447 -28.328559,-71.169433 -28.320097,-71.179046 -28.306798,-71.194152 -28.299544,-71.184539 -28.280195,-71.176300 -28.257215,-71.165313 -28.234229,-71.154327 -28.216079,-71.151580 -28.179770,-71.162567 -28.166453,-71.163940 -28.137393,-71.163940 -28.118016,-71.177673 -28.097423,-71.166687 -28.084096,-71.150207 -28.039258,-71.146087 -27.953164,-71.147460</polygon>
+      </area>
+   </info>
+</alert>

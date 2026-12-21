@@ -31,6 +31,8 @@ import { PushService } from './push/index.ts';
 import { distKm } from './push/reglas.ts';
 import type { ModelStore } from './providers/modelos/index.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
+import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
+import { Rios } from './providers/rios/index.ts';
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, httpGlm, type GlmUpstream } from './providers/glm/index.ts';
@@ -66,6 +68,10 @@ export interface ApiOptions {
   editor?: { clave?: string; store?: EditorStore };
   /** Dónde se guardan los comentarios (por defecto, comentarios/lista.json en datos-priv o en data/). */
   comentarios?: TF;
+  /** Avisos oficiales de los países vecinos (con sondeo continuo). Sin esto, apagados. */
+  vecinos?: Fetcher | null;
+  /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
+  rios?: Fetcher | null;
   /** Dónde guardar el respaldo de grupos del SMN publicados con error (ver respaldo.ts). Sin esto, no hay respaldo. */
   respaldo?: TextFile | null;
   /** Pronóstico de tormentas de GFS, ECMWF e ICON (se baja solo con sondeo continuo). */
@@ -101,6 +107,7 @@ export function createApi(opts: ApiOptions): Api {
   const fetcher = opts.fetcher ?? httpFetcher;
   const respaldo = opts.respaldo ? new Respaldo(opts.respaldo) : null;
   const feeds = SMN_FEEDS.map((c) => new SmnFeed(c, fetcher, c.kind === 'alerta' ? respaldo : null));
+  const vecinos = opts.vecinos && opts.polling ? VECINOS.map((c) => new VecinoFeed(c, opts.vecinos!)) : [];
   const radar = new WebMet(opts.radarUpstream);
   const glm = new GlmFeed(opts.glmUpstream);
   const sat = opts.abi ?? new GoesSat();
@@ -147,6 +154,33 @@ export function createApi(opts: ApiOptions): Api {
     glmAt = Date.now();
     await glm.refresh(Date.now(), 30);
   };
+  const rios = opts.rios && opts.polling ? new Rios(opts.rios) : null;
+  rios?.start();
+  // La lista se arma como mucho una vez por minuto.
+  let riosSnap: { at: number; json: string; etag: string } | null = null;
+
+  async function riosRoute(req: Request, url: URL): Promise<Response> {
+    if (!rios) return json({ error: 'La altura de los ríos no está disponible en este servidor' }, 404);
+    if (url.pathname === '/api/rios/curva') {
+      try {
+        const c = await rios.curva(url.searchParams.get('id') ?? '');
+        return c ? json(c, 200, { 'cache-control': 'public, max-age=300' }) : json({ error: 'Esa estación no tiene curva' }, 404);
+      } catch (e) {
+        return json({ error: (e as Error).message }, 502, { 'cache-control': 'no-store' });
+      }
+    }
+    if (url.pathname !== '/api/rios') return json({ error: 'no existe' }, 404);
+    if (!riosSnap || Date.now() - riosSnap.at > 60_000) {
+      const r = rios.response();
+      if (!r) return json({ error: 'cargando' }, 503, { 'retry-after': '10', 'cache-control': 'no-store' });
+      const s = JSON.stringify(r);
+      riosSnap = { at: Date.now(), json: s, etag: '"r' + createHash('sha1').update(s).digest('base64url').slice(0, 20) + '"' };
+    }
+    const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60', etag: riosSnap.etag };
+    if (req.headers.get('if-none-match') === riosSnap.etag) return new Response(null, { status: 304, headers });
+    return new Response(riosSnap.json, { status: 200, headers });
+  }
+
   const push = opts.push
     ? new PushService({
         file: opts.push.file,
@@ -177,6 +211,7 @@ export function createApi(opts: ApiOptions): Api {
           if (grid) addHail(tops.records, sites, grid);
           return tops.records.flatMap((rec) => rec.cores.map((core) => ({ core, radar: rec.radar, time: rec.time })));
         },
+        rios: () => rios?.estaciones() ?? [],
         modelos: opts.modelos ? (lon, lat) => opts.modelos!.point(lon, lat) : undefined,
         log: (m) => console.log(m),
       })
@@ -209,12 +244,12 @@ export function createApi(opts: ApiOptions): Api {
     if (!feeds.every((f) => f.status.lastSuccess || f.status.error)) return;
     // ACP primero: son los más urgentes y se dibujan arriba.
     // Después, lo cargado a mano en el editor de alertas (marcado como manual).
-    const features = [...feeds.flatMap((f) => f.features), ...editor.features()].map((f, i) => ({ ...f, id: i }));
+    const features = [...feeds.flatMap((f) => f.features), ...editor.features(), ...vecinos.flatMap((v) => v.features())].map((f, i) => ({ ...f, id: i }));
     lastFeatures = features;
     const body: WarningsResponse = {
       generatedAt: new Date().toISOString(),
-      license: 'Avisos: Servicio Meteorológico Nacional (SMN) de Argentina, CC BY 4.0',
-      sources: feeds.map((f) => f.status),
+      license: 'Avisos de Argentina: Servicio Meteorológico Nacional (SMN), CC BY 4.0. Los de otros países, del organismo oficial que figura en cada uno',
+      sources: [...feeds, ...vecinos].map((f) => f.status),
       data: { type: 'FeatureCollection', features },
     };
     const s = JSON.stringify(body);
@@ -243,6 +278,16 @@ export function createApi(opts: ApiOptions): Api {
       };
       void tick();
     }
+  }
+
+  // Los países vecinos van aparte: si uno no responde, los avisos del SMN salen igual.
+  for (const v of vecinos) {
+    const tick = async () => {
+      await v.refresh();
+      rebuild();
+      setTimeout(tick, v.intervalMs).unref();
+    };
+    void tick();
   }
 
   /** Modo a pedido: actualiza los feeds vencidos; si tardan más que el tope, sigue con lo que haya. */
@@ -459,6 +504,7 @@ export function createApi(opts: ApiOptions): Api {
         const q = (url.searchParams.get('q') ?? '').slice(0, 60);
         return json({ lugares: buscar(q), fuente: 'Localidades censales del INDEC vía Georef (datos.gob.ar), CC BY 4.0' }, 200, { 'cache-control': 'public, max-age=86400' });
       }
+      if (path === '/api/rios' || path.startsWith('/api/rios/')) return riosRoute(req, url);
       if (path === '/api/rayos') return rayos(url);
       if (path === '/api/rayos/cerca') {
         // Rayos cerca de un punto (la ubicación del usuario, redondeada a ~1 km; no se guarda).
@@ -473,7 +519,7 @@ export function createApi(opts: ApiOptions): Api {
         return json(glm.longFlashes(30), 200, { 'cache-control': 'public, max-age=30' });
       }
       if (path.startsWith('/api/satelite/')) return satelite(url);
-      if (path === '/api/health') return json({ ok: true, sources: [...feeds.map((f) => f.status), radar.status, glm.status, sat.status] }, 200, { 'cache-control': 'no-store' });
+      if (path === '/api/health') return json({ ok: true, sources: [...feeds.map((f) => f.status), ...vecinos.map((v) => v.status), radar.status, glm.status, sat.status] }, 200, { 'cache-control': 'no-store' });
       if (path.startsWith('/api/')) return json({ error: 'no existe' }, 404);
       return null;
     },

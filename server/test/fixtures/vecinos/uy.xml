@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="cap-style.xsl" ?>
+<cap:alert xmlns:cap="urn:oasis:names:tc:emergency:cap:1.2">
+  <cap:identifier>urn:oid:2.49.0.1.858.0.2026.12.19.16.43.30.1</cap:identifier>
+  <cap:sender>contacto@inumet.gub.uy</cap:sender>
+  <cap:sent>2026-12-19T16:43:30-03:00</cap:sent>
+  <cap:status>Actual</cap:status>
+  <cap:msgType>Alert</cap:msgType>
+  <cap:scope>Public</cap:scope>
+  <cap:info>
+    <cap:language>es</cap:language>
+    <cap:category>Met</cap:category>
+    <cap:event>Tormentas fuertes</cap:event>
+    <cap:responseType>None</cap:responseType>
+    <cap:urgency>Future</cap:urgency>
+    <cap:severity>Moderate</cap:severity>
+    <cap:certainty>Likely</cap:certainty>
+    <cap:onset>2026-12-19T16:45:00-03:00</cap:onset>
+    <cap:expires>2026-12-19T18:45:00-03:00</cap:expires>
+    <cap:senderName>Instituto Uruguayo de Meteorología</cap:senderName>
+    <cap:headline>Tormentas fuertes</cap:headline>
+    <cap:description>El área será afectada por tormentas (puntualmente) fuertes.
+
+Podrán estar acompañadas por precipitaciones abundantes en cortos períodos, granizo, rachas de vientos muy fuertes e intensa actividad eléctrica.</cap:description>
+    <cap:web>https://www.inumet.gub.uy</cap:web>
+    <cap:area>
+      <cap:areaDesc>Colonia(Todo el departamento), Durazno : Carlos Reyles, Durazno, Feliciano, Ombúes de Oribe y Santa Bernardina.Flores(Todo el departamento), Florida : Goñi y Sarandí Grande.Río Negro : Bellaco, El Ombú, Fray Bentos, Gartental, Los Arrayanes, Nuevo Berlín y Tres Quintas.San José : Ecilda Paullier, Juan Soler, Kiyú-Ordeig, Libertad, Mal Abrigo, Puntas de Valdez, Rafael Perazza, Rodríguez, San José de Mayo y Villa María.Soriano(Todo el departamento), </cap:areaDesc>
+      <cap:polygon>-35.10327,-56.832565 -34.845579,-57.323114 -34.310307,-58.350056 -34.156401,-58.296254 -34.017645,-58.294881 -33.896903,-58.403371 -33.471812,-58.417104 -33.132069,-58.342946 -33.098137,-58.231023 -33.078865,-58.175748 -33.049229,-58.128713 -32.970632,-58.112576 -32.893118,-58.1088 -32.742506,-58.11498 -32.659694,-58.131724 -33.065292,-56.191901 -34.14044,-56.363918 -35.10327,-56.832565</cap:polygon>
+    </cap:area>
+  </cap:info>
+</cap:alert>

@@ -14,6 +14,7 @@ import { extname, join, normalize, resolve } from 'node:path';
 import { httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { fixtureFetcher } from './test/fixture-fetcher.ts';
 import { httpUpstream } from './providers/webmet/index.ts';
+import { riosFetcher } from './providers/rios/index.ts';
 import { createApi } from './api.ts';
 import { textFileFromEnv } from './github-file.ts';
 import { ModelStore } from './providers/modelos/index.ts';
@@ -35,7 +36,7 @@ const radarSim = process.argv.includes('--radar-simulado') || process.env.NUBENT
 const radarUpstream = radarSim ? (await import('./providers/webmet/simulacion.ts')).simulatedUpstream() : httpUpstream();
 
 // Respaldo de grupos del SMN publicados con error: en GitHub si hay NUBENTO_GH_TOKEN (sobrevive a que Render duerma).
-const api = createApi({ fetcher, radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),
+const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: fixtures ? null : riosFetcher, radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),
   // Pronóstico de tormentas de los modelos (en segundo plano). Sin datos de prueba: se apaga con fixtures.
   modelos: fixtures
     ? null

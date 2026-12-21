@@ -1,7 +1,16 @@
 /** Lógica pura de avisos (sin DOM ni mapa): testeable en Node. */
-import type { WarningFeature, WarningLevel } from '../../shared/warnings.ts';
+import type { PaisVecino, WarningFeature, WarningLevel } from '../../shared/warnings.ts';
 
 export const TZ = 'America/Argentina/Buenos_Aires';
+
+export type Pais = 'AR' | PaisVecino;
+export const PAISES: Record<Pais, { nombre: string; bandera: string }> = {
+  AR: { nombre: 'Argentina', bandera: '🇦🇷' },
+  UY: { nombre: 'Uruguay', bandera: '🇺🇾' },
+  PY: { nombre: 'Paraguay', bandera: '🇵🇾' },
+  BR: { nombre: 'Brasil', bandera: '🇧🇷' },
+  CL: { nombre: 'Chile', bandera: '🇨🇱' },
+};
 
 export const LEVEL_ORDER: Record<WarningLevel, number> = { desconocido: 0, amarillo: 1, naranja: 2, rojo: 3 };
 
@@ -130,6 +139,8 @@ export interface WarningPeriod {
 
 export interface WarningGroup {
   key: string;
+  /** País de los avisos del grupo ('AR' = SMN). */
+  pais: Pais;
   kind: WarningFeature['properties']['kind'];
   event: string;
   level: WarningLevel;
@@ -154,7 +165,7 @@ const hourOf = (iso: string | null) => (iso ? Math.round(Date.parse(iso) / 3600_
  * es uno (sus polígonos comparten el identificador del CAP).
  */
 export function groupKey(p: WarningFeature['properties']): string {
-  return p.kind === 'acp' ? ['acp', p.capId.split('#')[0] || p.id].join('|') : [p.kind, p.event, p.level].join('|');
+  return p.kind === 'acp' ? ['acp', p.capId.split('#')[0] || p.id].join('|') : [p.kind, p.pais ?? 'AR', p.event, p.level].join('|');
 }
 
 /** Agrupa zonas que son "el mismo aviso". */
@@ -167,6 +178,7 @@ export function groupWarnings(features: WarningFeature[]): WarningGroup[] {
     if (!g) {
       g = {
         key,
+        pais: p.pais ?? 'AR',
         kind: p.kind,
         event: p.event,
         level: p.level,

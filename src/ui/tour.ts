@@ -17,7 +17,7 @@ const STEPS: Step[] = [
   { sel: '#ajustes-btn', title: 'Ajustes', text: 'Tema claro u oscuro, estilo del mapa y más.' },
   { sel: '#radar-bar', title: 'El radar', text: '▶ anima los últimos barridos y la barra te lleva para atrás en el tiempo. Los botones prenden o apagan radar, satélite, rayos y densidad de rayos.' },
   { sel: '#radar-bar [data-q="opts"]', title: 'Opciones del radar', text: 'Este botón abre todas las opciones. Para más resolución: prendé «Hi-Res» y apagá «Suavizado». También está la pantalla dividida (2 o 4 productos).' },
-  { sel: '.tabs', title: 'Inicio, ACP y Alertas', text: 'Inicio: el pronóstico simple de tu zona con la probabilidad de cada cosa (tocá cada fila para ver más). ACP y Alertas: los avisos oficiales del SMN.' },
+  { sel: '.tabs', title: 'Inicio, ACP, Alertas y Ríos', text: 'Inicio: el pronóstico simple de tu zona con la probabilidad de cada cosa (tocá cada fila para ver más). ACP y Alertas: los avisos oficiales, también los de Uruguay, Paraguay, Brasil y Chile. Ríos: altura, crecidas y sudestada.' },
   { sel: null, title: '📱 Un consejo', text: 'En el celu, probá el «modo escritorio» del navegador (menú ⋮ → «Sitio de escritorio»): se ve más mapa y más detalle. Y agregá Nubento a la pantalla de inicio para que abra más rápido.' },
 ];
 

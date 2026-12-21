@@ -13,12 +13,16 @@
  * - Resumen de la mañana (de 8 a 12, hora argentina, una vez por día) del potencial de tormentas de hoy según ECMWF,
  *   GFS e ICON: solo si algún modelo da SHIP mayor a 1 o cortante de supercelda con inestabilidad (umbrales del SPC),
  *   o si al menos 2 modelos dan lluvia con inestabilidad (criterio propio, shared/modelos.ts).
- * Las distancias de 40 km y 90 min, y el «2 modelos», son elecciones de Nubento, no umbrales científicos.
+ * - Ríos: una estación a 25 km o menos llega a su nivel de alerta o de evacuación, o el INA prevé que llegue al de
+ *   alerta. Se vuelve a avisar solo si sube de nivel; si baja de la alerta, se olvida recién después de 1 día (para que una
+ *   marea o una altura justo en el límite no avise a cada rato).
+ * Las distancias de 40 km, 90 min y 25 km, y el «2 modelos», son elecciones de Nubento, no umbrales científicos.
  */
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { StormCore } from '../../shared/radar.ts';
 import { SAFE_KM, SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
+import { cambioTexto, esActual, esRioDeLaPlata, metros, rioTexto, type EstacionRio } from '../../shared/rios.ts';
 import type { PushPayload, PushPrefs } from '../../shared/avisos-push.ts';
 import { activeAt, warningsAtPoint } from '../../src/warnings/logic.ts';
 import { CHANCE_TEXT, dayLevel, dayProbs, KT_MS, LEVEL_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
@@ -42,6 +46,8 @@ export interface PushMemory {
   rayo: { since: number } | null;
   /** Último día (AAAA-MM-DD, hora argentina) en que se miró el resumen de los modelos. */
   resumen?: string | null;
+  /** Ríos avisados: estación → nivel más alto avisado (1: solo previsto) y cuándo. */
+  rios?: Record<string, { e: number; t: number }>;
 }
 
 export const emptyMemory = (): PushMemory => ({ caps: {}, storms: {}, rayo: null, resumen: null });
@@ -328,6 +334,7 @@ export function placeCase(t: string) {
   return t.toLowerCase().replace(/\p{L}+/gu, (w, i: number) => (i > 0 && /^(de|del|la|las|los|y|el)$/.test(w) ? w : w[0].toUpperCase() + w.slice(1)));
 }
 
+const PAIS_NOMBRE = { UY: 'Uruguay', PY: 'Paraguay', BR: 'Brasil', CL: 'Chile' } as const;
 const LEVEL_TXT: Record<string, string> = { amarillo: 'amarilla', naranja: 'naranja', rojo: 'roja' };
 
 export function warningPayload(f: WarningFeature, update: boolean, url: string): PushPayload {
@@ -338,7 +345,7 @@ export function warningPayload(f: WarningFeature, update: boolean, url: string):
   const from = p.onset && Date.parse(p.onset) > Date.now() ? ` desde las ${hora(Date.parse(p.onset))}` : '';
   const title = acp
     ? `🚨 ACP del SMN: ${event.toLowerCase()}${update ? ' (actualizado)' : ''}`
-    : `⚠️ Alerta ${LEVEL_TXT[p.level] ?? ''} del SMN: ${event.toLowerCase()}${update ? ' (actualizada)' : ''}`.replace(/\s+/g, ' ');
+    : `⚠️ Alerta ${LEVEL_TXT[p.level] ?? ''} ${p.organismo ? `de ${p.organismo}${p.pais ? ` (${PAIS_NOMBRE[p.pais]})` : ''}` : 'del SMN'}: ${event.toLowerCase()}${update ? ' (actualizada)' : ''}`.replace(/\s+/g, ' ');
   const desc = calm((p.description || p.headline || '').replace(/\s+/g, ' ').trim());
   const area = placeCase(p.areaName ?? '').replace(/[.\s]+$/, '');
   const when = `${from}${until}`.trim();
@@ -358,7 +365,7 @@ export function warningPayload(f: WarningFeature, update: boolean, url: string):
   const found = rk.filter(([re]) => re.test(ev)).map(([, t]) => t);
   const what = found.length ? found.join(' · ') : short && `${short.replace(/[.…\s]+$/, '')}${short.endsWith('…') ? '…' : '.'}`;
   const body = [[head && `📍 ${head}`, what].filter(Boolean).join(' · '), tip].filter(Boolean).join('\n');
-  return { title, body, tag: `smn-${p.kind}-${p.event}`, url, important: acp || p.level === 'naranja' || p.level === 'rojo' };
+  return { title, body, tag: `${p.pais ?? 'smn'}-${p.kind}-${p.event}`, url, important: acp || p.level === 'naranja' || p.level === 'rojo' };
 }
 
 export interface CheckInput {
@@ -373,7 +380,66 @@ export interface CheckInput {
   cores?: NearCore[] | null;
   /** Solo cuando toca el resumen de la mañana (ver wantsSummary). */
   modelos?: ModelsPointResponse | null;
+  /** Altura de los ríos. */
+  rios?: EstacionRio[];
   url: string;
+}
+
+export const RIO_KM = 25;
+
+/** «Corrientes (río Paraná): 7,99 m»; en Brasil el mapa trae el estado, no la altura. */
+const rioLinea = (e: EstacionRio) => `📍 ${e.nombre}${e.rio ? ` (${rioTexto(e.rio)})` : ''}${e.h !== null ? `: ${metros(e.h)}` : ''}`;
+
+export function riosPayload(es: { e: EstacionRio; previsto: boolean }[], url: string): PushPayload {
+  const { e, previsto } = es[0];
+  const plata = esRioDeLaPlata(e);
+  const alto = e.estado === 3;
+  const nivel = alto ? (e.pais === 'BR' ? 'inundación' : 'evacuación') : 'alerta';
+  const title = previsto
+    ? `🌊 ${plata ? 'Posible sudestada' : 'Crecida prevista'}: ${e.nombre} llegaría a nivel de alerta`
+    : `${alto ? '🚨' : '🌊'} ${plata ? 'Río de la Plata crecido' : 'Río crecido'}: ${e.nombre}, en nivel de ${nivel}`;
+  const ref = alto ? e.evac : e.alerta;
+  const datos = [rioLinea(e) + (e.d24 !== null ? `, ${cambioTexto(e.d24)} en 24 h` : ''), ref !== null ? `nivel de ${nivel}: ${metros(ref)}` : ''].filter(Boolean).join(' · ');
+  const pr = e.pr && (previsto || (e.h !== null && e.pr.max > e.h)) ? `Pronóstico del INA: hasta ${metros(e.pr.max)}, ${cuando(Date.parse(e.pr.t))}.` : '';
+  const otras = es.length > 1 ? `También: ${es.slice(1, 4).map((x) => x.e.nombre).join(', ')}.` : '';
+  return {
+    title,
+    body: [datos, pr, otras, 'No te acerques a la costa ni cruces zonas con agua; seguí lo que diga Defensa Civil.'].filter(Boolean).join('\n'),
+    tag: `rio-${e.id}`,
+    url,
+    important: alto,
+  };
+}
+
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const cuando = (t: number) => {
+  const d = arNow(t);
+  return `el ${DIAS[d.getUTCDay()]} ${d.getUTCDate()} a las ${hora(t)}`;
+};
+
+/** Ríos para avisar ahora; actualiza la memoria. */
+export function riosNuevos(mem: PushMemory, x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'rios'>): { e: EstacionRio; previsto: boolean }[] {
+  const m = (mem.rios ??= {});
+  const out: { e: EstacionRio; previsto: boolean; km: number }[] = [];
+  for (const e of x.rios ?? []) {
+    if (e.lon === null || e.lat === null || !esActual(e, x.now)) continue;
+    const km = distKm(x.lon, x.lat, e.lon, e.lat);
+    if (km > RIO_KM) continue;
+    const prev = m[e.id];
+    const ahora = e.estado !== null && e.estado >= 2 ? e.estado : e.estado !== null && e.pr?.alerta ? 1 : 0;
+    if (!ahora) {
+      if (prev && e.estado !== null && x.now - prev.t > 36 * 3600_000) delete m[e.id];
+      continue;
+    }
+    if (prev && prev.e >= ahora) {
+      // Se anota cada 12 h (no en cada vuelta) para no guardar de más.
+      if (x.now - prev.t > 12 * 3600_000) prev.t = x.now;
+      continue;
+    }
+    m[e.id] = { e: ahora, t: x.now };
+    out.push({ e, previsto: ahora === 1, km });
+  }
+  return out.sort((a, b) => Number(a.previsto) - Number(b.previsto) || (b.e.estado ?? 0) - (a.e.estado ?? 0) || a.km - b.km);
 }
 
 /** Los avisos para una persona ahora; actualiza su memoria. */
@@ -451,6 +517,13 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
         url: x.url,
       });
     }
+  }
+
+  // ---- ríos ----
+  // Salen como mucho 3 avisos por vuelta: si ya está completa, los ríos (que cambian en horas) quedan para la próxima.
+  if (x.prefs.rios && x.rios?.length && out.length < 3) {
+    const nuevos = riosNuevos(mem, x);
+    if (nuevos.length) out.push(riosPayload(nuevos, x.url));
   }
 
   // ---- resumen de la mañana ----
