@@ -1,0 +1,537 @@
+{
+"actualizado": {
+"utc": "2026-12-21T21:36:02+0000",
+"local": "2026-12-21T18:36:02-0300"
+},
+"estados": {
+"actualizado": {
+"name": "Actualizado",
+"min_value": 0,
+"max_value": 2,
+"color": "#32c914"
+},
+"retraso_normal": {
+"name": "Retraso Normal",
+"min_value": 3,
+"max_value": 72,
+"color": "#fcf526"
+},
+"retraso_persistente": {
+"name": "Retraso Persistente",
+"min_value": 73,
+"max_value": 240,
+"color": "#fc5426"
+},
+"retraso_correctivo": {
+"name": "Retraso Correctivo",
+"min_value": 241,
+"max_value": 720,
+"color": "#9e1102"
+},
+"inactivo": {
+"name": "Inactivo",
+"min_value": 721,
+"max_value": null,
+"color": "#6d706d"
+}
+},
+"estaciones": {
+"0000086004": {
+"metadatos": {
+"id": 68,
+"codigo": "0000086004",
+"codigo_omm": "86004",
+"nombre": "5ta. División de Infantería - Mayor Pablo Lagerenza",
+"ciudad": "Bahía Negra",
+"departamento": "Alto Paraguay",
+"estado": "activo",
+"altura": 200,
+"latitud": -19.929635,
+"longitud": -60.771441,
+"tipo_estacion_id": 1,
+"tipo_estacion": "Meteorológica Automática",
+"red_id": 1,
+"red": "Dirección de Meteorología e Hidrología",
+"estado_transmision": {
+"estado": null,
+"intervalo_en_segundos": null,
+"etiqueta": null,
+"minimo": null,
+"maximo": null,
+"color": null
+}
+},
+"tiene_datos": "si",
+"ultima_observacion": {
+"fecha": {
+"utc": "2026-03-29T03:30:00+0000",
+"local": "2026-03-29T00:30:00-0300"
+},
+"temperatura_aire": {
+"valor": 22,
+"unidad_medida": "°C"
+},
+"humedad_relativa": {
+"valor": 92,
+"unidad_medida": "%"
+},
+"presion_qfe": {
+"valor": 988,
+"unidad_medida": ""
+},
+"presion_qnh": {
+"valor": 1011.8,
+"unidad_medida": "",
+"message": "Presión QNH calculada"
+},
+"precipitacion": {
+"valor": 0,
+"unidad_medida": "mm"
+},
+"direccion_viento": {
+"valor": 108,
+"texto": "ESE",
+"unidad_medida": "°"
+},
+"velocidad_viento": {
+"valor": 0.4,
+"unidad_medida": "m/s"
+},
+"indice_uv": {
+"valor": null,
+"unidad_medida": ""
+},
+"radiacion": {
+"valor": 0,
+"unidad_medida": ""
+}
+}
+},
+"0000086011": {
+"metadatos": {
+"id": 69,
+"codigo": "0000086011",
+"codigo_omm": "86011",
+"nombre": "Base Aérea Gral. Div. Adrián Jara",
+"ciudad": "Bahía Negra",
+"departamento": "Alto Paraguay",
+"estado": "activo",
+"altura": 139,
+"latitud": -19.541573,
+"longitud": -59.494924,
+"tipo_estacion_id": 1,
+"tipo_estacion": "Meteorológica Automática",
+"red_id": 1,
+"red": "Dirección de Meteorología e Hidrología",
+"estado_transmision": {
+"estado": null,
+"intervalo_en_segundos": null,
+"etiqueta": null,
+"minimo": null,
+"maximo": null,
+"color": null
+}
+},
+"tiene_datos": "si",
+"ultima_observacion": {
+"fecha": {
+"utc": "2026-07-01T19:10:00+0000",
+"local": "2026-07-01T16:10:00-0300"
+},
+"temperatura_aire": {
+"valor": 34.4,
+"unidad_medida": "°C"
+},
+"humedad_relativa": {
+"valor": 42,
+"unidad_medida": "%"
+},
+"presion_qfe": {
+"valor": 999.4,
+"unidad_medida": ""
+},
+"presion_qnh": {
+"valor": 1016,
+"unidad_medida": "",
+"message": "Presión QNH calculada"
+},
+"precipitacion": {
+"valor": null,
+"unidad_medida": "mm"
+},
+"direccion_viento": {
+"valor": 0,
+"texto": "N",
+"unidad_medida": "°"
+},
+"velocidad_viento": {
+"valor": 0.1,
+"unidad_medida": "m/s"
+},
+"indice_uv": {
+"valor": null,
+"unidad_medida": ""
+},
+"radiacion": {
+"valor": 439.8,
+"unidad_medida": ""
+}
+}
+},
+"0000086034": {
+"metadatos": {
+"id": 71,
+"codigo": "0000086034",
+"codigo_omm": "86034",
+"nombre": "Aeródromo Tte 1° Inocencio Herebia",
+"ciudad": "Fuerte Olimpo",
+"departamento": "Alto Paraguay",
+"estado": "activo",
+"altura": 65,
+"latitud": -21.041857,
+"longitud": -57.879948,
+"tipo_estacion_id": 1,
+"tipo_estacion": "Meteorológica Automática",
+"red_id": 1,
+"red": "Dirección de Meteorología e Hidrología",
+"estado_transmision": {
+"estado": "actualizado",
+"intervalo_en_segundos": 0,
+"etiqueta": "Actualizado",
+"minimo": 0,
+"maximo": 2,
+"color": "#32c914"
+}
+},
+"tiene_datos": "si",
+"ultima_observacion": {
+"fecha": {
+"utc": "2026-12-21T21:30:00+0000",
+"local": "2026-12-21T18:30:00-0300"
+},
+"temperatura_aire": {
+"valor": 35.7,
+"unidad_medida": "°C"
+},
+"humedad_relativa": {
+"valor": 63,
+"unidad_medida": "%"
+},
+"presion_qfe": {
+"valor": 998,
+"unidad_medida": ""
+},
+"presion_qnh": {
+"valor": 1005.7,
+"unidad_medida": "",
+"message": "Presión QNH calculada"
+},
+"precipitacion": {
+"valor": 0,
+"unidad_medida": "mm"
+},
+"direccion_viento": {
+"valor": null,
+"texto": null,
+"unidad_medida": "°"
+},
+"velocidad_viento": {
+"valor": null,
+"unidad_medida": "m/s"
+},
+"indice_uv": {
+"valor": null,
+"unidad_medida": ""
+},
+"radiacion": {
+"valor": 185.9,
+"unidad_medida": ""
+}
+}
+},
+"0000086068": {
+"metadatos": {
+"id": 75,
+"codigo": "0000086068",
+"codigo_omm": "86068",
+"nombre": "Aeropuerto Prof. Dr. Luis Maria Argaña",
+"ciudad": "Mariscal José Félix Estigarribia",
+"departamento": "Boquerón",
+"estado": "activo",
+"altura": 168,
+"latitud": -22.030522,
+"longitud": -60.618665,
+"tipo_estacion_id": 1,
+"tipo_estacion": "Meteorológica Automática",
+"red_id": 1,
+"red": "Dirección de Meteorología e Hidrología",
+"estado_transmision": {
+"estado": "actualizado",
+"intervalo_en_segundos": 0,
+"etiqueta": "Actualizado",
+"minimo": 0,
+"maximo": 2,
+"color": "#32c914"
+}
+},
+"tiene_datos": "si",
+"ultima_observacion": {
+"fecha": {
+"utc": "2026-12-21T21:30:00+0000",
+"local": "2026-12-21T18:30:00-0300"
+},
+"temperatura_aire": {
+"valor": 37.6,
+"unidad_medida": "°C"
+},
+"humedad_relativa": {
+"valor": 45,
+"unidad_medida": "%"
+},
+"presion_qfe": {
+"valor": 984.2,
+"unidad_medida": ""
+},
+"presion_qnh": {
+"valor": 1004,
+"unidad_medida": "",
+"message": "Presión QNH calculada"
+},
+"precipitacion": {
+"valor": 0,
+"unidad_medida": "mm"
+},
+"direccion_viento": {
+"valor": 53,
+"texto": "NE",
+"unidad_medida": "°"
+},
+"velocidad_viento": {
+"valor": 3.353,
+"unidad_medida": "m/s"
+},
+"indice_uv": {
+"valor": null,
+"unidad_medida": ""
+},
+"radiacion": {
+"valor": 2,
+"unidad_medida": ""
+}
+}
+},
+"0000086069": {
+"metadatos": {
+"id": 9,
+"codigo": "0000086069",
+"codigo_omm": "86069",
+"nombre": "Municipalidad Filadelfia",
+"ciudad": "Filadelfia",
+"departamento": "Boquerón",
+"estado": "activo",
+"altura": 140,
+"latitud": -22.360655,
+"longitud": -60.02515,
+"tipo_estacion_id": 1,
+"tipo_estacion": "Meteorológica Automática",
+"red_id": 1,
+"red": "Dirección de Meteorología e Hidrología",
+"estado_transmision": {
+"estado": "actualizado",
+"intervalo_en_segundos": 0,
+"etiqueta": "Actualizado",
+"minimo": 0,
+"maximo": 2,
+"color": "#32c914"
+}
+},
+"tiene_datos": "si",
+"ultima_observacion": {
+"fecha": {
+"utc": "2026-12-21T21:30:00+0000",
+"local": "2026-12-21T18:30:00-0300"
+},
+"temperatura_aire": {
+"valor": 38.4,
+"unidad_medida": "°C"
+},
+"humedad_relativa": {
+"valor": 49,
+"unidad_medida": "%"
+},
+"presion_qfe": {
+"valor": 989.2,
+"unidad_medida": ""
+},
+"presion_qnh": {
+"valor": 1005.8,
+"unidad_medida": "",
+"message": "Presión QNH calculada"
+},
+"precipitacion": {
+"valor": 0,
+"unidad_medida": "mm"
+},
+"direccion_viento": {
+"valor": 56,
+"texto": "NE",
+"unidad_medida": "°"
+},
+"velocidad_viento": {
+"valor": 3.2,
+"unidad_medida": "m/s"
+},
+"indice_uv": {
+"valor": null,
+"unidad_medida": ""
+},
+"radiacion": {
+"valor": 181.3,
+"unidad_medida": ""
+}
+}
+},
+"0000086088": {
+"metadatos": {
+"id": 11,
+"codigo": "0000086088",
+"codigo_omm": "86088",
+"nombre": "Aeropuerto Municipal Vallemi",
+"ciudad": "San Lázaro",
+"departamento": "Concepción",
+"estado": "activo",
+"altura": 81,
+"latitud": -22.160499,
+"longitud": -57.942697,
+"tipo_estacion_id": 1,
+"tipo_estacion": "Meteorológica Automática",
+"red_id": 1,
+"red": "Dirección de Meteorología e Hidrología",
+"estado_transmision": {
+"estado": "actualizado",
+"intervalo_en_segundos": 0,
+"etiqueta": "Actualizado",
+"minimo": 0,
+"maximo": 2,
+"color": "#32c914"
+}
+},
+"tiene_datos": "si",
+"ultima_observacion": {
+"fecha": {
+"utc": "2026-12-21T21:30:00+0000",
+"local": "2026-12-21T18:30:00-0300"
+},
+"temperatura_aire": {
+"valor": 34.9,
+"unidad_medida": "°C"
+},
+"humedad_relativa": {
+"valor": 64,
+"unidad_medida": "%"
+},
+"presion_qfe": {
+"valor": 997.5,
+"unidad_medida": ""
+},
+"presion_qnh": {
+"valor": 1007.1,
+"unidad_medida": "",
+"message": "Presión QNH calculada"
+},
+"precipitacion": {
+"valor": 0,
+"unidad_medida": "mm"
+},
+"direccion_viento": {
+"valor": 21,
+"texto": "NNE",
+"unidad_medida": "°"
+},
+"velocidad_viento": {
+"valor": 1.9,
+"unidad_medida": "m/s"
+},
+"indice_uv": {
+"valor": null,
+"unidad_medida": ""
+},
+"radiacion": {
+"valor": 161.3,
+"unidad_medida": ""
+}
+}
+},
+"0000086097": {
+"metadatos": {
+"id": 12,
+"codigo": "0000086097",
+"codigo_omm": "86097",
+"nombre": "Aeropuerto Prof. Dr. Augusto Fuster",
+"ciudad": "Pedro Juan Caballero",
+"departamento": "Amambay",
+"estado": "activo",
+"altura": 564,
+"latitud": -22.640315,
+"longitud": -55.832572,
+"tipo_estacion_id": 1,
+"tipo_estacion": "Meteorológica Automática",
+"red_id": 1,
+"red": "Dirección de Meteorología e Hidrología",
+"estado_transmision": {
+"estado": "actualizado",
+"intervalo_en_segundos": 0,
+"etiqueta": "Actualizado",
+"minimo": 0,
+"maximo": 2,
+"color": "#32c914"
+}
+},
+"tiene_datos": "si",
+"ultima_observacion": {
+"fecha": {
+"utc": "2026-12-21T21:30:00+0000",
+"local": "2026-12-21T18:30:00-0300"
+},
+"temperatura_aire": {
+"valor": 32.2,
+"unidad_medida": "°C"
+},
+"humedad_relativa": {
+"valor": 66,
+"unidad_medida": "%"
+},
+"presion_qfe": {
+"valor": 948.9,
+"unidad_medida": ""
+},
+"presion_qnh": {
+"valor": 1015,
+"unidad_medida": "",
+"message": "Presión QNH calculada"
+},
+"precipitacion": {
+"valor": 0,
+"unidad_medida": "mm"
+},
+"direccion_viento": {
+"valor": 25,
+"texto": "NNE",
+"unidad_medida": "°"
+},
+"velocidad_viento": {
+"valor": 1.197,
+"unidad_medida": "m/s"
+},
+"indice_uv": {
+"valor": null,
+"unidad_medida": ""
+},
+"radiacion": {
+"valor": 1,
+"unidad_medida": ""
+}
+}
+}
+}
+}

@@ -30,6 +30,10 @@ import { rioInicio, riosAltos, riosTab } from './rios/panel.ts';
 import { leerEnGrafico } from './rios/curva.ts';
 import type { FiltroRios } from './rios/logic.ts';
 import type { EstacionRio } from '../shared/rios.ts';
+import { EstacionesDatos } from './estaciones/datos.ts';
+import { estacionEn, ponerEstaciones } from './estaciones/capa.ts';
+import type { EstacionMeteo } from '../shared/estaciones.ts';
+import { fichaEstacion } from './estaciones/ficha.ts';
 import { parseLink } from './radar/captura.ts';
 
 // ---------- estado ----------
@@ -39,6 +43,11 @@ const LS = { theme: 'nb.theme', loc: 'nb.lastLoc' };
 /** Tormentas según los modelos (se vuelve a dibujar el panel cuando llegan los datos). */
 const modelsCard = new ModelsCard(() => render());
 const rios = new RiosDatos(() => render());
+const estaciones = new EstacionesDatos(() => {
+  refreshMapData();
+  estacionesBtn.sync();
+  legends.sync();
+});
 const state = {
   /** Pestaña Ríos: estación abierta, filtros y cuántas filas se muestran. */
   rio: null as string | null,
@@ -172,6 +181,7 @@ async function initMap() {
   // El estilo de OpenFreeMap ya declara su atribución (OpenFreeMap, OpenMapTiles, OSM); sumamos la del SMN.
   map.addControl(new ml.AttributionControl({ compact: true, customAttribution: SMN_ATTRIBUTION }), 'bottom-right');
   map.addControl(new LocateControl(), 'bottom-right');
+  map.addControl(estacionesBtn, 'bottom-right');
   map.addControl(new ml.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new ml.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
   map.addControl(legends, 'bottom-left');
@@ -207,9 +217,14 @@ async function initMap() {
     if (clickHook?.(e)) return;
     const rio = riosEnMapa() ? rioEn(map, e.point) : null;
     if (rio) return abrirRio(rio, false);
+    const est = prefs.mostrarEstaciones ? estaciones.una(estacionEn(map, e.point)) : null;
+    if (est) return abrirEstacion(est);
+    cerrarEstacion();
     if (radar?.tap(e.lngLat.lng, e.lngLat.lat, e.point)) return;
     pickAt(e.lngLat);
   });
+  map.on('moveend', mirarEstaciones);
+  mirarEstaciones();
   const setCursor = (c: string) => () => (map.getCanvas().style.cursor = c);
   for (const l of WARNING_FILL_LAYERS) {
     map.on('mouseenter', l, setCursor('pointer'));
@@ -247,6 +262,33 @@ function refreshMapData() {
   const keys = new Set(vis.filter((f) => groupKey(f.properties) === state.selectedKey).map((f) => f.properties.id));
   setWarningData(map, vis, keys, olderAcpIds(all));
   ponerRios(map, riosEnMapa() ? (rios.data?.estaciones ?? null) : null, state.rio, state.theme);
+  ponerEstaciones(map, prefs.mostrarEstaciones ? estaciones.todas() : null);
+}
+
+/** Las estaciones se bajan solo con el botón prendido; las particulares, además, solo con el mapa de cerca. */
+function mirarEstaciones() {
+  if (!map) return;
+  const c = map.getCenter();
+  estaciones.mirar(prefs.mostrarEstaciones, map.getZoom() >= 7.9 ? { lon: c.lng, lat: c.lat } : null);
+}
+
+/** Estación abierta: tarjeta fija abajo (un globito quedaría tapado por las barras en el celu) y un aro en el mapa. */
+const estCard = document.createElement('section');
+estCard.className = 'est-card';
+estCard.hidden = true;
+estCard.setAttribute('aria-label', 'Estación meteorológica');
+document.body.append(estCard);
+estCard.addEventListener('click', (e) => (e.target as HTMLElement).closest('.est-x') && cerrarEstacion());
+let estAro: Marker | null = null;
+function cerrarEstacion() {
+  estCard.hidden = true;
+  estAro?.remove();
+}
+function abrirEstacion(e: EstacionMeteo) {
+  estCard.innerHTML = `<button type="button" class="est-x" aria-label="Cerrar">×</button>${fichaEstacion(e, Date.now())}`;
+  estCard.hidden = false;
+  estAro ??= new ml.Marker({ element: dotEl('est-aro', 'Estación elegida') });
+  estAro.setLngLat([e.lon, e.lat]).addTo(map);
 }
 
 /** Los ríos se ven con su interruptor prendido o mientras se mira la pestaña. */
@@ -403,6 +445,29 @@ class LocateControl implements IControl {
   }
 }
 
+/** Botón del termómetro: estaciones en el mapa, con un toque. */
+class EstacionesControl implements IControl {
+  private el = document.createElement('div');
+  constructor() {
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    this.el.innerHTML = `<button type="button" class="locate-btn est-btn" title="Estaciones meteorológicas" aria-label="Estaciones meteorológicas en el mapa"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M9 13.6V5a3 3 0 0 1 6 0v8.6a5 5 0 1 1-6 0Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 8v8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17.6" r="2.2" fill="currentColor"/></svg></button>`;
+    this.el.querySelector('button')!.addEventListener('click', () => setPref('mostrarEstaciones', !prefs.mostrarEstaciones));
+    this.sync();
+  }
+  sync() {
+    const b = this.el.querySelector('button')!;
+    b.setAttribute('aria-pressed', String(prefs.mostrarEstaciones));
+    b.classList.toggle('cargando', prefs.mostrarEstaciones && !estaciones.data && !estaciones.error);
+  }
+  onAdd() {
+    return this.el;
+  }
+  onRemove() {
+    this.el.remove();
+  }
+}
+const estacionesBtn = new EstacionesControl();
+
 /** Una sola tarjeta de referencias: escala del radar arriba y niveles de aviso abajo. Se puede minimizar. */
 class LegendControl implements IControl {
   private el = document.createElement('div');
@@ -421,6 +486,8 @@ class LegendControl implements IControl {
         ${infoText('l-acp', 'Avisos a Corto Plazo: tormentas que el SMN ya ve en el radar, con la zona por donde pueden pasar en la próxima hora o dos. Se dibujan con borde (el relleno se prende en Ajustes).')}
         <div class="lg-row lg-rios" hidden><span class="lg-k">Ríos</span>
           ${([['normal', 'Normal'], ['alerta', 'Alerta'], ['evacuacion', 'Evacuación'], ['sin', 'Sin nivel']] as const).map(([k, l]) => `<span><i class="rio" style="background:${RIO_COLORES[k]}"></i>${l}</span>`).join('')}</div>
+        <div class="lg-row lg-est" hidden><span class="lg-k">Estaciones</span><span class="lg-est-t"></span>${infoBtn('l-est', 'las estaciones')}</div>
+        ${infoText('l-est', 'Temperatura medida en °C. La punta muestra hacia dónde va el viento. Tocá una para ver todos los datos. Las oficiales son del SMN, INUMET, la DMH y aeropuertos; las chicas de borde oscuro son particulares (Weather Underground) y aparecen al acercarte. Las apagadas tienen más de 2 horas.')}
       </div>`;
     this.radarHost.className = 'lg-radar';
     this.el.prepend(this.radarHost);
@@ -439,6 +506,8 @@ class LegendControl implements IControl {
     this.el.querySelector<HTMLElement>('[data-k="al"] .lg-k')!.textContent = state.fenomeno ? `Alertas · ${FENOMENOS[state.fenomeno].nombre}` : 'Alertas';
     // Lo que está oculto en el mapa se ve tachado en las referencias.
     this.el.querySelector<HTMLElement>('.lg-rios')!.hidden = !riosEnMapa();
+    this.el.querySelector<HTMLElement>('.lg-est')!.hidden = !prefs.mostrarEstaciones;
+    this.el.querySelector<HTMLElement>('.lg-est-t')!.textContent = estaciones.error ? 'no se pudieron cargar' : estaciones.data ? '°C y viento' : 'cargando…';
     for (const el of this.el.querySelectorAll<HTMLElement>('[data-k]'))
       el.classList.toggle('off', el.dataset.k === 'acp' ? !prefs.mostrarAcp : !prefs.mostrarAlertas);
   }
@@ -459,7 +528,13 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   applyPrefs(prefs);
   if (k === 'mapaResaltado' || k === 'mapaBase' || k === 'mapaPueblos') void reloadStyle();
   if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
-  if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas' || k === 'mostrarRios') legends.sync();
+  if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas' || k === 'mostrarRios' || k === 'mostrarEstaciones') legends.sync();
+  if (k === 'mostrarEstaciones') {
+    if (!v) cerrarEstacion();
+    mirarEstaciones();
+    estacionesBtn.sync();
+    refreshMapData();
+  }
   if (k === 'mostrarAlertas') radar?.setAlertsShown(prefs.mostrarAlertas);
   if (k === 'modo') {
     setExpanded(false, false);

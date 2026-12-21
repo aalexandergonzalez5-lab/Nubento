@@ -34,6 +34,9 @@ import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/i
 import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
 import { Rios } from './providers/rios/index.ts';
 import { Orilla } from './providers/rios/orilla.ts';
+import type { Bajar } from './providers/estaciones/comun.ts';
+import { Estaciones } from './providers/estaciones/index.ts';
+import { Wunderground } from './providers/estaciones/wu.ts';
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, httpGlm, type GlmUpstream } from './providers/glm/index.ts';
@@ -73,6 +76,8 @@ export interface ApiOptions {
   vecinos?: Fetcher | null;
   /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
   rios?: Fetcher | null;
+  /** Estaciones meteorológicas de la región; `wuKey`: clave de Weather Underground (nunca sale del servidor). */
+  estaciones?: { bajar: Bajar; wuKey?: string } | null;
   /** Dónde guardar el respaldo de grupos del SMN publicados con error (ver respaldo.ts). Sin esto, no hay respaldo. */
   respaldo?: TextFile | null;
   /** Pronóstico de tormentas de GFS, ECMWF e ICON (se baja solo con sondeo continuo). */
@@ -158,6 +163,33 @@ export function createApi(opts: ApiOptions): Api {
   const orilla = new Orilla();
   const rios = opts.rios && opts.polling ? new Rios(opts.rios) : null;
   rios?.start();
+  const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.wuKey ? new Wunderground(opts.estaciones.wuKey) : null) : null;
+  estaciones?.start();
+  let estSnap: { at: number; json: string; etag: string } | null = null;
+  async function estacionesRoute(req: Request, url: URL): Promise<Response> {
+    if (!estaciones) return json({ error: 'Las estaciones no están disponibles en este servidor' }, 404);
+    if (url.pathname === '/api/estaciones/cerca') {
+      const n = (k: string) => (url.searchParams.get(k) ? Number(url.searchParams.get(k)) : NaN);
+      const [lat, lon] = [n('lat'), n('lon')];
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return json({ error: 'Falta el lugar' }, 400);
+      if (!estaciones.wu) return json({ estaciones: [], cupo: false }, 200, { 'cache-control': 'public, max-age=300' });
+      try {
+        return json(await estaciones.wu.cerca(lon, lat), 200, { 'cache-control': 'public, max-age=300' });
+      } catch (e) {
+        return json({ error: (e as Error).message }, 502, { 'cache-control': 'no-store' });
+      }
+    }
+    if (url.pathname !== '/api/estaciones') return json({ error: 'no existe' }, 404);
+    if (!estSnap || Date.now() - estSnap.at > 60_000) {
+      const r = estaciones.response();
+      if (!r) return json({ error: 'cargando' }, 503, { 'retry-after': '5', 'cache-control': 'no-store' });
+      const s = JSON.stringify(r);
+      estSnap = { at: Date.now(), json: s, etag: '"e' + createHash('sha1').update(s).digest('base64url').slice(0, 20) + '"' };
+    }
+    const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60', etag: estSnap.etag };
+    if (req.headers.get('if-none-match') === estSnap.etag) return new Response(null, { status: 304, headers });
+    return new Response(estSnap.json, { status: 200, headers });
+  }
   // La lista se arma como mucho una vez por minuto.
   let riosSnap: { at: number; json: string; etag: string } | null = null;
 
@@ -508,6 +540,7 @@ export function createApi(opts: ApiOptions): Api {
         const q = (url.searchParams.get('q') ?? '').slice(0, 60);
         return json({ lugares: buscar(q), fuente: 'Localidades censales del INDEC vía Georef (datos.gob.ar), CC BY 4.0' }, 200, { 'cache-control': 'public, max-age=86400' });
       }
+      if (path === '/api/estaciones' || path.startsWith('/api/estaciones/')) return estacionesRoute(req, url);
       if (path === '/api/rios' || path.startsWith('/api/rios/')) return riosRoute(req, url);
       if (path === '/api/rayos') return rayos(url);
       if (path === '/api/rayos/cerca') {
