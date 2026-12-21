@@ -346,7 +346,7 @@ export class RadarController {
   /** Identifica cómo se pinta un producto: si cambia, las teselas se rehacen. */
   private variantFor(p: RadarProduct, pal: Palette | null): string {
     const o = this.opts;
-    return `${p.id}|${pal?.id}|${o.hiRes ? 1 : 0}|${o.merge}|${o.keepPeaks ? 1 : 0}|${this.palVersion}|${
+    return `${p.id}|${pal?.id}|${document.documentElement.dataset.theme}|${o.hiRes ? 1 : 0}|${o.merge}|${o.keepPeaks ? 1 : 0}|${this.palVersion}|${
       p.derived?.kind === 'srv' ? `${this.motionKey()}` : ''
     }|${
       p.derived ? `${o.lluviaZR}${o.lluviaTope ? 1 : 0}${o.acumHoras}${o.granizoEco ? 1 : 0}${o.granizoFondo ? 1 : 0}${o.rotacionEco ? 1 : 0}${o.rotacionFondo ? 1 : 0}${o.rotacionSentido}${document.documentElement.dataset.theme}` : ''
