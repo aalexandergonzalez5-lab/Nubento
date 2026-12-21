@@ -41,7 +41,7 @@ test('no repite avisos: tormenta, ACP y rayos con su «ya pasó»', () => {
   const x = { now, lon: -60, lat: -34, prefs: DEFAULT_PUSH_PREFS, features: [acp], storms: [storm({ signals: ['ot'] })], near, url: 'https://x' };
   const first = check(mem, x);
   assert.deepEqual(first.map((p) => p.tag.split('-')[0]), ['smn', 'tormenta', 'rayos']);
-  assert.match(first[0].title, /ACP: Tormentas fuertes/);
+  assert.match(first[0].title, /ACP del SMN: tormentas fuertes/);
   assert.equal(calm('TORMENTAS FUERTES. CON GRANIZO'), 'Tormentas fuertes. Con granizo');
   assert.equal(check(mem, { ...x, now: now + 120_000 }).length, 0);
   // Suma una señal: se vuelve a avisar.
@@ -126,13 +126,10 @@ test('aviso de tormenta: datos observados del satélite y del radar, lo más pel
   const cs = coresIn(h, [core(-60.5, 0.85, 32), core(-58, 1, 80), core(-60.5, 1, 90, '2026-12-18T17:10:00Z')], now);
   assert.equal(cs.length, 1);
   const p = stormPayload(h, 'u', cs);
-  assert.match(p.title, /^⛈️ Tormenta fuerte a \d+ km al oeste · llega ≈\d\d:\d\d$/);
-  assert.match(p.body, /^⏱️ Llega a tu zona en ~\d+ min \(≈\d\d:\d\d\)/);
-  const L = p.body.split('\n');
-  assert.equal(L[1], 'Riesgos: granizo grande, como pelotas de ping-pong (prob. alta) · rayos que aumentan rápido · lluvia muy fuerte · ráfagas fuertes.');
-  assert.equal(L[2], 'Ojo: es muy intensa.');
-  assert.match(L[3], /auto|ventanas|techo|agua|trueno/);
+  assert.match(p.title, /^⛈️ Tormenta muy intensa a \d+ km al oeste · llega ≈\d\d:\d\d$/);
+  assert.match(p.body, /^⏱️ ~\d+ min · 🧊 granizo grande \(ping-pong\), prob\. alta · ⚡ rayos en aumento · 🌧️ lluvia fuerte · 💨 ráfagas\n/);
   assert.doesNotMatch(p.body, /dBZ|tope|°C/);
+  assert.equal(p.body.split('\n').length, 2);
   assert.ok(p.important);
   // Sin radar: igual sale con lo del satélite.
   assert.doesNotMatch(stormPayload(h, 'u', []).body, /lluvia muy fuerte/);
@@ -148,6 +145,6 @@ test('aviso rápido: núcleo fuerte de radar + rayos cerca, sin rayos no avisa',
   assert.equal(quickRadarStorm({ ...base, near: { ...near, nearest: null } }), null);
   const mem = emptyMemory();
   const out = check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' });
-  assert.ok(out.some((p) => p.title.includes('formando')));
+  assert.ok(out.some((p) => p.title.includes('formándose')));
   assert.equal(check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' }).length, 0);
 });
