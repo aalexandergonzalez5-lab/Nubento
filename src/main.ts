@@ -1197,7 +1197,7 @@ let pendiente: (() => void) | null = null;
 /** Capas que prendió un botón del inicio (y no la persona en el mapa): se apagan al entrar por otro botón. */
 /** La capa que se prendió al entrar desde el inicio: al entrar por otro botón se apaga. */
 let capaDelInicio: CapaInicio | null = null;
-const CAPA: Partial<Record<Destino, CapaInicio>> = { lluvia: 'lluvia', satelite: 'satelite', rayos: 'rayos', tormentas: 'tormentasSat' };
+const CAPA: Partial<Record<Destino, CapaInicio>> = { lluvia: 'seguimiento', satelite: 'satelite', rayos: 'rayos', tormentas: 'seguimiento' };
 
 function cargarMapa() {
   if (mapaPedido) return;
@@ -1253,13 +1253,12 @@ function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
   setExpanded(d === 'alertas' || d === 'acp' || d === 'rios' || d === 'sondeos', false);
   irAlMapa(() => {
     const p = en ?? state.probe ?? state.user;
-    if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' ? 5.5 : 7.2, padding: sheetPadding(), duration: 600 });
+    if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' || d === 'lluvia' ? 5.5 : d === 'tormentas' || d === 'rayos' ? 6.2 : 7.2, padding: sheetPadding(), duration: 600 });
     const k = CAPA[d];
     if (capaDelInicio && capaDelInicio !== k) capas?.capa(capaDelInicio, false);
     const nuestra = k && (capaDelInicio === k || !capas?.capaPrendida(k)) ? k : null;
     if (k) capas?.capa(k, true);
     capaDelInicio = nuestra;
-    if (d === 'lluvia') capas?.bandeja('seguimiento');
     if (d === 'alertas' && !prefs.mostrarAlertas) setPref('mostrarAlertas', true);
     if (d === 'estaciones' && !prefs.mostrarEstaciones) setPref('mostrarEstaciones', true);
   });

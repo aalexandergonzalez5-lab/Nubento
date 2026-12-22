@@ -473,7 +473,10 @@ img[data-esc]:not([src]) { visibility: hidden; }
 .rl-clave { margin-top: 6px; }
 .rl-sat { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); }
 .rl-sat .rl-bar { background-color: #2f3640; }
-.ref-min .rl-sat { display: none; }
+/* En las referencias chicas la escala del tope de nube se ve: es lo primero que encuentra quien entra. */
+.ref-min .rl-sat { margin-top: 0; padding-top: 0; border-top: 0; }
+.ref-min .rl-sat .rl-ticks { display: block; }
+.ref-min .rl-sat .rl-t .muted { display: none; }
 .rr-k.est { color: var(--muted); font-style: italic; }
 /* ---------- tarjeta del punto tocado (lluvia, nube y tormenta) ---------- */
 .rcard { margin-top: 10px; padding: 12px 14px 10px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--border); }

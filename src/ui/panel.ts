@@ -301,8 +301,9 @@ function pointCard(m: PanelModel) {
   const nowGroups = groupWarnings(p.now);
   const one = nowGroups[0];
   const onlyAcp = nowGroups.length > 0 && nowGroups.every((g) => g.kind === 'acp');
-  const head =
-    nowGroups.length === 0
+  const head = !m.data
+    ? `<div class="status"><strong>${m.error ? 'No sabemos si hay avisos' : 'Cargando avisos del SMN…'}</strong>${m.error ? `<span class="muted">No se pudieron cargar: ${esc(m.error)}</span>` : ''}</div>`
+    : nowGroups.length === 0
       ? `<div class="status ok"><strong>Sin alertas ni ACP</strong><span class="muted">para ${esc(m.momentLabel)}</span></div>`
       : nowGroups.length === 1
         ? `<div class="status lvl-${lvl}"><strong>${title(one.kind, one.level, one.event)}</strong><span class="muted">${esc(allTimes(one, m.now))}</span>${zoneLine(one.features)}</div>`
@@ -451,7 +452,7 @@ function inicioTab(m: PanelModel) {
 
 export function renderPanel(m: PanelModel): string {
   if (!m.data) {
-    return `${pointCard(m)}<p class="muted pad">${m.error ? `No se pudieron cargar los avisos: ${esc(m.error)}` : 'Cargando avisos del SMN…'}</p>`;
+    return m.point ? pointCard(m) : `${pointCard(m)}<p class="muted pad">${m.error ? `No se pudieron cargar los avisos: ${esc(m.error)}` : 'Cargando avisos del SMN…'}</p>`;
   }
   const sources = [...m.data.sources, ...(m.extraSources ?? [])];
   const bad = sources.filter((s) => !s.ok).length;
