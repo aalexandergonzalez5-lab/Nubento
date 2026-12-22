@@ -8,7 +8,7 @@ import type { StyleSpecification, LayerSpecification } from 'maplibre-gl';
 export type Theme = 'claro' | 'oscuro';
 
 /** Mapas de fondo (calles de OpenFreeMap, con datos de OpenStreetMap). 'auto' sigue al tema claro u oscuro. */
-export type BaseId = 'auto' | 'positron' | 'dark' | 'liberty' | 'bright' | 'fiord' | 'topo' | 'relieve' | 'relieveNoche';
+export type BaseId = 'auto' | 'positron' | 'dark' | 'liberty' | 'bright' | 'fiord' | 'topo' | 'relieve' | 'relieveNoche' | 'foto';
 
 /** Cuántas localidades se nombran: pocas (solo ciudades), normal (también pueblos) o muchas (también parajes chicos). */
 export type Pueblos = 'pocos' | 'normal' | 'muchos';
@@ -29,6 +29,8 @@ interface Basemap {
   swatch: [string, string, string];
   /** Altura del terreno: 'sombra' (solo las montañas) o 'topo' (además colores por altura y curvas de nivel). */
   terreno?: 'sombra' | 'topo';
+  /** Foto satelital de fondo: del estilo quedan solo los límites y los nombres. */
+  foto?: boolean;
 }
 
 export const BASEMAPS: Record<Exclude<BaseId, 'auto'>, Basemap> = {
@@ -40,7 +42,17 @@ export const BASEMAPS: Record<Exclude<BaseId, 'auto'>, Basemap> = {
   topo: { name: 'Topográfico', help: 'Colores según la altura, sierras y montañas con sombra y curvas de nivel en metros al acercarse. Verde: bajo; marrón: alto.', styleUrl: 'https://tiles.openfreemap.org/styles/liberty', tone: 'claro', swatch: ['#a9c98f', '#d9b98a', '#a77b57'], terreno: 'topo' },
   relieve: { name: 'Relieve', help: 'El mapa claro con la sombra de sierras y montañas: se ve el terreno sin tapar los colores del radar.', styleUrl: 'https://tiles.openfreemap.org/styles/positron', tone: 'claro', swatch: ['#f2f3f0', '#b9bdc4', '#8c929c'], terreno: 'sombra' },
   relieveNoche: { name: 'Relieve noche', help: 'Lo mismo sobre el mapa oscuro.', styleUrl: 'https://tiles.openfreemap.org/styles/dark', tone: 'oscuro', swatch: ['#1f2227', '#4a515c', '#0b0d10'], terreno: 'sombra' },
+  foto: { name: 'Foto satelital', help: 'Campos, sierras, ríos y ciudades vistos desde el satélite, con nombres encima. Son fotos sin nubes de 2016: no muestran el tiempo de ahora.', styleUrl: 'https://tiles.openfreemap.org/styles/dark', tone: 'oscuro', swatch: ['#4d5b38', '#1d3444', '#8a7a55'], foto: true },
 };
+
+/** Sentinel-2 sin nubes. 2016 es CC BY 4.0 (2017 también, pero no cubre Sudamérica); de 2018 en adelante no permiten uso comercial. */
+function ponerFoto(style: StyleSpecification) {
+  style.sources['nb-foto'] = {
+    type: 'raster', tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'], tileSize: 256, maxzoom: 14,
+    attribution: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> por <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contiene datos Copernicus Sentinel 2016 modificados), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>',
+  };
+  style.layers = [{ id: 'nb-foto', type: 'raster', source: 'nb-foto' }, ...style.layers.filter((l) => l.type === 'symbol' || l.id.startsWith('boundary'))];
+}
 
 /** Qué mapa usar: el elegido, o el claro/oscuro según el tema. */
 export const resolveBase = (theme: Theme, base: BaseId): Exclude<BaseId, 'auto'> => (base === 'auto' ? (theme === 'oscuro' ? 'dark' : 'positron') : base);
@@ -72,6 +84,7 @@ export async function loadBasemap(theme: Theme, enhanced = true, base: BaseId = 
   style.layers = style.layers.map(spanishLabels);
   // Los límites (provincias/países) y todas las etiquetas quedan arriba de los avisos.
   const before = style.layers.find((l) => l.id.startsWith('boundary') || l.type === 'symbol');
+  if (bm.foto) ponerFoto(style);
   if (bm.terreno) await (await import('./terreno.ts')).ponerTerreno(style, bm.terreno, bm.tone);
   if (enhanced) enhance(style, bm.tone, pueblos);
   return { style, beforeId: before?.id };
