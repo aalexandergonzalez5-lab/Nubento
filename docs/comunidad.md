@@ -1,0 +1,14 @@
+# Comunidad
+
+Cuentas con el correo, gente en el mapa en tiempo real y chat. Está apagada (y no se ve) hasta correr `deploy/correo.sh` en el servidor.
+
+- **Entrar**: primero hay que aceptar «tengo 18 o más» y los términos (`src/comunidad/terminos.ts`); después, código de 6 números al correo. Sin contraseña.
+- **Ubicación**: exacta, a pedido, y solo mientras la página está abierta y conectada. Vive en memoria: nunca va al disco. Sale al apagarla, a los 10 s de cortarse la conexión o a los 75 s sin noticias (por ejemplo, con el celu bloqueado). La ven solo las cuentas.
+- **Chat**: un grupo por región (`REGIONES` en `shared/comunidad.ts`) y privados. El primer mensaje privado es un pedido que la otra persona acepta o no.
+- **Moderación**: bloquear, denunciar, y en PRIV → «Comunidad: denuncias» borrar el mensaje, sacar la foto o suspender. PRIV no muestra charlas privadas, solo el mensaje denunciado.
+- **Datos**: SQLite en `$NUBENTO_DATOS/comunidad/` (por defecto `datos/comunidad/`, fuera de git). Del correo se guarda solo un HMAC con el `secreto` de esa carpeta: si se pierde ese archivo, nadie puede volver a su cuenta. Grupo 7 días, privados 90, denuncias 180.
+- **Límites**: 5 códigos por hora por correo y 40 por conexión (en el celu mucha gente comparte la misma), 290 correos por día en total (el plan gratis de Brevo da 300), 8 mensajes cada 20 s, 10 personas nuevas por día.
+- **En vivo**: `/api/comunidad/vivo` es un flujo de eventos (SSE). Detrás de Caddy anda sin tocar nada.
+- **Probar en desarrollo**: `NUBENTO_CORREO=consola` muestra el código en la consola en vez de mandarlo (no funciona en producción).
+
+Los términos no los revisó un abogado, y la declaración de edad no reemplaza las leyes de cada país.

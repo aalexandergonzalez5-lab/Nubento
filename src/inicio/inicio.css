@@ -320,3 +320,10 @@ button.ini-ver { cursor: pointer; }
 @keyframes nu-rayo { 0%, 8%, 100% { opacity: 1; } 4% { opacity: .4; } }
 .no-anim .nu * { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .nu * { animation: none !important; } }
+.ini-com { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; margin: 12px 0 0; padding: 10px 16px; border: 0; border-radius: 18px; background: var(--bg); color: var(--fg); text-align: left; cursor: pointer; }
+.ini-com[hidden] { display: none; }
+.ini-com > svg { flex: none; width: 28px; height: 28px; color: var(--accent); }
+.ini-com span { flex: 1; min-width: 0; }
+.ini-com b { display: block; font-size: 17px; font-stretch: 105%; }
+.ini-com small { display: block; color: var(--muted); font-size: 14px; line-height: 1.35; }
+.ini-com > i { flex: none; min-width: 24px; padding: 0 7px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-style: normal; font-weight: 700; line-height: 24px; text-align: center; }

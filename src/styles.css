@@ -915,6 +915,7 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
   background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; padding: 5px 11px; font: inherit; font-size: 12px;
   box-shadow: var(--shadow); cursor: pointer;
 }
+.near-ray:empty { display: none; }
 .near-ray b { font-size: 13px; }
 .near-ray span { color: var(--muted); }
 .near-ray.danger { border-color: #ef4444; background: color-mix(in srgb, #ef4444 12%, var(--bg)); }

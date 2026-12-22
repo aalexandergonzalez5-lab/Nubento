@@ -62,6 +62,7 @@ import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asist
 import { cosZenith } from '../shared/sol.ts';
 import { createEnciclopedia } from './enciclopedia.ts';
 import { createFuentes, juntar, lecturas } from './fuentes.ts';
+import { createComunidad, type OpcionesComunidad } from './comunidad/index.ts';
 import { lugarDe, parecida } from './geo/lugar.ts';
 import { TEMA_OK, continuar, entender, esAstro, fechaLocal, type Entendido, norm } from '../src/asistente/entender.ts';
 import { actividad, cotidiano, esActividad } from '../src/asistente/cotidiano.ts';
@@ -96,6 +97,8 @@ export interface ApiOptions {
   ia?: { cfg: IaConfig; fetch?: typeof fetch } | null;
   /** Con qué se busca en Wikipedia; sin esto, la búsqueda está apagada. */
   enciclopedia?: typeof fetch;
+  /** Cuentas, gente en el mapa y chat. Sin esto, no existe. */
+  comunidad?: OpcionesComunidad | null;
   /** Con qué se consulta a NASA y AEMET para Nubi; sin esto, no se les pide nada. */
   fuentes?: typeof fetch;
   /** Avisos oficiales de los países vecinos (con sondeo continuo). Sin esto, apagados. */
@@ -189,11 +192,13 @@ export function createApi(opts: ApiOptions): Api {
   const nubi = opts.ia === undefined ? createAsistente(iaDelEntorno()) : createAsistente(opts.ia?.cfg ?? null, { fetch: opts.ia?.fetch });
   const enciclopedia = createEnciclopedia(opts.enciclopedia ?? null);
   const fuentes = createFuentes(opts.fuentes ?? null);
+  const comunidad = opts.comunidad ? createComunidad(opts.comunidad) : null;
   const editor = createEditor({
     // NUBENTO_EDITOR_CLAVE: el nombre que tuvo un rato (17/12/2026).
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
     store: opts.editor?.store ?? storeFromEnv(),
     extra: async (req, path) => {
+      if (path === '/api/priv/comunidad') return comunidad ? comunidad.priv(req) : json({ prendida: false, cuentas: 0, conectados: 0, denuncias: [] }, 200);
       if (path !== '/api/priv/comentarios') return null;
       if (req.method === 'GET') return json({ comentarios: await comentarios.listar() }, 200, { 'cache-control': 'no-store' });
       if (req.method === 'DELETE') return json({ ok: await comentarios.borrar(new URL(req.url).searchParams.get('id') ?? '') }, 200, { 'cache-control': 'no-store' });
@@ -752,6 +757,7 @@ export function createApi(opts: ApiOptions): Api {
       const url = new URL(req.url);
       const path = url.pathname;
       if (path.startsWith('/api/priv/')) return editor.handle(req);
+      if (path.startsWith('/api/comunidad/')) return comunidad ? comunidad.handle(req) : json({ prendida: false, yo: null }, 200, { 'cache-control': 'no-store' });
       if (path === '/api/comentarios' && req.method === 'POST') {
         const body = await req.json().catch(() => null);
         // La IP solo se usa en memoria para el freno; no se guarda.
