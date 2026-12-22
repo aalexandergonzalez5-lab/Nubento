@@ -1,0 +1,47 @@
+# Sondeos
+
+Pestaña **Sondeos**: lo que midieron los globos meteorológicos de los observatorios. Son mediciones oficiales; no se
+muestran perfiles de modelos como si fueran sondeos.
+
+## De dónde salen
+
+| Qué | Fuente | Demora |
+| --- | --- | --- |
+| Lo del día | Partes TEMP (clave FM 35 de la OMM) que cada servicio manda a la red mundial, republicados por el NWS de EE.UU. en `tgftp.nws.noaa.gov/data/raw/` (`us` = parte A, `uk` = parte B) | 1 a 3 h |
+| Días anteriores y lo que falte | IGRA 2.2 de la NOAA, `www.ncei.noaa.gov/pub/data/igra/data/data-y2d/`, con control de calidad | 1 a 2 días |
+
+Servicios que miden: SMN (Argentina), DMC (Chile), DMH (Paraguay) y la red de Brasil. La lista de observatorios está en
+`shared/sondeos.ts`.
+
+- **Uruguay**: la lista de IGRA no tiene ninguna estación de sondeo activa, así que no hay nada para mostrar.
+- **Brasil**: los partes del día salen en los mismos boletines, pero cada estación pisa a la anterior y algunas mandan solo la
+  superficie. Lo que se pierda llega por IGRA, con 1 o 2 días de atraso.
+- **No sueltan globos todos los días** ni todos a la misma hora. Lo más común es uno a las 12 UTC (9 h). La ficha dice
+  siempre la hora, y avisa si no es de hoy.
+- **Universidad de Wyoming**: no se usa. Su `robots.txt` prohíbe la bajada automática de `/wsgi`, que es donde están los
+  sondeos. Con un permiso por mail se podría.
+
+## Cuántos pedidos
+
+Cada 10 minutos se piden los dos listados del NWS y solo los boletines que cambiaron. Hace falta porque cada archivo guarda
+nada más que el último boletín y el siguiente lo pisa. IGRA se pide dos veces por día. Se guardan 10 días en
+`NUBENTO_DATOS/sondeos.json`. Un parte `NIL` nunca borra un sondeo que ya había llegado, y un boletín cuya fecha no
+coincide con la del archivo se descarta.
+
+## Cuentas (`shared/sondeo-calc.ts`)
+
+Los índices no vienen en el parte: los calcula Nubento.
+
+- Perfil interpolado cada 5 hPa en ln p; altura por la ecuación hipsométrica con temperatura virtual.
+- CAPE y CIN con corrección de temperatura virtual para tres parcelas: superficie, mezcla de los 100 hPa más bajos y la más
+  inestable de los 300 hPa más bajos. LCL y adiabática húmeda de Bolton (1980). El LFC es la base del tramo con más energía.
+- Si el globo no pasó los 300 hPa no hay CAPE («no llegó alto»), en vez de un número incompleto.
+- Helicidad 0–3 km para la supercelda de Bunkers que se desvía a la **izquierda** (hemisferio sur): negativa favorece rotación.
+- Se saca el viento de superficie cuando es de más de 20 m/s y el nivel siguiente, a menos de 30 hPa, tiene menos de la mitad.
+
+Comparado con MetPy 1.7.1 en 48 sondeos de diciembre de 2026: el agua precipitable difiere hasta 0,1 mm, el LCL hasta
+0,4 hPa y el CAPE unos 25 J/kg en promedio (hasta 232, en uno de más de 9000). La altura de 500 hPa coincide con la que informa
+el propio parte.
+
+Los cortes de «baja», «moderada», «fuerte» y las frases son criterio de Nubento para resumir; el sondeo cuenta cómo estaba el aire
+a esa hora, no es un pronóstico.

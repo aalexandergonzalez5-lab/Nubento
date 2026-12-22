@@ -17,7 +17,7 @@ export interface PointInfo {
   later: WarningFeature[]; // que empiezan después
 }
 
-export type PanelTab = 'inicio' | 'acp' | 'alertas' | 'rios';
+export type PanelTab = 'inicio' | 'acp' | 'alertas' | 'rios' | 'sondeos';
 
 export interface PanelModel {
   /** Completar con la emisión anterior del SMN cuando la última vino con un error (Ajustes). */
@@ -37,6 +37,7 @@ export interface PanelModel {
   /** Pestaña Ríos ya armada (src/rios/panel.ts), el botón de Inicio y cuántas estaciones están en alerta o más. */
   riosHtml?: string;
   riosInicio?: string;
+  sondeosHtml?: string;
   riosAltos?: number;
   /** Si los ACP y las alertas se dibujan en el mapa (interruptores del panel). */
   showAcp: boolean;
@@ -274,7 +275,7 @@ export function renderTabs(m: PanelModel): string {
   const nAl = m.fenomenos.total;
   const tab = (id: PanelTab, label: string, n: number, hot: boolean) =>
     `<button type="button" role="tab" class="tab${hot ? ' hot' : ''}" data-tab="${id}" aria-selected="${m.tab === id}">${label}<span class="n">${n}</span></button>`;
-  return `<div class="tabs" role="tablist" aria-label="Secciones"><button type="button" role="tab" class="tab" data-tab="inicio" aria-selected="${m.tab === 'inicio'}">Lugar</button>${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}${tab('rios', 'Ríos', m.riosAltos ?? 0, false)}</div>`;
+  return `<div class="tabs" role="tablist" aria-label="Secciones"><button type="button" role="tab" class="tab" data-tab="inicio" aria-selected="${m.tab === 'inicio'}">Lugar</button>${tab('acp', 'ACP', nAcp, nAcp > 0)}${tab('alertas', 'Alertas', nAl, false)}${tab('rios', 'Ríos', m.riosAltos ?? 0, false)}<button type="button" role="tab" class="tab" data-tab="sondeos" aria-selected="${m.tab === 'sondeos'}">Sondeos</button></div>`;
 }
 
 function zoneLine(fs: WarningFeature[]) {
@@ -323,11 +324,11 @@ function pointCard(m: PanelModel) {
           : '<span class="ph-acts"><button class="link" type="button" data-action="use-point">Usar como mi ubicación</button><button class="link" type="button" data-action="clear-point">Quitar</button></span>'
       }
     </div>
-    ${m.tab === 'rios' ? '' : head}
-    ${onlyAcp && m.tab !== 'rios' ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya se ve en el radar.</p>` : ''}
-    ${m.tab === 'inicio' || m.tab === 'rios' ? '' : (m.radarHtml ?? '')}
-    ${nowGroups.length > 1 && m.tab !== 'rios' ? `<ul class="mini">${list(p.now)}</ul>` : ''}
-    ${p.later.length && m.tab !== 'rios' ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
+    ${m.tab === 'rios' || m.tab === 'sondeos' ? '' : head}
+    ${onlyAcp && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya se ve en el radar.</p>` : ''}
+    ${m.tab === 'inicio' || m.tab === 'rios' || m.tab === 'sondeos' ? '' : (m.radarHtml ?? '')}
+    ${nowGroups.length > 1 && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<ul class="mini">${list(p.now)}</ul>` : ''}
+    ${p.later.length && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
   </section>`;
 }
 
@@ -456,7 +457,7 @@ export function renderPanel(m: PanelModel): string {
   const bad = sources.filter((s) => !s.ok).length;
   return `
   ${pointCard(m)}
-  <section class="wsec" role="tabpanel">${m.tab === 'inicio' ? inicioTab(m) : m.tab === 'acp' ? acpTab(m) : m.tab === 'rios' ? (m.riosHtml ?? '') : alertTab(m)}</section>
+  <section class="wsec" role="tabpanel">${m.tab === 'inicio' ? inicioTab(m) : m.tab === 'acp' ? acpTab(m) : m.tab === 'rios' ? (m.riosHtml ?? '') : m.tab === 'sondeos' ? (m.sondeosHtml ?? '') : alertTab(m)}</section>
   <details class="sources" id="sources">
     <summary>Fuentes y licencia <span class="muted">· ${bad ? `${bad} con error` : 'todo al día'}</span></summary>
     <ul>${sources.map((s) => sourceLine(s, m.now)).join('')}</ul>
