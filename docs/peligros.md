@@ -1,6 +1,6 @@
 # Tiempo severo: qué puede traer cada tormenta
 
-Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda y altura del tope. Se pueden prender varios a la vez: el círculo de cada tormenta toma el color de lo más probable y al lado se escribe cada cosa. Código: `shared/peligros.ts` (el cálculo), `server/peligros.ts` y `src/capas/peligro-layer.ts`.
+Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda, tornado y altura del tope. Se ve uno a la vez (para comparar, pantalla dividida): la zona más fuerte de la tormenta va rayada con el color de la probabilidad, y la línea de hacia dónde va toma ese color, con el texto arriba. Código: `shared/peligros.ts` (el cálculo), `server/peligros.ts` y `src/capas/peligro-layer.ts`.
 
 **Es un criterio propio de Nubento y todavía no está comparado con granizo ni viento denunciados.** El satélite no ve el granizo, la rotación ni el viento en el suelo. Por eso se dice en palabras (muy baja, baja, media, alta), nunca con porcentaje.
 
@@ -14,8 +14,9 @@ Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda
 | Si el tope se enfría o se calienta, y la velocidad | Altura de la isoterma de 0 °C |
 
 - Se suman puntos de cada columna. **Sin ninguna señal en la tormenta no pasa de «baja»**, aunque el ambiente sea muy bueno.
-- **Tamaño del granizo:** «5 cm o más» con SHIP de 1 o más y al menos dos puntos de la tormenta; «2 a 5 cm» con SHIP desde 0,5 o cortante de supercelda y alguna señal; si no, «menos de 2 cm».
+- **Tamaño del granizo:** «5 cm o más» con SHIP de 1,5 o más y al menos dos puntos de la tormenta; «2 a 5 cm» con SHIP desde 0,5 y alguna señal; si no, «menos de 2 cm».
 - **Supercelda:** hace falta el ambiente (cortante de 20 m/s con energía). Un sistema enorme no pasa de «baja».
+- **Tornado:** qué tan favorable es el ambiente (STP), nunca más que la supercelda. El satélite no ve tornados. En el mapa se escribe solo desde «favorable».
 - **Altura del tope:** temperatura del tope más frío contra la isoterma de −20 °C y la tropopausa del GFS; por encima de la tropopausa, 1 km más cada 8 °C.
 - **Mancha de fondo:** dónde los modelos dan hoy ese ambiente, solo donde alguno da lluvia con energía.
 - **Lila:** topes que sobresalen de las 2 horas anteriores: por dónde pasó lo más fuerte. No es granizo medido.

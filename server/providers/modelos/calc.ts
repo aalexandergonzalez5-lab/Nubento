@@ -117,3 +117,56 @@ export function profileMean(z0: number, z1: number, zs: number[], vs: number[]):
   for (let i = 0; i < pz.length - 1; i++) s += ((pv[i] + pv[i + 1]) / 2) * (pz[i + 1] - pz[i]);
   return s / (z1 - z0);
 }
+
+/** Temperatura potencial equivalente (K) de Bolton (1980): cuánta energía trae un aire. `tK`, `wG` (g/kg) y presión en hPa. */
+export function thetaE(tK: number, wG: number, p: number): number {
+  const w = Math.max(0.01, wG) / 1000, e = (p * w) / (0.622 + w);
+  const l = Math.log(e / 6.112), td = (243.5 * l) / (17.67 - l) + 273.15;
+  const tl = 1 / (1 / (Math.min(td, tK) - 56) + Math.log(tK / Math.min(td, tK)) / 800) + 56;
+  return tK * (1000 / p) ** (0.2854 * (1 - 0.28 * w)) * Math.exp((3.376 / tl - 0.00254) * wG * (1 + 0.81 * w));
+}
+
+/** Base de la nube (m sobre el suelo) de un aire que sube desde 2 m: ~125 m por cada °C entre temperatura y rocío. */
+export function lclM(tC: number, wG: number, p: number): number {
+  const e = (p * wG) / (622 + wG), l = Math.log(Math.max(0.05, e) / 6.112);
+  return 125 * Math.max(0, tC - (243.5 * l) / (17.67 - l));
+}
+
+/**
+ * Helicidad 0–1 km (m²/s²) para una supercelda del hemisferio SUR, que se desvía a la izquierda del viento: movimiento de
+ * Bunkers y otros (2000), viento medio 0–6 km más 7,5 m/s a la izquierda de la cortante 0–6 km. Positiva: favorece el giro.
+ * El GFS publica una helicidad, pero con el movimiento del hemisferio norte: acá daría al revés, por eso no se usa.
+ */
+export function srh01Sur(u10: number, v10: number, ground: number, levelsZ: number[], levelsU: number[], levelsV: number[]): number | null {
+  const zs = [ground + 10], us = [u10], vs = [v10];
+  for (let k = 0; k < levelsZ.length; k++)
+    if (levelsZ[k] > zs[zs.length - 1] && Number.isFinite(levelsU[k])) (zs.push(levelsZ[k]), us.push(levelsU[k]), vs.push(levelsV[k]));
+  const z0 = ground + 10, z6 = ground + 6000, top = windAt(z6, zs, us, vs), km = windAt(ground + 1000, zs, us, vs);
+  const mu = profileMean(z0, z6, zs, us), mv = profileMean(z0, z6, zs, vs);
+  const [cu, cv] = [profileMean(z0, ground + 500, zs, us), profileMean(z0, ground + 500, zs, vs)], [au, av] = [profileMean(ground + 5500, z6, zs, us), profileMean(ground + 5500, z6, zs, vs)];
+  if (!top || !km || mu === null || mv === null || cu === null || cv === null || au === null || av === null) return null;
+  const su = au - cu, sv = av - cv, s = Math.hypot(su, sv);
+  if (s < 1) return 0;
+  const sx = mu - (7.5 * sv) / s, sy = mv + (7.5 * su) / s;
+  const hu = [...us.filter((_, i) => zs[i] < ground + 1000), km[0]], hv = [...vs.filter((_, i) => zs[i] < ground + 1000), km[1]];
+  let h = 0;
+  for (let i = 0; i < hu.length - 1; i++) h += (hu[i + 1] - sx) * (hv[i] - sy) - (hu[i] - sx) * (hv[i + 1] - sy);
+  return -h;
+}
+
+/** Más energía que esta no suma para tornados (J/kg): el GFS da a veces valores exagerados. Criterio de Nubento. */
+const STP_CAPE_MAX = 3000;
+/** Aire de la superficie hasta esto (K) más pobre que el de más arriba: la tormenta se alimenta desde el suelo. Criterio de Nubento. */
+export const BASE_EN_SUELO_K = 3;
+/**
+ * Índice de tornado significativo (STP de capa fija; Thompson, Edwards y Mead 2004; topes como en MetPy, `significant_tornado`):
+ *   (CAPE/1500) × ((2000 − base de la nube)/1000) × (helicidad 0–1 km/150) × (cortante 0–6 km/20)
+ * base < 1000 m vale 1 y > 2000 m, 0; cortante < 12,5 m/s vale 0 y > 30 m/s, 1,5. Desde 1, ambiente favorable.
+ * Dos cuidados propios: tope a la CAPE, y 0 si la tormenta no se alimentaría desde el suelo (`enSuelo`): de noche el aire de
+ * abajo se enfría y el CAPE más inestable está arriba, donde casi no hay tornados.
+ */
+export function stp(cape: number, lcl: number, srh: number, shear: number, enSuelo: boolean): number | null {
+  if (![cape, lcl, srh, shear].every(Number.isFinite)) return null;
+  if (!enSuelo || shear < 12.5 || srh <= 0) return 0;
+  return (Math.min(STP_CAPE_MAX, Math.max(0, cape)) / 1500) * ((2000 - Math.min(2000, Math.max(1000, lcl))) / 1000) * (srh / 150) * (Math.min(30, shear) / 20);
+}

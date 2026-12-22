@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ModelStore } from '../providers/modelos/index.ts';
 import { cellOf, N } from '../providers/modelos/region.ts';
-import { ship } from '../providers/modelos/calc.ts';
+import { srh01Sur, ship, stp } from '../providers/modelos/calc.ts';
 import type { ModelSource, StepFields } from '../providers/modelos/fuentes.ts';
 
 test('SHIP: fórmula y ajustes del SPC', () => {
@@ -14,6 +14,26 @@ test('SHIP: fórmula y ajustes del SPC', () => {
   const base = (1000 * 12 * 5 * 10 * 20) / 42e6;
   assert.ok(Math.abs(ship(1000, 12, 5, -10, 20, 1200)! - base * (1000 / 1300) * (5 / 5.8) * 0.5) < 1e-9);
   assert.equal(ship(0, 12, 7, -10, 20, 3000), 0);
+});
+
+test('STP: la fórmula y sus topes', () => {
+  // Todo en el valor de referencia: 1. La base a 1000 m o menos no suma más; a 2000 m, sin cortante o sin giro, nada.
+  assert.ok(Math.abs(stp(1500, 1000, 150, 20, true)! - 1) < 1e-6);
+  assert.ok(Math.abs(stp(1500, 400, 150, 20, true)! - 1) < 1e-6);
+  assert.equal(stp(1500, 2000, 150, 20, true), 0);
+  assert.equal(stp(1500, 1000, 150, 12, true), 0);
+  assert.ok(Math.abs(stp(1500, 1000, 150, 40, true)! - 1.5) < 1e-6);
+  assert.equal(stp(1500, 1000, -50, 20, true), 0);
+  // La CAPE exagerada tiene tope, y si la tormenta no se alimenta desde el suelo no hay índice.
+  assert.equal(stp(6000, 1000, 150, 20, true), 2);
+  assert.equal(stp(1500, 1000, 150, 20, false), 0);
+});
+
+test('giro cerca del suelo en el hemisferio sur: norte abajo y oeste arriba favorece; al revés, no', () => {
+  const z = [500, 1000, 2000, 4000, 6000, 7000];
+  const giro = (s: number) => srh01Sur(0, -8 * s, 0, z, [4, 9, 14, 20, 26, 28], [-10 * s, -8 * s, -4 * s, 0, 0, 0])!;
+  assert.ok(giro(1) > 50, String(giro(1)));
+  assert.ok(giro(-1) < giro(1) - 50, String(giro(-1)));
 });
 
 test('resumen por día en hora argentina, lluvia del día y máximos de la zona', async () => {
@@ -63,7 +83,11 @@ test('acuerdo entre modelos: mediana (o promedio de dos) y nivel del día', asyn
   assert.equal(dayLevel([day({ ship: 3 }), day({ ship: 0.4 }), day({ ship: 0.6 })]).level, 1);
   // Dos de tres con SHIP > 1: sí.
   assert.equal(dayLevel([day({ ship: 3 }), day({ ship: 1.3 }), day({ ship: 0.6 })]).level, 2);
-  assert.deepEqual([chanceOf(0, 3), chanceOf(1, 3), chanceOf(2, 3), chanceOf(3, 3), chanceOf(1, 2)], [0, 1, 2, 3, 2]);
+  // Severo pide las dos cosas a la vez: ambiente de supercelda y granizo o ráfagas fuertes. Una sola, «fuertes».
+  assert.equal(dayLevel([day({ ship: 1.4, shearStorm: 25 }), day({ ship: 1.4, shearStorm: 25 })]).level, 3);
+  assert.equal(dayLevel([day({ ship: 0.3, shearStorm: 25 }), day({ ship: 0.3, shearStorm: 25 })]).level, 2);
+  assert.equal(dayLevel([day({ windex: 70 }), day({ windex: 70 })]).level, 2);
+  assert.deepEqual([chanceOf(0, 3), chanceOf(1, 3), chanceOf(2, 3), chanceOf(3, 3), chanceOf(1, 2)], [0, 1, 2, 3, 1]);
 });
 
 test('modelos: lo guardado vuelve igual (redondeado) y se usa al arrancar sin recalcular', async () => {

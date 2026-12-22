@@ -19,7 +19,7 @@ export interface Prefs {
   mapaBase: BaseId;
   /** Cuántas localidades se nombran en el mapa. */
   mapaPueblos: Pueblos;
-  /** Referencias del mapa minimizadas (solo la barra de colores). */
+  /** Referencias del mapa minimizadas (solo la barra de colores). En el celular arrancan así: abiertas tapan medio mapa. */
   refMin: boolean;
   /** Dibujar en el mapa los ACP y las alertas (interruptores del panel; la lista siempre se ve). */
   mostrarAcp: boolean;
@@ -41,7 +41,7 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', acpRelleno: false, avisoSimbolos: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: suggestedModo() === 'celu', mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', acpRelleno: false, avisoSimbolos: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -50,14 +50,14 @@ export function loadPrefs(): Prefs {
       mapaResaltado: typeof v.mapaResaltado === 'boolean' ? v.mapaResaltado : true,
       mapaBase: v.mapaBase === 'auto' || v.mapaBase in BASEMAPS ? v.mapaBase : 'auto',
       mapaPueblos: v.mapaPueblos === 'pocos' || v.mapaPueblos === 'muchos' ? v.mapaPueblos : 'normal',
-      refMin: Boolean(v.refMin),
-      mostrarAcp: v.mostrarAcp !== false,
-      // Arranca solo con los ACP (lo urgente); las alertas se suman con un toque.
-      mostrarAlertas: v.mostrarAlertas === true,
-      mostrarRios: v.mostrarRios === true,
-      mostrarEstaciones: v.mostrarEstaciones === true,
+      refMin: typeof v.refMin === 'boolean' ? v.refMin : d.refMin,
+      // Lo que se prendió en el mapa no se guarda: se entra siempre liviano, con los ACP (lo urgente).
+      mostrarAcp: d.mostrarAcp,
+      mostrarAlertas: d.mostrarAlertas,
+      mostrarRios: d.mostrarRios,
+      mostrarEstaciones: d.mostrarEstaciones,
       estVer: typeof v.estVer === 'string' ? v.estVer : 'temp',
-      estCorte: typeof v.estCorte === 'string' ? v.estCorte : '',
+      estCorte: d.estCorte,
       acpRelleno: v.acpRelleno === true,
       avisoSimbolos: v.avisoSimbolos === true,
     };

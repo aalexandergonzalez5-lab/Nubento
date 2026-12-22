@@ -1,10 +1,11 @@
 /** Lo que se puede poner en un panel del mapa: la lluvia estimada (con su escala) y las vistas del satélite. */
 import type { RainProductId } from '../../shared/lluvia.ts';
+import { PEL_NOMBRE, PELIGROS, type PeligroId } from '../../shared/peligros.ts';
 
 export type LluviaId = 'lluvia' | 'acumulado';
 export type NubesId = 'foto' | 'color' | 'combo' | 'vapor';
-/** Cualquier cosa que ocupa un panel de la pantalla dividida. */
-export type VistaId = LluviaId | NubesId;
+/** Cualquier cosa que ocupa un panel de la pantalla dividida (los peligros van sobre las nubes en grises). */
+export type VistaId = LluviaId | NubesId | PeligroId;
 export type Horas = 1 | 3 | 24;
 
 export interface Producto {
@@ -51,9 +52,11 @@ export const NUBES: Record<NubesId, { name: string; short: string }> = {
   combo: { name: 'Foto color', short: 'Foto color' },
   vapor: { name: 'Vapor de agua', short: 'Vapor' },
 };
-export const VISTAS: VistaId[] = ['color', 'combo', 'foto', 'vapor', 'lluvia', 'acumulado'];
+export const VISTAS: VistaId[] = ['color', 'combo', 'foto', 'vapor', 'lluvia', 'acumulado', ...PELIGROS];
+export const esPeligro = (v: VistaId): v is PeligroId => (PELIGROS as string[]).includes(v);
+const CORTO: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas', supercelda: 'Supercelda', tornado: 'Tornado', altura: 'Altura' };
 export const esLluvia = (v: VistaId): v is LluviaId => v === 'lluvia' || v === 'acumulado';
-export const nombreDe = (v: VistaId) => (esLluvia(v) ? PRODUCTOS[v] : NUBES[v]);
+export const nombreDe = (v: VistaId) => (esLluvia(v) ? PRODUCTOS[v] : esPeligro(v) ? { name: PEL_NOMBRE[v], short: CORTO[v] } : NUBES[v]);
 
 /** El producto del servidor: la lluvia del momento o el acumulado de esas horas. */
 export const rainId = (p: LluviaId, horas: Horas): RainProductId => (p === 'lluvia' ? 'lluvia' : `acum${horas}`);

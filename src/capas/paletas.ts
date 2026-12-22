@@ -251,7 +251,7 @@ const MAS: [string, string, string[]][] = [
 export const MAS_LLUVIA: Palette[] = MAS.flatMap(([id, n, c]) => [generated(`nb-${id}-rr`, n, 'rr', at(RR_L, c), 'Nubento'), generated(`nb-${id}-acc`, n, 'acc', at(ACC_L, c), 'Nubento')]);
 
 /** Familia de lo que se ve: lluvia del momento o acumulada, temperatura (sola o con la foto) o vapor. */
-export const familyOf = (vista: string): Family => (vista === 'lluvia' ? 'rr' : vista === 'color' || vista === 'combo' || vista === 'foto' ? 'ir' : vista === 'vapor' ? 'wv' : 'acc');
+export const familyOf = (vista: string): Family => (vista === 'lluvia' ? 'rr' : vista === 'acumulado' ? 'acc' : vista === 'vapor' ? 'wv' : 'ir');
 
 /** Escala de cada familia: extremos (en el satélite, de cálido a frío) y marcas. */
 export const ESCALA: Record<Family, { range: [number, number]; ticks: number[]; unit: string; nombre: string }> = {

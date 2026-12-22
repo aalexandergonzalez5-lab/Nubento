@@ -353,7 +353,7 @@ function render(r: ModelsPointResponse, dayIdx: number): string {
       'md-help',
       `Lo que muestran tres modelos de pronóstico (ECMWF, GFS e ICON) para este punto, día por día en hora argentina. Cada barra es un peligro: las zonas de color son los umbrales que publica el SPC / Servicio Meteorológico de EE.UU., y cada letra es un modelo (<b>E</b> ECMWF, <b>G</b> GFS, <b>I</b> ICON).
       <br><strong>No es una probabilidad</strong>: los modelos no dicen «70 %». Lo que se cuenta es cuántos de los 3 lo muestran; si coinciden, es más confiable.
-      <br>El nivel del día es un resumen nuestro: «tormentas posibles» si algún modelo da lluvia con CAPE de 100 J/kg o más; «fuertes» si además hay ambiente de granizo grande, superceldas o ráfagas de tormenta severa; «severas» con SHIP mayor a 4 o ráfagas de 121 km/h o más.
+      <br>El nivel del día es un resumen nuestro: «tormentas posibles» si algún modelo da lluvia con CAPE de 100 J/kg o más; «fuertes» si además hay ambiente de granizo grande, superceldas o ráfagas de tormenta severa; «severas» con ambiente de supercelda y además granizo grande, ráfagas de 121 km/h o índice de tornado favorable, o con SHIP mayor a 4.
       <br>Corridas: ${runs}. Fuentes: ECMWF open data (CC BY 4.0), DWD ICON (CC BY 4.0), NOAA GFS; umbrales: SPC Mesoanalysis y SPC FAQ.`,
     )}
     <div class="md-days" role="group" aria-label="Día">${tabs}</div>
@@ -431,7 +431,7 @@ function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
     <div class="rc-st"><span>Próximos días</span>${infoBtn('mh-help', 'el resumen')}</div>
     ${infoText(
       'mh-help',
-      'Resumen de tres modelos de pronóstico (ECMWF, GFS e ICON). Cada número es el <b>acuerdo entre modelos</b> (el del medio; con dos, el promedio), no el más alto. La <b>probabilidad</b> sale de cuántos modelos lo muestran: ninguno, muy baja; menos de la mitad, baja; la mitad o más, media; todos, alta. Es un criterio de Nubento, no una probabilidad calculada. Tocá cada fila para ver el detalle. Los umbrales son los del SPC (Servicio Meteorológico de EE.UU.). Temperaturas del <b>ECMWF</b> (si no tiene el día, el acuerdo entre modelos), aproximadas: salen de los pasos cada 3 o 6 h.',
+      'Resumen de tres modelos de pronóstico (ECMWF, GFS e ICON). Cada número es el <b>acuerdo entre modelos</b> (el del medio; con dos, el promedio), no el más alto. La <b>probabilidad</b> sale de cuántos modelos lo muestran: ninguno, muy baja; la mitad o menos, baja; más de la mitad, media; todos, alta. Es un criterio de Nubento, no una probabilidad calculada. Tocá cada fila para ver el detalle. Los umbrales son los del SPC (Servicio Meteorológico de EE.UU.). Temperaturas del <b>ECMWF</b> (si no tiene el día, el acuerdo entre modelos), aproximadas: salen de los pasos cada 3 o 6 h.',
     )}
     <div class="mh-days" role="group" aria-label="Día">${cards}</div>
     ${bestTxt}

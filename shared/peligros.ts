@@ -7,11 +7,11 @@
  * ve el granizo, ni la rotación, ni el viento en el suelo. Se dice en palabras, nunca un porcentaje. Los umbrales de los
  * índices sí son publicados (shared/modelos.ts: SHIP y supercelda del SPC, ráfaga severa del NWS).
  */
-import { CHANCE_TEXT, KT_MS, SUP_SHEAR_MS, SUPERCELL_SHEAR_MS, WET_CAPE, type Chance, type ModelDay } from './modelos.ts';
+import { CHANCE_TEXT, KT_MS, SHIP_CINCO_CM, SUP_CAPE, SUP_SHEAR_MS, STP_ALGO, STP_FAVORABLE, SUPERCELL_SHEAR_MS, TORNADO_TEXT, WET_CAPE, type Chance, type ModelDay } from './modelos.ts';
 import type { SatStorm } from './tormentas-sat.ts';
 
-export type PeligroId = 'granizo' | 'rafagas' | 'supercelda' | 'altura';
-export const PELIGROS: PeligroId[] = ['granizo', 'rafagas', 'supercelda', 'altura'];
+export type PeligroId = 'granizo' | 'rafagas' | 'supercelda' | 'tornado' | 'altura';
+export const PELIGROS: PeligroId[] = ['granizo', 'rafagas', 'supercelda', 'tornado', 'altura'];
 
 /** Tamaño posible del granizo: 1 chico, 2 grande, 3 muy grande. */
 export type Tamano = 1 | 2 | 3;
@@ -26,6 +26,8 @@ export interface Peligros {
   /** kmh: la ráfaga más fuerte que podría dar una tormenta hoy ahí, según los modelos (WINDEX). null: no lo dan. */
   rafagas: { c: Chance; kmh: number | null };
   supercelda: { c: Chance };
+  /** Ambiente de tornado donde está la tormenta (TORNADO_TEXT). Nunca pasa de «favorable»: el satélite no ve la rotación. Ausente en datos guardados antes. */
+  tornado?: { c: Chance };
   /** Altura estimada del tope sobre el nivel del mar (km). null: falta el perfil del modelo. */
   altura: number | null;
   /** Lo que se tuvo en cuenta, en frases cortas. */
@@ -60,8 +62,9 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   if (crece) ve.push('el tope se enfría rápido: está creciendo');
   if (cae && s.ot) ve.push('el tope se calienta rápido: puede estar largando el aire frío');
 
-  const cape = d?.cape ?? null, ship = d?.ship ?? null, shear = d?.shear ?? null;
-  const sup = (d?.shearStorm ?? 0) >= SUP_SHEAR_MS;
+  const cape = d?.cape ?? null, ship = d?.shipDia ?? d?.ship ?? null, shear = d?.shear ?? null;
+  // Si el modelo no da la tormenta que el satélite sí ve, vale el viento del día con energía de sobra.
+  const sup = (d?.shearStorm ?? 0) >= SUP_SHEAR_MS || ((shear ?? 0) >= SUP_SHEAR_MS && (cape ?? 0) >= SUP_CAPE);
   const casi = !sup && (shear ?? 0) >= SUPERCELL_SHEAR_MS && (cape ?? 0) >= 1000;
   const kmh = d?.windex ? Math.round((d.windex * KT_MS * 3.6) / 5) * 5 : null;
   if (ship !== null) modelos.push(`SHIP ${n1(ship)} (granizo muy grande: desde 1)`);
@@ -73,20 +76,22 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   // Granizo: necesita una corriente ascendente que sostenga las piedras.
   const sg = señales + ((s.ot?.maxDiffK ?? 0) >= 10 ? 1 : 0) + (crece ? 1 : 0);
   let eg = (ship ?? 0) >= 1 ? 2 : (ship ?? 0) >= SHIP_ALGO ? 1 : 0;
-  if (sup || casi) eg++;
+  if (eg && (sup || casi)) eg++;
   if (cape !== null && cape < WET_CAPE && (s.cape?.cape ?? 0) < WET_CAPE) eg--;
   if ((d?.fzl ?? 0) > FZL_ALTA) eg--;
-  const tam: Tamano = (ship ?? 0) >= 1 && sg >= 2 ? 3 : ((ship ?? 0) >= SHIP_ALGO || sup) && sg >= 1 ? 2 : 1;
+  const tam: Tamano = (ship ?? 0) >= SHIP_CINCO_CM && sg >= 2 ? 3 : (ship ?? 0) >= SHIP_ALGO && sg >= 1 ? 2 : 1;
   // Ráfagas: tormenta intensa, rápida o que se desarma, con aire que favorece descensos fuertes.
   const sr = señales + ((s.motion?.kmh ?? 0) >= 50 ? 1 : 0) + (cae && s.ot ? 1 : 0);
   const er = (kmh ?? 0) >= RAFAGA_KMH[1] ? 2 : (kmh ?? 0) >= RAFAGA_KMH[0] ? 1 : kmh !== null && kmh < 50 ? -1 : 0;
   // Supercelda: el satélite no ve la rotación; sin el ambiente de los modelos no se dice nada. Un sistema enorme no es una.
   const es = sup ? 2 : casi ? 1 : 0;
-  const c = es ? nivel(señales, es) : 0;
+  const c = es ? nivel(señales, es) : 0, sc = (s.big && c > 1 ? 1 : c) as Chance, stp = d?.stpDia ?? d?.stp ?? 0;
+  if (stp >= STP_ALGO) modelos.push(`índice de tornado ${n1(stp)} (favorable: desde 1)`);
   return {
     granizo: { c: nivel(sg, eg), tam },
     rafagas: { c: nivel(sr, er), kmh },
-    supercelda: { c: s.big && c > 1 ? 1 : c },
+    supercelda: { c: sc },
+    tornado: { c: Math.min(sc, stp >= STP_FAVORABLE ? 2 : stp >= STP_ALGO ? 1 : 0) as Chance },
     altura: alturaKm === null ? null : Math.round(alturaKm * 10) / 10,
     ve,
     modelos,
@@ -110,17 +115,33 @@ export const PEL_COLORS = ['#94a3b8', '#facc15', '#f97316', '#dc2626'] as const;
 /** Altura del tope: [km, color]. */
 export const ALT_STOPS: [number, string][] = [[8, '#38bdf8'], [10, '#22c55e'], [12, '#facc15'], [14, '#f97316'], [16, '#dc2626'], [18, '#a21caf']];
 
-export const PEL_NOMBRE: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas fuertes', supercelda: 'Supercelda', altura: 'Altura del tope' };
+export const PEL_NOMBRE: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas fuertes', supercelda: 'Supercelda', tornado: 'Ambiente de tornado', altura: 'Altura del tope' };
 
-/** Lo que se escribe junto al círculo de la tormenta. '' si no hay nada que decir. */
+/** Color de una altura (km). */
+export function colorAltura(km: number): string {
+  let c = ALT_STOPS[0][1];
+  for (const [v, k] of ALT_STOPS) if (km >= v) c = k;
+  return c;
+}
+/** Color de una tormenta según el parámetro elegido. '' si no hay nada que marcar. */
+export function colorPeligro(p: Peligros | null | undefined, q: PeligroId): string {
+  if (!p) return '';
+  if (q === 'altura') return p.altura ? colorAltura(p.altura) : '';
+  const c = p[q]?.c ?? 0;
+  return c ? PEL_COLORS[c] : '';
+}
+
+/** Lo que se escribe junto a la tormenta, en una línea. '' si no hay nada que decir. */
 export function etiqueta(p: Peligros | null | undefined, q: PeligroId): string {
   if (!p) return '';
-  if (q === 'altura') return p.altura === null ? '' : `${n1(p.altura)} km`;
-  const c = p[q].c;
+  if (q === 'altura') return p.altura === null ? '' : `Tope a ${n1(p.altura)} km`;
+  const c = p[q]?.c;
   if (!c) return '';
+  // «Poco favorable» en cada tormenta alarma sin decir nada: queda en el color y en la ficha.
+  if (q === 'tornado') return c < 2 ? '' : `Tornado: ambiente ${TORNADO_TEXT[c].toLowerCase()}`;
   const w = CHANCE_TEXT[c].toLowerCase();
-  if (q === 'granizo') return `Granizo: ${w}\n${TAMANO[p.granizo.tam].cm}`;
-  if (q === 'rafagas') return `Ráfagas: ${w}${p.rafagas.kmh ? `\nhasta ~${p.rafagas.kmh} km/h` : ''}`;
+  if (q === 'granizo') return `Granizo: ${w}`;
+  if (q === 'rafagas') return `Ráfagas: ${w}`;
   return `Supercelda: ${w}`;
 }
 
@@ -143,4 +164,5 @@ export const AMBIENTE: Record<Exclude<PeligroId, 'altura'>, { pasos: [number, nu
   granizo: { pasos: [SHIP_ALGO, 1, 2], titulo: 'índice SHIP' },
   rafagas: { pasos: [70, 93, 121], titulo: 'WINDEX' },
   supercelda: { pasos: [15, 20, 25], titulo: 'viento en altura' },
+  tornado: { pasos: [STP_ALGO, STP_FAVORABLE, 3], titulo: 'índice de tornado' },
 };

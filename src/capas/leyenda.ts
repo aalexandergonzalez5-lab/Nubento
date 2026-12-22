@@ -58,7 +58,7 @@ export class Leyenda {
       o.lluvia ? lluviaHtml(o, r.pal) : '',
       o.rayos ? rayosHtml(o, r.rayos) : '',
       r.camino ? caminoHtml(r.camino, o) : '',
-      r.tsat ? (o.peligros.length ? peligroLegendHtml(o.peligros, r.sinModelos) : satStormsKeyHtml()) : '',
+      r.tsat ? (o.peligro ? peligroLegendHtml(o.peligro, r.sinModelos) : satStormsKeyHtml()) : '',
       r.cape ? capeLegendHtml(r.cape.info, r.cape.when, r.cape.error) : '',
       nubesAparte ? nubes : '',
       resto ? `<details class="rl-mas"${this.mas ? ' open' : ''}><summary>${r.tsat ? 'Lista de tormentas y más' : 'Más referencias'}</summary>${resto}</details>` : '',

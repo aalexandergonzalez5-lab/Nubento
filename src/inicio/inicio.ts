@@ -22,6 +22,7 @@ import { animoDe, type Entrada } from '../asistente/respuestas.ts';
 import type { Chat } from '../asistente/chat.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import type { PeligroId } from '../../shared/peligros.ts';
+import { comoHtml } from './como.ts';
 import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraHtml } from './severo.ts';
 import type { MapaRiesgo } from './mapa-riesgo.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
@@ -67,7 +68,7 @@ const CAPITAL = { lon: -58.38, lat: -34.6 };
 
 const ico = (d: string) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICO = {
-  lluvia: ico('<path d="M12 3.5c3.2 4 5.5 7 5.5 10a5.5 5.5 0 0 1-11 0c0-3 2.3-6 5.5-10z"/>'),
+  lluvia: ico('<circle cx="7" cy="16" r="3.4"/><path d="M9.600 13.600 18.500 5M12.700 4.800h6v6"/>'),
   satelite: ico('<path d="M7 17.5h9.5a3.8 3.8 0 0 0 .3-7.6 5.6 5.6 0 0 0-10.7 1.3A3.2 3.2 0 0 0 7 17.5z"/>'),
   rayos: ico('<path d="M13 2.5 5.5 13.5H11l-1 8 7.5-11H12z"/>'),
   alertas: ico('<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17v.1"/>'),
@@ -81,7 +82,7 @@ const ICO = {
 type Vista = 'ahora' | 'severo' | 'dias' | 'cielo';
 const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['severo', 'Severo'], ['dias', 'Días'], ['cielo', 'Sol y Luna']];
 const LEVEL_CORTO = ['', 'Tormentas posibles', 'Pueden ser fuertes', 'Pueden ser severas'];
-const DOCK: [Destino, string][] = [['satelite', 'Satélite'], ['lluvia', 'Lluvia'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['rios', 'Ríos'], ['estaciones', 'Estaciones'], ['sondeos', 'Sondeos']];
+const DOCK: [Destino, string][] = [['satelite', 'Satélite'], ['lluvia', 'Seguimiento'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['rios', 'Ríos'], ['estaciones', 'Estaciones'], ['sondeos', 'Sondeos']];
 
 const clave = (p: { lon: number; lat: number }) => `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`;
 
@@ -124,7 +125,7 @@ export class Inicio {
         <section class="nb-in" data-s="nubi" aria-label="Preguntale a Nubi"></section>
         <div class="ini-tabs" role="tablist" aria-label="Qué ver">${VISTAS.map(([v, t]) => `<button type="button" role="tab" data-v="${v}">${t}</button>`).join('')}</div>
         <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="medido" class="ini-sec"></section></div><section data-s="alrededor" class="ini-sec"></section></div>
-        <div class="ini-cols sv-orden" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section></div></div>
+        <div class="ini-cols sv-orden" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section><section data-s="sevcomo" class="ini-sec">${comoHtml()}</section></div></div>
         <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div>
         <div class="ini-cols" data-vista="cielo" role="tabpanel"><div><section data-s="sol" class="ini-sec"></section><section data-s="noche" class="ini-sec"></section></div><section data-s="luna" class="ini-sec"></section></div>
         <footer data-s="pie" class="ini-pie"></footer>
@@ -306,9 +307,15 @@ export class Inicio {
     if (this.cargandoRiesgo) return;
     this.cargandoRiesgo = true;
     void import('./mapa-riesgo.ts').then((m) => {
-      this.riesgo = new m.MapaRiesgo(this.host.querySelector<HTMLElement>('[data-s="sevmapa"]')!, { mirar: (l) => { this.c.mirar(l); this.verTab('ahora'); this.host.scrollTo({ top: 0 }); } });
+      this.riesgo = new m.MapaRiesgo(this.host.querySelector<HTMLElement>('[data-s="sevmapa"]')!, { mirar: (l) => { this.c.mirar(l); this.verTab('ahora'); this.host.scrollTo({ top: 0 }); }, como: () => this.verComo() });
       this.verRiesgo();
     }).catch(() => (this.cargandoRiesgo = false));
+  }
+  /** La explicación de los colores y las cuentas, con lo primero ya abierto. */
+  private verComo() {
+    const h = this.host.querySelector<HTMLElement>('[data-s="sevcomo"]')!;
+    h.querySelector('details')!.open = true;
+    h.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   private verTab(v: Vista) {
     this.vista = v;
@@ -601,6 +608,7 @@ export class Inicio {
     if (this.c.modelos.click(t)) return;
     const rio = t.closest<HTMLElement>('[data-rio]')?.dataset.rio;
     if (rio) return this.c.abrirRio(rio);
+    if (t.closest('[data-s="sevdia"] [data-como]')) return this.verComo();
     const ir = t.closest<HTMLElement>('[data-ir]')?.dataset.ir as Destino | undefined;
     if (ir) return this.c.abrir(ir);
     const nubi = t.closest<HTMLElement>('[data-nubi]')?.dataset.nubi;

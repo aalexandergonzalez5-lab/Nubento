@@ -20,8 +20,7 @@ const L_CONE_EDGE = 'nb-nowcast-cone-edge';
 const L_BADGE = 'nb-nowcast-badge';
 const L_BAR = 'nb-nowcast-bar';
 const L_BARTXT = 'nb-nowcast-bartxt';
-const L_INFO = 'nb-nowcast-info';
-const LAYERS = [L_CONE, L_CONE_EDGE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_BAR, L_CELL, L_DOT, L_ARROW, L_TXT, L_BARTXT, L_INFO, L_BADGE];
+const LAYERS = [L_CONE, L_CONE_EDGE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_BAR, L_CELL, L_DOT, L_ARROW, L_TXT, L_BARTXT, L_BADGE];
 
 /**
  * Cómo se dibuja hacia dónde iría: marcas a lo ancho cada 15 min (el frente de la tormenta, más ancho cuanto menos
@@ -33,7 +32,7 @@ const ARROW_IMG = 'nb-nowcast-arrow';
 const STEP_MIN = 15;
 /** Desde este zoom se ven las marcas a lo ancho y los datos de cada tormenta. */
 const BAR_ZOOM = 7.5;
-/** Desde este zoom, los textos chicos: minutos de cada marca y tope/rumbo/velocidad de cada tormenta. */
+/** Desde este zoom, los minutos de cada marca. */
 const TEXT_ZOOM = 7.5;
 /** Tamaño que crece con el zoom: `a` alejado (zoom 5), `b` de cerca (zoom 9 o más). Así de lejos no tapa la lluvia. */
 const zs = (a: number, b: number) => ['interpolate', ['linear'], ['zoom'], 5, a, 9, b] as never;
@@ -57,7 +56,9 @@ export interface Trayecto {
   /** Zona por donde podría pasar: hasta el horizonte y hasta la mitad (más segura). */
   cone: [number, number][];
   coneNear: [number, number][];
-  /** Debajo: temperatura del tope, rumbo y velocidad. Arriba: rayos por minuto. */
+  /** Color de la línea y la zona según el parámetro de «Severo» ('': el de siempre). */
+  color: string;
+  /** En la punta de la línea: rumbo y velocidad. Arriba de la tormenta: rayos por minuto, o qué puede traer. Debajo, nada. */
   label: string;
   badge: string;
 }
@@ -67,7 +68,7 @@ export class TrayectoriasLayer {
   private visible = false;
   private tracks: Trayecto[] = [];
   style: NowcastStyle = 'ambas';
-  /** Datos junto a cada tormenta: tope, rumbo y velocidad. */
+  /** Rumbo y velocidad en la punta de cada línea. */
   labels = true;
 
   constructor(map: MlMap) {
@@ -84,6 +85,7 @@ export class TrayectoriasLayer {
     if (this.map.hasImage(ARROW_IMG)) this.map.removeImage(ARROW_IMG);
     this.map.addImage(ARROW_IMG, arrowImage(ink, halo), { pixelRatio: 2 });
     const vis = { visibility: this.visible ? 'visible' : 'none' } as const;
+    const col = (c: string) => ['case', ['==', ['coalesce', ['get', 'c'], ''], ''], c, ['get', 'c']] as never;
     const isLine = ['==', ['get', 'k'], 'line'] as never;
     // Zona por donde podría pasar: sombreada y sin borde. Dos capas superpuestas (hasta la mitad del horizonte y
     // hasta el final): cerca queda más oscura, lejos más clara, porque lejos es menos seguro.
@@ -96,7 +98,7 @@ export class TrayectoriasLayer {
         layout: vis,
         // Bastante más marcada que antes (0,11 no se veía encima de los colores de la lluvia), pero igual transparente.
         paint: {
-          'fill-color': dark ? '#f1f5f9' : '#0f172a',
+          'fill-color': col(dark ? '#f1f5f9' : '#0f172a'),
           // De cerca la zona ocupa media pantalla: más transparente para que se siga viendo lo de abajo.
           'fill-opacity': ['interpolate', ['linear'], ['zoom'],
             7, ['case', ['==', ['get', 'part'], 'near'], dark ? 0.16 : 0.2, dark ? 0.2 : 0.26],
@@ -115,7 +117,7 @@ export class TrayectoriasLayer {
         source: SRC,
         filter: ['all', ['==', ['get', 'k'], 'cone'], ['==', ['get', 'part'], 'far']] as never,
         layout: { ...vis, 'line-join': 'round' },
-        paint: { 'line-color': dark ? '#f8fafc' : '#0f172a', 'line-width': zs(1.2, 2.5), 'line-blur': zs(1.2, 2.5), 'line-opacity': 0.55 },
+        paint: { 'line-color': col(dark ? '#f8fafc' : '#0f172a'), 'line-width': zs(1.2, 2.5), 'line-blur': zs(1.2, 2.5), 'line-opacity': 0.55 },
       },
       beforeId,
     );
@@ -152,7 +154,7 @@ export class TrayectoriasLayer {
         filter: isLine,
         layout: { ...vis, 'line-cap': 'butt' },
         // Punteada: es una estimación, no algo observado.
-        paint: { 'line-color': ink, 'line-width': zs(1.3, 2.6), 'line-dasharray': [2, 1.5], 'line-opacity': 0.95 },
+        paint: { 'line-color': col(ink), 'line-width': zs(1.3, 2.6), 'line-dasharray': [2, 1.5], 'line-opacity': 0.95 },
       },
       beforeId,
     );
@@ -166,7 +168,7 @@ export class TrayectoriasLayer {
         // De lejos se amontonan: solo de cerca (alejado queda la línea con la flecha y su «60′»).
         minzoom: BAR_ZOOM,
         layout: { ...vis, 'line-cap': 'round' },
-        paint: { 'line-color': ink, 'line-width': zs(1, 2), 'line-opacity': 0.95 },
+        paint: { 'line-color': col(ink), 'line-width': zs(1, 2), 'line-opacity': 0.95 },
       },
       beforeId,
     );
@@ -177,7 +179,7 @@ export class TrayectoriasLayer {
         source: SRC,
         filter: ['==', ['get', 'k'], 'cell'] as never,
         layout: vis,
-        paint: { 'circle-radius': zs(3, 5.5), 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ink, 'circle-stroke-width': zs(1.4, 2.4) },
+        paint: { 'circle-radius': zs(3, 5.5), 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': col(ink), 'circle-stroke-width': zs(1.4, 2.4) },
       },
       beforeId,
     );
@@ -245,25 +247,6 @@ export class TrayectoriasLayer {
       },
       paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.8 },
     });
-    // Datos de la tormenta debajo del círculo: "Tope −62 °C · ENE 50 km/h".
-    this.map.addLayer({
-      id: L_INFO,
-      type: 'symbol',
-      source: SRC,
-      filter: ['==', ['get', 'k'], 'info'] as never,
-      minzoom: TEXT_ZOOM,
-      layout: {
-        ...vis,
-        'text-field': ['get', 'label'] as never,
-        'text-font': ['Noto Sans Bold'],
-        'text-size': ['interpolate', ['linear'], ['zoom'], TEXT_ZOOM, 9.5, 10, 11.5] as never,
-        'text-anchor': 'top',
-        'text-offset': [0, 0.9],
-        'text-max-width': 30,
-        'text-allow-overlap': false,
-      },
-      paint: { 'text-color': ink, 'text-halo-color': halo, 'text-halo-width': 1.8 },
-    });
     // Rayos de cada tormenta, arriba del núcleo. El salto, en ámbar y más grande.
     this.map.addLayer({
       id: L_BADGE,
@@ -318,30 +301,30 @@ export class TrayectoriasLayer {
     const zone = this.style === 'zona' || this.style === 'ambas';
     const line = this.style !== 'zona';
     for (const t of this.tracks) {
-      features.push({ type: 'Feature', properties: { k: 'badge', label: t.badge, j: t.badge.includes('SALTO') ? '1' : '0' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
-      if (this.labels) features.push({ type: 'Feature', properties: { k: 'info', label: t.label }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
+      if (t.badge) features.push({ type: 'Feature', properties: { k: 'badge', label: t.badge, j: t.badge.includes('SALTO') ? '1' : '0' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
+      const punta = (n: number) => `${n * STEP_MIN} min${this.labels ? `\n${t.label}` : ''}`;
       // Las casi quietas no se dibujan (un círculo suelto confunde).
       if (!t.path.length) continue;
       if (zone) {
-        features.push({ type: 'Feature', properties: { k: 'cone', part: 'far' }, geometry: { type: 'Polygon', coordinates: [t.cone] } });
-        features.push({ type: 'Feature', properties: { k: 'cone', part: 'near' }, geometry: { type: 'Polygon', coordinates: [t.coneNear] } });
+        features.push({ type: 'Feature', properties: { k: 'cone', part: 'far', c: t.color }, geometry: { type: 'Polygon', coordinates: [t.cone] } });
+        features.push({ type: 'Feature', properties: { k: 'cone', part: 'near', c: t.color }, geometry: { type: 'Polygon', coordinates: [t.coneNear] } });
       }
       if (t.past.length) features.push({ type: 'Feature', properties: { k: 'past' }, geometry: { type: 'LineString', coordinates: [...t.past, [t.lon, t.lat]] } });
       for (const p of t.past) features.push({ type: 'Feature', properties: { k: 'pastdot' }, geometry: { type: 'Point', coordinates: p } });
-      if (line) features.push({ type: 'Feature', properties: { k: 'line' }, geometry: { type: 'LineString', coordinates: [[t.lon, t.lat], ...t.path] } });
+      if (line) features.push({ type: 'Feature', properties: { k: 'line', c: t.color }, geometry: { type: 'LineString', coordinates: [[t.lon, t.lat], ...t.path] } });
       features.push({ type: 'Feature', properties: { k: 'arrow', rot: String(Math.round(t.heading)) }, geometry: { type: 'Point', coordinates: t.path.at(-1)! } });
-      features.push({ type: 'Feature', properties: { k: 'cell' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
+      features.push({ type: 'Feature', properties: { k: 'cell', c: t.color }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
       if (bars) {
-        features.push({ type: 'Feature', properties: { k: 'end', label: `${t.path.length * STEP_MIN}′` }, geometry: { type: 'Point', coordinates: t.path.at(-1)! } });
+        features.push({ type: 'Feature', properties: { k: 'end', label: punta(t.path.length) }, geometry: { type: 'Point', coordinates: t.path.at(-1)! } });
         for (const b of t.bars) {
-          features.push({ type: 'Feature', properties: { k: 'bar' }, geometry: { type: 'LineString', coordinates: [b.a, b.b] } });
+          features.push({ type: 'Feature', properties: { k: 'bar', c: t.color }, geometry: { type: 'LineString', coordinates: [b.a, b.b] } });
           if (b.m < t.path.length * STEP_MIN) features.push({ type: 'Feature', properties: { k: 'bartxt', label: `${b.m}′`, m: String(b.m) }, geometry: { type: 'Point', coordinates: b.b } });
         }
         continue;
       }
       // Solo la última marca lleva texto: con todas, el mapa se llena de números. Las marcas intermedias, solo con la línea.
       t.path.forEach((p, i) => {
-        if (i === t.path.length - 1) features.push({ type: 'Feature', properties: { k: 'end', label: `${(i + 1) * STEP_MIN}′` }, geometry: { type: 'Point', coordinates: p } });
+        if (i === t.path.length - 1) features.push({ type: 'Feature', properties: { k: 'end', label: punta(i + 1) }, geometry: { type: 'Point', coordinates: p } });
         else if (line) {
           features.push({ type: 'Feature', properties: { k: 'tick', label: '' }, geometry: { type: 'Point', coordinates: p } });
           // De cerca, cada marca con sus minutos (chico, al costado).

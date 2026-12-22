@@ -444,6 +444,8 @@ function sondeosHtml() {
 }
 
 function sheetPadding() {
+  // Con la pantalla dividida todos los mapas comparten el centro: sin márgenes.
+  if (Number(document.documentElement.dataset.split) > 1) return { top: 0, bottom: 0, left: 0, right: 0 };
   if (isMobile()) {
     const h = panel.getBoundingClientRect().height;
     return { top: 110, bottom: h + 20, left: 30, right: 30 };
@@ -1192,7 +1194,8 @@ let capasListas = false;
 /** Lo que hay que hacer en el mapa apenas esté listo. */
 let pendiente: (() => void) | null = null;
 /** Capas que prendió un botón del inicio (y no la persona en el mapa): se apagan al entrar por otro botón. */
-const LS_CAPAS = 'nb.capasInicio';
+/** La capa que se prendió al entrar desde el inicio: al entrar por otro botón se apaga. */
+let capaDelInicio: CapaInicio | null = null;
 const CAPA: Partial<Record<Destino, CapaInicio>> = { lluvia: 'lluvia', satelite: 'satelite', rayos: 'rayos', tormentas: 'tormentasSat' };
 
 function cargarMapa() {
@@ -1251,11 +1254,11 @@ function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
     const p = en ?? state.probe ?? state.user;
     if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' ? 5.5 : 7.2, padding: sheetPadding(), duration: 600 });
     const k = CAPA[d];
-    const antes = (localStorage.getItem(LS_CAPAS) ?? '').split(',').filter(Boolean) as CapaInicio[];
-    for (const x of antes) if (x !== k && Object.values(CAPA).includes(x)) capas?.capa(x, false);
-    const nuestras = k && (antes.includes(k) || !capas?.capaPrendida(k)) ? [k] : [];
+    if (capaDelInicio && capaDelInicio !== k) capas?.capa(capaDelInicio, false);
+    const nuestra = k && (capaDelInicio === k || !capas?.capaPrendida(k)) ? k : null;
     if (k) capas?.capa(k, true);
-    localStorage.setItem(LS_CAPAS, nuestras.join(','));
+    capaDelInicio = nuestra;
+    if (d === 'lluvia') capas?.bandeja('seguimiento');
     if (d === 'alertas' && !prefs.mostrarAlertas) setPref('mostrarAlertas', true);
     if (d === 'estaciones' && !prefs.mostrarEstaciones) setPref('mostrarEstaciones', true);
   });

@@ -33,6 +33,15 @@ test('peligros: hacen falta las dos cosas, señales en la tormenta y ambiente en
   assert.equal(nivel(1, 5), 2);
 });
 
+test('tornado por satélite: nunca más que la supercelda, y solo se escribe si es favorable', () => {
+  const p = peligrosDe(storm(fuerte), day({ stp: 1.4 }));
+  assert.equal(p.tornado!.c, 2);
+  assert.equal(etiqueta(p, 'tornado'), 'Tornado: ambiente favorable');
+  assert.equal(etiqueta(peligrosDe(storm(fuerte), day({ stp: 0.6 })), 'tornado'), '');
+  assert.equal(peligrosDe(storm(fuerte), day({ stp: 4, shear: 5, shearStorm: 5 })).tornado!.c, 0);
+  assert.equal(peligrosDe(storm(fuerte), null).tornado!.c, 0);
+});
+
 test('altura del tope: proporcional hasta la tropopausa y 1 km más cada 8 K por encima', () => {
   assert.equal(alturaTope(205, 14000, 205, 7000), 14);
   assert.equal(alturaTope(197, 14000, 205, 7000), 15);
@@ -42,8 +51,8 @@ test('altura del tope: proporcional hasta la tropopausa y 1 km más cada 8 K por
 
 test('etiqueta: en palabras, con el tamaño posible, y nada si no hay nada', () => {
   const p = peligrosDe(storm(fuerte), day(), 15.234);
-  assert.equal(etiqueta(p, 'granizo'), 'Granizo: alta\n5 cm o más');
-  assert.equal(etiqueta(p, 'altura'), '15,2 km');
+  assert.equal(etiqueta(p, 'granizo'), 'Granizo: alta');
+  assert.equal(etiqueta(p, 'altura'), 'Tope a 15,2 km');
   assert.equal(etiqueta(peligrosDe(storm(), null), 'granizo'), '');
   assert.equal(etiqueta(null, 'granizo'), '');
 });

@@ -322,9 +322,9 @@ export class SatRainNoaa {
   }
 
   /** Cuánto de lo que dice el satélite midieron las estaciones de la zona (0,1: la décima parte). null: no se sabe. */
-  factor(lon: number, lat: number): number | null {
+  factor(lon: number, lat: number, now = Date.now()): number | null {
     void this.accumulate();
-    return this.acc && Date.now() - idTime(this.acc.id) <= 6 * 3600_000 ? Math.round(this.acc.campo.en(lon, lat) * 1000) / 1000 : null;
+    return this.acc && now - idTime(this.acc.id) <= 6 * 3600_000 ? Math.round(this.acc.campo.en(lon, lat) * 1000) / 1000 : null;
   }
 
   /** La lluvia más fuerte (imagen más nueva, si es de hace 40 min o menos) a `km` o menos de un punto. */

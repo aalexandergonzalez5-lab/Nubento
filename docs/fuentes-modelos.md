@@ -64,7 +64,14 @@ del ICON vienen comprimidos con CCSDS/AEC: el decodificador (`server/providers/g
 Valores: los de la **casilla del punto** (el máximo de los pasos del día). Antes se tomaba el máximo de las casillas
 vecinas y eso inflaba el SHIP; se cambió.
 
-**Qué no se calcula**: el SCP (supercell composite) y el STP (significant tornado) del SPC necesitan capas efectivas,
+**STP (índice de tornado significativo), capa fija** (ECMWF y GFS, `calc.ts`): Thompson, Edwards y Mead (2004), con los topes
+de [MetPy](https://github.com/Unidata/MetPy/blob/main/src/metpy/calc/indices.py):
+(CAPE/1500) × ((2000 − base de la nube)/1000) × (helicidad 0–1 km/150) × (cortante 0–6 km/20). La helicidad se calcula para una supercelda
+del hemisferio sur (se desvía a la izquierda; Bunkers y otros 2000): la que publica el GFS es del norte. Criterios de Nubento: tope
+de 3000 J/kg a la CAPE, y 0 si la tormenta no se alimentaría desde el suelo. Se guarda el valor en los pasos con tormenta, y el más alto del
+día para las tormentas que el satélite ya ve. No está comparado con tornados ocurridos.
+
+**Qué no se calcula**: el SCP (supercell composite) y el STP de capa efectiva del SPC necesitan capas efectivas,
 CIN, altura de la base de la nube y el movimiento de la tormenta, que no salen bien de los datos abiertos; por eso
 no se muestran. Tampoco hay probabilidades: con tres modelos determinísticos no se puede dar una probabilidad
 honesta, se muestra en cuántos modelos aparece cada señal.
@@ -75,7 +82,7 @@ honesta, se muestra en cuántos modelos aparece cada señal.
   Así un solo modelo con un valor muy alto no manda (GFS 1,5 y ECMWF 0,8 de SHIP dan 1,15, no 1,5). En las barras
   técnicas es la rayita negra.
 - **Qué tan probable** (pestaña Inicio): según cuántos modelos dan lluvia con inestabilidad ese día: ninguno, muy
-  baja; menos de la mitad, baja; la mitad o más, media; todos, alta. No es una probabilidad calculada.
+  baja; la mitad o menos, baja; más de la mitad, media; todos, alta. No es una probabilidad calculada.
 - **Probabilidad por peligro** (Inicio): la misma cuenta de modelos, pero solo los que dan tormentas ese día y pasan
   el umbral del SPC (granizo grande: SHIP > 1, muy favorable > 4; ráfagas del modelo y de tormenta, 93 y 121 km/h;
   superceldas).
@@ -86,7 +93,8 @@ honesta, se muestra en cuántos modelos aparece cada señal.
   - *Tormentas posibles*: al menos uno sí.
   - *Ambiente para tormentas fuertes*: además SHIP mayor a 1, o señal de superceldas, o ráfaga (del modelo o de
     tormenta, WINDEX) de 93 km/h o más.
-  - *Ambiente para tormentas severas*: además SHIP mayor a 4 o ráfaga (del modelo o WINDEX) de 121 km/h o más.
+  - *Ambiente para tormentas severas*: ambiente de supercelda y además SHIP mayor a 1, WINDEX de 121 km/h o STP de 1; o SHIP mayor a 4, o
+    ráfaga del modelo de 121 km/h o más.
 - **Resumen de la mañana** (celu): de 8 a 12, una vez por día, solo si el nivel es «fuertes» o más, o si al menos 2
   modelos dan lluvia con inestabilidad. Arriba va lo de mayor potencial («Mayor potencial: SUPERCELDAS, PROB. ALTA»,
   solo si es media o alta) y debajo una tablita con cuadraditos por probabilidad (🟨 baja, 🟧 media, 🟥 alta):

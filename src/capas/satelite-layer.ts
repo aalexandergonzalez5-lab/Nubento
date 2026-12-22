@@ -107,20 +107,36 @@ export class SatLayer {
     if (otraOpacidad && this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', opacity);
   }
 
+  /** Para animar: bajar ya todas las imágenes de la barra, sin esperar. */
+  calentar() {
+    if (this.warm || !this.visible) return;
+    if (this.warmTimer) clearTimeout(this.warmTimer);
+    this.warmTimer = null;
+    this.warm = true;
+    this.sync();
+  }
+
+  /** ¿La imagen de esa hora ya está entera en pantalla? (Si no hay ninguna de esa hora no hay nada que esperar.) */
+  listo(t: number): boolean {
+    if (!this.visible) return true;
+    const f = this.current(t);
+    return !f || (this.shown.has(f.id) && this.map.isSourceLoaded(src(f.id)));
+  }
+
   /** Las horas de las imágenes que hay (para la barra de tiempo si falta la lluvia). */
   times(): number[] {
     return this.frames.map((f) => Date.parse(f.time));
   }
 
   /** La imagen que corresponde a la hora pedida (null: no hay imágenes tan viejas). */
-  current(): SatFrame | null {
+  current(t = this.time): SatFrame | null {
     // Vapor de agua: solo las imágenes que ya lo tienen (la última hora).
     const fs = this.vapor() ? this.frames.filter((f) => f.wv) : this.frames;
     if (!fs.length) return null;
-    if (this.time === null) return fs[fs.length - 1];
-    if (this.time < Date.parse(fs[0].time) - TOL_MS) return null;
+    if (t === null) return fs[fs.length - 1];
+    if (t < Date.parse(fs[0].time) - TOL_MS) return null;
     let best = fs[0];
-    for (const f of fs) if (Date.parse(f.time) <= this.time + 5 * 60_000) best = f;
+    for (const f of fs) if (Date.parse(f.time) <= t + 5 * 60_000) best = f;
     return best;
   }
 

@@ -1,10 +1,13 @@
 # Tiempo severo en el inicio
 
-Una tira siempre a la vista (granizo, ráfagas, supercelda, lluvia fuerte de hoy) y la pestaña **Severo**.
+Una tira siempre a la vista (granizo, ráfagas, supercelda, tornado y lluvia fuerte de hoy) y la pestaña **Severo**.
 
-- **Probabilidad en palabras**: cuántos modelos (ECMWF, GFS, ICON) lo muestran (`dayProbs`). Todos: alta. La mitad o más: media. Alguno: baja. No es un porcentaje ni un pronóstico oficial. Ningún peligro de tormenta puede ser más probable que la tormenta.
-- **Granizo grande**: SHIP de 1 o más, o ambiente de supercelda. El tamaño es una referencia por ambiente (`TAMANO`), sin validar con reportes.
+- **Probabilidad en palabras**: cuántos modelos (ECMWF, GFS, ICON) lo muestran (`dayProbs`). Todos: alta. Más de la mitad: media. Alguno: baja. No es un porcentaje ni un pronóstico oficial. Ningún peligro de tormenta puede ser más probable que la tormenta.
+- **Sin valores**: el mapa, las zonas y las fichas dicen lugar, peligro y qué tan probable es. Los números y las cuentas están solo en «Cómo se calcula» (`src/inicio/como.ts`), con las mismas constantes que usa el cálculo.
+- **Tormenta**: 0,5 mm y CAPE de 100 J/kg o más en el mismo paso. Los índices se toman en esos pasos, no en el máximo del día.
+- **Granizo grande**: SHIP de 1 o más, o de 0,5 con ambiente de supercelda (CAPE de 1000 J/kg y cortante de 20 m/s). El tamaño es una referencia por ambiente (`TAMANO`), sin validar con reportes.
 - **Ráfagas**: la más probable entre la de tormenta (WINDEX) y la que da el modelo.
+- **Ambiente para tornados**: STP de capa fija (`docs/fuentes-modelos.md`) de 1 o más con ambiente de supercelda. Dice qué tan favorable es, no una probabilidad, y nunca supera a la supercelda.
 - **Lluvia fuerte**: 30 mm en el día. Criterio de Nubento.
 - **A qué hora**: por cada parte de 6 h, modelos con lluvia y CAPE a la vez. Aparece con la primera corrida que se calcule después de actualizar; las guardadas de antes no traen ese dato.
 - **Ingredientes**: cortes de color de Nubento, para orientar.
@@ -15,8 +18,8 @@ Una tira siempre a la vista (granizo, ráfagas, supercelda, lluvia fuerte de hoy
 Diseño, niveles y textos propios de Nubento: no reproduce las categorías, los colores ni las tramas de ningún otro servicio.
 
 - **Datos** (`GET /api/riesgo/0..2`, `server/riesgo.ts`): cada casilla de 0,25° con las mismas cuentas que un punto (`shared/riesgo.ts`). Se calcula una vez por corrida y día (unos 0,3 s) y baja unos 25 KB; cambiar de peligro o de hora no pide nada más.
-- **Color**: probabilidad según cuántos modelos lo muestran. Azul: tormentas comunes, sin peligro severo. Los bordes están suavizados; al tocar se ve el valor exacto de esa casilla.
-- **Fichas**: qué se espera en los focos (tamaño posible del granizo, ráfaga posible, lluvia).
+- **Color**: probabilidad según cuántos modelos lo muestran. Azul: tormentas comunes, sin peligro severo. Los bordes están suavizados; al tocar se ve lo de ese punto. Encima de los colores van solo ciudades y un anillo chico en las tormentas severas de ahora.
+- **Moverse**: arrastrar, pellizcar, doble toque, rueda con Ctrl, botones y pantalla completa. Hasta tocarlo, el dedo sigue bajando la página.
 - **Horas**: cada peligro donde los modelos dan tormenta en esas 6 h.
 - **Zonas**: provincias y países con probabilidad media o alta en el 8 % de su superficie o más.
 - **Compartir**: imagen de 1080×1350, sin la ubicación marcada.

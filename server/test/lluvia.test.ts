@@ -91,7 +91,7 @@ test('acumulados: 1 y 3 h suman lo que cae; si faltan imágenes lo dicen', async
   assert.equal(a.frames[0].coverage, 1);
   assert.equal(a.frames[0].pluvios, 70);
   assert.equal((await r.frames('acum3')).frames[0].coverage, 0.89);
-  assert.ok(Math.abs(r.factor(...P)! - 0.5) < 0.02);
+  assert.ok(Math.abs(r.factor(...P, END + 60_000)! - 0.5) < 0.02);
   const s = r.sums(...P);
   assert.ok(Math.abs(s['1']! - 3) < 0.2, String(s['1']));
   assert.ok(Math.abs(s['3']! - 8) < 0.5, String(s['3']));
