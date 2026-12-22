@@ -1,0 +1,59 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { consejosHtml, diaSevero, enMapa, partesDe, riesgosDe, severasHtml } from '../../src/inicio/severo.ts';
+import { severasDe, sondeoDe } from '../inicio.ts';
+import type { ModelDay, ModelsPointResponse } from '../../shared/modelos.ts';
+import type { InicioResponse } from '../../shared/inicio.ts';
+import type { SatStorm } from '../../shared/tormentas-sat.ts';
+
+const NOW = Date.parse('2026-12-22T19:00:00Z');
+const dia = (o: Partial<ModelDay> = {}): ModelDay => ({ date: '2026-12-22', steps: 8, cape: 2500, ship: 1.5, shear: 25, shear01: 5, lr75: 7, pwat: 40, shearStorm: 25, windex: 50, tmax: 30, tmin: 20, peakHour: 17, gust: 10, fzl: 4000, precip: 10, ...o }) as ModelDay;
+const seco = dia({ precip: 0, cape: 0, ship: 0, shearStorm: null, windex: null });
+
+test('riesgos: el granizo no puede ser más probable que la tormenta', () => {
+  // El tercero no da el índice de granizo y además no da tormenta.
+  const g = riesgosDe([dia(), dia(), dia({ ship: null, shearStorm: null, windex: null, lr75: null, precip: 0 })])[0];
+  assert.deepEqual([g.id, g.n, g.of, g.c], ['granizo', 2, 2, 2]);
+  assert.match(g.texto, /5 cm o más/);
+  assert.equal(riesgosDe([dia(), dia()])[0].c, 3);
+  assert.deepEqual(riesgosDe([seco, seco]).map((x) => x.c), [0, 0, 0, 0]);
+  assert.match(riesgosDe([seco])[0].texto, /Sin tormentas/);
+  assert.equal(riesgosDe([dia({ precip: 40 }), dia({ precip: 5 })])[3].texto, 'Entre 5 y 40 mm en el día, según el modelo');
+});
+
+test('por parte del día: lluvia y CAPE en la misma parte; sin el dato, null', () => {
+  const q = (mm: number, cape: number | null) => ({ mm, t: 20, cape });
+  const r = partesDe([dia({ partes: [q(0, 2000), q(5, 0), q(5, 2000), q(5, null)] }), dia({ partes: [q(0, 0), q(0, 0), q(3, 1500), q(5, null)] })]);
+  assert.deepEqual(r.map((x) => x && x.c), [0, 0, 3, null]);
+  assert.deepEqual(partesDe([dia()]), [null, null, null, null]);
+});
+
+test('la pestaña: sin modelos no dice que está tranquilo; consejos solo si puede haber tormenta', () => {
+  assert.match(diaSevero(null, [], 0, NOW), /Cargando/);
+  const r = (d: ModelDay) => ({ models: [{ days: [d] }] }) as unknown as ModelsPointResponse;
+  assert.equal(consejosHtml(r(seco), '2026-12-22'), '');
+  assert.match(consejosHtml(r(dia()), '2026-12-22'), /Guardá el auto/);
+  assert.doesNotMatch(diaSevero(r(dia()), ['2026-12-22'], 0, NOW), /\d ?%|NaN|undefined/);
+});
+
+test('lo más fuerte ahora: ordena por peligro y deja afuera lo que no tiene rayos, es débil o está fuera de la zona', () => {
+  const s = (id: number, o: object, pel: object | null) => ({ id, lon: -64, lat: -31, place: 'Colón, Córdoba', flashes10: 9, perMin: 5, pel: pel && { granizo: { c: 0, tam: 1 }, rafagas: { c: 0, kmh: null }, supercelda: { c: 0 }, altura: 14, ...pel }, ...o }) as unknown as SatStorm;
+  const r = severasDe([
+    s(1, {}, { rafagas: { c: 2, kmh: 95 } }), s(2, {}, { granizo: { c: 3, tam: 3 } }), s(3, { flashes10: 0 }, { granizo: { c: 3, tam: 3 } }),
+    s(4, {}, { granizo: { c: 1, tam: 1 } }), s(5, {}, null), s(6, { place: null }, { granizo: { c: 3, tam: 2 } }),
+  ], -64.2, -31.4, () => null);
+  assert.deepEqual([r.n, r.lista.map((x) => x.id)], [2, [2, 1]]);
+  const h = severasHtml({ severas: { hora: new Date(NOW).toISOString(), ...r } } as InicioResponse, NOW, 1);
+  assert.match(h, /2 tormentas podrían ser severas/);
+  assert.match(h, /granizo alta \(5 cm o más\)/);
+  assert.match(severasHtml({ severas: null } as InicioResponse, NOW, null), /Sin una imagen reciente/);
+});
+
+test('sondeo cercano y puntos del mapita', () => {
+  const e = (nombre: string, lat: number, t: string) => ({ nombre, lat, lon: -64.2, sondeos: [{ t, cape: 900 }] });
+  const d = { estaciones: [e('Viejo', -31.3, '2026-12-20T12:00:00Z'), e('Córdoba', -31.6, '2026-12-22T12:00:00Z')] } as never;
+  assert.equal(sondeoDe(d, -64.2, -31.4, NOW)!.nombre, 'Córdoba');
+  assert.equal(sondeoDe(d, -64.2, -45, NOW), null);
+  assert.deepEqual(enMapa(-80, -15), [0, 0]);
+  assert.ok(Math.abs(enMapa(-45, -15)[0] - 420) < 1e-6);
+});

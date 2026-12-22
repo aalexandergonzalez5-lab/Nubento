@@ -27,7 +27,8 @@ import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { PushService } from './push/index.ts';
 import { distKm, distToHull } from './push/reglas.ts';
 import { LLEGA_KM } from './push/seguimiento.ts';
-import { estacionesDe, rayosDe, tormentasDe } from './inicio.ts';
+import type { EstacionMeteo } from '../shared/estaciones.ts';
+import { estacionesDe, rayosDe, severasDe, sondeoDe, tormentasDe } from './inicio.ts';
 import type { InicioResponse } from '../shared/inicio.ts';
 import { esActual } from '../shared/rios.ts';
 import { enAlerta } from '../src/rios/logic.ts';
@@ -278,6 +279,16 @@ export function createApi(opts: ApiOptions): Api {
     return json(await inicioDe(lat, lon, Date.now()), 200, { 'cache-control': 'public, max-age=45' });
   }
 
+  /** Dónde está una tormenta fuera de Argentina: la estación oficial más cercana. */
+  function lugarTormenta(lon: number, lat: number, es: EstacionMeteo[]): string | null {
+    let e: EstacionMeteo | null = null, km = 90;
+    for (const x of es) {
+      const d = Math.hypot((x.lon - lon) * 111.32 * Math.cos((lat * Math.PI) / 180), (x.lat - lat) * 111.32);
+      if (d < km) (km = d), (e = x);
+    }
+    return e && `Cerca de ${e.nombre}`;
+  }
+
   async function inicioDe(lat: number, lon: number, now: number): Promise<InicioResponse> {
     const espera = <T>(p: Promise<T>, ms: number) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
     const nuevo = Promise.all([sat.refresh(), gfs.get(), glm.refresh(now, 30)]).catch(() => null);
@@ -296,6 +307,8 @@ export function createApi(opts: ApiOptions): Api {
       ...estacionesDe(oficiales, lon, lat, now),
       tormentas: st.time ? { hora: st.time, lista: tormentasDe(st.storms, lon, lat, (s) => lluviaEn(s.hull, s.cx, s.cy)) } : null,
       rayos: hasta ? glm.near(lon, lat) : null,
+      severas: st.time && now - Date.parse(st.time) < 45 * 60_000 ? { hora: st.time, ...severasDe(st.storms, lon, lat, (x, y) => lugarTormenta(x, y, oficiales)) } : null,
+      sondeo: sondeos ? sondeoDe(sondeos.response(now), lon, lat, now) : null,
       puntos: ray.puntos,
       rayosN: ray.n,
       total: {

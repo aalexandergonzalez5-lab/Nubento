@@ -143,6 +143,9 @@ export class Sondeos {
       const j = JSON.parse(await readFile(this.archivo, 'utf8')) as { igraAt: number; datos: [string, Guardado[]][] };
       for (const [id, gs] of j.datos) for (const g of gs) this.datos.get(id)?.set(g.t, g);
       this.igraAt = j.igraAt;
+      // Lo guardado es de una bajada que salió bien: si no se dice, hasta la próxima (12 h) la fuente figura con error.
+      const n = [...this.datos.values()].filter((m) => [...m.values()].some((g) => g.igra)).length;
+      if (n) Object.assign(this.fuentes.igra, { ok: true, items: n, lastSuccess: new Date(this.igraAt).toISOString() });
     } catch {
       /* primera vez */
     }
@@ -189,7 +192,8 @@ export class Sondeos {
   }
   response(now = Date.now()): SondeosResponse | null {
     const estaciones = this.lista(now);
-    const f = Object.values(this.fuentes);
+    // Recién prendido, todavía no se pidió: no es un error, no se muestra.
+    const f = Object.values(this.fuentes).filter((x) => x.ok || x.error);
     if (!f.some((x) => x.lastSuccess) && !estaciones.some((e) => e.sondeos.length)) return null;
     return { generado: this.fuentes.gts.lastSuccess ?? new Date(now).toISOString(), estaciones, fuentes: f };
   }

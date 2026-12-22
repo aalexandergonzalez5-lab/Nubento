@@ -13,7 +13,7 @@ import { infoBtn, infoText, installInfo, optCol, optRow } from '../ui/info.ts';
 import { esc } from '../ui/panel.ts';
 import { CapeLayer } from './cape-layer.ts';
 import { PeligroLayer } from './peligro-layer.ts';
-import { PEL_NOMBRE, PELIGROS } from '../../shared/peligros.ts';
+import { PEL_NOMBRE, PELIGROS, type PeligroId } from '../../shared/peligros.ts';
 import { canMakeVideo, copyLink, saveAnimation, saveImage, shareLink, type CaptureInfo, type CaptureSource } from './captura.ts';
 import { escenaImg, pintarEscenas } from './escena.ts';
 import { LongFlashLayer, longFlashText } from './largos-layer.ts';
@@ -584,6 +584,11 @@ export class CapasController {
   }
   capaPrendida(k: CapaInicio) {
     return this.opts[k];
+  }
+
+  /** Desde el inicio: el mapa con ese peligro prendido, además de lo que ya hubiera. */
+  peligroDesdeInicio(q: PeligroId) {
+    if (!this.opts.peligros.includes(q)) this.setOption('peligros', PELIGROS.filter((p) => p === q || this.opts.peligros.includes(p)));
   }
 
   /** Abre un link compartido. Los de cuando había radar (con otro producto) muestran la lluvia de ahora. */

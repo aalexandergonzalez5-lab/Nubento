@@ -1275,6 +1275,12 @@ inicio = new Inicio($('inicio'), {
       map.jumpTo({ center: [e.lon, e.lat], zoom: 8.5 });
       abrirEstacion(e);
     }),
+  abrirPeligro: (q, en) =>
+    irAlMapa(() => {
+      capas?.peligroDesdeInicio(q);
+      const p = en ?? state.probe ?? state.user;
+      if (p) map.easeTo({ center: [p.lon, p.lat], zoom: en ? 7 : 5.2, padding: sheetPadding(), duration: 600 });
+    }),
   abrirRio: (id) => irAlMapa(() => abrirRio(id)),
   ubicar: locateAsync,
   buscar: verLugar,

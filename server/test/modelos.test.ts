@@ -117,11 +117,13 @@ test('por parte del día: solo las que los pasos cubren enteras, y se guardan', 
   const { encodeRun, decodeRun } = await import('../providers/modelos/guardado.ts');
   const f = (v: number) => new Float32Array(N).fill(v);
   const src = { id: 'gfs', name: 'GFS', capeKind: 'MU', steps: [0, 3, 6, 9, 12, 15, 18, 21, 24, 30, 36], everyH: 12, latestRun: async () => null,
-    step: async (_: Date, h: number): Promise<StepFields> => ({ cape: f(0), gust: f(9), precip: f(h), t2: f(h), shear: f(5), fzl: f(4000), ship: null, lr75: null, shear01: null, pwat: null, windex: null }) } as ModelSource;
+    step: async (_: Date, h: number): Promise<StepFields> => ({ cape: f(h * 100), gust: f(9), precip: f(h), t2: f(h), shear: f(5), fzl: f(4000), ship: null, lr75: null, shear01: null, pwat: null, windex: null }) } as ModelSource;
   // 12 UTC son las 9: la mañana del 18 queda a medias; tarde y noche, enteras.
   const run = new Date('2026-12-18T12:00:00Z');
   const [a, b] = decodeRun(encodeRun({ run, days: await computeRun(src, run, 0) }))!.days;
   assert.equal(a.mm1, null);
   assert.deepEqual([a.mm2![0], a.mm3![0], a.te2![0]], [6, 6, 7.5]);
   assert.deepEqual([b.mm0![0], b.mm1, b.mm2], [6, null, null]);
+  // El CAPE de cada parte es el más alto, contando el de cuando empieza.
+  assert.deepEqual([a.ca1, a.ca2![0], a.ca3![0]], [null, 900, 1500]);
 });

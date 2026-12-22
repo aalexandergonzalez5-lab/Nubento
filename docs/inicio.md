@@ -9,3 +9,4 @@ Es lo primero que se ve siempre, salvo con un link compartido (`#r=`), el acceso
 - **Sol, Luna, planetas y eclipses**: calculados en el dispositivo con [Astronomy Engine](https://github.com/cosinekitty/astronomy) (MIT), con horizonte despejado.
 - **Punto de rocío**: cortes de 55 y 65 °F de la NOAA ([SciJinks](https://scijinks.gov/what-is-humidity)).
 - **Letra**: Archivo, de Omnibus-Type (OFL).
+- **Severo** (`src/inicio/severo.ts`): ver `docs/severo-inicio.md`.

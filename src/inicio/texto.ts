@@ -135,3 +135,6 @@ export function cambioLuz(ms: number): string {
   const t = s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}` : `${s} s`;
   return s < 5 ? 'igual que ayer' : `${t} ${ms > 0 ? 'más' : 'menos'} que ayer`;
 }
+
+/** «Hoy», «Mañana» o el día de la semana. */
+export const nombreDia = (f: string, i: number) => (i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : new Date(`${f}T12:00:00-03:00`).toLocaleDateString('es-AR', { weekday: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).replace(/^./, (x) => x.toUpperCase()));
