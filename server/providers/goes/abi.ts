@@ -12,6 +12,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SAT_GRID, VIS_GRID, satCode, visCode, type GridSpec } from '../../../shared/satelite.ts';
+import { RR_GRID, rrCode } from '../../../shared/lluvia.ts';
 import { cosZenith } from '../../../shared/sol.ts';
 
 export interface GeoProj {
@@ -252,4 +253,28 @@ export async function parseDsi(src: Uint8Array | string): Promise<Uint8Array> {
     out[n + i] = li[i];
   }
   return new Uint8Array(out.buffer);
+}
+
+/**
+ * Lluvia estimada (RRQPE, compuesto global de NOAA de 0,02°): códigos de rrCode en RR_GRID. La grilla del archivo va de
+ * 70° N hacia el sur y de −180° hacia el este (comprobado contra el infrarrojo de la misma hora); se recorta la región.
+ */
+export async function parseRain(path: string): Promise<Uint8Array> {
+  const { File } = await h5();
+  const f = new File(path, 'r');
+  try {
+    const rr = f.get('RRQPE'), q = f.get('DQF'), g = RR_GRID;
+    if (!rr || !q) throw new Error('faltan variables en el archivo');
+    const r0 = Math.round((70 - g.n) / g.step), c0 = Math.round((g.w + 180) / g.step);
+    if (rr.shape[0] < r0 + g.H || rr.shape[1] !== Math.round(360 / g.step)) throw new Error('grilla de lluvia inesperada');
+    const scale = num(rr.attrs.scale_factor?.value, NaN), offset = num(rr.attrs.add_offset?.value, 0), fill = num(rr.attrs._FillValue?.value, -9990);
+    const box: [number, number][] = [[r0, r0 + g.H], [c0, c0 + g.W]];
+    const v = rr.slice(box), d = q.slice(box);
+    const out = new Uint8Array(g.W * g.H);
+    // Bit 1 del control de calidad: dato malo. El 2 (ángulo muy inclinado) se acepta.
+    for (let i = 0; i < out.length; i++) out[i] = v[i] === fill || v[i] < 0 || d[i] < 0 || d[i] & 1 ? 0 : rrCode(v[i] * scale + offset);
+    return out;
+  } finally {
+    f.close();
+  }
 }

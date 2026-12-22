@@ -44,7 +44,7 @@ adentro y necesita `import.meta.url`, que se pierde si la función se empaqueta 
 ## En la web
 
 - Símbolo chico (rayo de ~7-11 px, o punto de 3-5 px, opción "Símbolo"), coloreado por antigüedad: blanco < 2 min,
-  amarillo 2-5, naranja 5-15, gris más viejo. Borde oscuro para que se lean sobre cualquier color del radar.
-- Opciones (menú del radar, se guardan en el navegador): mostrar u ocultar, ventana 5/15/30 min, símbolo.
+  amarillo 2-5, naranja 5-15, gris más viejo. Borde oscuro para que se lean sobre cualquier color del mapa.
+- Opciones (menú del mapa, se guardan en el navegador): mostrar u ocultar, ventana 5/15/30 min, símbolo.
 - Se piden cada 30 s mientras se ven; con la pestaña oculta, no.
 - Al tocar un punto: cuántos rayos hubo a menos de 10 km y hace cuánto el último (observado, ±10 km).

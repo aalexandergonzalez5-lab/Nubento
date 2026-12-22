@@ -1,7 +1,7 @@
 {
   "name": "Nubento",
   "short_name": "Nubento",
-  "description": "Radar, alertas y avisos a muy corto plazo del SMN sobre un mapa simple y rápido.",
+  "description": "Satélite, lluvia, rayos y avisos del SMN sobre un mapa simple y rápido.",
   "lang": "es-AR",
   "start_url": "/",
   "display": "standalone",

@@ -58,7 +58,7 @@ export interface SatFramesResponse {
 }
 
 /**
- * Paleta de nubes en °C: [temperatura, color, opacidad 0–1]. En grises, para ir debajo del radar sin confundirse
+ * Paleta de nubes en °C: [temperatura, color, opacidad 0–1]. En grises, para ir debajo de la lluvia sin confundirse
  * con sus colores: lo cálido (suelo, nubes muy bajas) transparente, y cuanto más fría (más alta) más blanca y
  * opaca. Los topes muy fríos de las tormentas se marcan aparte.
  */

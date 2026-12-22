@@ -1,4 +1,4 @@
-/** El personaje de Nubento, dibujado en SVG a partir del logo (nube, antena de radar y rayo). Se anima en inicio.css. */
+/** El personaje de Nubento, dibujado en SVG a partir del logo (nube, antena y rayo). Se anima en inicio.css. */
 export type Animo = 'hola' | 'pensar' | 'alerta' | 'noche';
 
 const N = '#0b1c3f';

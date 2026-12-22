@@ -11,7 +11,7 @@
  * - **Señales de tormenta severa** (cada una con su método publicado):
  *   · tope que sobresale (Bedka y otros 2010, shared/topes.ts);
  *   · U/V fría junto a ese tope (shared/topes.ts);
- *   · salto de rayos (Schultz y otros 2009, «2σ», src/radar/celdas.ts) con los rayos de la tormenta.
+ *   · salto de rayos (Schultz y otros 2009, «2σ», shared/salto-rayos.ts) con los rayos de la tormenta.
  * - Datos que acompañan, sin umbral propio: enfriamiento del tope más frío (la nube que se enfría está creciendo;
  *   Adler y Fenn 1979 lo relacionaron con corrientes ascendentes más fuertes, citado por Cintineo y otros 2013),
  *   rayos por minuto, megarrayos (largos.ts), y la inestabilidad (CAPE) medida en el cielo despejado más cercano.
@@ -19,7 +19,7 @@
  * No hay porcentajes ni "probabilidad de severo": se dice qué señales hay y cuáles no.
  */
 import { SAT_GRID, satTemp } from '../../../shared/satelite.ts';
-import { BIN_MIN, BINS, lightningJump } from '../../../src/radar/celdas.ts';
+import { BIN_MIN, BINS, lightningJump } from '../../../shared/salto-rayos.ts';
 import type { OtResponse } from '../../../shared/topes.ts';
 import type { LongFlashesResponse } from '../../../shared/rayos.ts';
 import type { SatStorm, SatStormsResponse } from '../../../shared/tormentas-sat.ts';

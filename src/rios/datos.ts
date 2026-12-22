@@ -16,7 +16,7 @@ export class RiosDatos {
       clearTimeout(this.timer);
       if (!document.hidden) void this.tick();
     });
-    // Primero lo urgente (mapa, avisos, radar); los ríos cambian en horas.
+    // Primero lo urgente (mapa, avisos, lluvia); los ríos cambian en horas.
     this.timer = window.setTimeout(() => void this.tick(), 2500);
   }
 

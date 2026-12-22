@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calm, check, coresIn, distToHull, emptyMemory, quickRadarStorm, amenazaDe, stormsFor, type CheckInput } from '../push/reglas.ts';
+import { calm, check, distToHull, emptyMemory, tormentaNaciente, amenazaDe, stormsFor, type CheckInput } from '../push/reglas.ts';
 import { PushService, validEndpoint } from '../push/index.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
@@ -187,38 +187,31 @@ test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', a
   assert.equal(wantsSummary(mem, Date.parse('2026-12-19T11:30:00Z')), true);
 });
 
-test('aviso de tormenta: datos observados del satélite y del radar, lo más peligroso arriba', () => {
+test('aviso de tormenta: lo que se ve por satélite y la lluvia estimada, lo más peligroso arriba', () => {
   const s = storm({ cx: -60.5, cy: -34, lon: -60.5, hull: box(-60.5, -34, 0.1), motion: { kmh: 50, heading: 90 }, perMin: 12.4, signals: ['salto', 'ot'], ot: { n: 2, minC: -75, maxDiffK: 8 }, minC: -75 });
   const [h] = stormsFor([s], -60, -34, 'todas');
-  const now = Date.parse('2026-12-18T18:00:00Z');
-  const core = (lon: number, poh: number, mesh: number, time = '2026-12-18T17:55:00Z') => ({
-    radar: 'RMA1', time,
-    core: { lon, lat: -34, dbz: 45, maxDbz: 63, topM: 14200, topDbz: 30, hail: { poh, mesh, vild: 4, h45: 9000, h0: 4200, hm20: 7500, top: 14200 } },
-  });
-  // Uno adentro de la nube, uno lejos y uno viejo: solo cuenta el primero.
-  const cs = coresIn(h, [core(-60.5, 0.85, 32), core(-58, 1, 80), core(-60.5, 1, 90, '2026-12-18T17:10:00Z')], now);
-  assert.equal(cs.length, 1);
-  const p = amenazaDe(h, cs);
+  const p = amenazaDe(h, 40);
   assert.match(p.donde, /^A \d+ km al oeste$/);
-  assert.equal(p.riesgos, '🧊 granizo grande (ping-pong), prob. alta · ⚡ rayos en aumento · 🌧️ lluvia fuerte · 💨 ráfagas');
+  // El satélite no ve el granizo: «posible», sin tamaño ni probabilidad.
+  assert.equal(p.riesgos, '🧊 posible granizo · ⚡ rayos en aumento · 🌧️ lluvia fuerte · 💨 ráfagas');
   assert.ok(p.fuerte);
-  // Sin radar: igual sale con lo del satélite.
-  assert.doesNotMatch(amenazaDe(h, []).riesgos, /lluvia/);
+  assert.doesNotMatch(amenazaDe(h, 3).riesgos, /lluvia/);
+  assert.doesNotMatch(amenazaDe(h).riesgos, /lluvia/);
 });
 
-test('aviso rápido: núcleo fuerte de radar + rayos cerca, sin rayos no avisa', () => {
+test('aviso rápido: lluvia fuerte estimada + rayos pegados a ella; sin rayos no avisa', () => {
   const now = Date.parse('2026-12-01T20:00:00Z');
-  const core = { lon: -64.2, lat: -31.3, dbz: 50, maxDbz: 58, topM: 12000, topDbz: 30 } as never;
-  const cores = [{ core, radar: 'RMA1', time: '2026-12-01T19:40:00Z' }];
-  const near = { latest: null, complete: true, nearest: { km: 18, minAgo: 3, lon: -64.25, lat: -31.32 }, within: null };
-  const base = { now, lon: -64.18, lat: -31.42, cores };
-  assert.ok(quickRadarStorm({ ...base, near }));
-  assert.equal(quickRadarStorm({ ...base, near: { ...near, nearest: null } }), null);
-  const mem = emptyMemory();
-  const out = check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' });
-  assert.match(out[0].title, /Ya llega a tu zona: tormenta fuerte/);
+  const lluvia = { mmh: 22, lon: -64.2, lat: -31.3, km: 13 };
+  const near = { latest: null, complete: true, nearest: { km: 12, minAgo: 3, lon: -64.25, lat: -31.32 }, within: null };
+  const base = { now, lon: -64.18, lat: -31.42, lluvia };
+  assert.ok(tormentaNaciente({ ...base, near }));
+  assert.equal(tormentaNaciente({ ...base, near: { ...near, nearest: null } }), null);
+  assert.equal(tormentaNaciente({ near, lluvia: { ...lluvia, mmh: 4 } }), null);
+  const mem = emptyMemory(), x = { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' };
+  const out = check(mem, x);
+  assert.match(out[0].title, /Ya llega a tu zona: tormenta/);
   assert.match(out[0].body, /A 13 km al norte/);
-  assert.equal(check(mem, { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' }).length, 0);
+  assert.equal(check(mem, x).length, 0);
 });
 
 test('seguimiento: avisa que llega solo si el camino de la tormenta pasa por tu zona', () => {

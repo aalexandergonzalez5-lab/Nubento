@@ -46,7 +46,7 @@ La primera vez el pronóstico tarda unos minutos (lee lo guardado en GitHub o lo
 ## 5. Prender Cloudflare
 
 Cuando `https://tu-dominio` ya ande: en Cloudflare → DNS pasá las dos nubecitas a **naranja** («Proxied») y en
-SSL/TLS elegí **Full (strict)**. Desde ahí Cloudflare reparte el radar y la página y el VPS casi no trabaja.
+SSL/TLS elegí **Full (strict)**. Desde ahí Cloudflare reparte las imágenes y la página y el VPS casi no trabaja.
 
 ## 6. Apagar Render
 

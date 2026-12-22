@@ -1,0 +1,70 @@
+/** Lógica pura del mapa de satélite y lluvia (sin DOM ni mapa): testeable en Node. */
+import type { RainFrame } from '../../shared/lluvia.ts';
+
+export type Bounds = [number, number, number, number]; // oeste, sur, este, norte
+
+/** Un momento de la barra de tiempo. `f`: la imagen de lluvia de esa hora (null: todavía no hay). */
+export interface Cuadro {
+  time: number;
+  f: RainFrame | null;
+}
+
+/** Los cuadros de los últimos `minutes` minutos, del más viejo al más nuevo (0: solo el último). */
+export function cuadrosDe(frames: RainFrame[], minutes: number): Cuadro[] {
+  const l = frames.map((f) => ({ time: Date.parse(f.time), f })).sort((a, b) => a.time - b.time);
+  const last = l.at(-1);
+  return last ? l.filter((c) => c.time >= last.time - minutes * 60_000) : [];
+}
+
+/**
+ * Qué cuadros dejar cargados en el mapa sin pasar de `max`, para que la barra de tiempo llegue lejos sin llenar la
+ * memoria del celular. `ahead` (reproduciendo): el actual y los que siguen, dando la vuelta al principio; si no
+ * (arrastrando), los de alrededor del actual.
+ */
+export function ventana<T>(xs: T[], index: number, max: number, ahead: boolean): T[] {
+  const n = xs.length, size = Math.max(1, max);
+  if (size >= n) return xs;
+  const i = Math.min(n - 1, Math.max(0, index));
+  if (ahead) return Array.from({ length: size }, (_, k) => xs[(i + k) % n]);
+  const start = Math.min(n - size, Math.max(0, i - Math.floor(size / 2)));
+  return xs.slice(start, start + size);
+}
+
+/** Lo más cercano a una hora, a no más de `tol` ms. */
+export function cercano<T extends { time: number }>(xs: T[], t: number, tol: number): T | null {
+  let best: T | null = null;
+  for (const s of xs) if (Math.abs(s.time - t) <= tol && (!best || Math.abs(s.time - t) < Math.abs(best.time - t))) best = s;
+  return best;
+}
+
+/** "21:40" en hora argentina. */
+export function hhmm(t: number): string {
+  return new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' }).format(t);
+}
+
+/** Antigüedad en palabras: "recién", "hace 12 min", "hace 2 h". */
+export function ago(t: number, now: number): string {
+  const m = Math.round((now - t) / 60_000);
+  if (m < 1) return 'recién';
+  if (m < 60) return `hace ${m} min`;
+  return `hace ${Math.round(m / 60)} h`;
+}
+
+/**
+ * Deja solo las etiquetas que entran sin pisarse en una escala de ~208 px (medida en un celular; letra de 10 px ≈ 5,2 px
+ * por carácter).
+ * `pos` en % de la escala; `len` en caracteres. Se recorre de izquierda a derecha.
+ */
+export function spaced<T>(items: T[], pos: (t: T) => number, len: (t: T) => number, widthPx = 208): T[] {
+  const out: T[] = [];
+  let lastPos = -Infinity;
+  let lastLen = 0;
+  for (const it of items) {
+    const gapPct = ((((len(it) + lastLen) / 2) * 5.2 + 3) / widthPx) * 100;
+    if (pos(it) - lastPos < gapPct) continue;
+    out.push(it);
+    lastPos = pos(it);
+    lastLen = len(it);
+  }
+  return out;
+}

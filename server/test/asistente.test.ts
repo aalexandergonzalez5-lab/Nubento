@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApi } from '../api.ts';
 import { createAsistente, datosPara, iaDelEntorno, limpiar, valoresAjenos } from '../asistente.ts';
-import { simulatedUpstream } from '../providers/webmet/simulacion.ts';
 import { reconocer } from '../../src/asistente/respuestas.ts';
 
 const CFG = { url: 'https://ia.example/v1', clave: 'secreta', modelo: 'm', tope: 3 };
@@ -75,7 +74,7 @@ test('datos para la IA: dice lo que falta y no lleva coordenadas', () => {
 test('API: /api/nubi de punta a punta con datos simulados, sin mandar la ubicación', async () => {
   const { f, pedidos } = falso(() => dice('Todo tranquilo.'));
   const nada = async () => { throw new Error('sin red'); };
-  const api = createApi({ fetcher: nada, radarUpstream: simulatedUpstream(), polling: false, waitBudgetMs: 50, ia: { cfg: CFG, fetch: f }, enciclopedia: nada as never, glmUpstream: { list: nada, get: nada } as never, gfsUpstream: { get: nada } as never });
+  const api = createApi({ fetcher: nada, polling: false, waitBudgetMs: 50, ia: { cfg: CFG, fetch: f }, enciclopedia: nada as never, glmUpstream: { list: nada, get: nada } as never, gfsUpstream: { get: nada } as never });
   const post = (b: unknown) => api.handle(new Request('https://nubento.example/api/nubi', { method: 'POST', body: JSON.stringify(b) }));
   // Lo que se entiende con reglas y el glosario no gastan IA.
   assert.equal((await (await post({ pregunta: '¿Llueve mañana?', lat: -34.62345, lon: -58.41234 }))!.json()).entendi, 'Lluvia · mañana · tu lugar');

@@ -18,7 +18,7 @@ export interface Veredicto {
   titulo: string;
   texto: string;
   /** Adónde lleva tocarlo. */
-  ir: 'radar' | 'acp' | 'alertas' | 'rayos' | 'tormentas' | null;
+  ir: 'lluvia' | 'acp' | 'alertas' | 'rayos' | 'tormentas' | null;
 }
 
 export interface EntradaVeredicto {
@@ -65,7 +65,7 @@ export function veredicto({ now, p, inicio, avisos, modelos }: EntradaVeredicto)
       texto: `${alerta.expires ? `Vale hasta ${whenWord(endMs(alerta.expires), now)}. ` : ''}${rayoTxt || (inicio?.tormentas ? 'Por ahora no hay tormentas viniendo hacia tu zona.' : '')}`.trim(),
     };
   if (encima)
-    return { tono: 'amarillo', ir: 'tormentas', titulo: 'Estás debajo de la nube de una tormenta', texto: `${rayoTxt || 'No hubo rayos a menos de 150 km en la última media hora.'} Puede llover o acercarse: miralo en el radar.` };
+    return { tono: 'amarillo', ir: 'tormentas', titulo: 'Estás debajo de la nube de una tormenta', texto: `${rayoTxt || 'No hubo rayos a menos de 150 km en la última media hora.'} Puede llover o acercarse: miralo en el satélite.` };
   const luego = groupWarnings(acaTodos.filter((f) => f.properties.onset && Date.parse(f.properties.onset) > now && Date.parse(f.properties.onset) - now < 36 * HORA))[0];
   if (luego)
     return {

@@ -223,14 +223,14 @@ a { color: var(--accent); }
   position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: 0; cursor: pointer;
   background: var(--bg-2); color: var(--muted); font-size: 15px; line-height: 1; display: grid; place-items: center;
 }
-.lg-radar:empty, .lg-radar:has(> .rlegend[hidden]) { display: none; }
+.lg-capas:empty, .lg-capas:has(> .rlegend[hidden]) { display: none; }
 .lg-warn { display: flex; flex-direction: column; gap: 5px; font-size: 11.5px; }
 .lg-warn > .lg-row:first-child { padding-right: 26px; }
 .lg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; }
 .lg-row.off { display: none; }
 .lg-k { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; color: var(--muted); }
-.lg-radar:not(:has(> .rlegend[hidden])) ~ .lg-warn { border-top: 1px solid var(--border); padding-top: 6px; }
-.lg-radar:not(:has(> .rlegend[hidden])) ~ .lg-warn > .lg-row:first-child { padding-right: 0; }
+.lg-capas:not(:has(> .rlegend[hidden])) ~ .lg-warn { border-top: 1px solid var(--border); padding-top: 6px; }
+.lg-capas:not(:has(> .rlegend[hidden])) ~ .lg-warn > .lg-row:first-child { padding-right: 0; }
 .lg-row > span:not(.lg-k) { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .lg-warn i { width: 12px; height: 12px; border-radius: 3px; border: 1.5px solid; opacity: 0.9; }
 .lg-warn i.acp { background: transparent; border: 2px solid var(--c); box-shadow: 0 0 0 1px #111827; opacity: 1; }
@@ -368,7 +368,7 @@ a { color: var(--accent); }
   * { transition: none !important; scroll-behavior: auto !important; }
 }
 
-/* ---------- radar: la barra ---------- */
+/* ---------- mapa: la barra ---------- */
 .rbar {
   position: fixed; z-index: 3; left: 10px; top: calc(var(--top-h) + env(safe-area-inset-top) + 4px); width: min(430px, calc(100% - 20px));
   display: flex; flex-direction: column; background: var(--bg); border-radius: 18px; box-shadow: var(--shadow); padding: 7px;
@@ -459,12 +459,15 @@ img[data-esc]:not([src]) { visibility: hidden; }
 .rl-words { color: var(--muted); }
 .rl-now { display: flex; gap: 6px; align-items: flex-start; font-size: 10.5px; line-height: 1.3; margin-top: 2px; color: var(--muted); max-width: 270px; }
 .rl-now svg { flex: none; margin-top: 3px; color: var(--fg); }
-.ref-min .rl-now { display: none; }
+.ref-min .rl-now, .ref-min .rl-mas, .ref-min .rl-clave { display: none; }
+.rl-words + .rl-now { margin-top: 6px; }
+.rl-mas summary { cursor: pointer; font-size: 12px; font-weight: 600; padding: 7px 0 5px; color: var(--accent); }
+.rl-clave { margin-top: 6px; }
 .rl-sat { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line, rgba(127,127,127,.25)); }
 .rl-sat .rl-bar { background-color: #2f3640; }
 .ref-min .rl-sat { display: none; }
 .rr-k.est { color: var(--muted); font-style: italic; }
-/* ---------- tarjeta del punto tocado (lectura del radar y de la tormenta) ---------- */
+/* ---------- tarjeta del punto tocado (lluvia, nube y tormenta) ---------- */
 .rcard { margin-top: 10px; padding: 12px 14px 10px; border-radius: 14px; background: var(--bg-2); border: 1px solid var(--border); }
 .rc-kick { font-size: 11.5px; letter-spacing: 0.3px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .rc-main { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin-top: 2px; }
@@ -500,7 +503,7 @@ img[data-esc]:not([src]) { visibility: hidden; }
 
 
 
-/* ---------- paletas del radar ---------- */
+/* ---------- paletas de la lluvia ---------- */
 .select, .input { font: inherit; font-size: 14px; color: var(--fg); background: var(--bg-2); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; width: 100%; box-sizing: border-box; }
 .input.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; resize: vertical; }
 .input.num { width: 88px; flex: none; }
@@ -649,7 +652,7 @@ img[data-esc]:not([src]) { visibility: hidden; }
 
 /* ---------- (i) y opciones compactas ---------- */
 
-/* ---------- radar: galería y opciones ---------- */
+/* ---------- mapa: galería y opciones ---------- */
 .rsheet { display: flex; flex-direction: column; width: min(760px, 100%); height: min(92dvh, 900px); border-radius: 22px 22px 0 0; background: var(--suelo); color: var(--fg); box-shadow: var(--shadow); overflow: hidden; }
 :root[data-modo='compu'] .rsheet { border-radius: 22px; }
 .rs-top { flex: none; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 14px 16px 0; background: var(--bg); border-bottom: 1px solid var(--border); }
@@ -791,7 +794,7 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .rl-hs.solid .rl-hs-bar i { background: var(--c); }
 .rl-hs-lab span { font-size: 10.5px; white-space: nowrap; }
 
-/* ---------- radar dividido (2 o 4 paneles) ---------- */
+/* ---------- pantalla dividida (2 o 4 paneles) ---------- */
 :root[data-split='2'], :root[data-split='4'] {
   --sp-t: var(--rbar-b, 170px); --sp-b: var(--sheet-peek); --sp-l: 0px; --sp-r: 0px;
   --sp-h: calc((100% - var(--sp-t) - var(--sp-b)) / 2); --sp-w: calc((100% - var(--sp-l) - var(--sp-r)) / 2);
@@ -1036,7 +1039,7 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .priv-coms p { margin: 4px 0; white-space: pre-wrap; }
 .pc-h { display: flex; justify-content: space-between; gap: 8px; }
 
-/* Guardar / compartir el radar */
+/* Guardar / compartir el mapa */
 .cap-menu { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.35); display: grid; place-items: center; }
 .cap-box { background: var(--bg); color: var(--fg); border-radius: 14px; padding: 16px; width: min(320px, 90vw); display: grid; gap: 8px; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
 .cap-box button { text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-2); color: inherit; font: inherit; cursor: pointer; }
@@ -1044,7 +1047,7 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .cap-box small { opacity: .7; }
 .cap-box .cap-x { text-align: center; }
 .cap-msg { margin: 0; min-height: 1.2em; font-size: .9em; }
-/* Radar apagado: el seguimiento por satélite queda primero, al lado del botón de achicar. */
+/* Lluvia apagada: el seguimiento por satélite queda primero, al lado del botón de achicar. */
 .rlegend > .rl-now:first-child { padding-right: 30px; }
 
 /* ---------- ríos ---------- */
@@ -1163,3 +1166,5 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .sk-v2 li { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 6px 0; border-top: 1px solid var(--border); }
 .sk-v2 b { font-variant-numeric: tabular-nums; }
 .sk-v2 i { grid-column: 1 / -1; font-style: normal; font-size: 12px; color: var(--muted); }
+/* Pantalla dividida: cada panel tiene su escala chica; la tarjeta de referencias taparía medio mapa. */
+:root[data-split='2'] .legends, :root[data-split='4'] .legends { display: none; }

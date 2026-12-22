@@ -196,8 +196,8 @@ export function cotidiano(id: string, x: Entendido, e: EntradaExperto): Respuest
   const q = `${con(v.nom)}${typeof parteHoy === 'number' ? ` ${PARTES[parteHoy]}` : js.length === 1 && mejor.m.k !== null ? ` ${mejor.m.cuando}` : ''}`;
   // Sin avisos o sin ver qué hay ahora, no hay un «sí» rotundo.
   const sinAvisos = !e.avisos && !lejos, sinVer = incluyeYa && !ya ? falta(e) : null;
-  const notas = [plan.tip?.(v) ?? null, lejos, v.tor >= 2 && mejor.n < 2 ? 'Mirá el radar antes de salir.' : null, sinAvisos ? 'No pude ver los avisos oficiales: fijate en Alertas antes.' : null, sinVer].filter((s): s is string => !!s);
-  if (ya) return listo({ titulo: mejor.n === 2 ? plan.no : 'Ahora no: esperá un rato', texto: `${ya}.`, puntos: [...(js.length ? [`Más tarde: ${mejor.n === 2 ? 'tampoco pinta bien' : mejor.n ? 'se puede, con cuidado' : 'pinta bien'}${mejor.m.k !== null ? ` ${mejor.m.cuando}` : ''}${mejor.por.length ? ` (${mejor.por[0]})` : ''}.`] : []), 'Si escuchás truenos, quedate bajo techo.'], fuente: `Lo de ahora: satélite, rayos y estaciones. ${FUENTE}`, ir: 'radar' });
+  const notas = [plan.tip?.(v) ?? null, lejos, v.tor >= 2 && mejor.n < 2 ? 'Mirá el satélite antes de salir.' : null, sinAvisos ? 'No pude ver los avisos oficiales: fijate en Alertas antes.' : null, sinVer].filter((s): s is string => !!s);
+  if (ya) return listo({ titulo: mejor.n === 2 ? plan.no : 'Ahora no: esperá un rato', texto: `${ya}.`, puntos: [...(js.length ? [`Más tarde: ${mejor.n === 2 ? 'tampoco pinta bien' : mejor.n ? 'se puede, con cuidado' : 'pinta bien'}${mejor.m.k !== null ? ` ${mejor.m.cuando}` : ''}${mejor.por.length ? ` (${mejor.por[0]})` : ''}.`] : []), 'Si escuchás truenos, quedate bajo techo.'], fuente: `Lo de ahora: satélite, rayos y estaciones. ${FUENTE}`, ir: 'lluvia' });
   if (peor.length && mejor.n < 2) {
     const m = js.filter((j) => j.n === mejor.n).map((j) => j.m.cuando);
     return listo({ titulo: `${mejor.n ? 'Se puede' : 'Sí, pero'} ${lista(m)}`.replace('Sí, pero a', 'Sí, mejor a'), texto: `${may(con(v.nom))} ${lista(peor.map((j) => j.m.cuando))} ${peor[0].por[0]}.${mejor.por.length ? ` ${may(mejor.m.cuando)}, ${mejor.por[0]}.` : ''}`, puntos: [...js.filter((j) => j.n === mejor.n).map((j) => `${may(j.m.cuando)}: ${grados(v, j.m)}.`), ...notas], fuente: FUENTE });
@@ -278,17 +278,17 @@ function suelta(id: string, x: Entendido, e: EntradaExperto, vs: DiaV[], ya: str
       return { titulo: si ? `Sí, ${esHoy && ahora !== null ? 'hace' : 'va a hacer'} ${T === 'fresco' ? 'fresquito' : T}`.replace('hacer fresquito', 'estar fresquito').replace('hace fresquito', 'está fresquito') : `No, ${esHoy && ahora !== null ? 'está' : 'va a estar'} ${T === 'templado' ? 'agradable' : T.includes('calor') ? 'caluroso' : T}`, texto: medido ?? `${q}: unos ${n0(t)}°.`, puntos: v.d.t.tmin !== null && v.d.t.tmax !== null && (ahora === null || ahora <= v.d.t.tmax) ? [`${may(v.nom)}: entre ${n0(v.d.t.tmin)}° y ${n0(v.d.t.tmax)}°.`] : undefined, ...f };
     }
     case 'mojo':
-      return ya ? { titulo: 'Sí, lo más probable es que te mojes', texto: `${ya}.`, ...f, ir: 'radar' } : { titulo: c >= 2 ? 'Puede ser: llevá paraguas' : c ? 'Lo más probable es que no' : 'No, tranquilo', texto: llueve, puntos: [falta(e)].filter(Boolean) as string[], ...f, ir: 'radar' };
+      return ya ? { titulo: 'Sí, lo más probable es que te mojes', texto: `${ya}.`, ...f, ir: 'lluvia' } : { titulo: c >= 2 ? 'Puede ser: llevá paraguas' : c ? 'Lo más probable es que no' : 'No, tranquilo', texto: llueve, puntos: [falta(e)].filter(Boolean) as string[], ...f, ir: 'lluvia' };
     case 'para': {
       // El primer rato sin lluvia en los modelos, de acá a mañana; después, el primer día seco.
       const h = new Date(e.now - 3 * 3600_000).getUTCHours();
       for (const d of todos.slice(0, 2)) for (const k of [0, 1, 2, 3]) {
         if (d.f === hoy && (k + 1) * 6 <= h) continue;
         const p = enParte(d, k);
-        if (p?.seco) return d.f === hoy && k === Math.floor(h / 6) ? { titulo: 'Tendría que parar en un rato', texto: `Los modelos no dan más lluvia ${PARTES[k]}.`, ...f, ir: 'radar' } : { titulo: `Pararía ${nombreDia(d.f, e.now)} ${PARTES[k]}`, texto: 'Es el primer rato sin lluvia que muestran los modelos. Antes puede parar de a ratos.', puntos: ['La hora justa no se puede saber: mirá el radar.'], ...f, ir: 'radar' };
+        if (p?.seco) return d.f === hoy && k === Math.floor(h / 6) ? { titulo: 'Tendría que parar en un rato', texto: `Los modelos no dan más lluvia ${PARTES[k]}.`, ...f, ir: 'lluvia' } : { titulo: `Pararía ${nombreDia(d.f, e.now)} ${PARTES[k]}`, texto: 'Es el primer rato sin lluvia que muestran los modelos. Antes puede parar de a ratos.', puntos: ['La hora justa no se puede saber: mirá el radar.'], ...f, ir: 'lluvia' };
       }
       const s = todos.find((d) => d.f > hoy && dayProbs(d.ds).rain.c === 0);
-      return { titulo: s ? `El primer día sin lluvia sería ${nombreDia(s.f, e.now)}`.replace(/sería (?!mañana|hoy)/, 'sería el ') : 'No veo días secos cerca', texto: 'Hasta entonces puede parar y volver de a ratos.', ...f, ir: 'radar' };
+      return { titulo: s ? `El primer día sin lluvia sería ${nombreDia(s.f, e.now)}`.replace(/sería (?!mañana|hoy)/, 'sería el ') : 'No veo días secos cerca', texto: 'Hasta entonces puede parar y volver de a ratos.', ...f, ir: 'lluvia' };
     }
   }
   return ESPERA;
