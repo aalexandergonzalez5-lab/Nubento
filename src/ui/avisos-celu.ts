@@ -13,6 +13,8 @@ interface Saved {
   lon: number | null;
   lat: number | null;
   place: string | null;
+  /** La zona de los avisos va con la persona mientras tiene la web abierta. */
+  seguir?: boolean;
 }
 
 export interface AvisosCeluCtx {
@@ -20,11 +22,15 @@ export interface AvisosCeluCtx {
   loc(): { lon: number; lat: number } | null;
   /** Pide la ubicación (el botón «Mi ubicación»); responde cuando la tiene o null. */
   locate(): Promise<{ lon: number; lat: number } | null>;
+  /** ¿Eligió el lugar de la lista o del mapa, en vez de usar el GPS? */
+  elegido(): boolean;
   /** Nombre del lugar (si ya se sabe). */
   placeName(p: { lon: number; lat: number }): Promise<string | null>;
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+/** Cada cuánto se mudan los avisos de alguien que se mueve. */
+const MUDA_KM = 2, MUDA_MS = 60_000;
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
@@ -51,6 +57,7 @@ export class AvisosCelu {
   private dlg: HTMLDivElement;
   private msg = '';
   private busy = false;
+  private mudado = 0;
 
   constructor(ctx: AvisosCeluCtx, before: HTMLElement) {
     this.ctx = ctx;
@@ -75,6 +82,7 @@ export class AvisosCelu {
     this.paintBtn();
     // También guarda la página en el celu para abrirla rápido (ver public/sw.js), haya o no avisos.
     if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js').catch(() => {});
+    this.s.seguir ??= !ctx.elegido();
     if (this.s.on) void this.resync();
   }
 
@@ -89,6 +97,27 @@ export class AvisosCelu {
 
   get prendidos() {
     return this.s.on;
+  }
+
+  /** La persona se movió (GPS, con la web a la vista): los avisos pasan a ser de donde está. */
+  async mover(p: { lon: number; lat: number }) {
+    const { lon, lat } = this.s;
+    if (!this.s.on || !this.s.seguir || this.busy || lon === null || lat === null || Date.now() - this.mudado < MUDA_MS) return;
+    if (Math.hypot((p.lon - lon) * Math.cos((p.lat * Math.PI) / 180), p.lat - lat) * 111.2 < MUDA_KM) return;
+    if (!supported() || Notification.permission !== 'granted') return;
+    this.mudado = Date.now();
+    const antes = { ...this.s };
+    try {
+      this.s.lon = r2(p.lon);
+      this.s.lat = r2(p.lat);
+      await this.send();
+      this.s.place = await this.ctx.placeName(p).catch(() => null);
+      this.save();
+      if (!this.dlg.hidden) this.render();
+    } catch {
+      // Sin señal: queda como estaba y se prueba con la próxima posición.
+      if (this.s.lon === r2(p.lon) && this.s.lat === r2(p.lat)) Object.assign(this.s, { lon: antes.lon, lat: antes.lat, place: antes.place });
+    }
   }
 
   open(on: boolean) {
@@ -118,6 +147,7 @@ export class AvisosCelu {
         <button type="button" class="pc-big ${this.s.on ? 'off' : ''}" data-pa="${this.s.on ? 'off' : 'on'}" ${this.busy ? 'disabled' : ''}>${this.busy ? '…' : this.s.on ? 'Apagar' : 'Prender avisos'}</button>
       </div>
       ${this.s.on ? `<div class="pc-actions"><button type="button" class="link" data-pa="here">📍 Usar dónde estoy ahora</button><button type="button" class="link" data-pa="test">Mandarme una de prueba</button></div>` : ''}
+      <label class="pc-row"><span><b>Que me sigan</b><span class="muted small">Si te movés con Nubento abierto, los avisos pasan a ser de donde estás. Con la web cerrada quedan en el último lugar.</span></span><input type="checkbox" class="switch" data-seguir ${this.s.seguir ? 'checked' : ''}></label>
       <h3 class="sec">Qué te avisamos</h3>
       ${sw('acp', 'ACP del SMN', 'Avisos a muy corto plazo que tocan tu zona. Se repite solo si pasa a severo.')}
       ${sw('alertas', 'Alertas oficiales', 'Amarilla, naranja o roja para tu zona: del SMN o, si estás en Uruguay, Paraguay, Brasil o Chile, del organismo de ese país.')}
@@ -166,6 +196,13 @@ export class AvisosCelu {
 
   private async onChange(e: Event) {
     const el = e.target as HTMLInputElement;
+    if (el.dataset.seguir !== undefined) {
+      this.s.seguir = el.checked;
+      this.save();
+      const p = this.ctx.loc();
+      if (el.checked && p && !this.ctx.elegido()) void this.mover(p);
+      return;
+    }
     const k = el.dataset.pc as 'acp' | 'alertas' | 'rayos' | 'resumen' | 'rios' | 'medido' | undefined;
     if (!k) return;
     this.s.prefs[k] = el.checked;
@@ -255,6 +292,7 @@ export class AvisosCelu {
 
   private async useHere() {
     await this.where(true);
+    this.s.seguir = true;
     await this.send();
     this.save();
     this.msg = `Ahora los avisos son para ${this.s.place ?? 'donde estás'}.`;

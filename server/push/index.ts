@@ -26,6 +26,9 @@ const CHECK_MS = 2 * 60_000;
 const SAVE_DELAY_MS = 5_000;
 const SILENCIO_MS = 6 * 3600_000;
 const MAX_SUBS = 5000;
+/** Si te movés menos que esto, es la misma tormenta: no se empieza de cero (repetiría todo a quien anda en la ruta). */
+const MISMA_ZONA_KM = 50;
+const REINTENTO_MS = 1500;
 /** Servicios de notificaciones de los navegadores: solo a esos se les manda (nunca a una dirección cualquiera). */
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /(^|\.)push\.services\.mozilla\.com$/, /(^|\.)push\.apple\.com$/, /\.notify\.windows\.com$/];
 
@@ -204,14 +207,14 @@ export class PushService {
     if (!(lon >= -82 && lon <= -40 && lat >= -60 && lat <= -10)) return { error: 'Ese lugar está fuera de la zona que cubre Nubento' };
     const prev = this.subs.get(s.endpoint);
     if (!prev && this.subs.size >= MAX_SUBS) return { error: 'Hay demasiadas suscripciones: probá más tarde' };
-    const moved = prev && (prev.lon !== round(lon) || prev.lat !== round(lat));
+    const lejos = prev && Math.hypot((prev.lon - lon) * Math.cos((lat * Math.PI) / 180), prev.lat - lat) * 111.2 > MISMA_ZONA_KM;
     this.bajas.delete(s.endpoint);
     this.subs.set(s.endpoint, {
       sub: { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } },
       lon: round(lon),
       lat: round(lat),
       prefs: parsePrefs(b.prefs),
-      mem: prev && !moved ? prev.mem : emptyMemory(),
+      mem: prev && !lejos ? prev.mem : emptyMemory(),
       created: prev?.created ?? Date.now(),
     });
     this.scheduleSave();
@@ -255,12 +258,15 @@ export class PushService {
   }
 
   // ---------- envío ----------
-  private async push(s: Sub, p: PushPayload): Promise<boolean> {
+  private async push(s: Sub, p: PushPayload, reintento = true): Promise<boolean> {
     try {
       const body = JSON.stringify(p);
       const r = this.deps.send
         ? await this.deps.send(s.sub, body)
-        : await webpush.sendNotification(s.sub, body, { TTL: 1800, urgency: p.important ? 'high' : 'normal', topic: p.tag.replace(/[^\w-]/g, '').slice(0, 32) });
+        : await webpush.sendNotification(s.sub, body, {
+            // «high»: con el celu quieto y la pantalla apagada, Android guarda lo «normal» para después, y a la media hora ya venció.
+            TTL: p.tag === 'tormenta' ? 1800 : 2 * 3600, urgency: p.silent ? 'normal' : 'high', timeout: 10_000, topic: p.tag.replace(/[^\w-]/g, '').slice(0, 32),
+          });
       return r.statusCode < 300;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;
@@ -268,7 +274,14 @@ export class PushService {
       if (code === 404 || code === 410) {
         this.subs.delete(s.sub.endpoint);
         this.scheduleSave();
-      } else this.deps.log?.(`avisos: envío falló (${code ?? (e as Error).message})`);
+      } else {
+        // Corte de red o servicio ocupado: una vez más. Si no, ese aviso se pierde (ya quedó anotado como mandado).
+        if (reintento && (!code || code === 429 || code >= 500)) {
+          await new Promise((r) => setTimeout(r, REINTENTO_MS));
+          return this.push(s, p, false);
+        }
+        this.deps.log?.(`avisos: envío falló (${code ?? motivo(e)})`);
+      }
       return false;
     }
   }
@@ -285,7 +298,7 @@ export class PushService {
       const estaciones = this.deps.estaciones?.() ?? [];
       const needStorms = [...this.subs.values()].some((s) => s.prefs.tormentas !== 'no' || s.prefs.medido);
       const storms = needStorms ? await this.deps.storms().catch(() => null) : null;
-      let changed = false;
+      let changed = false, mandados = 0, fallados = 0;
       for (const s of [...this.subs.values()]) {
         const near = s.prefs.rayos || s.prefs.tormentas !== 'no' ? await this.deps.near(s.lon, s.lat).catch(() => null) : null;
         const before = JSON.stringify(s.mem);
@@ -299,9 +312,11 @@ export class PushService {
         if ((s.mem.silencio ?? 0) > now) continue;
         for (const p of out.slice(0, 3)) {
           if (llevaFoto(p)) p.foto = this.deps.foto?.(s.lon, s.lat, s.mem.tormenta?.hilo?.id ?? null) ?? undefined;
-          await this.push(s, p);
+          if (await this.push(s, p)) mandados++;
+          else fallados++;
         }
       }
+      if (mandados || fallados) this.deps.log?.(`avisos: ${mandados} mandados, ${fallados} no salieron (${this.subs.size} suscripciones)`);
       if (changed) this.scheduleSave();
     } finally {
       this.running = false;
