@@ -62,7 +62,7 @@ import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asist
 import { cosZenith } from '../shared/sol.ts';
 import { createEnciclopedia } from './enciclopedia.ts';
 import { lugarDe, parecida } from './geo/lugar.ts';
-import { TEMA_OK, continuar, entender, fechaLocal, type Entendido, norm } from '../src/asistente/entender.ts';
+import { TEMA_OK, continuar, entender, esAstro, fechaLocal, type Entendido, norm } from '../src/asistente/entender.ts';
 import { actividad, cotidiano, esActividad } from '../src/asistente/cotidiano.ts';
 import { comparar, contestar, entendi, nombreDia, usaAhora } from '../src/asistente/experto.ts';
 import { definiciones, explicar } from '../src/asistente/glosario.ts';
@@ -382,7 +382,15 @@ export function createApi(opts: ApiOptions): Api {
     }
     if (x.concepto) {
       const ts = x.ajena ? [] : definiciones(pregunta);
-      if (ts.length) return ok(explicar(ts, pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []));
+      if (ts.length) {
+        const r = explicar(ts, pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []);
+        // Sin link propio, el de Wikipedia para leer más, si es justo ese tema y no hace esperar.
+        if (!r.links.length && ts.length === 1) {
+          const w = await Promise.race([enciclopedia(ts[0].t), new Promise<null>((k) => setTimeout(k, 1500, null).unref())]);
+          if (w && norm(w.titulo).startsWith(norm(ts[0].t))) r.links = [{ texto: `Leer más: ${w.titulo} en Wikipedia`, url: w.url }];
+        }
+        return ok(r);
+      }
     } else if (act || (x.temas.length && !(x.dudosa && nubi.activo()))) {
       const astro = x.temas[0] === 'sol' || x.temas[0] === 'luna' ? calcular(p.lat, p.lon, now) : null;
       if (x.temas[0] === 'potencial' && !x.sinLugar && !x.pasado) return ok(await caza(x, p, now));
@@ -406,7 +414,9 @@ export function createApi(opts: ApiOptions): Api {
 
     const h = await enciclopedia(pregunta);
     const link = h ? [{ texto: `${h.titulo} en Wikipedia`, url: h.url }] : undefined;
-    if (h && x.concepto) return ok({ titulo: h.titulo, texto: h.texto, fuente: 'De Wikipedia, con licencia CC BY-SA 4.0. No es una fuente oficial.', links: link });
+    // Un artículo no sabe qué se ve esta noche ni cuándo es el próximo: que no parezca que lo contesta.
+    const fecha = esAstro(x.n) && (x.cual || /\b(proxim[oa]s?|se ven?|esta noche|hoy)\b/.test(x.n)) ? ['Fechas y horarios de lo que se ve en el cielo todavía no tengo: esto es información general.'] : undefined;
+    if (h && x.concepto) return ok({ titulo: h.titulo, texto: h.texto, puntos: fecha, fuente: 'De Wikipedia, con licencia CC BY-SA 4.0. No es una fuente oficial.', links: link });
     let porque = '';
     if (nubi.activo()) {
       const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'x';

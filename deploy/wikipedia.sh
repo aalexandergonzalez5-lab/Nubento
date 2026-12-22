@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Búsqueda de Nubi en Wikipedia (solo meteorología). Como root:
+# Búsqueda de Nubi en Wikipedia (solo meteorología y astronomía). Como root:
 #   bash /opt/nubento/deploy/wikipedia.sh           prueba cinco preguntas, sin cambiar nada
 #   bash /opt/nubento/deploy/wikipedia.sh prender   la prende
 #   bash /opt/nubento/deploy/wikipedia.sh apagar    la apaga

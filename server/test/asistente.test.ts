@@ -94,3 +94,22 @@ test('lo que ya sabe un botón no gasta IA; lo que cambia la pregunta, sí', () 
   assert.equal(reconocer('¿Va a llover el sábado?'), null);
   assert.equal(reconocer('¿Cuelgo la ropa mañana?'), null);
 });
+
+test('API: astronomía con su fuente y el link, sin gastar IA; el glosario suma dónde leer más', async () => {
+  const { f, pedidos } = falso(() => dice('No.'));
+  const nada = async () => { throw new Error('sin red'); };
+  const wiki = async (u: string) => {
+    const q = new URL(u).searchParams.get('gsrsearch')!, t = /eclipse/.test(q) ? 'Eclipse solar' : 'Virga';
+    return Response.json({ query: { pages: [{ title: t, index: 1, extract: 'Texto del artículo.', fullurl: `https://es.wikipedia.org/wiki/${t.replace(' ', '_')}`, categories: [{ title: t === 'Virga' ? 'Categoría:Nubes' : 'Categoría:Eclipses solares' }] }] } });
+  };
+  const api = createApi({ fetcher: nada, polling: false, waitBudgetMs: 50, ia: { cfg: CFG, fetch: f }, enciclopedia: wiki as never, glmUpstream: { list: nada, get: nada } as never, gfsUpstream: { get: nada } as never });
+  const pide = async (pregunta: string) => (await api.handle(new Request('https://nubento.example/api/nubi', { method: 'POST', body: JSON.stringify({ pregunta, lat: -34.6, lon: -58.4 }) })))!.json();
+  const e = await pide('¿Qué es un eclipse solar?');
+  assert.equal(e.links[0].url, 'https://es.wikipedia.org/wiki/Eclipse_solar');
+  assert.match(e.fuente, /Wikipedia/);
+  assert.match((await pide('¿Cuándo es el próximo eclipse?')).puntos[0], /todavía no tengo/);
+  const v = await pide('¿Qué es la virga?');
+  assert.match(v.fuente, /Glosario/);
+  assert.equal(v.links[0].url, 'https://es.wikipedia.org/wiki/Virga');
+  assert.equal(pedidos.length, 0);
+});
