@@ -33,8 +33,8 @@ export interface ModelDay {
   gust: number | null;
   /** Lluvia del día (mm). */
   precip: number | null;
-  /** Madrugada, mañana, tarde y noche (6 h cada una): lluvia (mm) y temperatura media. Solo ECMWF y GFS, hoy y mañana. */
-  partes?: { mm: number | null; t: number | null }[] | null;
+  /** Madrugada, mañana, tarde y noche (6 h cada una): lluvia (mm), temperatura media y CAPE más alto. Solo ECMWF y GFS, hoy y mañana. */
+  partes?: { mm: number | null; t: number | null; cape?: number | null }[] | null;
   /** Isoterma de 0 °C más baja del día (m sobre el suelo). */
   fzl: number | null;
 }
@@ -192,19 +192,22 @@ export function dayProbs(ds: ModelDay[]) {
     const n = has.filter((d) => f(d, daySignals(d))).length;
     return { n, of: has.length, c: chanceOf(n, has.length) };
   };
+  const storm = p((_, s) => s.wet);
+  // Sin tormenta no hay granizo: nunca más probable que la tormenta misma (pasa cuando un modelo no da el índice).
+  const tope = (q: Prob): Prob => ({ ...q, c: Math.min(q.c, storm.c) as Chance });
   return {
     cd: consensusDay(ds),
-    storm: p((_, s) => s.wet),
+    storm,
     // Granizo grande: SHIP ≥ 1 o ambiente de supercelda (las superceldas son las que más granizo grande dan, SPC).
     // Así no puede salir «superceldas muy alta» con «granizo muy baja». Criterio de Nubento.
-    hail: p((_, s) => s.wet && (s.ship1 || s.sup), (d) => d.ship !== null || (d.shearStorm ?? 0) >= SUP_SHEAR_MS),
-    hail4: p((_, s) => s.wet && s.ship4, (d) => d.ship !== null),
+    hail: tope(p((_, s) => s.wet && (s.ship1 || s.sup), (d) => d.ship !== null || (d.shearStorm ?? 0) >= SUP_SHEAR_MS)),
+    hail4: tope(p((_, s) => s.wet && s.ship4, (d) => d.ship !== null)),
     gust: p((_, s) => s.wet && s.gust),
     gust2: p((_, s) => s.wet && s.gustSig),
     // Ráfagas que podría dar una tormenta (WINDEX): solo ECMWF y GFS (los que tienen niveles; el ICON no).
-    sgust: p((_, s) => s.wet && s.stormGust, (d) => d.lr75 !== null),
-    sgust2: p((_, s) => s.wet && s.stormGustSig, (d) => d.lr75 !== null),
-    sup: p((_, s) => s.wet && s.sup, (d) => d.shear !== null),
+    sgust: tope(p((_, s) => s.wet && s.stormGust, (d) => d.lr75 !== null)),
+    sgust2: tope(p((_, s) => s.wet && s.stormGustSig, (d) => d.lr75 !== null)),
+    sup: tope(p((_, s) => s.wet && s.sup, (d) => d.shear !== null)),
     rain: p((d) => (d.precip ?? 0) >= RAIN_MM),
   };
 }

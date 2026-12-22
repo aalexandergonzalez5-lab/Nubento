@@ -3,7 +3,8 @@
  * rayos que tiene alrededor. Funciones sin red (los datos ya los tiene el servidor): se prueban solas.
  */
 import { VIEJA_MS, type EstacionMeteo } from '../shared/estaciones.ts';
-import { ALREDEDOR_KM, type EstacionCerca, type TormentaCerca } from '../shared/inicio.ts';
+import { ALREDEDOR_KM, type EstacionCerca, type SondeoCerca, type TormentaCerca, type TormentaSevera } from '../shared/inicio.ts';
+import type { SondeosResponse } from '../shared/sondeos.ts';
 import type { SatStorm } from '../shared/tormentas-sat.ts';
 import { amenazaDe, bearing, distKm, distToHull, stormsFor } from './push/reglas.ts';
 
@@ -69,4 +70,29 @@ export function rayosDe(flashes: { lon: number; lat: number; t: number }[], lon:
     if (!v || min < v[2]) m.set(k, [Math.round(f.lon * 100) / 100, Math.round(f.lat * 100) / 100, min]);
   }
   return { puntos: [...m.values()].sort((a, b) => a[2] - b[2]).slice(0, tope), n };
+}
+
+/** `lugarDe` null: lejos de todo lo que cubre Nubento, no se muestra. Las tormentas de la región con probabilidad media o alta de granizo, ráfagas o supercelda; primero la peor. */
+export function severasDe(storms: SatStorm[], lon: number, lat: number, lugarDe: (lon: number, lat: number) => string | null, tope = 6): { n: number; lista: TormentaSevera[] } {
+  const xs = storms.flatMap((s) => {
+    const p = s.pel, c = p ? Math.max(p.granizo.c, p.rafagas.c, p.supercelda.c) : 0;
+    // El tamaño del granizo desempata; la supercelda es solo por ambiente y pesa menos.
+    const lugar = p && s.flashes10 && c >= 2 ? (s.place ?? lugarDe(s.lon, s.lat)) : null;
+    return p && lugar ? [{ s, p, lugar, orden: c * 100 + p.granizo.c * 10 + p.rafagas.c * 5 + p.supercelda.c * 3 + p.granizo.tam }] : [];
+  }).sort((a, b) => b.orden - a.orden || b.s.perMin - a.s.perMin);
+  return {
+    n: xs.length,
+    lista: xs.slice(0, tope).map(({ s, p, lugar }) => ({
+      id: s.id, lon: s.lon, lat: s.lat, lugar, km: Math.round(distKm(lon, lat, s.lon, s.lat)), hacia: Math.round(bearing(lon, lat, s.lon, s.lat)),
+      granizo: p.granizo, rafagas: p.rafagas, supercelda: p.supercelda, altura: p.altura, rayosMin: s.perMin,
+    })),
+  };
+}
+
+/** El globo más cercano (hasta 300 km) de las últimas 26 h. */
+export function sondeoDe(d: SondeosResponse | null, lon: number, lat: number, now: number): SondeoCerca | null {
+  const x = (d?.estaciones ?? [])
+    .flatMap((e) => (e.sondeos[0] && now - Date.parse(e.sondeos[0].t) < 26 * 3600_000 ? [{ e, km: distKm(lon, lat, e.lon, e.lat) }] : []))
+    .sort((a, b) => a.km - b.km)[0];
+  return x && x.km <= 300 ? { nombre: x.e.nombre, km: Math.round(x.km), t: x.e.sondeos[0].t, cape: x.e.sondeos[0].cape } : null;
 }

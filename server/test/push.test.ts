@@ -176,7 +176,8 @@ test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', a
   // Con lluvia en uno y SHIP > 1: ambiente para tormentas fuertes.
   const p = summaryPayload(resp([day({ ship: 1.6, precip: 4 }), day({}), day({ ship: null })]), '2026-12-18', 'u')!;
   assert.match(p.title, /tormentas fuertes/);
-  assert.match(p.body, /^Riesgos: tormentas \(baja\) · granizo grande \(media\)/);
+  // El granizo nunca sale más probable que la tormenta que lo trae.
+  assert.match(p.body, /^Riesgos: tormentas \(baja\) · granizo grande \(baja\)/);
   assert.match(p.body, /cerca de las 18 h/);
   assert.doesNotMatch(p.body, /Lluvia/);
 

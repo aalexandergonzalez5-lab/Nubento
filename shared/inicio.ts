@@ -1,5 +1,6 @@
 /** Lo que muestra la pantalla de inicio de un lugar (GET /api/inicio): tipos compartidos servidor ↔ web. */
 import type { EstacionMeteo } from './estaciones.ts';
+import type { Peligros } from './peligros.ts';
 import type { NearLightning } from './rayos.ts';
 
 /** Hasta dónde llega el círculo «A tu alrededor». */
@@ -31,6 +32,30 @@ export interface TormentaCerca {
   riesgos: string | null;
 }
 
+/** Una de las tormentas que más podrían traer ahora en toda la región. */
+export interface TormentaSevera {
+  id: number;
+  lon: number;
+  lat: number;
+  /** Departamento y provincia, o la estación oficial más cercana si es fuera de Argentina. */
+  lugar: string;
+  /** Distancia y rumbo desde el lugar elegido hasta su punto más frío. */
+  km: number;
+  hacia: number;
+  granizo: Peligros['granizo'];
+  rafagas: Peligros['rafagas'];
+  supercelda: Peligros['supercelda'];
+  altura: number | null;
+  rayosMin: number;
+}
+/** El último globo cercano: lo medido, para comparar con los modelos. */
+export interface SondeoCerca {
+  nombre: string;
+  km: number;
+  t: string;
+  cape: number | null;
+}
+
 export interface InicioResponse {
   generado: string;
   /** Se le pueden hacer preguntas libres a Nubi. */
@@ -41,6 +66,9 @@ export interface InicioResponse {
   /** null: todavía no hay imagen del satélite. */
   tormentas: { hora: string; lista: TormentaCerca[] } | null;
   rayos: NearLightning | null;
+  /** Las de probabilidad media o alta de algo severo en la región, de más a menos. null: sin imagen reciente. */
+  severas?: { hora: string; n: number; lista: TormentaSevera[] } | null;
+  sondeo?: SondeoCerca | null;
   /** Rayos de la última media hora a ALREDEDOR_KM o menos: [lon, lat, minutos atrás]. Como mucho uno por cuadrito. */
   puntos: [number, number, number][];
   /** Cuántos rayos son en total (los puntos van raleados). */

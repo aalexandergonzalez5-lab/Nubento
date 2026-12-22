@@ -146,3 +146,16 @@ test('Un boletín viejo que quedó en el servidor no pasa por uno de este mes', 
 test('El listado del NWS se lee con su fecha', () => {
   assert.deepEqual(leerListado(LISTA('09:05', ['usag01.sabm..txt'])), [{ f: 'usag01.sabm..txt', at: Date.parse('2026-12-22T09:05:00Z') }]);
 });
+
+test('Al reiniciar con el archivo ya guardado, la fuente no figura con error', async () => {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const dir = await mkdtemp(`${(await import('node:os')).tmpdir()}/nb-sond-`), f = `${dir}/s.json`;
+  const pocos = Array.from({ length: 10 }, (_, i) => ({ p: 1000 - i * 50, t: 20 - i * 3, td: 10 - i * 3, dir: null, v: null }));
+  await writeFile(f, JSON.stringify({ igraAt: now - 3600_000, datos: [['87585', [{ t: now - 86400_000, A: null, B: null, igra: { largada: null, niveles: pocos }, largada: null }]]] }));
+  const s = new Sondeos(async () => { throw new Error('sin red'); }, f);
+  await s.cargar();
+  const r = s.response(now)!;
+  await rm(dir, { recursive: true });
+  // La de hoy todavía no se pidió: tampoco es un error.
+  assert.deepEqual(r.fuentes.map((x) => [x.id, x.ok, x.lastSuccess]), [['sondeos-igra', true, new Date(now - 3600_000).toISOString()]]);
+});

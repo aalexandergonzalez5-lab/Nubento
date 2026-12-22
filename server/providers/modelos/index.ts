@@ -46,29 +46,32 @@ export interface DayGrid {
    */
   mm0?: Float32Array | null; mm1?: Float32Array | null; mm2?: Float32Array | null; mm3?: Float32Array | null;
   te0?: Float32Array | null; te1?: Float32Array | null; te2?: Float32Array | null; te3?: Float32Array | null;
+  /** CAPE más alto de esa parte (J/kg). */
+  ca0?: Float32Array | null; ca1?: Float32Array | null; ca2?: Float32Array | null; ca3?: Float32Array | null;
   /** Mientras se arma: horas cubiertas de cada parte. */
   cubre?: number[];
 }
 const PARTES = [0, 1, 2, 3] as const;
 
 /** Suma un paso a la parte del día donde cae entero. */
-function addParte(d: DayGrid, t: number, dtH: number, f: StepFields, prevAcc: Float32Array) {
+function addParte(d: DayGrid, t: number, dtH: number, f: StepFields, prevAcc: Float32Array, prevCape: Float32Array | null) {
   const fin = new Date(t - 60_000 + AR_OFFSET_MS).getUTCHours() + 1, ini = fin - dtH;
   const k = Math.floor((fin - 1) / 6) as 0 | 1 | 2 | 3;
   if (!(dtH > 0) || ini < k * 6) return;
   d.cubre ??= [0, 0, 0, 0];
-  const mm = (d[`mm${k}`] ??= new Float32Array(N)), te = (d[`te${k}`] ??= new Float32Array(N));
+  const mm = (d[`mm${k}`] ??= new Float32Array(N)), te = (d[`te${k}`] ??= new Float32Array(N)), ca = (d[`ca${k}`] ??= new Float32Array(N));
   const h = d.cubre[k];
   for (let i = 0; i < N; i++) {
     mm[i] += Math.max(0, f.precip[i] - prevAcc[i]);
     te[i] = (te[i] * h + f.t2[i] * dtH) / (h + dtH);
+    ca[i] = Math.max(ca[i], f.cape[i] || 0, prevCape?.[i] || 0);
   }
   d.cubre[k] += dtH;
 }
 /** Deja solo las partes completas. */
 function cerrarPartes(days: DayGrid[]) {
   for (const d of days) {
-    for (const k of PARTES) if (d.cubre?.[k] !== 6) d[`mm${k}`] = d[`te${k}`] = null;
+    for (const k of PARTES) if (d.cubre?.[k] !== 6) d[`mm${k}`] = d[`te${k}`] = d[`ca${k}`] = null;
     delete d.cubre;
   }
 }
@@ -134,7 +137,7 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
     if (cape >= SUP_CAPE && Number.isFinite(f.shear[i]) && !(d.shearStorm[i] >= f.shear[i])) d.shearStorm[i] = f.shear[i];
     if (d.windex && f.windex && !(d.windex[i] >= f.windex[i])) d.windex[i] = f.windex[i];
   }
-  addParte(d, t, dtH, f, prevAcc);
+  addParte(d, t, dtH, f, prevAcc, prevCape);
   d.steps++;
 }
 
@@ -317,7 +320,7 @@ export class ModelStore {
           windex: r1(at(x.windex)),
           tmax: r1(at(x.tmax)),
           tmin: r1(at(x.tmin)),
-          partes: PARTES.some((k) => x[`mm${k}`]) ? PARTES.map((k) => ({ mm: r1(at(x[`mm${k}`] ?? null), 10), t: r1(at(x[`te${k}`] ?? null)) })) : null,
+          partes: PARTES.some((k) => x[`mm${k}`]) ? PARTES.map((k) => ({ mm: r1(at(x[`mm${k}`] ?? null), 10), t: r1(at(x[`te${k}`] ?? null)), cape: r1(at(x[`ca${k}`] ?? null)) })) : null,
           peakHour: (at(x.cape) ?? 0) > 0 ? x.peak[c] : null,
         }));
       return { ...base, days, error: null };
