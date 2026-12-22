@@ -24,7 +24,6 @@
  *  - a pedido: sin procesos de fondo (funciones serverless); cada pedido actualiza
  *    los feeds vencidos, con un tope de espera para no pasarse del tiempo de la función.
  */
-import { join } from 'node:path';
 import { buscar } from './geo/buscar.ts';
 import { createHash } from 'node:crypto';
 import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
@@ -42,7 +41,6 @@ import { Orilla } from './providers/rios/orilla.ts';
 import type { Bajar } from './providers/estaciones/comun.ts';
 import { PERIODOS } from '../shared/estaciones.ts';
 import { Estaciones } from './providers/estaciones/index.ts';
-import { Wunderground } from './providers/estaciones/wu.ts';
 import { placeAt } from './geo/zonas.ts';
 import { WebMet, type Upstream } from './providers/webmet/index.ts';
 import { GlmFeed, httpGlm, type GlmUpstream } from './providers/glm/index.ts';
@@ -82,8 +80,8 @@ export interface ApiOptions {
   vecinos?: Fetcher | null;
   /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
   rios?: Fetcher | null;
-  /** Estaciones meteorológicas de la región; `wuKey`: clave de Weather Underground (nunca sale del servidor). */
-  estaciones?: { bajar: Bajar; wuKey?: string; dir?: string } | null;
+  /** Estaciones meteorológicas de la región; `dir`: dónde guarda su historial. */
+  estaciones?: { bajar: Bajar; dir?: string } | null;
   /** Dónde guardar el respaldo de grupos del SMN publicados con error (ver respaldo.ts). Sin esto, no hay respaldo. */
   respaldo?: TextFile | null;
   /** Pronóstico de tormentas de GFS, ECMWF e ICON (se baja solo con sondeo continuo). */
@@ -169,22 +167,11 @@ export function createApi(opts: ApiOptions): Api {
   const orilla = new Orilla();
   const rios = opts.rios && opts.polling ? new Rios(opts.rios) : null;
   rios?.start();
-  const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.wuKey ? new Wunderground(opts.estaciones.wuKey, undefined, undefined, opts.estaciones.dir ? join(opts.estaciones.dir, 'wu-cupo.json') : null) : null, opts.estaciones.dir ?? null) : null;
+  const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.dir ?? null) : null;
   estaciones?.start();
   let estSnap: { at: number; json: string; etag: string } | null = null;
   async function estacionesRoute(req: Request, url: URL): Promise<Response> {
     if (!estaciones) return json({ error: 'Las estaciones no están disponibles en este servidor' }, 404);
-    if (url.pathname === '/api/estaciones/cerca') {
-      const n = (k: string) => (url.searchParams.get(k) ? Number(url.searchParams.get(k)) : NaN);
-      const [lat, lon] = [n('lat'), n('lon')];
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return json({ error: 'Falta el lugar' }, 400);
-      if (!estaciones.wu) return json({ estaciones: [], cupo: false }, 200, { 'cache-control': 'public, max-age=300' });
-      try {
-        return json(await estaciones.wu.cerca(lon, lat), 200, { 'cache-control': 'public, max-age=300' });
-      } catch (e) {
-        return json({ error: (e as Error).message }, 502, { 'cache-control': 'no-store' });
-      }
-    }
     if (url.pathname === '/api/estaciones/historial') {
       // Solo estaciones que se están mostrando: no sirve para consultar cualquier cosa afuera.
       const e = estaciones.buscar(url.searchParams.get('id') ?? '');
@@ -297,7 +284,6 @@ export function createApi(opts: ApiOptions): Api {
         // Radares que cubren el punto (hasta 3, los más cercanos), con el granizo estimado como en /api/radar/topes.
         cores: nucleosCerca,
         rios: () => rios?.estaciones() ?? [],
-        // Solo las oficiales: las particulares no disparan avisos.
         estaciones: () => estaciones?.oficiales() ?? [],
         orilla: (lon, lat) => orilla.km(lon, lat),
         modelos: opts.modelos ? (lon, lat) => opts.modelos!.point(lon, lat) : undefined,

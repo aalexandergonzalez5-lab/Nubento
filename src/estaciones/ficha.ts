@@ -1,5 +1,5 @@
 /** Ficha de una estación (HTML de la tarjeta). */
-import { VIEJA_MS, esOficial, rumbo, type EstacionMeteo } from '../../shared/estaciones.ts';
+import { VIEJA_MS, rumbo, type EstacionMeteo } from '../../shared/estaciones.ts';
 import { esc } from '../ui/panel.ts';
 
 const n1 = (x: number) => (Math.round(x * 10) / 10).toString().replace('.', ',').replace('-', '−');
@@ -16,7 +16,6 @@ const RED: Record<EstacionMeteo['red'], string> = {
   DMH: 'DMH de Paraguay',
   INUMET: 'INUMET, Uruguay',
   INA: 'INA, Red Hidrológica Nacional',
-  WU: 'Weather Underground',
 };
 const LLUVIA = { hora: 'en la última hora', dia: 'en el día', dato: 'en el último dato' } as const;
 
@@ -34,12 +33,8 @@ export function fichaEstacion(e: EstacionMeteo, now: number): string {
   if (mm24 !== null && mm24 !== undefined) f.push(['Últimas 24 h', `${n1(mm24)} mm`]);
   if (e.presion !== null) f.push(['Presión', `${n1(e.presion)} hPa${e.presionEn ? ` <span class="muted">${e.presionEn === 'mar' ? '(nivel del mar)' : '(en la estación)'}</span>` : ''}`]);
   const vieja = now - Date.parse(e.t) > VIEJA_MS;
-  const particular = !esOficial(e);
-  const fuente = particular
-    ? `Datos de <a href="https://www.wunderground.com/dashboard/pws/${encodeURIComponent(e.id.slice(3))}" target="_blank" rel="noopener">Weather Underground</a>, de una estación particular. No es oficial: puede estar mal ubicada o medir mal.`
-    : `Fuente: ${RED[e.red]}${e.de && e.red !== 'INA' ? ` · estación de ${esc(e.de)}` : ''}.`;
+  const fuente = `Fuente: ${RED[e.red]}${e.de && e.red !== 'INA' ? ` · estación de ${esc(e.de)}` : ''}.`;
   return `<p class="est-n">${esc(e.nombre)}</p>
-  <span class="est-tipo ${particular ? 'p' : 'o'}">${particular ? 'Particular' : 'Oficial'}</span>
   <div class="est-t">${e.temp !== null ? `<b>${n1(e.temp)} °C</b>` : ''}${e.cielo ? `<span>${esc(e.cielo)}</span>` : ''}</div>
   <dl>${f.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
   <p class="est-f"><span class="${vieja ? 'est-v' : ''}">Medido a las ${hora(e.t)} (${hace(e.t, now)})</span><br>${fuente}</p>`;

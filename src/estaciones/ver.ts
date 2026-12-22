@@ -1,5 +1,5 @@
 /** Qué muestran las estaciones en el mapa: el valor, sus colores, los filtros y el ranking. */
-import { esOficial, type ClaveResumen, type EstacionMeteo } from '../../shared/estaciones.ts';
+import type { ClaveResumen, EstacionMeteo } from '../../shared/estaciones.ts';
 import { esc } from '../ui/panel.ts';
 import type { Medida } from './historial.ts';
 
@@ -73,7 +73,7 @@ export const VISTAS: Vista[] = [
   { ...V, id: 'rafHoy', periodo: true, boton: 'Ráfaga máx. hoy', nombre: 'Ráfaga máxima de hoy', de: res('rafHoy'), nota: N_RAF },
   { ...V, id: 'raf24', periodo: true, boton: 'Ráfaga máx. 24 h', nombre: 'Ráfaga máxima en 24 h', de: res('raf24'), nota: N_RAF },
   { ...V, id: 'raf7d', periodo: true, boton: 'Ráfaga máx. 7 días', nombre: 'Ráfaga máxima en 7 días', de: res('raf7d'), nota: N_RAF },
-  { ...lluvia('mmHoy', 'hoy', ['>=1', '>=10', '>=30', '>=50']), boton: 'Hoy', nombre: 'Lluvia de hoy', nota: `${N_MM} Las particulares también la dan.`, de: (e) => res('mmHoy')(e) ?? (e.lluvia?.que === 'dia' ? { v: e.lluvia.mm, t: Date.parse(e.t) } : null) },
+  { ...lluvia('mmHoy', 'hoy', ['>=1', '>=10', '>=30', '>=50']), boton: 'Hoy', nombre: 'Lluvia de hoy', de: res('mmHoy') },
   { ...lluvia('mm3', '1 h', ['>=1', '>=10', '>=30', '>=50']), id: 'mm1', de: (e) => (e.lluvia?.que === 'hora' ? { v: e.lluvia.mm, t: Date.parse(e.t) } : null) },
   lluvia('mm3', '3 h', ['>=1', '>=10', '>=30', '>=50']),
   lluvia('mm6', '6 h', ['>=1', '>=10', '>=30', '>=50']),
@@ -129,7 +129,7 @@ export function verHtml(vista: Vista, corte: string, filas: Fila[], now: number)
   <h3>Mostrar solo</h3>
   <div class="ev-c" role="group" aria-label="Filtro">${['', ...vista.cortes].map((c) => b(`data-ev-k="${c}"`, c === corte, dichoCorte(c, vista.un))).join('')}</div>
   <h3>${n ? `${n} ${n === 1 ? 'estación' : 'estaciones'} en esta parte del mapa` : corte ? 'Ninguna llega a ese valor en esta parte del mapa' : 'Ninguna estación de esta parte del mapa tiene este dato'}</h3>
-  <ol class="ev-r">${xs.slice(0, TOPE).map((f) => `<li><button type="button" data-ev-e="${esc(f.e.id)}"><b>${corto(f.v, vista)}<small> ${vista.un}</small></b><span>${esc(f.e.nombre)}${esOficial(f.e) ? '' : ' <i>particular</i>'}</span><time>${cuando(f.t, now)}</time></button></li>`).join('')}</ol>
+  <ol class="ev-r">${xs.slice(0, TOPE).map((f) => `<li><button type="button" data-ev-e="${esc(f.e.id)}"><b>${corto(f.v, vista)}<small> ${vista.un}</small></b><span>${esc(f.e.nombre)}</span><time>${cuando(f.t, now)}</time></button></li>`).join('')}</ol>
   ${n > TOPE ? `<p class="muted small">Van las ${TOPE} ${menor ? 'más bajas' : 'más altas'}. Acercá el mapa para ver las de tu zona.</p>` : ''}
   ${vista.nota ? `<p class="muted small">${vista.nota}</p>` : ''}`;
 }

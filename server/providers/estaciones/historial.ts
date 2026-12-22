@@ -3,7 +3,6 @@ import { humedadDe, type DiaHist, type EstacionMeteo, type Extremo, type Histori
 import { KT, hpa, temp, val, type Bajar } from './comun.ts';
 import type { InaMeteo } from './ina.ts';
 import { diaDe, porDia, type Registro } from './registro.ts';
-import type { Wunderground } from './wu.ts';
 
 const MIN = 60_000;
 const DIA = 24 * 60 * MIN;
@@ -51,7 +50,6 @@ export interface PartesHistorial {
   bajar: Bajar;
   registro: Registro;
   ina: InaMeteo;
-  wu: Wunderground | null;
   /** Extremas diarias del SMN (365 días). */
   smn365(id: string): Promise<[string, number | null, number | null][]>;
 }
@@ -86,23 +84,13 @@ export class Historial {
     const hoy = diaDe(now);
     const desde = now - dias * DIA;
     const primerDia = diaDe(desde + DIA);
-    const { registro, ina, wu, bajar } = this.p;
+    const { registro, ina, bajar } = this.p;
     let puntos: PuntoHist[] = [];
     let lista: DiaHist[] = [];
-    let ext: DiaHist[] | null = null;
     let periodos: Periodo[] = [1, 7, 30, 365];
     let fuente = OFICIAL[e.id.startsWith('smn-') ? 'SMN' : e.red] ?? '';
 
-    if (e.red === 'WU') {
-      periodos = [1, 7, 30];
-      fuente = 'Weather Underground (estación particular)';
-      if (!wu) throw new Error('Weather Underground no está disponible');
-      const h = await wu.historial(e.id.slice(3), dias > 7 ? 30 : 7, now);
-      puntos = h.puntos;
-      lista = h.dias;
-      // Las extremas de adentro de cada hora: más finas que el promedio que se dibuja.
-      ext = dias > 7 ? null : h.finos.filter((x) => Number(x.d) >= desde);
-    } else if (e.id.startsWith('ina-')) {
+    if (e.id.startsWith('ina-')) {
       puntos = await ina.historial(e.id, dias, now);
       lista = porDia(puntos, hoy);
     } else {
@@ -135,7 +123,7 @@ export class Historial {
       dias,
       puntos: largo ? [] : puntos,
       porDia: lista,
-      extremos: largo ? extremosDias(lista) : ext ? { ...extremosDias(ext, true), mm: suma(puntos.map((p) => p[5])) } : extremosPuntos(puntos),
+      extremos: largo ? extremosDias(lista) : extremosPuntos(puntos),
       desde: largo ? (lista[0] ? Date.parse(`${lista[0].d}T00:00:00-03:00`) : null) : (puntos[0]?.[0] ?? null),
       vientoDesde: conViento > 3 ? lista[conViento].d : null,
       periodos,
@@ -151,9 +139,8 @@ const suma = (xs: (number | null)[]) => {
 const gana = (xs: [number | null, number | string][], menor = false): Extremo =>
   xs.reduce<Extremo>((a, [v, t]) => (v !== null && (!a || (menor ? v < a[0] : v > a[0])) ? [v, t] : a), null);
 
-/** `horas`: la clave de cada fila es una hora (ms) y no un día. */
-function extremosDias(xs: DiaHist[], horas = false): HistorialEstacion['extremos'] {
-  const de = (k: 'max' | 'min' | 'viento' | 'rafaga') => gana(xs.map((x) => [x[k], horas ? Number(x.d) : x.d]), k === 'min');
+function extremosDias(xs: DiaHist[]): HistorialEstacion['extremos'] {
+  const de = (k: 'max' | 'min' | 'viento' | 'rafaga') => gana(xs.map((x) => [x[k], x.d]), k === 'min');
   return { max: de('max'), min: de('min'), viento: de('viento'), rafaga: de('rafaga'), mm: suma(xs.map((x) => x.mm)) };
 }
 function extremosPuntos(ps: PuntoHist[]): HistorialEstacion['extremos'] {

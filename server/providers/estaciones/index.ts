@@ -8,7 +8,6 @@ import { Registro } from './registro.ts';
 import { resumir } from './resumen.ts';
 import { SMN_365, SMN_HORARIO, SMN_LISTA, SMN_TIEMPO, leer365, leerHorario, leerLista, leerTiempo, textoDelZip, type FichaSmn } from './smn.ts';
 import { DMH_EMAS, INUMET_EMAS, leerEmasPy, leerInumet } from './vecinas.ts';
-import type { Wunderground } from './wu.ts';
 
 const MIN = 60_000;
 const DIA = 24 * 60 * MIN;
@@ -61,7 +60,6 @@ export class Estaciones {
   private bajar: Bajar;
   private porFuente: Record<K, EstacionMeteo[]> = { smn: [], metar: [], dmh: [], inumet: [], ina: [] };
   readonly fuentes: Record<K, FuenteEstaciones>;
-  readonly wu: Wunderground | null;
   private listaSmn: { at: number; m: Map<string, FichaSmn> } | null = null;
   private smn365: { at: number; m: ReturnType<typeof leer365> } | null = null;
   private horarioDe = '';
@@ -70,12 +68,11 @@ export class Estaciones {
   readonly historial: Historial;
   private nombres: { at: number; m: Map<string, string> } | null = null;
 
-  constructor(bajar: Bajar, wu: Wunderground | null = null, dir: string | null = null) {
+  constructor(bajar: Bajar, dir: string | null = null) {
     this.bajar = bajar;
-    this.wu = wu;
     this.registro = new Registro(dir);
     this.ina = new InaMeteo(bajar);
-    this.historial = new Historial({ bajar, registro: this.registro, ina: this.ina, wu, smn365: (id) => this.extremas(id) });
+    this.historial = new Historial({ bajar, registro: this.registro, ina: this.ina, smn365: (id) => this.extremas(id) });
     const f = (id: K, label: string, url: string): FuenteEstaciones => ({ id, label, url, ok: false, lastSuccess: null, error: null, items: 0 });
     this.fuentes = {
       smn: f('smn', 'Argentina · Servicio Meteorológico Nacional (SMN), datos abiertos', 'https://www.smn.gob.ar/descarga-de-datos'),
@@ -163,14 +160,14 @@ export class Estaciones {
     }
   }
 
-  /** Las oficiales con dato vigente. Las particulares no entran acá: esto es lo que miran las notificaciones. */
+  /** Las que tienen dato vigente. Es también lo que miran las notificaciones. */
   oficiales(now = Date.now()): EstacionMeteo[] {
     const es = juntar(this.porFuente, now).map((e) => (this.malas.has(e.id) ? { ...e, temp: null, rocio: null, st: null } : e)).filter(conDatos);
     return es.map((e) => (e.lluvia24 !== undefined || e.lluvia?.que !== 'hora' ? e : { ...e, lluvia24: this.registro.lluvia24(e.id, now) }));
   }
 
   buscar(id: string): EstacionMeteo | null {
-    return id.startsWith('wu-') ? (this.wu?.una(id) ?? null) : (this.oficiales().find((e) => e.id === id) ?? null);
+    return this.oficiales().find((e) => e.id === id) ?? null;
   }
 
   /** Con extremas y acumulados. Se recalcula a lo sumo una vez por minuto. */
@@ -189,6 +186,6 @@ export class Estaciones {
     const fs = Object.values(this.fuentes);
     if (!fs.some((f) => f.lastSuccess)) return null;
     const generado = fs.map((f) => f.lastSuccess ?? '').sort().at(-1)!;
-    return { generado, estaciones: this.paraMapa(now), fuentes: fs, wu: this.wu !== null };
+    return { generado, estaciones: this.paraMapa(now), fuentes: fs };
   }
 }
