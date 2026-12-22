@@ -225,14 +225,14 @@ export function amenazaRapida(q: LluviaFuerte, x: { lon: number; lat: number }):
  */
 export function amenazaDe(h: StormHit, mmh: number | null = null): Amenaza {
   const { s } = h;
-  const fuerte = s.signals.length >= 2;
   const g = s.pel?.granizo, r = s.pel?.rafagas;
+  const fuerte = s.signals.length >= 2 || g?.c === 3 || r?.c === 3;
   const granizo = g ? g.c >= 2 : s.signals.includes('ot'), llueve = mmh !== null && mmh >= FUERTE_MMH;
   const risks: string[] = [];
   if (granizo) risks.push(`🧊 posible granizo${g && g.tam > 1 ? ` ${TAMANO[g.tam].corto}` : ''}`);
   risks.push(s.signals.includes('salto') ? '⚡ rayos en aumento' : s.perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
   if (llueve) risks.push('🌧️ lluvia fuerte');
-  if (r ? r.c >= 2 : fuerte) risks.push(`💨 ráfagas${r?.c === 3 ? ' fuertes' : ''}`);
+  if (r ? r.c >= 2 : fuerte) risks.push(`💨 ráfagas${r?.kmh && r.kmh >= 70 ? ` de hasta ~${r.kmh} km/h` : ''}`);
   const kind: TipKind[] = fuerte && granizo ? ['granizo', 'rayos'] : llueve ? ['rayos', 'lluvia'] : ['rayos'];
   return { id: s.id, km: h.km, eta: h.eta, fuerte, que: fuerte ? 'tormenta fuerte' : 'tormenta', donde: `A ${Math.round(h.km)} km al ${rumbo(h.from)}`, riesgos: risks.join(' · '), consejo: tipFor(kind, s.id) };
 }
@@ -293,7 +293,8 @@ export function warningPayload(f: WarningFeature, update: boolean, url: string):
   if (/calor|temperatura.*alta/.test(ev)) kinds.push('calor');
   if (/fr[ií]o|nieve|helada/.test(ev)) kinds.push('frio');
   const tip = kinds.length ? tipFor(kinds, Date.parse(p.expires ?? '') || 0) : '';
-  const head = [area, when].filter(Boolean).join(' · ');
+  // Un ACP puede nombrar diez departamentos: si la lista es larga alcanza con que toca tu zona (el resto está en la web).
+  const head = [area.length > 60 ? 'Toca tu zona' : area, when].filter(Boolean).join(' · ');
   // Los riesgos que nombra el SMN, en una línea; si no nombra ninguno conocido, su texto cortito.
   const rk: [RegExp, string][] = [[/granizo/, '🧊 granizo'], [/el[eé]ctric|rayo/, '⚡ rayos'], [/r[aá]faga|viento/, '💨 ráfagas'], [/lluvia|agua|precipitaci/, '🌧️ lluvia'], [/nieve/, 'nieve'], [/helada/, 'heladas'], [/calor|temperatura.*alta/, 'calor extremo'], [/niebla/, 'niebla'], [/humo/, 'humo'], [/polvo/, 'polvo en suspensión']];
   const found = rk.filter(([re]) => re.test(ev)).map(([, t]) => t);
@@ -323,6 +324,8 @@ export interface CheckInput {
   /** Km a la orilla más cercana (Infinity: lejos). null: no se pudo saber. */
   orillaKm?: number | null;
   url: string;
+  /** Hora de la última imagen del satélite (ms). */
+  sat?: number | null;
 }
 
 export const RIO_KM = 25;

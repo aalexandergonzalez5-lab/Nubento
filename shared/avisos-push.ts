@@ -32,6 +32,8 @@ export interface PushPayload {
   important?: boolean;
   /** Llega sin sonido ni vibración (finales, alertas amarillas, resumen). */
   silent?: boolean;
+  /** Foto del satélite de la zona (server/push/foto.ts). */
+  foto?: string;
 }
 
 export interface PushStatus {
