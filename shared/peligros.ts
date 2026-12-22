@@ -26,7 +26,7 @@ export interface Peligros {
   /** kmh: la ráfaga más fuerte que podría dar una tormenta hoy ahí, según los modelos (WINDEX). null: no lo dan. */
   rafagas: { c: Chance; kmh: number | null };
   supercelda: { c: Chance };
-  /** Ambiente de tornado donde está la tormenta (TORNADO_TEXT). Nunca pasa de «favorable»: el satélite no ve la rotación. Ausente en datos guardados antes. */
+  /** Solo para el mapa de tornado: ni avisos, ni inicio, ni Nubi. Ambiente donde está la tormenta (TORNADO_TEXT). Nunca pasa de «favorable»: el satélite no ve la rotación. Ausente en datos guardados antes. */
   tornado?: { c: Chance };
   /** Altura estimada del tope sobre el nivel del mar (km). null: falta el perfil del modelo. */
   altura: number | null;
@@ -86,7 +86,6 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   // Supercelda: el satélite no ve la rotación; sin el ambiente de los modelos no se dice nada. Un sistema enorme no es una.
   const es = sup ? 2 : casi ? 1 : 0;
   const c = es ? nivel(señales, es) : 0, sc = (s.big && c > 1 ? 1 : c) as Chance, stp = d?.stpDia ?? d?.stp ?? 0;
-  if (stp >= STP_ALGO) modelos.push(`índice de tornado ${n1(stp)} (favorable: desde 1)`);
   return {
     granizo: { c: nivel(sg, eg), tam },
     rafagas: { c: nivel(sr, er), kmh },

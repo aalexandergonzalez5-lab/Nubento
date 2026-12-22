@@ -4,6 +4,8 @@ import type { Chance } from '../../shared/modelos.ts';
 
 export type Que = 'todo' | RiesgoId;
 export type Datos = Pick<RiesgoResponse, 'fecha' | 'modelos' | 'partes'> & { g: Record<CapaRiesgo, Uint8Array> };
+/** Lo que junta «Todo». El tornado se ve solo si se elige su mapa. */
+const EN_TODO = RIESGOS.filter((r) => r !== 'tornado');
 export const N = CAJA.ni * CAJA.nj;
 
 export const leer = (r: RiesgoResponse): Datos => ({
@@ -25,7 +27,7 @@ export function casilla(lon: number, lat: number): number {
 
 /** Probabilidad 0–3 en una casilla: de un peligro o del mayor, en todo el día o en una parte (no más que la tormenta ahí). */
 export function probEn(d: Datos, que: Que, parte: number | null, k: number): number {
-  const c = que === 'todo' ? Math.max(...RIESGOS.map((r) => d.g[r][k])) : d.g[que][k];
+  const c = que === 'todo' ? Math.max(...EN_TODO.map((r) => d.g[r][k])) : d.g[que][k];
   if (parte === null) return c;
   const p = d.g[`p${parte}` as CapaRiesgo][k];
   return p === SIN_DATO ? 0 : Math.min(c, p);
@@ -75,13 +77,13 @@ export function resumenZonas(d: Datos, que: Que, parte: number | null, zonas: Ui
       const lon = (k: number) => k % CAJA.ni, lat = (k: number) => -Math.floor(k / CAJA.ni);
       const eo = est(ks, lon), ns = est(ks, lat), h = { x: est(hit, lon).m, y: est(hit, lat).m };
       const parcial = hit.length < ks.length * 0.6;
-      const peso = (k: number) => RIESGOS.reduce((a, r) => a + probEn(d, r, parte, k), 0);
+      const peso = (k: number) => EN_TODO.reduce((a, r) => a + probEn(d, r, parte, k), 0);
       const k = hit.reduce((a, b) => (peso(b) > peso(a) ? b : a));
-      const ids = que === 'todo' ? RIESGOS.filter((r) => hit.filter((q) => probEn(d, r, parte, q) >= c).length >= hit.length * 0.3) : [que];
+      const ids = que === 'todo' ? EN_TODO.filter((r) => hit.filter((q) => probEn(d, r, parte, q) >= c).length >= hit.length * 0.3) : [que];
       const horas = [0, 1, 2, 3].map((h) => (d.partes[h] ? hit.filter((q) => probEn(d, que, h, q) >= c).length : 0)), tope = Math.max(...horas);
       const buenas = parte === null && tope ? horas.flatMap((x, h) => (x >= tope * 0.6 ? [`a la ${PARTES[h].toLowerCase()}`] : [])) : [];
       out.push({
-        nombre: nombres[z], donde: parcial ? RUMBO((h.y - ns.m) / ns.sd, (h.x - eo.m) / eo.sd) : '', c, ids: ids.length ? ids : [RIESGOS.find((r) => probEn(d, r, parte, k) >= c)!],
+        nombre: nombres[z], donde: parcial ? RUMBO((h.y - ns.m) / ns.sd, (h.x - eo.m) / eo.sd) : '', c, ids: ids.length ? ids : [EN_TODO.find((r) => probEn(d, r, parte, k) >= c)!],
         cuando: buenas.length && buenas.length < 4 ? buenas.join(' y ').replace(/ y (?=.* y )/g, ', ') : '', k, n: hit.length,
       });
       break;

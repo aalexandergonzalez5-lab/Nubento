@@ -480,7 +480,7 @@ export class MapaRiesgo {
       const nombre = l.lugar ? (l.lugar.nombre === l.lugar.provincia || l.lugar.provincia === 'Ciudad Autónoma de Buenos Aires' ? l.lugar.nombre : `${l.lugar.nombre}, ${l.lugar.provincia}`) : z ? ZONAS[z - 1] : '';
       if (ds.length) {
         const ps = partesDe(ds), top = Math.max(0, ...ps.map((q) => q?.c ?? 0)), hs = top ? ps.flatMap((q, i) => (q?.c === top ? [PARTES[i].toLowerCase()] : [])) : [];
-        html = `<div class="mr-f"><button type="button" class="mr-x" data-rx aria-label="Cerrar">×</button><b>${esc(nombre || 'Mar o fuera de la zona')}</b><p>${nombreDia(f, dia)}${hs.length && hs.length < 4 ? `, con más chance de tormenta a la ${hs.join(' y la ')}` : ''}</p><ul>${riesgosDe(ds)
+        html = `<div class="mr-f"><button type="button" class="mr-x" data-rx aria-label="Cerrar">×</button><b>${esc(nombre || 'Mar o fuera de la zona')}</b><p>${nombreDia(f, dia)}${hs.length && hs.length < 4 ? `, con más chance de tormenta a la ${hs.join(' y la ')}` : ''}</p><ul>${riesgosDe(ds, this.que === 'tornado')
           .map((x) => `<li class="p${x.c}">${iconoSvg(x.ico)}<span><b>${x.nombre}</b>${x.texto}</span><em>${x.pal}</em></li>`)
           .join('')}</ul>${nombre ? `<button type="button" class="ini-link" data-rm="${lon}|${lat}|${esc(nombre)}">Ver todo el tiempo de este lugar</button>` : ''}</div>`;
       }
@@ -498,7 +498,12 @@ export class MapaRiesgo {
     if (c === 'yo' && this.s.lugar) { const [x, y] = enMapa(this.s.lugar.lon, this.s.lugar.lat); return this.mirar(x, y, 110, true); }
     if (c) return this.zoom(c === 'mas' ? 1.8 : 1 / 1.8, undefined, undefined, true);
     const q = de('rq') as Que | undefined, h = de('rh'), z = de('rz'), m = de('rm');
-    if (q) this.que = q;
+    if (q) {
+      const cambia = (q === 'tornado') !== (this.que === 'tornado');
+      this.que = q;
+      // La ficha nombra el tornado solo en su mapa.
+      if (cambia && this.punto) return void this.tocar(this.punto);
+    }
     else if (h !== undefined) { this.parar(); this.parte = h === '-1' ? null : Number(h); }
     else if (de('rp') !== undefined) return this.play();
     else if (de('rx') !== undefined) { this.punto = null; this.fichaHtml = ''; }

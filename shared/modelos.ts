@@ -188,7 +188,8 @@ export const TORNADO_TEXT: Record<Chance, string> = { 0: 'Sin señal', 1: 'Poco 
  * Nivel del día (resumen propio de Nubento, no del SPC ni una probabilidad): 0 si ningún modelo da lluvia con
  * inestabilidad; si alguno la da, 1, y sube a 2 si el día «de acuerdo» entre modelos (consensusDay) tiene SHIP > 1,
  * señal de supercelda o ráfagas de tormenta severa (del modelo o WINDEX), y a 3 con SHIP > 4, ráfagas de 121 km/h del modelo,
- * o supercelda junto con granizo de 5 cm, ráfagas posibles de 121 km/h o ambiente de tornado. El WINDEX solo no alcanza.
+ * o supercelda junto con granizo de 5 cm o ráfagas posibles de 121 km/h. El WINDEX solo no alcanza.
+ * El ambiente de tornado no cuenta: se ve solo en su mapa y no puede cambiar un aviso.
  */
 export function dayLevel(days: ModelDay[]): { level: DayLevel; wet: number; of: number } {
   const wet = days.filter((d) => daySignals(d).wet).length;
@@ -197,7 +198,7 @@ export function dayLevel(days: ModelDay[]): { level: DayLevel; wet: number; of: 
     level = 1;
     const c = daySignals(consensusDay(days));
     if (c.ship1 || c.sup || c.gust || c.stormGust) level = 2;
-    if (c.ship4 || c.gustSig || (c.sup && (c.ship1 || c.stormGustSig || c.tor))) level = 3;
+    if (c.ship4 || c.gustSig || (c.sup && (c.ship1 || c.stormGustSig))) level = 3;
   }
   return { level, wet, of: days.length };
 }
