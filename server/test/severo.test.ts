@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { consejosHtml, diaSevero, enMapa, partesDe, riesgosDe, severasHtml } from '../../src/inicio/severo.ts';
+import { consejosHtml, diaSevero, riesgosDe, severasHtml } from '../../src/inicio/severo.ts';
+import { enMapa } from '../../src/inicio/riesgo-cuentas.ts';
+import { partesDe } from '../../shared/riesgo.ts';
 import { severasDe, sondeoDe } from '../inicio.ts';
 import type { ModelDay, ModelsPointResponse } from '../../shared/modelos.ts';
 import type { InicioResponse } from '../../shared/inicio.ts';
@@ -56,4 +58,32 @@ test('sondeo cercano y puntos del mapita', () => {
   assert.equal(sondeoDe(d, -64.2, -45, NOW), null);
   assert.deepEqual(enMapa(-80, -15), [0, 0]);
   assert.ok(Math.abs(enMapa(-45, -15)[0] - 420) < 1e-6);
+});
+
+test('mapa de riesgo: la grilla dice lo mismo que el punto, y las zonas y fichas salen de ella', async () => {
+  const { calcularRiesgo } = await import('../riesgo.ts');
+  const { cellOf } = await import('../providers/modelos/region.ts');
+  const { casilla, dichoZona, fichas, leer, nombreZona, probEn, resumenZonas, zonasDe } = await import('../../src/inicio/riesgo-cuentas.ts');
+  const { ZONAS, ZONAS_EN } = await import('../../src/inicio/contorno.ts');
+  const cba: number[] = [];
+  const z = zonasDe(ZONAS_EN), iCba = ZONAS.indexOf('Córdoba') + 1;
+  assert.equal(z[casilla(-64.2, -31.4)], iCba);
+  assert.equal(z[casilla(-58.4, -34.6)], ZONAS.indexOf('Buenos Aires') + 1);
+  assert.equal(z[casilla(-56.2, -34)], ZONAS.indexOf('Uruguay') + 1);
+  assert.equal(z[casilla(-50, -40)], 0);
+  // Tormenta en el norte de Córdoba, de tarde, según los tres; en el resto no llueve.
+  const q = (cape: number) => ({ mm: 3, t: 20, cape });
+  for (let lon = -66; lon <= -62; lon += 0.25) for (let lat = -31; lat <= -29.5; lat += 0.25) cba.push(cellOf(lon, lat));
+  const con = dia({ partes: [q(0), q(0), q(2500), q(0)] });
+  const d = leer(await calcularRiesgo({ dia: () => ({ modelos: [], en: (c: number) => (cba.includes(c) ? [con, con, con] : [seco, seco, seco]), llueve: () => true }) }, '2026-12-22'));
+  const k = casilla(-64, -30.5);
+  assert.deepEqual([probEn(d, 'granizo', null, k), probEn(d, 'granizo', 1, k), probEn(d, 'granizo', 2, k), probEn(d, 'lluvia', null, k)], [3, 0, 3, 0]);
+  assert.equal(probEn(d, 'todo', null, casilla(-60, -36)), 0);
+  const c = resumenZonas(d, 'todo', null, z, ZONAS).find((x) => x.nombre === 'Córdoba')!;
+  assert.equal(nombreZona(c), 'Norte de Córdoba');
+  assert.equal(c.c, 3);
+  assert.match(dichoZona(c), /^posible granizo de 5 cm o más.*superceldas$/);
+  assert.deepEqual(resumenZonas(d, 'todo', 0, z, ZONAS), []);
+  const f = fichas(d, 'granizo', null, z, 6, 5);
+  assert.ok(f.length && f.every((x) => x.valor === '5+ cm' && probEn(d, 'granizo', null, x.k) >= x.c));
 });

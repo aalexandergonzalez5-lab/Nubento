@@ -53,5 +53,46 @@ const suave = (l) => {
   return l;
 };
 const prov = linea(mesh(t, t.objects.d, (a, b) => a !== b && a.properties.p !== b.properties.p).coordinates.map(suave), 5);
-writeFileSync('src/inicio/contorno.ts', `/** Hecho por scripts/contorno-mapa.mjs. Misma proyección y recorte que /api/modelos/ambiente/*.png. Países: Natural Earth (dominio público); provincias: IGN vía Georef. */\nexport const PAISES =\n  '${paises}';\nexport const PROVINCIAS =\n  '${prov}';\n`);
-console.log(paises.length, prov.length);
+// Tierra, para pintar el fondo y recortar el riesgo en la costa: anillos cerrados, con lo de afuera apretado contra el borde.
+const land = JSON.parse(readFileSync(`${process.argv[2]}/node_modules/world-atlas/land-50m.json`, 'utf8'));
+const { feature } = req('topojson-client');
+const H = (my(BOX.n) - my(BOX.s)) * K;
+let tierra = '';
+for (const f of feature(land, land.objects.land).features)
+  for (const pol of f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)
+    for (const an of pol) {
+      const ps = [];
+      for (const q of an) {
+        const [x, y] = xy([q[0], Math.max(-80, Math.min(80, q[1]))]);
+        const p = [+Math.max(-6, Math.min(W + 6, x)).toFixed(1), +Math.max(-6, Math.min(H + 6, y)).toFixed(1)], u = ps.at(-1);
+        if (!u || Math.hypot(p[0] - u[0], p[1] - u[1]) >= 0.9) ps.push(p);
+      }
+      const xs = ps.map((p) => p[0]), ys = ps.map((p) => p[1]);
+      if (ps.length < 4 || (Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys)) < 3) continue;
+      tierra += `M${ps.map((p) => p.join(' ')).join('L')}Z`;
+    }
+
+// A qué provincia o país cae cada casilla del mapa de riesgo (la grilla de shared/riesgo.ts), en tramos «índice.largo».
+const { CAJA, latDe, lonDe } = await import('../shared/riesgo.ts');
+const PAIS = { Chile: 'Chile', Uruguay: 'Uruguay', Paraguay: 'Paraguay', Brazil: 'Brasil' };
+const fs = feature(w, w.objects.countries).features.filter((f) => PAIS[f.properties.name]).map((f) => ({ n: PAIS[f.properties.name], g: f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates }));
+const nombres = [], tramos = [];
+let ult = -1, largo = 0;
+for (let j = 0; j < CAJA.nj; j++)
+  for (let i = 0; i < CAJA.ni; i++) {
+    const x = lonDe(i), y = latDe(j);
+    const d = ds.find((q) => x >= q.b[0] && x <= q.b[2] && y >= q.b[1] && y <= q.b[3] && q.g.some((g) => en(x, y, g)));
+    let n = d ? d.p : (fs.find((f) => f.g.some((g) => en(x, y, g)))?.n ?? null);
+    // De Brasil, solo el sur: hasta un poco más arriba de Paraguay.
+    if (n === 'Brasil' && y > -22.5) n = null;
+    if (n === 'Ciudad Autónoma de Buenos Aires') n = 'Buenos Aires';
+    if (n?.startsWith('Tierra del Fuego')) n = 'Tierra del Fuego';
+    if (n && !nombres.includes(n)) nombres.push(n);
+    const v = n ? nombres.indexOf(n) + 1 : 0;
+    if (v === ult) largo++;
+    else { if (largo) tramos.push(`${ult}.${largo}`); ult = v; largo = 1; }
+  }
+tramos.push(`${ult}.${largo}`);
+
+writeFileSync('src/inicio/contorno.ts', `/** Hecho por scripts/contorno-mapa.mjs. Mercator de 80° a 45° O y de 15° a 60° S, 420 de ancho (enMapa, riesgo-cuentas.ts). Países: Natural Earth (dominio público); provincias: IGN vía Georef. */\nexport const PAISES =\n  '${paises}';\nexport const PROVINCIAS =\n  '${prov}';\nexport const TIERRA =\n  '${tierra}';\n/** Provincia o país de cada casilla del mapa de riesgo: «índice (0: ninguno).cuántas seguidas». */\nexport const ZONAS = ${JSON.stringify(nombres)};\nexport const ZONAS_EN =\n  '${tramos.join(' ')}';\n`);
+console.log(paises.length, prov.length, tierra.length, tramos.length, nombres.join());

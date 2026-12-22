@@ -205,17 +205,48 @@ button.ini-ver { cursor: pointer; }
 .sv-i s { display: block; height: 6px; margin: 7px 0 5px; border-radius: 3px; background: var(--border); overflow: hidden; }
 .sv-i u { display: block; height: 100%; border-radius: 3px; background: var(--p); }
 .sv-i span { font-size: 13.5px; line-height: 1.4; color: var(--muted); }
-.sv-map { display: block; width: 100%; margin-top: 10px; padding: 0; border: 0; border-radius: 16px; overflow: hidden; background: var(--bg); cursor: pointer; }
-.sv-map svg { display: block; width: 100%; }
-.sv-map .pa { fill: none; stroke: var(--fg); stroke-opacity: .75; stroke-width: .9; }
-.sv-map .pr { fill: none; stroke: var(--fg); stroke-opacity: .32; stroke-width: .55; }
-.sv-map .to { fill: #fff; stroke: #b9152b; stroke-width: 1.6; }
-.sv-map .vo { fill: var(--accent); stroke: #fff; stroke-width: 1.6; }
 .sv-ley { display: flex; flex-wrap: wrap; gap: 4px 13px; margin-top: 8px !important; font-size: 13px; color: var(--muted); }
 .sv-ley span { display: inline-flex; align-items: center; gap: 5px; }
 .sv-ley i { width: 11px; height: 11px; border-radius: 4px; background: var(--p); }
 .sv-ley i.to { border: 2px solid #b9152b; border-radius: 50%; background: #fff; }
-.sv-ley i.vo { border-radius: 50%; background: var(--accent); }
+.sv-ley i.co { background: #4a80e8; }
+.sv-ley i.to { border-color: var(--fg) !important; background: none !important; }
+/* Mapa de riesgo: siempre de noche. */
+[data-s='sevmapa'] h3 { margin-bottom: 8px; }
+.sv-ley b { color: var(--fg); }
+.mr-que { display: flex; gap: 7px; margin: 8px -20px 0; padding: 2px 20px; overflow-x: auto; scrollbar-width: none; --tt-bg: var(--suelo); }
+.mr-que button { display: flex; flex: none; align-items: center; gap: 6px; min-height: 42px; padding: 0 13px; border: 1px solid var(--border); border-radius: 12px; background: none; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.mr-que .tt { width: 20px; height: 20px; color: currentColor !important; }
+.mr-que [aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); --tt-bg: var(--accent); }
+.mr-caja { position: relative; margin-top: 10px; border-radius: 16px; overflow: hidden; background: #071029; scroll-margin-top: 10px; }
+.mr-map { display: block; width: 100%; cursor: pointer; }
+.mr-cerca { position: absolute; right: 10px; bottom: 10px; min-height: 40px; padding: 0 14px; border: 1px solid rgb(255 255 255 / .35); border-radius: 12px; background: #0b1538; color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+.mr-horas { display: grid; grid-template-columns: 44px repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+.mr-horas button { min-height: 48px; padding: 0; border: 0; border-radius: 11px; background: var(--bg); font-size: 11.5px; color: var(--muted); cursor: pointer; }
+.mr-horas b { display: block; font-size: 12.5px; font-stretch: 88%; color: var(--fg); }
+.mr-horas [aria-pressed='true'] { background: var(--fg); color: var(--suelo); }
+.mr-horas [aria-pressed='true'] b { color: var(--suelo); }
+.mr-horas :disabled { opacity: .45; cursor: default; }
+.mr-horas .mr-play { background: var(--accent); }
+.mr-play svg { width: 24px; height: 24px; fill: var(--on-accent); vertical-align: middle; }
+.mr-f { position: relative; margin-top: 10px; padding: 14px 16px; border-radius: 16px; background: var(--bg); --tt-bg: var(--bg); }
+.mr-f > b { display: block; padding-right: 40px; font-size: 18px; line-height: 1.25; }
+.mr-f p { font-size: 14px; color: var(--muted); }
+.mr-f ul { list-style: none; margin: 8px 0 6px; padding: 0; }
+.mr-f li { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--muted); }
+.mr-f li .tt { width: 24px; height: 24px; color: var(--pt); }
+.mr-f li b { display: block; font-size: 15px; color: var(--fg); }
+.mr-f li em { font-style: normal; font-weight: 700; color: var(--pt); }
+.mr-x { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border: 0; background: none; font-size: 24px; color: var(--muted); cursor: pointer; }
+[data-s='sevmapa'] summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 14.5px; font-weight: 600; cursor: pointer; }
+@media (min-width: 860px) { .mr-que { flex-wrap: wrap; margin-inline: 0; padding-inline: 0; } }
+@media (max-width: 859px) {
+  .sv-orden:not([hidden]) { display: flex; flex-direction: column; }
+  .sv-orden > div { display: contents; }
+  .sv-orden [data-s='sevmapa'] { order: -1; }
+  .sv-orden [data-s='sevque'] { order: 2; }
+  .sv-orden [data-s='sevahora'] { order: 1; }
+}
 .sv-t { display: block; width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--border); background: none; text-align: left; cursor: pointer; }
 .sv-t b { display: flex; align-items: center; gap: 8px; font-size: 16px; }
 .sv-t b::before { content: ''; flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--p); }
