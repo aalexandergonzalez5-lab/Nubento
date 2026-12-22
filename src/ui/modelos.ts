@@ -12,14 +12,35 @@ import { infoBtn, infoText } from './info.ts';
 import { esc } from './panel.ts';
 
 const TTL_MS = 10 * 60_000;
-const RETRY_MS = 60_000;
+const RETRY_MS = 20_000;
+/** Lo último que se vio de cada lugar, para mostrarlo al instante mientras llega lo nuevo. */
+const LS = 'nb.modelos';
+type Guardado = { at: number; data: ModelsPointResponse | null; error: string | null };
 const KT = 1.943844;
 
 const dec = (x: number, d: number) => x.toFixed(d).replace('.', ',');
 const key = (lon: number, lat: number) => `${lon.toFixed(2)},${lat.toFixed(2)}`;
 
+/** Saca los días que ya pasaron: lo guardado ayer sirve hoy, pero sin mostrar «hoy» lo de ayer. null: no queda nada. */
+export function vigente(d: ModelsPointResponse, now = Date.now()): ModelsPointResponse | null {
+  const hoy = new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
+  const models = d.models.map((m) => ({ ...m, days: m.days.filter((x) => x.date >= hoy) }));
+  return models.some((m) => m.days.length) ? { ...d, models } : null;
+}
+function leerGuardado(): Map<string, Guardado> {
+  const out = new Map<string, Guardado>();
+  try {
+    for (const [k, d] of JSON.parse(localStorage.getItem(LS) ?? '[]') as [string, ModelsPointResponse][]) {
+      const v = vigente(d);
+      // at 0: se muestra ya y se pide lo nuevo igual.
+      if (v) out.set(k, { at: 0, data: v, error: null });
+    }
+  } catch { /* sin nada guardado */ }
+  return out;
+}
+
 export class ModelsCard {
-  private cache = new Map<string, { at: number; data: ModelsPointResponse | null; error: string | null }>();
+  private cache = leerGuardado();
   private loading = new Set<string>();
   /** Día elegido (0 hoy, 1 mañana, 2 pasado). */
   day = 0;
@@ -46,6 +67,13 @@ export class ModelsCard {
     return true;
   }
 
+  private guardar(k: string, d: ModelsPointResponse) {
+    try {
+      const xs = (JSON.parse(localStorage.getItem(LS) ?? '[]') as [string, unknown][]).filter(([q]) => q !== k);
+      localStorage.setItem(LS, JSON.stringify([[k, d], ...xs].slice(0, 5)));
+    } catch { /* sin lugar: no pasa nada */ }
+  }
+
   private load(lon: number, lat: number) {
     const k = key(lon, lat);
     if (this.loading.has(k)) return;
@@ -57,9 +85,15 @@ export class ModelsCard {
         // Si el servidor todavía está calculando, se vuelve a preguntar en un minuto en vez de en 10.
         const empty = !data.models.some((m) => m.days.length);
         this.cache.set(k, { at: empty ? Date.now() - TTL_MS + RETRY_MS : Date.now(), data, error: null });
+        if (!empty) this.guardar(k, data);
         if (empty) setTimeout(() => this.onUpdate(), RETRY_MS + 500);
       })
-      .catch((e) => this.cache.set(k, { at: Date.now(), data: null, error: (e as Error).message }))
+      .catch((e) => {
+        // Se cortó la conexión: queda lo que ya se veía y se prueba de nuevo enseguida.
+        const antes = this.cache.get(k)?.data ?? null;
+        this.cache.set(k, { at: Date.now() - TTL_MS + RETRY_MS, data: antes && vigente(antes), error: (e as Error).message });
+        setTimeout(() => this.onUpdate(), RETRY_MS + 500);
+      })
       .finally(() => {
         this.loading.delete(k);
         this.onUpdate();

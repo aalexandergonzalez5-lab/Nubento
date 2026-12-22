@@ -127,3 +127,66 @@ test('por parte del día: solo las que los pasos cubren enteras, y se guardan', 
   // El CAPE de cada parte es el más alto, contando el de cuando empieza.
   assert.deepEqual([a.ca1, a.ca2![0], a.ca3![0]], [null, 900, 1500]);
 });
+
+test('modelos: un pedido que falla se repite solo; un «no existe» no', async () => {
+  const { insistir } = await import('../providers/modelos/fuentes.ts');
+  let n = 0;
+  assert.equal(await insistir(async () => { if (++n < 3) throw new Error('corte'); return 'ok'; }, [1, 1, 1]), 'ok');
+  assert.equal(n, 3);
+  n = 0;
+  await assert.rejects(insistir(async () => { n++; throw Object.assign(new Error('404'), { fijo: true }); }, [1, 1, 1]), /404/);
+  assert.equal(n, 1);
+  n = 0;
+  await assert.rejects(insistir(async () => { n++; throw new Error('corte'); }, [1, 1]), /corte/);
+  assert.equal(n, 3);
+});
+
+test('modelos: los pasos que se bajan a la vez se suman en orden y un error corta la corrida', async () => {
+  const { computeRun } = await import('../providers/modelos/index.ts');
+  const { N } = await import('../providers/modelos/region.ts');
+  const fill = (v: number) => new Float32Array(N).fill(v);
+  let vivos = 0, max = 0;
+  const src = (falla: number) => ({ id: 'gfs', name: 'GFS', capeKind: 'MU', steps: [6, 12, 18, 24], everyH: 12, latestRun: async () => null,
+    step: async (_: Date, h: number) => {
+      max = Math.max(max, ++vivos);
+      // Los primeros tardan más: llegan al revés.
+      await new Promise((r) => setTimeout(r, 40 - h));
+      vivos--;
+      if (h === falla) throw new Error('sin paso');
+      return { cape: fill(100), ship: null, shear: fill(1), gust: fill(5), precip: fill(h), fzl: fill(4000), lr75: null, shear01: null, pwat: null, t2: fill(20), windex: null };
+    } }) as unknown as import('../providers/modelos/fuentes.ts').ModelSource;
+  const run = new Date('2026-12-18T00:00:00Z');
+  const ds = await computeRun(src(0), run, 0);
+  assert.equal(max, 3);
+  // Si se sumaran desordenados, la lluvia acumulada no cerraría.
+  assert.equal(ds.reduce((a, d) => a + d.accEnd[0] - d.accStart[0], 0), 24);
+  await assert.rejects(computeRun(src(18), run, 0), /sin paso/);
+});
+
+test('modelos: el disco guarda la corrida y, mientras no haya nada, lee la copia vieja', async () => {
+  const { discoFile, localFile } = await import('../github-file.ts');
+  const { mkdtemp, readdir, rm } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = await mkdtemp(join(tmpdir(), 'nb-'));
+  try {
+    const vieja = localFile(join(dir, 'vieja'));
+    await vieja.writeBytes(Buffer.from('github'), '');
+    const f = discoFile(join(dir, 'modelos', 'gfs.bin'), vieja);
+    assert.equal(String(await f.readBytes()), 'github');
+    await f.writeBytes(Buffer.from('disco'), '');
+    assert.equal(String(await f.readBytes()), 'disco');
+    assert.deepEqual(await readdir(join(dir, 'modelos')), ['gfs.bin']);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});
+
+test('modelos: lo guardado en el celu se muestra sin los días que ya pasaron', async () => {
+  const { vigente } = await import('../../src/ui/modelos.ts');
+  const d = { models: [{ id: 'gfs', days: [{ date: '2026-12-21' }, { date: '2026-12-22' }] }] } as unknown as import('../../shared/modelos.ts').ModelsPointResponse;
+  // 01 UTC del 22 todavía es 21 en Argentina.
+  assert.equal(vigente(d, Date.parse('2026-12-22T01:00:00Z'))!.models[0].days.length, 2);
+  assert.equal(vigente(d, Date.parse('2026-12-22T12:00:00Z'))!.models[0].days.length, 1);
+  assert.equal(vigente(d, Date.parse('2026-12-24T12:00:00Z')), null);
+});

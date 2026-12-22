@@ -20,21 +20,38 @@ export interface Net {
   bytes(url: string, range?: [number, number]): Promise<Uint8Array>;
 }
 
+/**
+ * Una corrida son más de mil pedidos: si uno falla se repite ese (hasta 4 veces, esperando cada vez más), no la corrida
+ * entera. Un «no existe» no se repite.
+ */
+export async function insistir<T>(f: () => Promise<T>, esperas = [500, 2000, 6000]): Promise<T> {
+  for (let i = 0; ; i++)
+    try {
+      return await f();
+    } catch (e) {
+      if (i >= esperas.length || (e as { fijo?: boolean }).fijo) throw e;
+      await new Promise((r) => setTimeout(r, esperas[i]));
+    }
+}
+const mal = (url: string, r: Response) => Object.assign(new Error(`${new URL(url).host} respondió ${r.status}`), { fijo: r.status >= 400 && r.status < 500 && r.status !== 429 && r.status !== 408 });
+
 export function httpNet(): Net {
   return {
-    async text(url) {
-      const r = await fetch(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (r.status === 404 || r.status === 403) return null;
-      if (!r.ok) throw new Error(`${new URL(url).host} respondió ${r.status}`);
-      return r.text();
-    },
-    async bytes(url, range) {
-      const headers: Record<string, string> = { 'user-agent': UA };
-      if (range) headers.range = `bytes=${range[0]}-${range[1]}`;
-      const r = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
-      if (!r.ok) throw new Error(`${new URL(url).host} respondió ${r.status}`);
-      return new Uint8Array(await r.arrayBuffer());
-    },
+    text: (url) =>
+      insistir(async () => {
+        const r = await fetch(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        if (r.status === 404 || r.status === 403) return null;
+        if (!r.ok) throw mal(url, r);
+        return r.text();
+      }),
+    bytes: (url, range) =>
+      insistir(async () => {
+        const headers: Record<string, string> = { 'user-agent': UA };
+        if (range) headers.range = `bytes=${range[0]}-${range[1]}`;
+        const r = await fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+        if (!r.ok) throw mal(url, r);
+        return new Uint8Array(await r.arrayBuffer());
+      }),
   };
 }
 
@@ -330,18 +347,16 @@ export function icon(net: Net): ModelSource {
   const runDir = (run: Date) => `${run.toISOString().slice(0, 13)}%3A00`;
   const file = (v: string, run: Date, h: number, pa?: number) =>
     `${BASE}/${v}${pa ? `/lvt1/100/lv1/${pa}` : ''}/r/${runDir(run)}/s/PT${pad(h, 3)}H00M.grib2`;
-  let grid: { run: string; idx: Int32Array; hsurf: Float32Array } | null = null;
+  // La promesa, no el resultado: varios pasos a la vez piden la grilla una sola vez.
+  let grid: Promise<{ idx: Int32Array; hsurf: Float32Array }> | null = null;
   const field = async (v: string, run: Date, h: number, pa?: number) => decodeGrib2(await net.bytes(file(v, run, h, pa))).values;
 
-  async function gridFor(run: Date) {
-    if (grid) return grid;
-    const clat = await field('CLAT', run, 0);
-    const clon = await field('CLON', run, 0);
-    const idx = nearestIndex(clat, clon);
-    const hsurf = sampleIndex(await field('HSURF', run, 0), idx);
-    grid = { run: run.toISOString(), idx, hsurf };
-    return grid;
-  }
+  const gridFor = (run: Date) =>
+    (grid ??= (async () => {
+      const [clat, clon, h] = await Promise.all(['CLAT', 'CLON', 'HSURF'].map((v) => field(v, run, 0)));
+      const idx = nearestIndex(clat, clon);
+      return { idx, hsurf: sampleIndex(h, idx) };
+    })());
 
   return {
     id: 'icon',
@@ -360,20 +375,14 @@ export function icon(net: Net): ModelSource {
       const g = await gridFor(run);
       const s = (vals: Float32Array) => sampleIndex(vals, g.idx);
       const one = async (v: string, pa?: number) => s(await field(v, run, h, pa));
-      const cape = await one('CAPE_ML');
-      const gust = await one('VMAX_10M');
-      const precip = await one('TOT_PREC');
-      const hz = await one('HZEROCL');
-      const u10 = await one('U_10M');
-      const v10 = await one('V_10M');
-      const pwat = await one('TQV');
-      const t2 = (await one('T_2M')).map((x) => x - 273.15);
-      const u = new Map<number, Float32Array>(), v = new Map<number, Float32Array>(), z = new Map<number, Float32Array>();
-      for (const p of ICON_WIND_LV) {
-        u.set(p, await one('U', p * 100));
-        v.set(p, await one('V', p * 100));
-        z.set(p, (await one('FI', p * 100)).map((x) => x / G));
-      }
+      // De a 4, como los otros modelos: uno por uno era lo más lento de todo.
+      const got = new Map<string, Float32Array>();
+      const jobs: [string, number?][] = [['CAPE_ML'], ['VMAX_10M'], ['TOT_PREC'], ['HZEROCL'], ['U_10M'], ['V_10M'], ['TQV'], ['T_2M'], ...ICON_WIND_LV.flatMap((p) => [['U', p], ['V', p], ['FI', p]] as [string, number][])];
+      await pool(jobs, 4, async ([k, p]) => void got.set(`${k}${p ?? ''}`, await one(k, p && p * 100)));
+      const de = (k: string) => got.get(k)!, niv = (k: string) => new Map(ICON_WIND_LV.map((p) => [p, de(`${k}${p}`)]));
+      const cape = de('CAPE_ML'), gust = de('VMAX_10M'), precip = de('TOT_PREC'), hz = de('HZEROCL'), u10 = de('U_10M'), v10 = de('V_10M'), pwat = de('TQV');
+      const t2 = de('T_2M').map((x) => x - 273.15), u = niv('U'), v = niv('V');
+      const z = new Map(ICON_WIND_LV.map((p) => [p, de(`FI${p}`).map((x) => x / G)]));
       const shear = new Float32Array(N), fzl = new Float32Array(N);
       for (let i = 0; i < N; i++) {
         const sh = shear06(u10[i], v10[i], g.hsurf[i], ICON_WIND_LV.map((p) => z.get(p)![i]), ICON_WIND_LV.map((p) => u.get(p)![i]), ICON_WIND_LV.map((p) => v.get(p)![i]));
@@ -388,7 +397,8 @@ export function icon(net: Net): ModelSource {
       async step(run, h) {
         const g = await gridFor(run);
         const uno = async (v: string) => sampleIndex(await field(v, run, h), g.idx);
-        return basico(await uno('CAPE_ML'), await uno('VMAX_10M'), await uno('TOT_PREC'), (await uno('T_2M')).map((x) => x - 273.15));
+        const [cape, raf, mm, t2] = await Promise.all(['CAPE_ML', 'VMAX_10M', 'TOT_PREC', 'T_2M'].map(uno));
+        return basico(cape, raf, mm, t2.map((x) => x - 273.15));
       },
     },
   };

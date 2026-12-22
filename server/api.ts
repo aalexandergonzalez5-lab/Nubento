@@ -462,7 +462,17 @@ export function createApi(opts: ApiOptions): Api {
     : null;
   if (push && opts.polling) push.start(opts.push?.selfUrl);
   const modelos = opts.modelos ?? null;
-  if (modelos && opts.polling) modelos.start();
+  if (modelos && opts.polling) {
+    modelos.start();
+    // El mapa de riesgo se arma apenas entra una corrida o cambia el día, no cuando alguien lo abre.
+    let armado = '';
+    setInterval(() => {
+      const v = modelos.version();
+      if (v === armado || !modelos.fechas().length) return;
+      armado = v;
+      void (async () => { for (const d of [0, 1, 2]) await riesgo(d); })().catch(() => (armado = ''));
+    }, 30_000).unref();
+  }
 
   async function pushRoute(req: Request, path: string): Promise<Response> {
     if (!push) return json({ error: 'Las notificaciones no están disponibles en este servidor' }, 503);

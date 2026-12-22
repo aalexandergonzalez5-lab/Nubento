@@ -3,9 +3,9 @@
  * guarda el servidor sobrevive a que Render duerma o reinicie el servicio, sin gastar minutos de build.
  * Sin token (NUBENTO_GH_TOKEN), un archivo temporal local: sirve para probar, pero se pierde al reiniciar.
  */
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 export interface TextFile {
   readonly persistente: boolean;
@@ -123,6 +123,25 @@ export function localFile(path: string): TextFile {
     },
     async writeBytes(b) {
       await writeFile(path, b);
+    },
+  };
+}
+
+/**
+ * Un archivo en el disco del servidor (VPS), que no depende de internet. Se escribe al costado y se cambia de nombre: un
+ * reinicio en el medio no lo rompe. `antes`: de dónde leerlo mientras no exista (lo guardado con el sistema viejo).
+ */
+export function discoFile(path: string, antes: TextFile | null = null): TextFile {
+  const f = localFile(path);
+  return {
+    ...f,
+    persistente: true,
+    donde: 'disco del servidor',
+    readBytes: async () => (await f.readBytes()) ?? (await antes?.readBytes()) ?? null,
+    async writeBytes(b) {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(`${path}.nuevo`, b);
+      await rename(`${path}.nuevo`, path);
     },
   };
 }

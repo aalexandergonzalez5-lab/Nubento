@@ -7,12 +7,15 @@ import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../.
 import { cellOf, N } from './region.ts';
 import type { ModelSource, StepFields } from './fuentes.ts';
 import { consensus, KT_MS, SUP_CAPE, WET_CAPE, WET_MM } from '../../../shared/modelos.ts';
+import { availableParallelism } from 'node:os';
 import type { SavedRun } from './guardado.ts';
 
 const AR_OFFSET_MS = -3 * 3600_000;
-const CHECK_MS = 20 * 60_000;
-/** Después de arrancar (o de que Render despierte al servidor) se espera un poco: primero, atender a quien entró. */
-const START_DELAY_MS = 90_000;
+const CHECK_MS = 10 * 60_000;
+/** Pasos que se bajan a la vez (se suman en orden). */
+const ADELANTE = 3;
+/** Después de arrancar se espera un poco: primero, atender a quien entró. */
+const START_DELAY_MS = 10_000;
 
 export interface DayGrid {
   date: string;
@@ -161,8 +164,15 @@ export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Pro
   let prevCape: Float32Array | null = null;
   let prevH = 0;
   const pasos = [...src.steps.map((h) => ({ h, de: src.step })), ...(src.lejos?.steps ?? []).map((h) => ({ h, de: src.lejos!.step }))];
-  for (const { h, de } of pasos) {
-    const f = await de(run, h);
+  const cola: Promise<StepFields>[] = [];
+  for (let n = 0; n < pasos.length; n++) {
+    while (cola.length < ADELANTE && n + cola.length < pasos.length) {
+      const { h, de } = pasos[n + cola.length], p = de(run, h);
+      // Si falla uno de los que se adelantaron, el error sale cuando le toca el turno.
+      p.catch(() => {});
+      cola.push(p);
+    }
+    const { h } = pasos[n], f = await cola.shift()!;
     addStep(days, run.getTime() + h * 3600_000, f, prevAcc, prevCape, h - prevH);
     prevH = h;
     prevAcc = f.precip;
@@ -246,13 +256,14 @@ export class ModelStore {
     );
   }
 
-  /** Arranca el chequeo periódico (uno por vez, para no cargar el servidor). */
+  /** Arranca el chequeo periódico: los tres a la vez si hay procesadores de sobra (cada uno es un proceso aparte). */
   start(delayMs = START_DELAY_MS) {
     // Lo guardado se lee enseguida (es liviano); la cuenta pesada espera.
     this.loaded = this.loadSaved();
     const tick = async () => {
       await this.loaded;
-      for (const s of this.sources) await this.refresh(s).catch(() => {});
+      if (availableParallelism() > this.sources.length) await Promise.all(this.sources.map((s) => this.refresh(s).catch(() => {})));
+      else for (const s of this.sources) await this.refresh(s).catch(() => {});
     };
     const t = setTimeout(() => {
       void tick();
@@ -265,8 +276,8 @@ export class ModelStore {
   async refresh(src: ModelSource, now = Date.now()) {
     if (this.busy.has(src.id)) return;
     const have = this.data.get(src.id);
-    // Guardada por una versión que llegaba a 3 días: se completa sin dejar de mostrarla.
-    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.mm2)));
+    // Guardada por una versión anterior, sin todos los días o sin el dato por horas: se completa sin dejar de mostrarla.
+    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2)));
     if (have && !corta && now - have.run.getTime() < src.everyH * 3600_000) return;
     if (now - (this.lastCheck.get(src.id) ?? 0) < CHECK_MS - 1000) return;
     this.lastCheck.set(src.id, now);
