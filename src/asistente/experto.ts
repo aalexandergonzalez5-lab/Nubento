@@ -4,7 +4,7 @@
  */
 import type { Respuesta } from '../../shared/nubi.ts';
 import { esActual, type EstacionRio } from '../../shared/rios.ts';
-import { CHANCE_TEXT, KT_MS, LEVEL_TEXT, consensusDay, dayLevel, dayProbs, dayTemps, type ModelDay } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, chanceOf, KT_MS, LEVEL_TEXT, consensusDay, dayLevel, dayProbs, dayTemps, type ModelDay } from '../../shared/modelos.ts';
 import { rumbo } from '../../shared/estaciones.ts';
 import { activeAt, endMs, groupWarnings, notExpired, sentenceCase, warningsAtPoint, whenWord } from '../warnings/logic.ts';
 import { cercanas, enAlerta } from '../rios/logic.ts';
@@ -19,10 +19,12 @@ export interface EntradaExperto extends Entrada {
 }
 const DIA = 86_400_000;
 const FUENTE = 'Pronóstico: acuerdo entre ECMWF, GFS e ICON (temperaturas: ECMWF). «Media» o «alta» dice cuántos modelos coinciden, no es un porcentaje.';
+const FUENTE_PARTE = 'Pronóstico por parte del día: ECMWF y GFS. «Media» o «alta» dice cuántos modelos coinciden, no es un porcentaje.';
 const NOMBRE: Record<Tema, string> = {
   ropa: 'Colgar la ropa', ponerme: 'Qué ponerte', lluvia: 'Lluvia', tormenta: 'Tormentas', granizo: 'Granizo', viento: 'Viento', temp: 'Temperatura', medido: 'Datos de ahora', rayos: 'Rayos', rio: 'Ríos',
   aviso: 'Alertas', severo: 'Parámetros severos', tornado: 'Tornados', potencial: 'Tormentas con más potencial', sol: 'Sol', luna: 'Luna', plan: 'Plan al aire libre', nieve: 'Nieve', tiempo: 'El tiempo', ruta: 'Rutas', saludo: 'Hola',
 };
+const PARTES = ['a la madrugada', 'a la mañana', 'a la tarde', 'a la noche'];
 const mediodia = (f: string) => Date.parse(`${f}T12:00:00-03:00`);
 export const nombreDia = (f: string, now: number) => {
   const d = Math.round((mediodia(f) - mediodia(fechaLocal(now))) / DIA);
@@ -34,6 +36,7 @@ export const entendi = (x: Entendido, now: number) =>
   [
     x.temas.map((t) => NOMBRE[t]).join(' y '),
     x.ahora && !x.fechas.length ? 'ahora' : x.fechas.length > 2 ? `${nombreDia(x.fechas[0], now)} a ${nombreDia(x.fechas.at(-1)!, now)}` : x.fechas.map((f) => nombreDia(f, now)).join(' y '),
+    typeof x.parte === 'number' ? PARTES[x.parte] : '',
     x.lugar?.nombre ?? 'tu lugar',
   ].filter(Boolean).join(' · ');
 
@@ -74,6 +77,29 @@ function linea(t: Tema, d: Dia): { s: string; c: number } {
     default: return { s: `${may(temp)}, ${lluvia}, ${viento}${L.level ? `. ${LEVEL_TEXT[L.level]}` : ''}`, c: p.rain.c };
   }
 }
+
+/** Lluvia y temperatura de una parte del día, según los modelos que la dan (ECMWF y GFS). */
+function enParte(d: Dia, k: number) {
+  const xs = d.ds.map((m) => m.partes?.[k]).filter((p): p is { mm: number; t: number } => !!p && p.mm !== null && p.t !== null);
+  if (!xs.length) return null;
+  const prom = (f: (x: { mm: number; t: number }) => number) => xs.reduce((a, x) => a + f(x), 0) / xs.length;
+  // Llueve en esa parte si el modelo da medio milímetro o más (criterio de Nubento).
+  return { c: chanceOf(xs.filter((x) => x.mm >= 0.5).length, xs.length), mm: prom((x) => x.mm), t: prom((x) => x.t), seco: xs.every((x) => x.mm < 0.2) };
+}
+type Parte = NonNullable<ReturnType<typeof enParte>>;
+const llueve = (q: Parte) => `probabilidad ${CHANCE_TEXT[q.c].toLowerCase()} de lluvia${q.c && q.mm >= 1 ? `, unos ${n0(q.mm)} mm` : ''}`;
+function lineaParte(t: Tema, q: Parte): string {
+  const temp = `unos ${n0(q.t)}°`;
+  switch (t) {
+    case 'lluvia': case 'tormenta': return llueve(q);
+    case 'temp': return temp;
+    case 'ponerme': return `${abrigo(q.t).toLowerCase()} (${temp})${q.c >= 2 ? '; llevá algo para la lluvia' : ''}`;
+    case 'ropa': return q.c >= 2 ? 'mejor no: puede llover' : q.c === 1 ? 'podés, pero mirá el cielo' : 'buen momento para colgar';
+    case 'plan': return `${q.c === 3 ? 'mejor tené un plan bajo techo' : q.c ? 'se puede, con un plan B' : 'pinta bien'}: ${temp}, ${llueve(q)}`;
+    default: return `${temp}, ${llueve(q)}`;
+  }
+}
+const CON_PARTES = new Set<Tema>(['lluvia', 'tormenta', 'temp', 'ponerme', 'ropa', 'plan', 'tiempo']);
 
 const POR_DIA = new Set<Tema>(['lluvia', 'tormenta', 'granizo', 'tornado', 'viento', 'temp', 'ponerme', 'ropa', 'plan', 'tiempo', 'severo']);
 
@@ -137,7 +163,44 @@ function medido(e: EntradaExperto): Respuesta {
   };
 }
 
+/** Preguntas que suelen venir después, para tocar. */
+function sigue(x: Entendido, e: EntradaExperto): string[] {
+  const t = x.temas[0];
+  if (!POR_DIA.has(t) || x.cual || x.fechas.length > 1 || x.pasado || x.sinLugar) return [];
+  const man = fechaLocal(e.now + DIA), h = new Date(e.now - 3 * 3600_000).getUTCHours();
+  const f = x.fechas[0] ?? fechaLocal(e.now);
+  const out: string[] = [];
+  if (f !== man) out.push('¿Y mañana?');
+  if (f <= man && x.parte !== 3 && CON_PARTES.has(t)) out.push('¿Y a la noche?');
+  if (t !== 'tormenta' && t !== 'granizo' && f <= fechaLocal(e.now + 2 * DIA)) out.push('¿Y tormentas?');
+  if (out.length < 3 && h >= 0) out.push('¿Y el finde?');
+  return out.slice(0, 3);
+}
+
+/** ¿Hace falta saber qué está pasando ahora (satélite, rayos, estaciones)? Si no, se contesta sin esperarlo. */
+export const usaAhora = (x: Entendido, now: number) =>
+  x.ahora || ['rayos', 'potencial', 'medido'].includes(x.temas[0]) || (x.temas.some((t) => POR_DIA.has(t)) && (x.cual || !x.fechas.length || x.fechas.includes(fechaLocal(now))));
+
 export function contestar(x: Entendido, e: EntradaExperto): Respuesta {
+  const r = responderA(x, e);
+  if (!r.entendi) return r;
+  return { ...r, ctx: { temas: x.temas, fechas: x.fechas, lugar: x.lugar }, seguir: sigue(x, e) };
+}
+
+/** La misma pregunta en dos lugares, uno al lado del otro. */
+export function comparar(x: Entendido, a: EntradaExperto, b: EntradaExperto): Respuesta {
+  const xs = [contestar({ ...x, lugar2: null }, a), contestar({ ...x, lugar: x.lugar2, lugar2: null }, b)];
+  const nom = [x.lugar!.nombre, x.lugar2!.nombre];
+  const varios = x.fechas.length > 1 || x.cual;
+  // El día ya se lee arriba, en lo que se entendió.
+  const corto = (r: Respuesta) => { const s = x.fechas.length === 1 ? r.titulo.replace(/^(Hoy|Mañana|[a-záéíóú]+ \d+)[^:]*: /i, '') : r.titulo; return s.charAt(0).toLowerCase() + s.slice(1); };
+  return {
+    ...xs[0], ir: undefined, en: undefined, titulo: nom.join(' y '), texto: undefined, entendi: `${entendi({ ...x, lugar: null }, a.now).replace(/ · tu lugar$/, '')} · ${nom.join(' y ')}`,
+    puntos: xs.flatMap((r, i) => (varios && r.puntos?.length ? r.puntos.slice(0, 5).map((p) => `${nom[i]}. ${p}`) : [`${nom[i]}: ${corto(r)}.`, ...(r.puntos ?? []).filter((p) => p.startsWith('Ahora:')).map((p) => `${nom[i]}. ${p}`)])),
+  };
+}
+
+function responderA(x: Entendido, e: EntradaExperto): Respuesta {
   const hoy = fechaLocal(e.now);
   const base = { entendi: entendi(x, e.now) };
   const t = x.temas[0];
@@ -160,7 +223,7 @@ export function contestar(x: Entendido, e: EntradaExperto): Respuesta {
   if (t === 'potencial') return { ...base, ...responder('potencial', e) };
   if (t === 'medido' || (t === 'temp' && x.ahora) || (t === 'viento' && x.ahora) || (t === 'tiempo' && x.ahora)) return { ...base, ...medido(e) };
 
-  const soloHoy = !x.cual && (!x.fechas.length || (x.fechas.length === 1 && x.fechas[0] === hoy));
+  const soloHoy = !x.cual && x.parte === null && (!x.fechas.length || (x.fechas.length === 1 && x.fechas[0] === hoy));
   // Para hoy, los que ya miran además lo que está pasando ahora.
   if (soloHoy && x.temas.length === 1 && (t === 'lluvia' || t === 'ropa' || t === 'ponerme' || t === 'tormenta' || t === 'severo')) {
     const r = responder(t, e);
@@ -183,7 +246,28 @@ export function contestar(x: Entendido, e: EntradaExperto): Respuesta {
     const v = veredicto(e);
     if (v.tono === 'rojo' || v.tono === 'naranja') ya.push(`Ahora: ${v.titulo}. ${v.texto}`);
   }
-  if (x.parte) notas.push('Mi pronóstico es del día entero: todavía no puedo decirte la hora.');
+  // Por parte del día: solo hoy y mañana, que es hasta donde los modelos vienen cada 3 h.
+  if (ds.length === 1 && !x.cual && usar.some((k) => CON_PARTES.has(k))) {
+    const d = ds[0], k0 = usar.find((k) => CON_PARTES.has(k))!, h = new Date(e.now - 3 * 3600_000).getUTCHours();
+    const ps = [0, 1, 2, 3].map((k) => ({ k, q: enParte(d, k) })).filter((y): y is { k: number; q: Parte } => !!y.q && !(d.f === hoy && (y.k + 1) * 6 <= h));
+    const pide = typeof x.parte === 'number' ? ps.find((y) => y.k === x.parte) : null;
+    const L = dayLevel(d.ds);
+    const rayo = L.level && (k0 === 'tormenta' || k0 === 'tiempo' || k0 === 'plan' || k0 === 'lluvia') ? [`Ese día: ${LEVEL_TEXT[L.level].toLowerCase()}${consensusDay(d.ds).peakHour !== null ? `; lo más inestable, cerca de las ${consensusDay(d.ds).peakHour} h` : ''}.`] : [];
+    if (typeof x.parte === 'number' && d.f === hoy && (x.parte + 1) * 6 <= h) return { ...base, titulo: 'Esa parte del día ya pasó', texto: 'Preguntame por lo que viene, o tocá una estación en el mapa para ver su historial.', fuente: '' };
+    if (pide) return { ...base, titulo: `${may(nombreDia(d.f, e.now))} ${PARTES[pide.k]}: ${lineaParte(k0, pide.q)}`, puntos: [...ya, ...rayo], fuente: FUENTE_PARTE };
+    if (x.parte === 'hora' && ps.length) return { ...base, titulo: `${may(nombreDia(d.f, e.now))}, por parte del día`, puntos: [...ya, ...ps.map((y) => `${may(PARTES[y.k])}: ${lineaParte(k0, y.q)}.`), ...rayo, 'La hora justa no la puedo saber: si ya viene algo, miralo en el radar.'], fuente: FUENTE_PARTE, ir: 'radar' };
+    if (x.parte === null && ps.length > 1 && (k0 === 'lluvia' || k0 === 'plan' || k0 === 'ropa')) {
+      const tot = ps.reduce((a, y) => a + y.q.mm, 0), m = ps.reduce((a, b) => (b.q.mm > a.q.mm ? b : a));
+      const seco = ps.filter((y) => (y.k === 1 || y.k === 2) && y.q.seco);
+      if (k0 !== 'lluvia' && tot >= 0.5 && seco.length) {
+        // Llueve ese día, pero no a toda hora.
+        const cual = seco.map((y) => PARTES[y.k]).join(' y ');
+        return { ...base, titulo: `${may(nombreDia(d.f, e.now))}: mejor ${cual}`, texto: `Ahí los modelos no dan lluvia. En el resto del día sí puede llover${m.k !== 1 && m.k !== 2 ? `, sobre todo ${PARTES[m.k]}` : ''}.`, puntos: [...ya, ...seco.map((y) => `${may(PARTES[y.k])}: unos ${n0(y.q.t)}°.`), ...(L.level ? [`Ojo, ese día: ${LEVEL_TEXT[L.level].toLowerCase()}. Mirá el radar antes de salir.`] : [])], fuente: FUENTE_PARTE };
+      }
+      if (tot >= 1 && m.q.mm >= tot * 0.6) notas.push(`Caería sobre todo ${PARTES[m.k]}.`);
+    }
+  }
+  if (x.parte !== null) notas.push('Por parte del día solo puedo decirte la lluvia y la temperatura de hoy y de mañana; esto es del día entero.');
   if (usar.includes('tornado')) notas.push('Nadie puede decir de antemano dónde va a haber un tornado. Esto solo muestra si el ambiente favorece superceldas, las tormentas que más tornados fuertes dan; la mayoría no los produce.');
   if (/\bhela(r|da|das)?\b/.test(x.n) && ds.every((d) => d.t.tmin !== null && d.t.tmin > 5)) notas.push('No espero heladas.');
   if (ds.some(lejano)) notas.push(usar.some((k) => SEVEROS.has(k)) ? 'El riesgo de granizo y superceldas lo calculo solo para los próximos 3 días.' : 'A más de 3 días puede cambiar bastante: volvé a mirar más cerca de la fecha.');

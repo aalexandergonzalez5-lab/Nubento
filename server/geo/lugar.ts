@@ -1,6 +1,6 @@
 /** Encuentra el lugar que nombra una pregunta. A diferencia de `buscar`, solo acepta si está seguro. */
-import { norm, type LugarHallado } from '../../src/asistente/entender.ts';
-import { buscar, esGrande } from './buscar.ts';
+import { cerca, norm, type LugarHallado } from '../../src/asistente/entender.ts';
+import { GRANDES, buscar, esGrande } from './buscar.ts';
 
 /** Ciudades de los países vecinos (y formas cortas) que no están en la lista del INDEC. */
 const OTRAS: Record<string, [string, number, number]> = {
@@ -11,6 +11,13 @@ const OTRAS: Record<string, [string, number, number]> = {
   'porto alegre': ['Porto Alegre', -30.03, -51.23], florianopolis: ['Florianópolis', -27.6, -48.55], curitiba: ['Curitiba', -25.43, -49.27], 'foz do iguacu': ['Foz do Iguaçu', -25.55, -54.59],
   'buenos aires': ['Buenos Aires', -34.61, -58.39], caba: ['Buenos Aires', -34.61, -58.39], 'capital federal': ['Buenos Aires', -34.61, -58.39], tucuman: ['San Miguel de Tucumán', -26.82, -65.22], jujuy: ['San Salvador de Jujuy', -24.19, -65.3], catamarca: ['Catamarca', -28.47, -65.78], bariloche: ['San Carlos de Bariloche', -41.13, -71.3], iguazu: ['Puerto Iguazú', -25.6, -54.57], 'carlos paz': ['Villa Carlos Paz', -31.42, -64.5], mardel: ['Mar del Plata', -38, -57.55],
 };
+
+/** ¿Se parece a una ciudad conocida? Solo para proponerla, nunca para darla por hecha. */
+export function parecida(q: string): string | null {
+  const n = norm(q);
+  if (n.length < 5) return null;
+  return Object.values(OTRAS).map((o) => o[0]).concat(GRANDES).find((x) => cerca(n, norm(x))) ?? null;
+}
 
 export function lugarDe(q: string, seguro: boolean): LugarHallado | null {
   const n = norm(q);

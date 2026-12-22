@@ -75,8 +75,8 @@ export interface ModelSource {
   lejos?: { steps: number[]; step(run: Date, h: number): Promise<StepFields> };
 }
 
-/** 3 h hasta 48 h y 6 h hasta 84 h: tres días enteros (hora argentina) con cualquier corrida. */
-export const STEPS_3H = [...Array.from({ length: 17 }, (_, i) => i * 3), 54, 60, 66, 72, 78, 84];
+/** 3 h hasta 66 h (mañana entero, por parte del día) y 6 h hasta 84 h: tres días enteros (hora argentina). */
+export const STEPS_3H = [...Array.from({ length: 23 }, (_, i) => i * 3), 72, 78, 84];
 /** De ahí a 7 días, cada 6 h y solo lo básico. */
 export const STEPS_LEJOS = Array.from({ length: 14 }, (_, i) => 90 + i * 6);
 /** Un paso lejano: lo que no se baja queda «sin dato», nunca en cero. */

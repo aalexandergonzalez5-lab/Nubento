@@ -57,12 +57,12 @@ import { createComentarios } from './comentarios.ts';
 import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asistente.ts';
 import { cosZenith } from '../shared/sol.ts';
 import { createEnciclopedia } from './enciclopedia.ts';
-import { lugarDe } from './geo/lugar.ts';
-import { entender, fechaLocal } from '../src/asistente/entender.ts';
-import { contestar } from '../src/asistente/experto.ts';
+import { lugarDe, parecida } from './geo/lugar.ts';
+import { TEMA_OK, continuar, entender, fechaLocal } from '../src/asistente/entender.ts';
+import { comparar, contestar, usaAhora } from '../src/asistente/experto.ts';
 import { definiciones, explicar } from '../src/asistente/glosario.ts';
 import { calcular } from '../src/inicio/astro.ts';
-import { PREGUNTA_MAX, type NubiPedido, type Respuesta } from '../shared/nubi.ts';
+import { PREGUNTA_MAX, type Contexto, type NubiPedido, type Respuesta } from '../shared/nubi.ts';
 import { textFileFromEnv, type TextFile as TF } from './github-file.ts';
 import { Respaldo } from './providers/smn/respaldo.ts';
 import type { TextFile } from './github-file.ts';
@@ -257,12 +257,17 @@ export function createApi(opts: ApiOptions): Api {
     return json(await inicioDe(lat, lon, Date.now()), 200, { 'cache-control': 'public, max-age=45' });
   }
 
-  async function inicioDe(lat: number, lon: number, now: number): Promise<InicioResponse> {
+  /** `apuro`: espera menos a los datos del radar, que solo suman detalle. */
+  async function inicioDe(lat: number, lon: number, now: number, apuro = false): Promise<InicioResponse> {
     const espera = <T>(p: Promise<T>, ms: number) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
-    await espera(Promise.all([sat.refresh(), gfs.get(), glm.refresh(now, 30)]), Math.min(waitBudgetMs, 4000));
+    const nuevo = Promise.all([sat.refresh(), gfs.get(), glm.refresh(now, 30)]).catch(() => null);
+    // Si los rayos y la imagen que ya hay son de hace muy poco, se contesta con eso; lo nuevo queda para el próximo pedido.
+    const img = satStorms.get(null).time;
+    const fresco = now - glm.latest() < 150_000 && glm.near(lon, lat).complete && !!img && now - Date.parse(img) < 20 * 60_000;
+    if (!fresco) await espera(nuevo, Math.min(waitBudgetMs, 4000));
     const st = satStorms.get(null);
     const viene = st.time ? stormsFor(st.storms, lon, lat, 'todas').length > 0 : false;
-    const cores = viene ? await espera(nucleosCerca(lon, lat), 2500) : null;
+    const cores = viene ? await espera(nucleosCerca(lon, lat), apuro ? 600 : 2500) : null;
     const hasta = glm.latest();
     const fl = hasta ? glm.flashesBetween(hasta - 30 * 60_000, hasta) : null;
     const ray = rayosDe(fl ?? [], lon, lat, hasta);
@@ -288,6 +293,15 @@ export function createApi(opts: ApiOptions): Api {
    * Pregunta escrita a Nubi, de lo que no gasta nada a lo que sí: reglas propias con nuestros datos, glosario, Wikipedia
    * (solo meteorología) y, si está prendida, la IA. La ubicación se redondea a ~1 km y no sale de este servidor.
    */
+  /** Lo que manda la página de la pregunta anterior: se revisa, no se confía. */
+  const contexto = (c: unknown): Contexto | undefined => {
+    const x = c as Partial<Contexto> | null | undefined;
+    if (!x || !Array.isArray(x.temas) || !Array.isArray(x.fechas)) return undefined;
+    const l = x.lugar;
+    const bien = l && typeof l.nombre === 'string' && l.nombre.length < 80 && Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180;
+    return { temas: x.temas.filter((t) => TEMA_OK.has(t)).slice(0, 3), fechas: x.fechas.filter((f) => typeof f === 'string' && /^20\d\d-\d\d-\d\d$/.test(f)).slice(0, 7), lugar: bien ? { nombre: l.nombre, lat: l.lat, lon: l.lon } : null };
+  };
+
   async function nubiRoute(req: Request): Promise<Response> {
     const b = (await req.json().catch(() => null)) as Partial<NubiPedido> | null;
     const r2 = (x: unknown) => (typeof x === 'number' ? Math.round(x * 100) / 100 : NaN);
@@ -298,11 +312,11 @@ export function createApi(opts: ApiOptions): Api {
     if (pregunta.length > PREGUNTA_MAX) return json({ error: `Máximo ${PREGUNTA_MAX} letras.` }, 400);
     const now = Date.now();
     const ok = (r: Respuesta) => json(r, 200, { 'cache-control': 'no-store' });
-    const x = entender(pregunta, now, lugarDe);
+    const x = continuar(entender(pregunta, now, lugarDe), contexto(b?.antes));
     const p = x.lugar ? { lat: r2(x.lugar.lat), lon: r2(x.lugar.lon) } : aca;
     const pm = modelos ? modelos.point(p.lon, p.lat, now, 8) : null;
     const entrada = async () => ({
-      now, p, inicio: await inicioDe(p.lat, p.lon, now), avisos: snap ? lastFeatures : null, modelos: pm, tormentas: satStorms.get(null), dia: cosZenith(p.lat, p.lon, now) > 0,
+      now, p, inicio: await inicioDe(p.lat, p.lon, now, true), avisos: snap ? lastFeatures : null, modelos: pm, tormentas: satStorms.get(null), dia: cosZenith(p.lat, p.lon, now) > 0,
     });
 
     if (x.concepto) {
@@ -310,7 +324,18 @@ export function createApi(opts: ApiOptions): Api {
       if (ts.length) return ok(explicar(ts, pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []));
     } else if (x.temas.length && !(x.dudosa && nubi.activo())) {
       const astro = x.temas[0] === 'sol' || x.temas[0] === 'luna' ? calcular(p.lat, p.lon, now) : null;
-      return ok(contestar(x, { ...(await entrada()), rios: rios?.estaciones() ?? null, astro }));
+      // Lo de mañana en adelante no necesita el satélite ni los rayos: se contesta sin esperarlos.
+      const de = async (q: { lat: number; lon: number }) => ({
+        now, p: q, inicio: usaAhora(x, now) ? await inicioDe(q.lat, q.lon, now, true) : null, avisos: snap ? lastFeatures : null, modelos: modelos ? modelos.point(q.lon, q.lat, now, 8) : null,
+        tormentas: satStorms.get(null), dia: cosZenith(q.lat, q.lon, now) > 0, rios: rios?.estaciones() ?? null, astro,
+      });
+      if (x.lugar && x.lugar2) {
+        const [a, c] = await Promise.all([de(p), de({ lat: r2(x.lugar2.lat), lon: r2(x.lugar2.lon) })]);
+        return ok(comparar(x, a, c));
+      }
+      const r = contestar(x, await de(p));
+      const otra = x.sinLugar ? parecida(x.sinLugar) : null;
+      return ok(otra ? { ...r, texto: `¿Quisiste decir ${otra}?`, seguir: [pregunta.replace(x.sinLugar!, otra)] } : r);
     } else if (!x.temas.length) {
       // «cape», «mammatus»: la palabra sola también vale.
       const ts = x.ajena ? [] : definiciones(pregunta, 1);

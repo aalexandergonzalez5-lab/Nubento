@@ -40,6 +40,37 @@ export interface DayGrid {
   /** Lluvia acumulada desde la corrida al comienzo y al final del día. */
   accStart: Float32Array;
   accEnd: Float32Array;
+  /**
+   * Por parte del día (madrugada 0–6, mañana 6–12, tarde 12–18, noche 18–24): lluvia (mm) y temperatura media (°C).
+   * null si los pasos no cubren esas 6 h justas (los de 6 h caen a caballo de dos partes).
+   */
+  mm0?: Float32Array | null; mm1?: Float32Array | null; mm2?: Float32Array | null; mm3?: Float32Array | null;
+  te0?: Float32Array | null; te1?: Float32Array | null; te2?: Float32Array | null; te3?: Float32Array | null;
+  /** Mientras se arma: horas cubiertas de cada parte. */
+  cubre?: number[];
+}
+const PARTES = [0, 1, 2, 3] as const;
+
+/** Suma un paso a la parte del día donde cae entero. */
+function addParte(d: DayGrid, t: number, dtH: number, f: StepFields, prevAcc: Float32Array) {
+  const fin = new Date(t - 60_000 + AR_OFFSET_MS).getUTCHours() + 1, ini = fin - dtH;
+  const k = Math.floor((fin - 1) / 6) as 0 | 1 | 2 | 3;
+  if (!(dtH > 0) || ini < k * 6) return;
+  d.cubre ??= [0, 0, 0, 0];
+  const mm = (d[`mm${k}`] ??= new Float32Array(N)), te = (d[`te${k}`] ??= new Float32Array(N));
+  const h = d.cubre[k];
+  for (let i = 0; i < N; i++) {
+    mm[i] += Math.max(0, f.precip[i] - prevAcc[i]);
+    te[i] = (te[i] * h + f.t2[i] * dtH) / (h + dtH);
+  }
+  d.cubre[k] += dtH;
+}
+/** Deja solo las partes completas. */
+function cerrarPartes(days: DayGrid[]) {
+  for (const d of days) {
+    for (const k of PARTES) if (d.cubre?.[k] !== 6) d[`mm${k}`] = d[`te${k}`] = null;
+    delete d.cubre;
+  }
 }
 
 interface RunData {
@@ -58,7 +89,7 @@ const nanMin = (a: Float32Array, b: Float32Array) => {
 };
 
 /** Suma un paso al resumen por día. */
-export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Float32Array, prevCape: Float32Array | null = null) {
+export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Float32Array, prevCape: Float32Array | null = null, dtH = 0) {
   const date = localDate(t);
   const hour = new Date(t + AR_OFFSET_MS).getUTCHours();
   let d = days.find((x) => x.date === date);
@@ -103,6 +134,7 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
     if (cape >= SUP_CAPE && Number.isFinite(f.shear[i]) && !(d.shearStorm[i] >= f.shear[i])) d.shearStorm[i] = f.shear[i];
     if (d.windex && f.windex && !(d.windex[i] >= f.windex[i])) d.windex[i] = f.windex[i];
   }
+  addParte(d, t, dtH, f, prevAcc);
   d.steps++;
 }
 
@@ -124,15 +156,18 @@ export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Pro
   const days: DayGrid[] = [];
   let prevAcc: Float32Array = new Float32Array(N);
   let prevCape: Float32Array | null = null;
+  let prevH = 0;
   const pasos = [...src.steps.map((h) => ({ h, de: src.step })), ...(src.lejos?.steps ?? []).map((h) => ({ h, de: src.lejos!.step }))];
   for (const { h, de } of pasos) {
     const f = await de(run, h);
-    addStep(days, run.getTime() + h * 3600_000, f, prevAcc, prevCape);
+    addStep(days, run.getTime() + h * 3600_000, f, prevAcc, prevCape, h - prevH);
+    prevH = h;
     prevAcc = f.precip;
     prevCape = f.cape;
     // Dejar respirar al resto del servidor entre paso y paso.
     if (pauseMs) await new Promise((r) => setTimeout(r, pauseMs));
   }
+  cerrarPartes(days);
   if (src.lejos) cerrar(days, run.getTime(), src);
   return days;
 }
@@ -200,7 +235,7 @@ export class ModelStore {
     if (this.busy.has(src.id)) return;
     const have = this.data.get(src.id);
     // Guardada por una versión que llegaba a 3 días: se completa sin dejar de mostrarla.
-    const corta = !!have && !!src.lejos && have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24);
+    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.mm2)));
     if (have && !corta && now - have.run.getTime() < src.everyH * 3600_000) return;
     if (now - (this.lastCheck.get(src.id) ?? 0) < CHECK_MS - 1000) return;
     this.lastCheck.set(src.id, now);
@@ -257,6 +292,7 @@ export class ModelStore {
           windex: r1(at(x.windex)),
           tmax: r1(at(x.tmax)),
           tmin: r1(at(x.tmin)),
+          partes: PARTES.some((k) => x[`mm${k}`]) ? PARTES.map((k) => ({ mm: r1(at(x[`mm${k}`] ?? null), 10), t: r1(at(x[`te${k}`] ?? null)) })) : null,
           peakHour: (at(x.cape) ?? 0) > 0 ? x.peak[c] : null,
         }));
       return { ...base, days, error: null };

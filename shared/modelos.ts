@@ -33,6 +33,8 @@ export interface ModelDay {
   gust: number | null;
   /** Lluvia del día (mm). */
   precip: number | null;
+  /** Madrugada, mañana, tarde y noche (6 h cada una): lluvia (mm) y temperatura media. Solo ECMWF y GFS, hoy y mañana. */
+  partes?: { mm: number | null; t: number | null }[] | null;
   /** Isoterma de 0 °C más baja del día (m sobre el suelo). */
   fzl: number | null;
 }
