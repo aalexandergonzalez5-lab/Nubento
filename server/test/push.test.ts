@@ -1,12 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { calm, check, distToHull, emptyMemory, tormentaNaciente, amenazaDe, stormsFor, type CheckInput } from '../push/reglas.ts';
+import { calm, check, warningPayload, distToHull, emptyMemory, tormentaNaciente, amenazaDe, stormsFor, type CheckInput } from '../push/reglas.ts';
 import { PushService, validEndpoint } from '../push/index.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { TextFile } from '../github-file.ts';
 import { DEFAULT_PUSH_PREFS } from '../../shared/avisos-push.ts';
 
+import { SAT_GRID, satCode } from '../../shared/satelite.ts';
+import { fotoAviso } from '../push/foto.ts';
+import { llevaFoto } from '../push/index.ts';
+import { decodePngRgba } from '../png.ts';
 const box = (lon: number, lat: number, d: number): [number, number][] => [[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d]];
 const storm = (o: Partial<SatStorm>): SatStorm =>
   ({ id: 1, lon: -60, lat: -34, cx: -60, cy: -34, areaKm2: 2000, minC: -70, flashes10: 50, perMin: 5, rates: null, jump: null, jumpOk: true, ot: null, uv: null, mega: null, cool: null, motion: null, ageMin: 30, cape: null, place: null, hull: box(-60, -34, 0.1), signals: [], big: false, ...o }) as SatStorm;
@@ -243,4 +247,29 @@ test('silenciar: no manda nada por 6 h, pero sigue la cuenta', async () => {
   await s.subscribe({ sub: { endpoint: `${endpoint}2`, keys: { p256dh: 'k', auth: 'a' } }, lon: -60, lat: -34 });
   await s.tick(T0 + 2 * MIN);
   assert.equal(n, 1);
+});
+
+test('la foto del satélite: PNG de 720×360, con el punto de la persona, y solo en los avisos de tormentas', () => {
+  const ir = new Uint8Array(SAT_GRID.W * SAT_GRID.H).fill(satCode(290));
+  const png = fotoAviso(ir, -60, -34, { lon: -60.6, lat: -34, motion: { kmh: 50, heading: 90 } } as never);
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [720, 360]);
+  const im = decodePngRgba(png)!;
+  const en = (x: number, y: number) => [...im.rgba.slice((y * 720 + x) * 4, (y * 720 + x) * 4 + 3)];
+  const azul = Array.from({ length: 720 }, (_, x) => en(x, 180)).filter(([r, g, b]) => r < 40 && g > 60 && g < 100 && b > 200).length;
+  assert.ok(azul > 15 && azul < 30, `${azul}`);
+  assert.ok(llevaFoto({ title: '🌩️ Viene una tormenta', body: '', tag: 'tormenta', url: '' }));
+  assert.ok(llevaFoto({ title: '🚨 ACP del SMN: tormentas fuertes', body: '', tag: 'smn-acp', url: '' }));
+  assert.ok(!llevaFoto({ title: '⚠️ Alerta amarilla del SMN: calor', body: '', tag: 'smn-alerta', url: '' }));
+  assert.ok(!llevaFoto({ title: '✅ La tormenta ya pasó', body: '', tag: 'tormenta', url: '', silent: true }));
+});
+
+test('el aviso dice a qué hora la vio el satélite', () => {
+  const { out } = simular(20, () => ({ storms: [alOeste(40)], sat: T0 }));
+  assert.match(out[0].body, /\n🛰️ Satélite de las \d\d:\d\d$/);
+});
+
+test('un ACP con muchos departamentos no llena la notificación', () => {
+  const f = aviso({});
+  const largo = { ...f, properties: { ...f.properties, areaName: 'SANTA FE: CASTELLANOS - GARAY - LA CAPITAL - LAS COLONIAS - SAN CRISTOBAL. ENTRE RIOS: LA PAZ.' } };
+  assert.match(warningPayload(largo, false, 'u').body, /^📍 Toca tu zona/);
 });

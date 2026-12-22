@@ -52,6 +52,22 @@ export function encodePngIndexed(width: number, height: number, idx: Uint8Array,
   ]);
 }
 
+/** PNG a todo color (3 bytes por píxel), con la resta con el píxel de la izquierda: comprime bien los degradés. */
+export function encodePngRgb(width: number, height: number, rgb: Uint8Array): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const w = width * 3, raw = Buffer.alloc((w + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const o = y * (w + 1), i = y * w;
+    raw[o] = 1;
+    for (let x = 0; x < w; x++) raw[o + 1 + x] = rgb[i + x] - (x > 2 ? rgb[i + x - 3] : 0);
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 6 })), chunk('IEND', new Uint8Array(0))]);
+}
+
 /**
  * Decodificador PNG mínimo (8 bits; gris, RGB, paleta, gris+alfa o RGBA; sin entrelazado) → RGBA. Para leer las
  * imágenes en gris o con paleta en el servidor. null si el PNG no es de un tipo soportado.

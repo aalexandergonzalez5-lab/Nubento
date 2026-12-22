@@ -86,6 +86,8 @@ self.addEventListener('push', (e) => {
       requireInteraction: Boolean(p.important),
       icon: '/icono-192.png',
       badge: '/favicon-32.png',
+      // Lo que ve el satélite (Android y Chrome; en iPhone no se muestran imágenes).
+      ...(p.foto ? { image: p.foto } : {}),
       lang: 'es-AR',
       ...(p.silent ? {} : { vibrate: p.important ? [200, 100, 200, 100, 300] : [150] }),
       actions: p.silent ? [] : [{ action: 'ver', title: 'Ver en el mapa' }, { action: 'callar', title: 'Silenciar 6 h' }],

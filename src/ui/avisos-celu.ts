@@ -121,7 +121,7 @@ export class AvisosCelu {
       <h3 class="sec">Qué te avisamos</h3>
       ${sw('acp', 'ACP del SMN', 'Avisos a muy corto plazo que tocan tu zona. Se repite solo si pasa a severo.')}
       ${sw('alertas', 'Alertas oficiales', 'Amarilla, naranja o roja para tu zona: del SMN o, si estás en Uruguay, Paraguay, Brasil o Chile, del organismo de ese país.')}
-      <div class="pc-row"><span><b>Tormentas que se acercan</b><span class="muted small">Solo si va hacia tu zona: te avisa cuando viene (con hora y qué puede traer), cuando está por llegar y, sin sonido, cuando pasó, se debilitó o se desvió.</span></span></div>
+      <div class="pc-row"><span><b>Tormentas que se acercan</b><span class="muted small">Solo si el satélite ve que va hacia tu zona: te avisa cuando viene (con foto, hora y qué puede traer), cuando está por llegar y, sin sonido, cuando pasó, se debilitó o se desvió.</span></span></div>
       <div class="pc-seg" role="group" aria-label="Qué tormentas">${tor('todas', 'Todas')}${tor('fuertes', 'Solo fuertes')}${tor('no', 'Ninguna')}</div>
       ${sw('rayos', 'Rayos cerca', 'Si cae un rayo a 16 km o menos y no te avisamos ya de una tormenta.')}
       ${sw('medido', 'Ráfagas y lluvia muy fuertes', 'Si una estación oficial cerca tuyo mide una ráfaga de 74 km/h o más con tormenta (93 sin ella), 30 mm en una hora o 100 mm en un día.')}

@@ -1123,7 +1123,7 @@ export class CapasController {
           (t) => `<button type="button" class="ga-c" data-q="${t.q}" aria-pressed="${this.prendido(t.q)}">${escenaImg(t.esc)}<b>${esc(t.nombre)}</b><span>${esc(t.frase)}${t.calc ? ' <i>Estimado por Nubento.</i>' : ''}</span></button>`,
         )
         .join('')}</div></section>`,
-    ).join('')}<p class="muted small ga-pie">Las fotos son una tormenta inventada sobre el AMBA, siempre la misma, para comparar cómo se ve cada cosa: no son datos reales. Mapa © OpenMapTiles, © OpenStreetMap.</p>`;
+    ).join('')}<p class="muted small ga-pie">Las fotos son una tormenta real del 22/12/2026 vista por el GOES-19, siempre la misma, para comparar cómo se ve cada cosa. Los símbolos de encima son de ejemplo. Mapa © OpenMapTiles, © OpenStreetMap.</p>`;
   }
 
   private tabMapa(sw: SwFn, seg: SegFn): string {

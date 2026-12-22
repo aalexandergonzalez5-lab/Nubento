@@ -63,9 +63,10 @@ export interface Amenaza {
 const hora = (ms: number) => new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires', hour12: false });
 const de5 = (m: number) => Math.max(5, Math.round(m / 5) * 5);
 
-export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number; near: NearLightning | null; storms: SatStorm[] | null; url: string }): PushPayload | null {
+export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number; near: NearLightning | null; storms: SatStorm[] | null; url: string; sat?: number | null }): PushPayload | null {
   const { now } = x;
   const base = { tag: 'tormenta', url: x.url };
+  const visto = x.sat ? `\n🛰️ Satélite de las ${hora(x.sat)}` : '';
   let h = mem.hilo ?? null;
 
   if (a) {
@@ -83,18 +84,18 @@ export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number
       h.e = 2;
       h.ta = now;
       h.f ||= a.fuerte;
-      return { ...base, title: `${a.fuerte ? '⛈️' : '🌩️'} Ya llega a tu zona: ${a.que}`, body: [cuanto, nueva ? a.riesgos : '', a.consejo].filter(Boolean).join('\n'), important: a.fuerte };
+      return { ...base, title: `${a.fuerte ? '⛈️' : '🌩️'} Ya llega a tu zona: ${a.que}`, body: [cuanto, nueva ? `Puede traer: ${a.riesgos}` : '', a.consejo].filter(Boolean).join('\n') + visto, important: a.fuerte };
     }
     if (h.e === 0 && a.eta !== null && !pausa && (now - h.t0 >= CONFIRMAR_MS || a.eta <= SIN_ESPERA_MIN)) {
       h.e = 1;
       h.ta = now;
       h.f = a.fuerte;
-      return { ...base, title: `${a.fuerte ? '⛈️' : '🌩️'} Viene una ${a.que} · llega ≈${hora(now + eta! * MIN)}`, body: `${cuanto}\nPuede traer: ${a.riesgos}` };
+      return { ...base, title: `${a.fuerte ? '⛈️' : '🌩️'} Viene una ${a.que} · llega ≈${hora(now + eta! * MIN)}`, body: `${cuanto}\nPuede traer: ${a.riesgos}${visto}` };
     }
     if (h.e > 0 && a.fuerte && !h.f) {
       h.f = true;
       h.ta = now;
-      return { ...base, title: '⛈️ La tormenta se puso más fuerte', body: `${cuanto}\nPuede traer: ${a.riesgos}`, important: h.e === 2 };
+      return { ...base, title: '⛈️ La tormenta se puso más fuerte', body: `${cuanto}\nPuede traer: ${a.riesgos}${visto}`, important: h.e === 2 };
     }
     return null;
   }
@@ -117,9 +118,9 @@ export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number
   mem.fin = { t: now, paso: llego };
   if (tarde) return null;
   const fin = llego
-    ? { title: '✅ La tormenta ya pasó', body: x.near?.complete ? 'Hace 30 min que no caen rayos cerca tuyo.' : 'Ya no se la ve sobre tu zona.' }
+    ? { title: '✅ La tormenta ya pasó', body: x.near?.complete ? 'El satélite no ve rayos cerca tuyo hace 30 min.' : 'Ya no se la ve sobre tu zona.' }
     : sigue
-      ? { title: '↪️ La tormenta se desvió', body: 'Por como se mueve ahora, ya no va a tu zona.' }
+      ? { title: '↪️ La tormenta se desvió', body: 'En las últimas imágenes del satélite ya no va a tu zona.' }
       : { title: '✅ La tormenta se debilitó', body: 'El satélite ya no la ve como tormenta. Puede quedar algo de lluvia.' };
   return { ...base, ...fin, silent: true };
 }
