@@ -540,7 +540,11 @@ export function createApi(opts: ApiOptions): Api {
   async function radarRoute(url: URL): Promise<Response> {
     const path = url.pathname;
     try {
-      if (path === '/api/radar') return json(await radar.info(), 200, { 'cache-control': 'public, max-age=300', ...cdn(300, 600) });
+      if (path === '/api/radar') {
+        const i = await radar.info();
+        // Sin radares (la fuente no contesta) no se guarda: apenas vuelva, tiene que verse.
+        return json(i, 200, i.radars.length ? { 'cache-control': 'public, max-age=300', ...cdn(300, 600) } : { 'cache-control': 'no-store' });
+      }
       if (path === '/api/radar/cuadros') {
         const codes = (url.searchParams.get('radares') ?? '')
           .split(',')
