@@ -1,4 +1,5 @@
 /** Mapa de riesgo: cuentas sobre la grilla (sin dibujar nada). */
+import { contours } from 'd3-contour';
 import { CAJA, CAPAS, PARTES, RIESGOS, SIN_DATO, type CapaRiesgo, type RiesgoId, type RiesgoResponse } from '../../shared/riesgo.ts';
 import type { Chance } from '../../shared/modelos.ts';
 
@@ -12,12 +13,6 @@ export const leer = (r: RiesgoResponse): Datos => ({
   fecha: r.fecha, modelos: r.modelos, partes: r.partes,
   g: Object.fromEntries(CAPAS.map((k) => [k, Uint8Array.from(atob(r.capas[k]), (c) => c.charCodeAt(0))])) as Datos['g'],
 });
-
-const W = 420, KX = W / ((35 * Math.PI) / 180);
-const my = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
-/** Punto en el dibujo de contorno.ts, y al revés. */
-export const enMapa = (lon: number, lat: number): [number, number] => [((lon + 80) * Math.PI) / 180 * KX, (my(-15) - my(lat)) * KX];
-export const deMapa = (x: number, y: number): [number, number] => [(x / KX) * (180 / Math.PI) - 80, (Math.atan(Math.sinh(my(-15) - y / KX)) * 180) / Math.PI];
 
 /** Casilla de un lugar, o -1 si queda afuera. */
 export function casilla(lon: number, lat: number): number {
@@ -98,3 +93,39 @@ export const nombreZona = (z: Zona) => {
 const PELIGRO: Record<RiesgoId, string> = { granizo: 'granizo grande', rafagas: 'ráfagas muy fuertes', supercelda: 'superceldas', tornado: 'ambiente para tornados', lluvia: 'lluvia fuerte' };
 /** Los peligros de una zona, sin valores: esos se explican aparte (como.ts). */
 export const dichoZona = (z: Zona) => z.ids.map((i) => PELIGRO[i]).join(', ').replace(/, ([^,]*)$/, ' y $1');
+
+/** El doble de casillas, con el borde redondeado (así las manchas no salen escalonadas al acercar). */
+function fino(f: Float32Array): { f: Float32Array; w: number; h: number } {
+  const { ni, nj } = CAJA, w = ni * 2 - 1, h = nj * 2 - 1, o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = x >> 1, j = y >> 1, k = j * ni + i, dx = x & 1, dy = (y & 1) * ni;
+      o[y * w + x] = (f[k] + f[k + dx] + f[k + dy] + f[k + dx + dy]) / 4;
+    }
+  return { f: o, w, h };
+}
+/** Redondea las esquinas de un anillo cerrado (Chaikin). */
+function redondo(r: number[][]): number[][] {
+  const o: number[][] = [];
+  for (let i = 0; i < r.length - 1; i++) {
+    const [a, b] = r[i], [c, d] = r[i + 1];
+    o.push([a * 0.75 + c * 0.25, b * 0.75 + d * 0.25], [a * 0.25 + c * 0.75, b * 0.25 + d * 0.75]);
+  }
+  o.push(o[0]);
+  return o;
+}
+/** Superficie de un anillo, en casillas del mapa. */
+const casillas = (r: number[][]) => Math.abs(r.reduce((s, [x, y], i) => { const [a, b] = r[(i + 1) % r.length]; return s + x * b - a * y; }, 0)) / 8;
+/** Los modelos no ven algo de una casilla: los puntitos y agujeritos de ese tamaño ensucian y no dicen nada. Lo medio y lo alto no se saca. */
+const MINIMO = 1.6;
+/** Las manchas del mapa como polígonos: `c` 0 tormenta común, 1 a 3 probabilidad. Una adentro de la otra. */
+export function manchas(d: Datos, que: Que, parte: number | null): GeoJSON.FeatureCollection {
+  const p = CAJA.paso / 2, de = (f: Float32Array, cortes: number[], c0: number): GeoJSON.Feature[] => {
+    const { f: g, w, h } = fino(suave(f));
+    return contours().size([w, h]).thresholds(cortes)(g as unknown as number[]).map((m, n) => ({
+      type: 'Feature', properties: { c: c0 + n },
+      geometry: { type: 'MultiPolygon', coordinates: m.coordinates.filter((pol) => c0 + n > 1 || casillas(pol[0]) >= MINIMO).map((pol) => pol.filter((r, i) => !i || casillas(r) >= MINIMO).map((r) => redondo(r).map(([x, y]) => [+(CAJA.oeste + (x - 0.5) * p).toFixed(3), +(CAJA.norte - (y - 0.5) * p).toFixed(3)]))) },
+    }));
+  };
+  return { type: 'FeatureCollection', features: [...de(campoTormenta(d, parte), [1.5], 0), ...de(campo(d, que, parte), [0.5, 1.5, 2.5], 1)] };
+}

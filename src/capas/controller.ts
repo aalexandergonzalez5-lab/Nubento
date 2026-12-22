@@ -650,6 +650,8 @@ export class CapasController {
     let waited = 0;
     const tick = () => {
       if (!this.playing) return;
+      // Volvió al inicio: el mapa tapado no se anima.
+      if (document.documentElement.classList.contains('en-inicio')) return this.pause();
       const step = FRAME_MS;
       const last = this.index >= this.slots.length - 1;
       // Pausa en el último cuadro (el más reciente) antes de volver a empezar.
