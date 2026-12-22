@@ -41,7 +41,7 @@ const delDia = (m: ModelsPointResponse | null, date: string) => m?.models.flatMa
 const lloviendo = (cielo: string | null | undefined) => /lluvi|llovizn|chaparr|tormenta|precipit/i.test(cielo ?? '');
 
 /** Algo que ya está o llega en las próximas 3 h, según satélite, rayos y la estación. */
-function encima({ inicio, now }: Entrada): string | null {
+export function encima({ inicio, now }: Entrada): string | null {
   if (!inicio) return null;
   if (inicio.rayos?.within) return 'Hay rayos cerca';
   if (lloviendo(inicio.estacion?.cielo)) return `En ${inicio.estacion!.nombre} informan ${inicio.estacion!.cielo!.toLowerCase()}`;
@@ -51,7 +51,7 @@ function encima({ inicio, now }: Entrada): string | null {
 }
 
 /** Lo que falta para saber si viene algo ahora: sin eso no se da a entender que está tranquilo. */
-function falta({ inicio }: Entrada): string | null {
+export function falta({ inicio }: Entrada): string | null {
   const f = [inicio?.tormentas ? '' : 'el satélite', inicio?.rayos?.complete ? '' : 'los rayos'].filter(Boolean);
   return f.length ? `Ojo: ahora me ${f.length > 1 ? 'faltan' : f[0] === 'los rayos' ? 'faltan' : 'falta'} ${f.join(' y ')}, así que no puedo asegurar que no venga algo.` : null;
 }

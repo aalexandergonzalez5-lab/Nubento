@@ -40,7 +40,7 @@ export const entendi = (x: Entendido, now: number) =>
     x.lugar?.nombre ?? 'tu lugar',
   ].filter(Boolean).join(' · ');
 
-interface Dia {
+export interface Dia {
   f: string;
   ds: ModelDay[];
   t: { tmax: number | null; tmin: number | null };
@@ -79,7 +79,7 @@ function linea(t: Tema, d: Dia): { s: string; c: number } {
 }
 
 /** Lluvia y temperatura de una parte del día, según los modelos que la dan (ECMWF y GFS). */
-function enParte(d: Dia, k: number) {
+export function enParte(d: Dia, k: number) {
   const xs = d.ds.map((m) => m.partes?.[k]).filter((p): p is { mm: number; t: number } => !!p && p.mm !== null && p.t !== null);
   if (!xs.length) return null;
   const prom = (f: (x: { mm: number; t: number }) => number) => xs.reduce((a, x) => a + f(x), 0) / xs.length;
@@ -294,7 +294,7 @@ function responderA(x: Entendido, e: EntradaExperto): Respuesta {
   return { ...base, titulo: `${usar.map((k) => NOMBRE[k]).join(' y ')}${x.lugar ? ` en ${x.lugar.nombre}` : ''}`, puntos: [...ya, ...filas.map((r) => `${may(nombreDia(r.d.f, e.now))}: ${r.xs.map((y) => y.s.charAt(0).toLowerCase() + y.s.slice(1)).join('; ')}.`), ...notas], fuente };
 }
 
-function dias(e: EntradaExperto, fechas: string[] | null): Dia[] {
+export function dias(e: EntradaExperto, fechas: string[] | null): Dia[] {
   const hoy = fechaLocal(e.now);
   const hay = [...new Set(e.modelos?.models.flatMap((m) => m.days.map((d) => d.date)) ?? [])].filter((f) => f >= hoy).sort();
   return (fechas ? hay.filter((f) => fechas.includes(f)) : hay).map((f) => ({ f, ds: e.modelos!.models.flatMap((m) => m.days.filter((d) => d.date === f)), t: dayTemps(e.modelos!.models, f) }));
