@@ -1174,7 +1174,7 @@ addEventListener('popstate', (e) => {
 });
 $('ir-inicio').addEventListener('click', irAlInicio);
 
-function abrirDestino(d: Destino) {
+function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
   if (d === 'alertas' || d === 'acp' || d === 'rios') state.tab = d;
   else state.tab = null;
   if (d === 'acp') {
@@ -1185,7 +1185,7 @@ function abrirDestino(d: Destino) {
   if (d === 'alertas') state.fenomeno = null;
   setExpanded(d === 'alertas' || d === 'acp' || d === 'rios', false);
   irAlMapa(() => {
-    const p = state.probe ?? state.user;
+    const p = en ?? state.probe ?? state.user;
     if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'alertas' || d === 'satelite' ? 5.5 : 7.2, padding: sheetPadding(), duration: 600 });
     const k = CAPA[d];
     const antes = (localStorage.getItem(LS_CAPAS) ?? '').split(',').filter(Boolean) as NonNullable<typeof k>[];
