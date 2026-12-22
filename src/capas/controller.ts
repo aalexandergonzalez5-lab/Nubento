@@ -44,7 +44,7 @@ type SegFn = (k: SegKey, items: [string, string][], cls?: string) => string;
 type SegKey = 'acumHoras' | 'minutes' | 'satEstilo' | 'nowcastMin' | 'nowcastStyle' | 'rayosMin' | 'rayosSimbolo' | 'rayosTam' | 'rayosTiempo' | 'rayosGuardar' | 'split';
 const NUMERICAS: SegKey[] = ['acumHoras', 'minutes', 'nowcastMin', 'rayosMin', 'rayosGuardar', 'split'];
 /** Las capas que prenden los botones de la pantalla de inicio. */
-export type CapaInicio = 'lluvia' | 'satelite' | 'rayos' | 'tormentasSat';
+export type CapaInicio = 'seguimiento' | 'satelite' | 'rayos';
 /** Tope de imágenes de lluvia cargadas a la vez: cuida la memoria de los celulares. */
 const MAX_LAYERS = 24;
 
@@ -605,18 +605,15 @@ export class CapasController {
 
   /** Prende (o apaga) una capa desde afuera: los botones de la pantalla de inicio. */
   capa(k: CapaInicio, on: boolean) {
-    if (on && k === 'lluvia') return this.cambiar({ ...SOLO, lluvia: true, producto: 'lluvia' });
+    // Se entra siempre por los topes de nube en colores: la lluvia sola se ve pobre y queda a un toque.
+    if (k === 'seguimiento') return on ? this.cambiar({ ...SOLO, satelite: true, satEstilo: 'color', tormentasSat: true, nowcast: true }) : undefined;
     if (on && k === 'satelite') return this.cambiar({ ...SOLO, satelite: true });
     if (this.opts[k] !== on) this.setOption(k, on);
   }
   capaPrendida(k: CapaInicio) {
-    return this.opts[k];
+    return k === 'seguimiento' ? this.opts.tormentasSat : this.opts[k];
   }
 
-  /** Desde el inicio: deja abierta esa parte del menú, con sus botones a la vista. */
-  bandeja(c: Categoria) {
-    if (this.tray !== c) this.toggleTray(c);
-  }
   /** Desde el inicio: el mapa con ese parámetro. */
   peligroDesdeInicio(q: PeligroId) {
     this.verVista(q);
