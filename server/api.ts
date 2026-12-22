@@ -68,7 +68,7 @@ import { comparar, contestar, entendi, nombreDia, usaAhora } from '../src/asiste
 import { definiciones, explicar } from '../src/asistente/glosario.ts';
 import { calcular } from '../src/inicio/astro.ts';
 import { PREGUNTA_MAX, type Contexto, type NubiPedido, type Respuesta } from '../shared/nubi.ts';
-import { textFileFromEnv, type TextFile as TF } from './github-file.ts';
+import { archivoDatos, type TextFile as TF } from './github-file.ts';
 import { Respaldo } from './providers/smn/respaldo.ts';
 import type { TextFile } from './github-file.ts';
 
@@ -178,7 +178,7 @@ export function createApi(opts: ApiOptions): Api {
 
   let snap: { json: string; etag: string } | null = null;
   const comentarios = createComentarios({
-    file: opts.comentarios ?? textFileFromEnv('comentarios/lista.txt'),
+    file: opts.comentarios ?? archivoDatos('comentarios/lista.txt', true),
     secret: process.env.NUBENTO_PUSH_SECRETO || process.env.NUBENTO_PRIV_CLAVE || process.env.NUBENTO_GH_TOKEN || 'nubento-local',
   });
   const nubi = opts.ia === undefined ? createAsistente(iaDelEntorno()) : createAsistente(opts.ia?.cfg ?? null, { fetch: opts.ia?.fetch });

@@ -72,3 +72,10 @@ bash /opt/nubento/deploy/actualizar.sh
 
 ## Cambiar la contraseña de PRIV
 `bash /opt/nubento/deploy/clave-priv.sh`: la pide dos veces, la guarda en `/etc/nubento.env` y reinicia. No hace falta la anterior.
+
+## Dónde se guarda todo
+
+En el disco del servidor, carpeta `/opt/nubento/datos` (fuera de git; actualizar no la toca): suscripciones y comentarios
+(cifrados), alertas a mano, respaldo del SMN, corridas de los modelos, estaciones, sondeos y lluvia. No depende de GitHub.
+Lo que había en la rama `datos-priv` se suma solo una vez; si GitHub no responde, se reintenta cada 5 min y mientras
+tanto queda intacto allá (`<archivo>.traido` marca que ya se trajo).

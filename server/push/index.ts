@@ -12,7 +12,7 @@
  */
 import { createCipheriv, createDecipheriv, createECDH, hkdfSync, randomBytes } from 'node:crypto';
 import * as webpush from 'web-push';
-import type { TextFile } from '../github-file.ts';
+import { motivo, traerViejo, type TextFile } from '../github-file.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { NearLightning } from '../../shared/rayos.ts';
@@ -23,7 +23,7 @@ import type { EstacionRio } from '../../shared/rios.ts';
 import type { ModelsPointResponse } from '../../shared/modelos.ts';
 
 const CHECK_MS = 2 * 60_000;
-const SAVE_DELAY_MS = 60_000;
+const SAVE_DELAY_MS = 5_000;
 const SILENCIO_MS = 6 * 3600_000;
 const MAX_SUBS = 5000;
 /** Servicios de notificaciones de los navegadores: solo a esos se les manda (nunca a una dirección cualquiera). */
@@ -95,6 +95,8 @@ export const llevaFoto = (p: PushPayload) => (p.tag === 'tormenta' && !p.silent)
 
 export class PushService {
   private subs = new Map<string, Sub>();
+  /** Bajas desde que arrancó: lo viejo que se trae después no las revive. */
+  private bajas = new Set<string>();
   private key: Buffer;
   readonly publicKey: string;
   readonly persistente: boolean;
@@ -116,6 +118,11 @@ export class PushService {
     webpush.setVapidDetails(deps.url, this.publicKey, ecdh.getPrivateKey().toString('base64url'));
     this.persistente = Boolean(secret) && deps.file.persistente;
     this.ready = this.load();
+    void this.ready.then(() => traerViejo(deps.file, async (t) => {
+      const n = this.sumar(t);
+      deps.log?.(`avisos: ${n} suscripciones recuperadas de lo guardado antes`);
+      await deps.file.write(this.contenido(), `avisos: ${this.subs.size} suscripciones`);
+    }, deps.log ?? (() => {}), 'avisos'));
   }
 
   status(): PushStatus {
@@ -141,16 +148,30 @@ export class PushService {
     return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
   }
 
+  /** Agrega las que no estén ya (las de ahora ganan) ni se hayan dado de baja recién. */
+  private sumar(t: string): number {
+    let n = 0;
+    for (const s of JSON.parse(this.open(t)) as Sub[])
+      if (validEndpoint(s.sub?.endpoint) && !this.subs.has(s.sub.endpoint) && !this.bajas.has(s.sub.endpoint)) {
+        this.subs.set(s.sub.endpoint, { ...s, prefs: parsePrefs(s.prefs), mem: s.mem ?? emptyMemory() });
+        n++;
+      }
+    return n;
+  }
+
+  private contenido() {
+    return this.seal(JSON.stringify([...this.subs.values()]));
+  }
+
   private async load() {
     try {
       const t = await this.deps.file.read();
       if (!t) return;
-      const list = JSON.parse(this.open(t)) as Sub[];
-      for (const s of list) if (validEndpoint(s.sub?.endpoint)) this.subs.set(s.sub.endpoint, { ...s, prefs: parsePrefs(s.prefs), mem: s.mem ?? emptyMemory() });
+      this.sumar(t);
       this.deps.log?.(`avisos: ${this.subs.size} suscripciones leídas`);
     } catch (e) {
       // Otro secreto (o archivo roto): se empieza de cero; la web vuelve a suscribir a cada uno al abrirla.
-      this.deps.log?.(`avisos: no se pudieron leer las suscripciones (${(e as Error).message})`);
+      this.deps.log?.(`avisos: no se pudieron leer las suscripciones (${motivo(e)})`);
     }
   }
 
@@ -165,9 +186,9 @@ export class PushService {
 
   async saveNow() {
     try {
-      await this.deps.file.write(this.seal(JSON.stringify([...this.subs.values()])), `avisos: ${this.subs.size} suscripciones`);
+      await this.deps.file.write(this.contenido(), `avisos: ${this.subs.size} suscripciones`);
     } catch (e) {
-      this.deps.log?.(`avisos: no se pudo guardar (${(e as Error).message})`);
+      this.deps.log?.(`avisos: no se pudo guardar (${motivo(e)})`);
     }
   }
 
@@ -184,6 +205,7 @@ export class PushService {
     const prev = this.subs.get(s.endpoint);
     if (!prev && this.subs.size >= MAX_SUBS) return { error: 'Hay demasiadas suscripciones: probá más tarde' };
     const moved = prev && (prev.lon !== round(lon) || prev.lat !== round(lat));
+    this.bajas.delete(s.endpoint);
     this.subs.set(s.endpoint, {
       sub: { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } },
       lon: round(lon),
@@ -198,7 +220,10 @@ export class PushService {
 
   async unsubscribe(endpoint: unknown) {
     await this.ready;
-    if (typeof endpoint === 'string' && this.subs.delete(endpoint)) this.scheduleSave();
+    if (typeof endpoint === 'string') {
+      if (this.bajas.size < MAX_SUBS) this.bajas.add(endpoint);
+      if (this.subs.delete(endpoint)) this.scheduleSave();
+    }
     return { ok: true };
   }
 
