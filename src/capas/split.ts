@@ -14,7 +14,10 @@ import type { Opciones } from './options.ts';
 import { paletteGradient } from './paleta-ui.ts';
 import { ESCALA, familyOf, type Palette } from './paletas.ts';
 import { selectedPalette } from './paletas-store.ts';
-import { esLluvia, fmtMm, nombreDe, rainId, VISTAS, type VistaId } from './productos.ts';
+import { PeligroLayer } from './peligro-layer.ts';
+import { PEL_COLORS, ALT_STOPS, type PeligroId } from '../../shared/peligros.ts';
+import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
+import { esLluvia, esPeligro, fmtMm, nombreDe, rainId, VISTAS, type NubesId, type VistaId } from './productos.ts';
 import { SatLayer } from './satelite-layer.ts';
 
 export type SplitCount = 1 | 2 | 4;
@@ -28,6 +31,8 @@ export interface SplitHost {
   pick(lng: number, lat: number): void;
   /** Qué muestra el mapa principal y a qué hora (para su etiqueta). */
   main(): { vista: VistaId; time: number | null };
+  /** Las tormentas de la hora que se mira (para los paneles de «Severo»). */
+  storms(): SatStormsResponse | null;
 }
 
 /** A más de esto, la imagen de un panel no es "de la misma hora" que la principal. */
@@ -40,6 +45,7 @@ class Pane {
   map: MlMap | null = null;
   lluvia: LluviaLayer | null = null;
   sat: SatLayer | null = null;
+  peligro: PeligroLayer | null = null;
   cross: Marker | null = null;
   vista: VistaId;
   cuadros: Cuadro[] = [];
@@ -90,7 +96,11 @@ export class SplitView {
       while (this.panes.length > want) this.destroy(this.panes.pop()!);
       // El mapa principal cambia de tamaño con el CSS: hay que avisarle.
       requestAnimationFrame(() => {
+        this.main.stop();
         this.main.resize();
+        // El margen que dejó un viaje al lugar correría el mapa principal respecto de los paneles.
+        if (n > 1) this.main.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+        this.follow(this.main);
         // Las fuentes quedan en el botón (i): desplegadas no dejan ver el panel.
         if (n > 1) setTimeout(() => this.main.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), 300);
       });
@@ -146,6 +156,8 @@ export class SplitView {
       pane.sat.attach(beforeId);
       pane.lluvia = new LluviaLayer(map);
       pane.lluvia.attach(beforeId);
+      pane.peligro = new PeligroLayer(map, () => {}, true);
+      pane.peligro.attach(beforeId);
       pane.ready = true;
       this.placeCross(pane);
       this.showPane(pane);
@@ -155,6 +167,7 @@ export class SplitView {
 
   private destroy(pane: Pane) {
     pane.sat?.show(false, null);
+    pane.peligro?.soltar();
     pane.map?.remove();
     pane.map = null;
     pane.ready = false;
@@ -208,7 +221,8 @@ export class SplitView {
 
   private showPane(pane: Pane) {
     if (!pane.ready || !pane.lluvia || !pane.sat) return;
-    const o = this.host.opts(), v = pane.vista;
+    const o = this.host.opts(), v = pane.vista, pel: PeligroId | null = esPeligro(v) ? v : null;
+    pane.peligro?.show(pel, pel && this.host.storms());
     if (esLluvia(v)) {
       pane.sat.show(false, null);
       const l = pane.cuadros, last = l.at(-1);
@@ -218,7 +232,8 @@ export class SplitView {
       pane.lluvia.sync(keep.map((c) => c.f!), pane.cur?.f ?? null, o, rainId(v, o.acumHoras), this.host.variante(v));
     } else {
       pane.lluvia.clear();
-      pane.sat.show(true, this.time, this.keepAll ? this.since : (this.time ?? Date.now()), v, this.host.variante(v), o.satOpacity);
+      pane.sat.show(true, this.time, this.keepAll ? this.since : (this.time ?? Date.now()), pel ? 'foto' : (v as NubesId), this.host.variante(pel ? 'foto' : v), o.satOpacity);
+      if (this.keepAll) pane.sat.calentar();
       const f = pane.sat.current();
       pane.cur = f ? { time: Date.parse(f.time), f: null } : null;
       pane.status = pane.sat.error ? 'sin datos' : '';
@@ -241,7 +256,7 @@ export class SplitView {
   }
 
   private paleta(v: VistaId): Palette | null {
-    return v !== 'foto' ? selectedPalette(familyOf(v), this.host.opts().palettes[familyOf(v)]) : null;
+    return v !== 'foto' && !esPeligro(v) ? selectedPalette(familyOf(v), this.host.opts().palettes[familyOf(v)]) : null;
   }
 
   private fillChip(chip: HTMLElement, n: number, vista: VistaId, when: string) {
@@ -254,7 +269,7 @@ export class SplitView {
       return;
     }
     chip.dataset.key = key;
-    chip.innerHTML = `<label class="rpane-sel"><span class="sr-only">Qué muestra el panel ${n}</span><select>${VISTAS.map((x) => `<option value="${x}"${x === vista ? ' selected' : ''}>${nombreDe(x).short}</option>`).join('')}</select></label><span class="rpane-t">${when}</span>${pal ? miniScale(vista, pal, h) : ''}`;
+    chip.innerHTML = `<label class="rpane-sel"><span class="sr-only">Qué muestra el panel ${n}</span><select>${VISTAS.map((x) => `<option value="${x}"${x === vista ? ' selected' : ''}>${nombreDe(x).short}</option>`).join('')}</select></label><span class="rpane-t">${when}</span>${pal ? miniScale(vista, pal, h) : esPeligro(vista) ? clave(vista) : ''}`;
     chip.querySelector('select')!.onchange = (e) =>
       document.dispatchEvent(new CustomEvent('nb-split-vista', { detail: { pane: n - 2, vista: (e.target as HTMLSelectElement).value as VistaId } }));
   }
@@ -273,6 +288,16 @@ export class SplitView {
   async prepared(maxMs = 8000) {
     const t0 = Date.now();
     while (Date.now() - t0 < maxMs && this.panes.some((p) => !p.ready || (!p.cur && !p.status))) await new Promise((r) => setTimeout(r, 150));
+  }
+
+  /** ¿Cada panel ya tiene la imagen de esa hora? (para no pasar de cuadro antes de tiempo) */
+  listo(t: number): boolean {
+    return this.panes.every((p) => {
+      if (!p.ready) return false;
+      if (!esLluvia(p.vista)) return p.sat!.listo(t);
+      const c = p.cuadros.length > 1 ? cercano(p.cuadros, t, MATCH_MS) : null;
+      return !c || p.lluvia!.isLoaded(c.f);
+    });
   }
 
   /** ¿Cada panel tiene cargado lo que muestra? */
@@ -313,12 +338,19 @@ export class SplitView {
       map.once('style.load', () => {
         pane.sat?.attach(beforeId);
         pane.lluvia?.attach(beforeId);
+        pane.peligro?.attach(beforeId);
         pane.ready = true;
         this.showPane(pane);
       });
     }
   }
 }
+
+/** Los colores de un peligro, de menos a más. */
+const clave = (q: PeligroId) => {
+  const cs = q === 'altura' ? ALT_STOPS.map(([, c]) => c) : PEL_COLORS.slice(1), [a, b] = q === 'altura' ? ['8', '18 km'] : q === 'tornado' ? ['menos', 'más favorable'] : ['baja', 'alta'];
+  return `<span class="rpane-scale"><i style="background-image:linear-gradient(90deg,${cs.map((c, i) => `${c} ${(i / cs.length) * 100}% ${((i + 1) / cs.length) * 100}%`).join()})"></i><span>${a}</span><span>${b}</span></span>`;
+};
 
 /** Escala chiquita del panel: el degradé de la paleta con los extremos. */
 function miniScale(v: VistaId, pal: Palette, hours: number): string {

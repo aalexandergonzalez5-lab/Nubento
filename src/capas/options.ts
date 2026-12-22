@@ -1,6 +1,9 @@
-/** Opciones del mapa de satélite y lluvia. Se guardan solo en este navegador. */
-import { RR_HISTORY } from '../../shared/lluvia.ts';
-import { PELIGROS, type PeligroId } from '../../shared/peligros.ts';
+/**
+ * Opciones del mapa de satélite y lluvia. En este navegador se guarda solo la configuración (GUARDADAS: colores, opacidad,
+ * cómo se dibujan las cosas). Lo que se prendió no: al entrar el mapa arranca siempre igual y liviano.
+ */
+import type { RR_HISTORY } from '../../shared/lluvia.ts';
+import type { PeligroId } from '../../shared/peligros.ts';
 import type { Family } from './paletas.ts';
 import { VISTAS, type Horas, type LluviaId, type NubesId, type VistaId } from './productos.ts';
 
@@ -17,8 +20,8 @@ export interface Opciones {
   satEstilo: NubesId;
   /** Tormentas por satélite: nubes de tormenta con rayos y topes que sobresalen (Bedka y otros 2010). */
   tormentasSat: boolean;
-  /** Severo: qué se marca de cada tormenta (granizo, ráfagas, supercelda y altura del tope; las que se quieran). */
-  peligros: PeligroId[];
+  /** Severo: qué se marca de cada tormenta (una cosa a la vez; para comparar, la pantalla dividida). */
+  peligro: PeligroId | null;
   /** Megarrayos: recorrido de los rayos de 100 km o más (GLM). */
   megarrayos: boolean;
   /** Inestabilidad del satélite (CAPE del GOES-19, cielo despejado). */
@@ -64,7 +67,7 @@ export const DEFAULT_OPTIONS: Opciones = {
   satelite: true,
   satEstilo: 'color',
   tormentasSat: true,
-  peligros: [],
+  peligro: null,
   megarrayos: false,
   capeSat: false,
   split: 1,
@@ -91,17 +94,16 @@ export const DEFAULT_OPTIONS: Opciones = {
 /** Tiempo entre cuadros de la animación (ms): rápida, sin opción. */
 export const FRAME_MS = 320;
 
-const KEY = 'nb.capas2';
-/** Donde se guardaban antes de que el mapa arrancara con el infrarrojo: se aprovecha lo que sigue existiendo. */
-const VIEJAS = ['nb.capas', 'nb.radar'];
+/** Donde se guarda, y donde se guardaba antes (de ahí se aprovecha la configuración que sigue existiendo). */
+const KEYS = ['nb.capas3', 'nb.capas2', 'nb.capas', 'nb.radar'];
+/** Lo único que queda para la próxima visita. */
+export const GUARDADAS = [
+  'palettes', 'smooth', 'opacity', 'satOpacity', 'splitVistas', 'nowcastMin', 'nowcastStyle', 'nowcastEtiqueta',
+  'rayosMin', 'rayosSimbolo', 'rayosTam', 'rayosDestello', 'rayosTiempo', 'rayosGuardar',
+] as const satisfies readonly (keyof Opciones)[];
 
 /** Valores permitidos de las opciones que se eligen de una lista. */
 const LISTAS: { [K in keyof Opciones]?: readonly Opciones[K][] } = {
-  producto: ['lluvia', 'acumulado'],
-  acumHoras: [1, 3, 24],
-  satEstilo: ['foto', 'color', 'combo', 'vapor'],
-  split: [1, 2, 4],
-  minutes: RR_HISTORY,
   nowcastMin: [30, 60],
   nowcastStyle: ['barras', 'zona', 'linea', 'ambas'],
   rayosMin: [5, 15, 30, 60],
@@ -111,19 +113,18 @@ const LISTAS: { [K in keyof Opciones]?: readonly Opciones[K][] } = {
   rayosGuardar: [0, 1, 6, 24],
 };
 
-/** Opciones válidas a partir de lo guardado: lo que no existe o no vale queda en su valor inicial. */
+/** Opciones válidas a partir de lo guardado: lo que no es configuración, no existe o no vale queda en su valor inicial. */
 export function limpiar(v: unknown): Opciones {
   const o = { ...DEFAULT_OPTIONS } as Opciones;
   if (!v || typeof v !== 'object') return o;
   const g = v as Record<string, unknown>;
-  for (const k of Object.keys(DEFAULT_OPTIONS) as (keyof Opciones)[]) {
+  for (const k of GUARDADAS) {
     const x = g[k], lista = LISTAS[k] as readonly unknown[] | undefined;
     if (x === undefined || (lista ? !lista.includes(x) : typeof x !== typeof DEFAULT_OPTIONS[k])) continue;
     (o as unknown as Record<string, unknown>)[k] = x;
   }
   o.opacity = Math.min(1, Math.max(0.2, o.opacity || DEFAULT_OPTIONS.opacity));
   o.satOpacity = Math.min(1, Math.max(0.2, o.satOpacity || DEFAULT_OPTIONS.satOpacity));
-  o.peligros = PELIGROS.filter((p) => Array.isArray(o.peligros) && o.peligros.includes(p));
   o.splitVistas = DEFAULT_OPTIONS.splitVistas.map((d, i) => (Array.isArray(o.splitVistas) && VISTAS.includes(o.splitVistas[i]) ? o.splitVistas[i] : d));
   o.palettes = Array.isArray(o.palettes) || !o.palettes ? {} : { ...o.palettes };
   return o;
@@ -131,16 +132,14 @@ export function limpiar(v: unknown): Opciones {
 
 export function loadOptions(): Opciones {
   try {
-    const v = localStorage.getItem(KEY);
-    if (v) return limpiar(JSON.parse(v));
-    // Primera vez con este mapa: se arranca con el infrarrojo y las tormentas, aunque antes se viera otra cosa.
-    const v0 = VIEJAS.map((k) => localStorage.getItem(k)).find(Boolean) ?? '{}';
-    return { ...limpiar(JSON.parse(v0)), lluvia: false, producto: 'lluvia', satelite: true, satEstilo: 'color', tormentasSat: true, nowcast: true };
+    const g = KEYS.map((k) => localStorage.getItem(k)).find(Boolean);
+    return g ? limpiar(JSON.parse(g)) : { ...DEFAULT_OPTIONS };
   } catch {
     return { ...DEFAULT_OPTIONS };
   }
 }
 
+export const guardable = (o: Opciones): Partial<Opciones> => Object.fromEntries(GUARDADAS.map((k) => [k, o[k]]));
 export function saveOptions(o: Opciones) {
-  localStorage.setItem(KEY, JSON.stringify(o));
+  localStorage.setItem(KEYS[0], JSON.stringify(guardable(o)));
 }

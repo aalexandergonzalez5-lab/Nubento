@@ -8,9 +8,8 @@ import type { Map as MlMap } from 'maplibre-gl';
 import type { SatFrame, SatFramesResponse } from '../../shared/satelite.ts';
 import type { SatSignal, SatStorm, SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { hhmm } from './logic.ts';
-import { etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
-import { CHANCE_TEXT, type Chance } from '../../shared/modelos.ts';
-import { colorAltura, colorPeligro, maxPeligro } from './peligro-layer.ts';
+import { colorAltura, colorPeligro, etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
+import { CHANCE_TEXT, TORNADO_TEXT, type Chance } from '../../shared/modelos.ts';
 
 const SRC = 'nb-tsat';
 const L_FILL = 'nb-tsat-fill';
@@ -51,7 +50,7 @@ export class SatStormsLayer {
   private byFrame = new Map<string, SatStormsResponse>();
   private visible = false;
   /** Con «Severo»: el círculo y el texto dicen esto en vez de las señales. */
-  private peligros: PeligroId[] = [];
+  private peligro: PeligroId | null = null;
   /** El seguimiento (trayectorias-layer.ts) usa estas tormentas aunque la capa esté apagada. */
   private tracking = false;
   /** Ids de las tormentas que dibuja el seguimiento. */
@@ -132,8 +131,9 @@ export class SatStormsLayer {
         'text-field': ['get', 'label'] as never,
         'text-font': ['Noto Sans Bold'],
         'text-size': 11,
-        'text-offset': [0, 1.3],
-        'text-anchor': 'top',
+        // Arriba del círculo, como en el seguimiento: abajo tapaba la tormenta.
+        'text-offset': [0, -1.1],
+        'text-anchor': 'bottom',
         'text-allow-overlap': false,
         'symbol-sort-key': ['-', 0, ['get', 'ns']] as never,
       },
@@ -159,12 +159,14 @@ export class SatStormsLayer {
     this.sync();
   }
 
-  setPeligros(qs: PeligroId[]) {
-    this.peligros = qs;
+  setPeligro(q: PeligroId | null) {
+    this.peligro = q;
   }
 
   setTracked(ids: number[]) {
+    const igual = ids.length === this.tracked.size && ids.every((i) => this.tracked.has(i));
     this.tracked = new Set(ids);
+    if (!igual) this.sync();
   }
 
   /** Tormentas de la imagen que se ve y de las dos anteriores (para el recorrido observado), o null si falta bajarlas. */
@@ -255,11 +257,12 @@ export class SatStormsLayer {
     const r = this.visible ? this.current() : null;
     const f0 = this.visible ? this.frame() : null;
     for (const s of r?.storms ?? []) {
-      const qs = this.peligros, q = qs.length > 0, altura = qs.length === 1 && qs[0] === 'altura', p = s.pel;
-      // `ns`: qué tan grande y qué tan arriba va el círculo (señales, o la probabilidad de lo elegido).
-      const ns = !q ? s.signals.length : altura ? Math.max(0, Math.min(3, Math.floor(((p?.altura ?? 0) - 10) / 2))) : maxPeligro(p, qs);
-      const c = !q ? SIG_COLORS[Math.min(3, ns)] : colorPeligro(p, qs) || PEL_COLORS[0];
-      const label = q ? (qs.length === 1 ? etiqueta(p, qs[0]) : qs.map((x) => (x === 'altura' ? 'Tope: ' : '') + etiqueta(p, x).replace('\n', ' · ')).filter((t) => t && t !== 'Tope: ').join('\n')) : `${n1(s.perMin)} rayos/min${ns ? ` · ${ns} señal${ns > 1 ? 'es' : ''}` : ''}`;
+      const q = this.peligro;
+      // `ns`: qué tan grande y qué tan arriba va el círculo. Con «Severo» lo que manda es el contorno (peligro-layer.ts).
+      const ns = q ? 0 : s.signals.length;
+      const c = q ? colorPeligro(s.pel, q) || PEL_COLORS[0] : SIG_COLORS[Math.min(3, ns)];
+      // Si la dibuja el seguimiento, el texto ya lo pone él: uno solo por tormenta.
+      const label = this.tracking && this.tracked.has(s.id) ? '' : q ? etiqueta(s.pel, q) : `${n1(s.perMin)} rayos/min${ns ? ` · ${ns} señal${ns > 1 ? 'es' : ''}` : ''}`;
       const sel = s.id === this.sel ? 1 : 0;
       if (sel && s.hull.length > 2) out.push({ type: 'Feature', properties: { k: 'hull', c }, geometry: { type: 'Polygon', coordinates: [[...s.hull, s.hull[0]]] } });
       // Seguimiento: camino a 60 min con marcas cada 15 y cono de desvío posible (±15°).
@@ -410,11 +413,11 @@ function spark(rates: number[], jumpAt: number | null, end: number): string {
 function traeHtml(s: SatStorm): string {
   const p = s.pel;
   if (!p) return '';
-  const fila = (n: string, c: Chance, t: string) => `<li><b>${n}</b><span class="tr-b" aria-hidden="true">${[1, 2, 3].map((i) => `<i${i <= c ? ` style="background:${PEL_COLORS[c]}"` : ''}></i>`).join('')}</span><em>${CHANCE_TEXT[c]}</em><small>${t}</small></li>`;
+  const fila = (n: string, c: Chance, t: string, pal = CHANCE_TEXT[c] as string) => `<li><b>${n}</b><span class="tr-b" aria-hidden="true">${[1, 2, 3].map((i) => `<i${i <= c ? ` style="background:${PEL_COLORS[c]}"` : ''}></i>`).join('')}</span><em>${pal}</em><small>${t}</small></li>`;
   const g = TAMANO[p.granizo.tam];
-  return `<ul class="tr-l" aria-label="Qué puede traer">${fila('Granizo', p.granizo.c, p.granizo.c ? `si cae, podría ser ${g.corto}: ${g.cm}, ${g.como}` : 'sin señales de granizo')}${fila('Ráfagas', p.rafagas.c, p.rafagas.kmh ? `hasta ~${p.rafagas.kmh} km/h según los modelos` : 'los modelos no dan un valor para hoy')}${fila('Supercelda', p.supercelda.c, p.supercelda.c ? 'por el ambiente y las señales; el satélite no ve la rotación' : 'sin ambiente para superceldas')}${
+  return `<ul class="tr-l" aria-label="Qué puede traer">${fila('Granizo', p.granizo.c, p.granizo.c ? `si cae, podría ser ${g.corto}, ${g.como}` : 'sin señales de granizo')}${fila('Ráfagas', p.rafagas.c, p.rafagas.c ? 'puede volar lo que esté suelto; si es alta, chapas y ramas' : 'sin señales de viento destructivo')}${fila('Supercelda', p.supercelda.c, p.supercelda.c ? 'por el ambiente y las señales; el satélite no ve la rotación' : 'sin ambiente para superceldas')}${p.tornado ? fila('Tornado', p.tornado.c, p.tornado.c ? 'es el ambiente, no una probabilidad: el satélite no puede ver un tornado y casi ninguna tormenta da uno' : 'el ambiente no ayuda', TORNADO_TEXT[p.tornado.c]) : ''}${
     p.altura !== null ? `<li><b>Tope</b><span class="tr-b"><i style="width:100%;background:${colorAltura(p.altura)}"></i></span><em>~${n1(p.altura)} km</em><small>altura estimada con la temperatura y el modelo GFS</small></li>` : ''
-  }</ul><details class="tr-p"><summary>¿Por qué?</summary><p><b>Lo que se ve:</b> ${p.ve.length ? p.ve.join('; ') : 'ninguna señal de tormenta fuerte por ahora'}.</p><p><b>Lo que dan los modelos hoy ahí:</b> ${p.modelos.length ? p.modelos.join('; ') : 'sin datos'}.</p><p>Es un cálculo propio de Nubento, todavía sin comparar con granizo denunciado. No reemplaza los avisos del SMN.</p></details>`;
+  }</ul><details class="tr-p"><summary>¿Por qué?</summary><p><b>Lo que se ve:</b> ${p.ve.length ? p.ve.join('; ') : 'ninguna señal de tormenta fuerte por ahora'}.</p><p><b>Lo que dan los modelos hoy ahí:</b> ${p.modelos.length ? p.modelos.join('; ') : 'sin datos'}.</p><p>Es información no oficial: un cálculo propio de Nubento, todavía sin comparar con granizo denunciado. No reemplaza los avisos del SMN.</p></details>`;
 }
 
 /** Ficha de una tormenta: señales (sí/no), rayos, tope, movimiento y entorno. */

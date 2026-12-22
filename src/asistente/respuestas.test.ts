@@ -47,7 +47,7 @@ test('Nubi: parámetros severos con los umbrales del SPC', () => {
   const d = dia({ cape: 2800, shear: 25, shear01: 9, ship: 1.4, shearStorm: 25, precip: 10, windex: 40, peakHour: 18 });
   const r = responder('severo', { ...base, modelos: modelos(d, d, d) });
   const t = r.puntos!.join(' ');
-  assert.match(r.titulo, /Ambiente para tormentas fuertes hoy/);
+  assert.match(r.titulo, /Ambiente para tormentas severas hoy/);
   assert.match(t, /inestabilidad fuerte/);
   assert.match(t, /49 nudos: alcanza para superceldas/);
   assert.match(t, /supera los 15/);

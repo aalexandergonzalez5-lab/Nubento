@@ -8,7 +8,6 @@ import { cellOf } from './providers/modelos/region.ts';
 export async function calcularRiesgo(m: Pick<ModelStore, 'dia'>, fecha: string): Promise<RiesgoResponse> {
   const d = m.dia(fecha), N = CAJA.ni * CAJA.nj;
   const g = Object.fromEntries(CAPAS.map((k) => [k, Buffer.alloc(N)])) as Record<CapaRiesgo, Buffer>;
-  const u8 = (x: number) => Math.max(0, Math.min(254, Math.round(x)));
   const muestra = partesDe(d.en(cellOf(-64, -31)));
   for (let j = 0; j < CAJA.nj; j++) {
     for (let i = 0; i < CAJA.ni; i++) {
@@ -19,10 +18,8 @@ export async function calcularRiesgo(m: Pick<ModelStore, 'dia'>, fecha: string):
       g.granizo[k] = p.granizo.c;
       g.rafagas[k] = p.rafagas.c;
       g.supercelda[k] = p.supercelda.c;
+      g.tornado[k] = p.tornado.c;
       g.lluvia[k] = p.lluvia.c;
-      g.tam[k] = p.granizo.tam;
-      g.kmh[k] = u8(Math.max(p.rafagas.kmh, p.rafagas.viento ?? 0));
-      g.mm[k] = u8(p.lluvia.mm);
       partesDe(ds, p.tormenta.c).forEach((q, h) => (g[`p${h}` as CapaRiesgo][k] = q ? q.c : SIN_DATO));
     }
     // Que el servidor siga atendiendo mientras tanto.

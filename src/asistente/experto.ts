@@ -4,7 +4,7 @@
  */
 import type { Respuesta } from '../../shared/nubi.ts';
 import { esActual, type EstacionRio } from '../../shared/rios.ts';
-import { CHANCE_TEXT, chanceOf, KT_MS, LEVEL_TEXT, consensusDay, dayLevel, dayProbs, dayTemps, type ModelDay } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, chanceOf, KT_MS, LEVEL_TEXT, consensusDay, dayLevel, dayProbs, dayTemps, TORNADO_TEXT, type ModelDay } from '../../shared/modelos.ts';
 import { rumbo } from '../../shared/estaciones.ts';
 import { activeAt, endMs, groupWarnings, notExpired, sentenceCase, warningsAtPoint, whenWord } from '../warnings/logic.ts';
 import { cercanas, enAlerta } from '../rios/logic.ts';
@@ -65,7 +65,7 @@ function linea(t: Tema, d: Dia): { s: string; c: number } {
     case 'lluvia': return { s: may(lluvia), c: p.rain.c };
     case 'tormenta': return { s: `${LEVEL_TEXT[L.level]} (${L.wet} de ${L.of} modelos)`, c: L.level ? Math.max(1, p.storm.c) : 0 };
     case 'granizo': return { s: `Probabilidad ${ch(p.hail.c)} de granizo grande${p.storm.c && !p.hail.c ? '. Con cualquier tormenta puede caer granizo chico' : ''}`, c: p.hail.c };
-    case 'tornado': return { s: `Ambiente para superceldas: probabilidad ${ch(p.sup.c)}`, c: p.sup.c };
+    case 'tornado': return { s: `Ambiente para tornados: ${TORNADO_TEXT[p.tor.c].toLowerCase()} (estimación no oficial)${p.tor.c ? '. Aun con todo a favor, casi ninguna tormenta da uno' : ''}`, c: p.tor.c };
     case 'viento': return { s: `${may(viento)}${p.sgust.c ? `; en una tormenta, hasta ${n0((p.cd.windex ?? 0) * KT_MS * 3.6)} km/h` : ''}`, c: raf >= 60 || p.sgust.c >= 2 ? 3 : raf >= 40 ? 2 : 0 };
     case 'temp': return { s: `${may(temp)}${d.t.tmin !== null && d.t.tmin <= 3 ? '. Puede helar' : ''}`, c: 0 };
     case 'ponerme': return { s: d.t.tmax === null ? 'Sin datos de temperatura' : `${abrigo(d.t.tmax)} (${temp})${p.rain.c >= 2 ? '; llevá algo para la lluvia' : ''}`, c: 0 };

@@ -1,0 +1,45 @@
+/**
+ * «Cómo se calcula»: el único lugar de la pestaña Severo con números. El mapa, las zonas y las fichas dicen el lugar, el
+ * peligro y qué tan probable es; acá está de dónde sale cada cosa, con los mismos valores que usa la cuenta.
+ */
+import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, STP_FAVORABLE, STP_MUY, SUP_CAPE, SUP_SHEAR_MS, WET_CAPE } from '../../shared/modelos.ts';
+import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
+import { TAMANO } from '../../shared/peligros.ts';
+import { iconoSvg, type Icono } from '../warnings/iconos.ts';
+import { n0, n1 } from './texto.ts';
+
+const t = (ico: Icono | null, titulo: string, ps: string[]) => `<details><summary>${ico ? iconoSvg(ico) : ''}${titulo}</summary>${ps.map((p) => `<p>${p}</p>`).join('')}</details>`;
+
+export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-sub">Qué quieren decir los colores y qué se mira para cada peligro.</p><div class="sv-como">${[
+  t(null, 'Qué quiere decir la probabilidad', [
+    'Nubento mira tres modelos del tiempo: <b>ECMWF</b> (europeo), <b>GFS</b> (de Estados Unidos) e <b>ICON</b> (alemán). El color dice cuántos muestran ese peligro en el mismo lugar y el mismo día.',
+    '<b>Alta:</b> lo muestran todos. <b>Media:</b> dos de tres. <b>Baja:</b> uno solo. <b>Muy baja:</b> ninguno. El granizo, los tornados y las ráfagas de tormenta salen solo de ECMWF y GFS, porque el ICON no da todos los datos: ahí, los dos es alta y uno es baja.',
+    'No es un porcentaje: «alta» quiere decir que los modelos coinciden, no que vaya a pasar en tu casa. Una tormenta severa afecta una parte chica de la zona pintada.',
+  ]),
+  t(null, 'Primero, que haya tormenta', [
+    `Ningún peligro se pinta si el modelo no da tormenta. Se cuenta como tormenta si en el mismo rato da ${n1(STORM_MM)} mm de lluvia o más y hay energía en el aire (CAPE de ${WET_CAPE} J/kg o más). Donde eso pasa sin nada severo, el mapa va en azul: tormentas comunes.`,
+    'Los índices se miran a la hora de la tormenta, no en el peor momento del día. Así no suma un ambiente fuerte que nunca se junta con una tormenta.',
+  ]),
+  t('granizo', 'Granizo grande', [
+    'Se usa el índice SHIP. Junta la energía, la humedad cerca del suelo, qué tan rápido se enfría el aire con la altura, el frío a unos 5 km y cómo cambia el viento con la altura.',
+    `Un modelo cuenta si el SHIP llega a ${n1(SHIP_FAVORABLE)}, o a ${n1(SHIP_CON_SUP)} si además hay ambiente de supercelda.`,
+    `El tamaño sale del mismo índice: desde ${n1(SHIP_CON_SUP)}, de ${TAMANO[2].cm}; desde ${n1(SHIP_CINCO_CM)}, ${TAMANO[3].cm}. Es lo que podría caer en la peor tormenta, no lo que va a caer en todos lados.`,
+  ]),
+  t('viento', 'Ráfagas muy fuertes', [
+    `Se mira la ráfaga más fuerte que podría bajar de una tormenta (índice WINDEX) y la que da el propio modelo. Un modelo cuenta si llega a ${n0(GUST_SEVERE_MS * 3.6)} km/h.`,
+    'El WINDEX es un máximo posible: sin viento en altura que organice la tormenta, la probabilidad no pasa de media.',
+  ]),
+  t('tormenta', 'Superceldas', [
+    `Son tormentas que rotan y duran horas. Un modelo cuenta si, a la hora de la tormenta, hay mucha energía (CAPE de ${n0(SUP_CAPE)} J/kg o más) y el viento cambia ${n0(SUP_SHEAR_MS / KT_MS)} nudos o más entre el suelo y los 6 km.`,
+  ]),
+  t('tornado', 'Ambiente para tornados', [
+    'Acá no hay una probabilidad: dice qué tan favorable es el ambiente. Nadie puede saber con un día de anticipación dónde va a haber un tornado.',
+    'Se usa el índice STP. Junta la energía, el giro del viento en el primer kilómetro, el cambio del viento hasta los 6 km y la altura de la base de la nube. El giro se calcula para el hemisferio sur.',
+    `Hace falta ambiente de supercelda y un STP de ${n1(STP_FAVORABLE)} o más para «favorable», y de ${n1(STP_MUY)} o más, con todos de acuerdo, para «muy favorable». Aun así, casi ninguna tormenta da un tornado.`,
+  ]),
+  t('lluvia', 'Lluvia fuerte', [`Un modelo cuenta si da ${LLUVIA_FUERTE_MM} mm o más en el día en ese lugar. Que se inunde depende además de lo rápido que caiga y de cada barrio.`]),
+  t(null, 'Lo que el mapa no puede saber', [
+    'Los modelos ven cuadros de unos 25 km y las tormentas son más chicas: pueden errar el lugar por decenas de kilómetros y la hora por un par de horas.',
+    'Los límites para cada nivel son un criterio de Nubento y todavía no se compararon con granizo y daños denunciados. Es información no oficial: las alertas y los avisos los da el SMN, y son los que valen.',
+  ]),
+].join('')}</div>`;

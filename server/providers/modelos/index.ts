@@ -6,7 +6,7 @@
 import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
 import { cellOf, N } from './region.ts';
 import type { ModelSource, StepFields } from './fuentes.ts';
-import { consensus, KT_MS, SUP_CAPE, WET_CAPE, WET_MM } from '../../../shared/modelos.ts';
+import { consensus, KT_MS, STORM_MM, SUP_CAPE, WET_CAPE, WET_MM, WINDEX_CAPE } from '../../../shared/modelos.ts';
 import { availableParallelism } from 'node:os';
 import { motivo } from '../../github-file.ts';
 import type { SavedRun } from './guardado.ts';
@@ -22,7 +22,15 @@ export interface DayGrid {
   date: string;
   steps: number;
   cape: Float32Array;
+  /** SHIP más alto de los pasos con tormenta (0: no hubo). Antes era el del día entero y juntaba la energía de una hora con la lluvia de otra. */
   ship: Float32Array | null;
+  /** CAPE más alto de los pasos con tormenta (0: no hubo). null: guardado por una versión anterior. */
+  capeStorm?: Float32Array | null;
+  /** Índice de tornado más alto de los pasos con tormenta (0: no hubo); null en ICON. */
+  stp?: Float32Array | null;
+  /** Lo mismo en todo el día, haya o no tormenta en el modelo: para las que el satélite ya está viendo. */
+  shipDia?: Float32Array | null;
+  stpDia?: Float32Array | null;
   shear: Float32Array;
   gust: Float32Array;
   fzl: Float32Array;
@@ -96,7 +104,8 @@ const nanMin = (a: Float32Array, b: Float32Array) => {
 };
 
 /** Suma un paso al resumen por día. */
-export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Float32Array, prevCape: Float32Array | null = null, dtH = 0) {
+export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Float32Array, prev: Partial<StepFields> | null = null, dtH = 0) {
+  const prevCape = prev?.cape ?? null;
   const date = localDate(t);
   const hour = new Date(t + AR_OFFSET_MS).getUTCHours();
   let d = days.find((x) => x.date === date);
@@ -105,7 +114,11 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
       date,
       steps: 0,
       cape: f.cape.slice(),
-      ship: f.ship ? f.ship.slice() : null,
+      ship: f.ship ? new Float32Array(N) : null,
+      capeStorm: new Float32Array(N),
+      stp: f.stp ? new Float32Array(N) : null,
+      shipDia: f.ship ? f.ship.slice() : null,
+      stpDia: f.stp ? f.stp.slice() : null,
       shear: f.shear.slice(),
       gust: f.gust.slice(),
       fzl: f.fzl.slice(),
@@ -127,7 +140,6 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
     if (d.lr75 && f.lr75) nanMax(d.lr75, f.lr75);
     if (d.shear01 && f.shear01) nanMax(d.shear01, f.shear01);
     if (d.pwat && f.pwat) nanMax(d.pwat, f.pwat);
-    if (d.ship && f.ship) nanMax(d.ship, f.ship);
     nanMax(d.shear, f.shear);
     nanMax(d.gust, f.gust);
     nanMin(d.fzl, f.fzl);
@@ -135,11 +147,17 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
     nanMin(d.tmin, f.t2);
     d.accEnd = f.precip.slice();
   }
+  if (d.shipDia && f.ship) nanMax(d.shipDia, f.ship);
+  if (d.stpDia && f.stp) nanMax(d.stpDia, f.stp);
   for (let i = 0; i < N; i++) {
     const cape = Math.max(f.cape[i], prevCape ? prevCape[i] : -Infinity);
-    if (!(cape >= WET_CAPE) || !(f.precip[i] - prevAcc[i] >= WET_MM)) continue;
+    if (!(cape >= WET_CAPE) || !(f.precip[i] - prevAcc[i] >= STORM_MM)) continue;
+    if (d.capeStorm) d.capeStorm[i] = Math.max(d.capeStorm[i], cape);
+    // Al empezar o al terminar el paso: después de la tormenta el aire ya quedó sin energía.
+    if (d.ship) d.ship[i] = Math.max(d.ship[i], f.ship?.[i] || 0, prev?.ship?.[i] || 0);
+    if (d.stp) d.stp[i] = Math.max(d.stp[i], f.stp?.[i] || 0, prev?.stp?.[i] || 0);
     if (cape >= SUP_CAPE && Number.isFinite(f.shear[i]) && !(d.shearStorm[i] >= f.shear[i])) d.shearStorm[i] = f.shear[i];
-    if (d.windex && f.windex && !(d.windex[i] >= f.windex[i])) d.windex[i] = f.windex[i];
+    if (cape >= WINDEX_CAPE && d.windex && f.windex && !(d.windex[i] >= f.windex[i])) d.windex[i] = f.windex[i];
   }
   addParte(d, t, dtH, f, prevAcc, prevCape);
   d.steps++;
@@ -153,7 +171,7 @@ export function cerrar(days: DayGrid[], run: number, src: Pick<ModelSource, 'lej
   const pasos = src.lejos!.steps.map((h) => run + h * 3600_000);
   const lejanos = new Set(pasos.map(localDate));
   for (const d of days)
-    if (lejanos.has(d.date)) for (const a of [d.ship, d.shear, d.shear01, d.lr75, d.pwat, d.fzl, d.shearStorm, d.windex]) a?.fill(NaN);
+    if (lejanos.has(d.date)) for (const a of [d.ship, d.stp, d.shipDia, d.stpDia, d.shear, d.shear01, d.lr75, d.pwat, d.fzl, d.shearStorm, d.windex]) a?.fill(NaN);
   const h = new Date(pasos.at(-1)! + AR_OFFSET_MS).getUTCHours();
   if (h > 0 && h < 21) days.pop();
 }
@@ -162,7 +180,7 @@ export function cerrar(days: DayGrid[], run: number, src: Pick<ModelSource, 'lej
 export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Promise<DayGrid[]> {
   const days: DayGrid[] = [];
   let prevAcc: Float32Array = new Float32Array(N);
-  let prevCape: Float32Array | null = null;
+  let prev: StepFields | null = null;
   let prevH = 0;
   const pasos = [...src.steps.map((h) => ({ h, de: src.step })), ...(src.lejos?.steps ?? []).map((h) => ({ h, de: src.lejos!.step }))];
   const cola: Promise<StepFields>[] = [];
@@ -174,10 +192,10 @@ export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Pro
       cola.push(p);
     }
     const { h } = pasos[n], f = await cola.shift()!;
-    addStep(days, run.getTime() + h * 3600_000, f, prevAcc, prevCape, h - prevH);
+    addStep(days, run.getTime() + h * 3600_000, f, prevAcc, prev, h - prevH);
     prevH = h;
     prevAcc = f.precip;
-    prevCape = f.cape;
+    prev = f;
     // Dejar respirar al resto del servidor entre paso y paso.
     if (pauseMs) await new Promise((r) => setTimeout(r, pauseMs));
   }
@@ -204,6 +222,10 @@ function diaEn(x: DayGrid, c: number): ModelDay {
     steps: x.steps,
     cape: r1(at(x.cape)),
     ship: r1(at(x.ship), 100),
+    capeStorm: r1(at(x.capeStorm ?? null)),
+    stp: r1(at(x.stp ?? null), 100),
+    shipDia: r1(at(x.shipDia ?? null), 100),
+    stpDia: r1(at(x.stpDia ?? null), 100),
     shear: r1(at(x.shear), 10),
     shear01: r1(at(x.shear01), 10),
     lr75: r1(at(x.lr75), 10),
@@ -278,7 +300,7 @@ export class ModelStore {
     if (this.busy.has(src.id)) return;
     const have = this.data.get(src.id);
     // Guardada por una versión anterior, sin todos los días o sin el dato por horas: se completa sin dejar de mostrarla.
-    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2)));
+    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2 && d.shipDia)));
     if (have && !corta && now - have.run.getTime() < src.everyH * 3600_000) return;
     if (now - (this.lastCheck.get(src.id) ?? 0) < CHECK_MS - 1000) return;
     this.lastCheck.set(src.id, now);
@@ -312,15 +334,15 @@ export class ModelStore {
    * Ambiente de hoy para un peligro, casilla por casilla: el acuerdo entre los modelos que lo dan, solo donde al menos uno
    * da lluvia con inestabilidad. NaN: nada. null: todavía no hay modelos.
    */
-  ambiente(q: 'granizo' | 'rafagas' | 'supercelda', now = Date.now()): Float32Array | null {
+  ambiente(q: 'granizo' | 'rafagas' | 'supercelda' | 'tornado', now = Date.now()): Float32Array | null {
     const hoy = localDate(now + 60_000);
     const ds = this.sources.flatMap((s) => this.data.get(s.id)?.days.filter((d) => d.date === hoy) ?? []);
     if (!ds.length) return null;
-    const de = ds.flatMap((d) => (q === 'granizo' ? d.ship : q === 'rafagas' ? d.windex : d.shearStorm) ?? []);
+    const de = ds.flatMap((d) => (q === 'granizo' ? d.ship : q === 'rafagas' ? d.windex : q === 'tornado' ? d.stp : d.shearStorm) ?? []);
     const k = q === 'rafagas' ? KT_MS * 3.6 : 1;
     const out = new Float32Array(N).fill(NaN);
     for (let i = 0; i < N; i++) {
-      if (!ds.some((d) => d.cape[i] >= WET_CAPE && d.accEnd[i] - d.accStart[i] >= WET_MM)) continue;
+      if (!ds.some((d) => (d.capeStorm ? d.capeStorm[i] : d.cape[i]) >= WET_CAPE && d.accEnd[i] - d.accStart[i] >= STORM_MM)) continue;
       // Sin paso con tormenta, WINDEX y cortante de tormenta valen 0 (igual que en consensusDay).
       const v = consensus(de.map((a) => (Number.isFinite(a[i]) ? a[i] : q === 'granizo' ? null : 0)));
       if (v !== null) out[i] = v * k;

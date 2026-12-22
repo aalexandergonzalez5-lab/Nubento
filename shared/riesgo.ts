@@ -3,36 +3,38 @@
  * El mapa, la tira del inicio y la ficha de un punto salen de las mismas cuentas, así nunca se contradicen.
  */
 import {
-  chanceOf, consensus, dayProbs, KT_MS, SHIP_FAVORABLE, SUP_SHEAR_MS, WET_CAPE, WET_MM, type Chance, type ModelDay,
+  chanceOf, consensus, dayProbs, SHIP_CINCO_CM, SHIP_CON_SUP, STORM_MM, WET_CAPE, type Chance, type ModelDay,
 } from './modelos.ts';
-import { SHIP_ALGO, type Tamano } from './peligros.ts';
+import type { Tamano } from './peligros.ts';
 
 /** Lluvia de un día que ya puede anegar calles (criterio de Nubento, no un umbral oficial). */
 export const LLUVIA_FUERTE_MM = 30;
-export type RiesgoId = 'granizo' | 'rafagas' | 'supercelda' | 'lluvia';
-export const RIESGOS: RiesgoId[] = ['granizo', 'rafagas', 'supercelda', 'lluvia'];
+export type RiesgoId = 'granizo' | 'rafagas' | 'supercelda' | 'tornado' | 'lluvia';
+export const RIESGOS: RiesgoId[] = ['granizo', 'rafagas', 'supercelda', 'tornado', 'lluvia'];
 
 type P = { n: number; of: number; c: Chance };
 export interface PeligrosDia {
   tormenta: P;
   /** tam: tamaño posible si cae, por el ambiente. */
   granizo: P & { tam: Tamano };
-  /** kmh: lo que podría dar una tormenta (0: nada). viento: ráfaga que da el propio modelo (km/h). */
-  rafagas: P & { kmh: number; viento: number | null };
+  rafagas: P;
   supercelda: P;
-  /** Entre cuánto y cuánto llueve según el modelo; null: ninguno lo da. mm: lo de acuerdo. */
-  lluvia: P & { lo: number | null; hi: number | null; mm: number };
+  /** c: qué tan favorable es el ambiente (TORNADO_TEXT), no una probabilidad. */
+  tornado: P;
+  /** Entre cuánto y cuánto llueve según el modelo; null: ninguno lo da. */
+  lluvia: P & { lo: number | null; hi: number | null };
 }
 export function peligrosDia(ds: ModelDay[]): PeligrosDia {
   const p = dayProbs(ds), cd = p.cd, ship = cd.ship ?? 0;
   const mms = ds.flatMap((d) => (d.precip === null ? [] : [d.precip])), nl = mms.filter((x) => x >= LLUVIA_FUERTE_MM).length;
   return {
     tormenta: p.storm,
-    granizo: { ...p.hail, tam: ship > SHIP_FAVORABLE ? 3 : ship >= SHIP_ALGO || (cd.shearStorm ?? 0) >= SUP_SHEAR_MS ? 2 : 1 },
+    granizo: { ...p.hail, tam: ship >= SHIP_CINCO_CM ? 3 : ship >= SHIP_CON_SUP ? 2 : 1 },
     // La ráfaga puede ser de tormenta (WINDEX) o de viento que da el modelo: vale la más probable.
-    rafagas: { ...(p.gust.c > p.sgust.c ? p.gust : p.sgust), kmh: p.storm.n && cd.windex ? Math.round((cd.windex * KT_MS * 3.6) / 5) * 5 : 0, viento: cd.gust === null ? null : cd.gust * 3.6 },
+    rafagas: p.gust.c > p.sgust.c ? p.gust : p.sgust,
     supercelda: p.sup,
-    lluvia: { n: nl, of: mms.length, c: chanceOf(nl, mms.length), lo: mms.length ? Math.min(...mms) : null, hi: mms.length ? Math.max(...mms) : null, mm: consensus(mms) ?? 0 },
+    tornado: p.tor,
+    lluvia: { n: nl, of: mms.length, c: chanceOf(nl, mms.length), lo: mms.length ? Math.min(...mms) : null, hi: mms.length ? Math.max(...mms) : null },
   };
 }
 
@@ -42,7 +44,7 @@ export function partesDe(ds: ModelDay[], dia: Chance = dayProbs(ds).storm.c): ({
   return PARTES.map((_, k) => {
     const xs = ds.flatMap((d) => { const q = d.partes?.[k]; return q && q.mm !== null && typeof q.cape === 'number' ? [{ mm: q.mm, cape: q.cape }] : []; });
     // Una parte no puede ser más probable que el día entero (pasa si a un modelo le falta esa parte).
-    return xs.length ? { c: Math.min(dia, chanceOf(xs.filter((q) => q.mm >= WET_MM && q.cape >= WET_CAPE).length, xs.length)) as Chance, mm: consensus(xs.map((q) => q.mm))! } : null;
+    return xs.length ? { c: Math.min(dia, chanceOf(xs.filter((q) => q.mm >= STORM_MM && q.cape >= WET_CAPE).length, xs.length)) as Chance, mm: consensus(xs.map((q) => q.mm))! } : null;
   });
 }
 
@@ -52,7 +54,7 @@ export const lonDe = (i: number) => CAJA.oeste + i * CAJA.paso;
 export const latDe = (j: number) => CAJA.norte - j * CAJA.paso;
 
 /** Una capa: un byte por casilla. c*: probabilidad 0–3. */
-export const CAPAS = ['tormenta', 'granizo', 'rafagas', 'supercelda', 'lluvia', 'tam', 'kmh', 'mm', 'p0', 'p1', 'p2', 'p3'] as const;
+export const CAPAS = ['tormenta', 'granizo', 'rafagas', 'supercelda', 'tornado', 'lluvia', 'p0', 'p1', 'p2', 'p3'] as const;
 export type CapaRiesgo = (typeof CAPAS)[number];
 export const SIN_DATO = 255;
 export interface RiesgoResponse {

@@ -1,6 +1,5 @@
 /** Mapa de riesgo: cuentas sobre la grilla (sin dibujar nada). */
-import { CAJA, CAPAS, latDe, lonDe, PARTES, RIESGOS, SIN_DATO, type CapaRiesgo, type RiesgoId, type RiesgoResponse } from '../../shared/riesgo.ts';
-import { TAMANO, type Tamano } from '../../shared/peligros.ts';
+import { CAJA, CAPAS, PARTES, RIESGOS, SIN_DATO, type CapaRiesgo, type RiesgoId, type RiesgoResponse } from '../../shared/riesgo.ts';
 import type { Chance } from '../../shared/modelos.ts';
 
 export type Que = 'todo' | RiesgoId;
@@ -58,29 +57,7 @@ export function zonasDe(txt: string): Uint8Array {
   return z;
 }
 
-export interface Ficha { k: number; lon: number; lat: number; c: Chance; ids: RiesgoId[]; valor: string }
-const CM: Record<Tamano, string> = { 1: '<2 cm', 2: '2-5 cm', 3: '5+ cm' };
-const valorDe = (d: Datos, q: RiesgoId, k: number) => (q === 'granizo' ? CM[(d.g.tam[k] || 1) as Tamano] : q === 'rafagas' ? `${Math.round(d.g.kmh[k] / 5) * 5} km/h` : q === 'lluvia' ? `${d.g.mm[k]} mm` : '');
-/** Dónde poner las fichas: lo más fuerte de cada zona con probabilidad media o alta, separadas entre sí. `sep`: en casillas. */
-export function fichas(d: Datos, que: Que, parte: number | null, zonas: Uint8Array, sep: number, max: number, dentro: (lon: number, lat: number) => boolean = () => true): Ficha[] {
-  const f = suave(campo(d, que, parte)), fz = que === 'granizo' ? d.g.tam : que === 'rafagas' ? d.g.kmh : que === 'lluvia' ? d.g.mm : null;
-  const xs: { k: number; v: number }[] = [];
-  for (let k = 0; k < N; k++)
-    if (zonas[k] && f[k] >= 1.5 && probEn(d, que, parte, k) >= 2 && dentro(lonDe(k % CAJA.ni), latDe(Math.floor(k / CAJA.ni)))) xs.push({ k, v: f[k] + (fz ? fz[k] / 100 : RIESGOS.reduce((a, r) => a + d.g[r][k], 0) / 6) });
-  xs.sort((a, b) => b.v - a.v || a.k - b.k);
-  const out: Ficha[] = [];
-  for (const { k } of xs) {
-    const i = k % CAJA.ni, j = Math.floor(k / CAJA.ni);
-    if (out.some((o) => Math.hypot((o.k % CAJA.ni) - i, Math.floor(o.k / CAJA.ni) - j) < sep)) continue;
-    // Con el borde redondeado, la ficha dice el color que tiene abajo.
-    const c = Math.min(probEn(d, que, parte, k), f[k] >= 2.5 ? 3 : 2) as Chance;
-    out.push({ k, lon: lonDe(i), lat: latDe(j), c, ids: que === 'todo' ? RIESGOS.filter((r) => probEn(d, r, parte, k) >= c) : [que], valor: que === 'todo' ? '' : valorDe(d, que, k) });
-    if (out.length >= max) break;
-  }
-  return out;
-}
-
-export interface Zona { nombre: string; donde: string; c: Chance; ids: RiesgoId[]; cuando: string; k: number; n: number; tam: Tamano; kmh: number; mm: number }
+export interface Zona { nombre: string; donde: string; c: Chance; ids: RiesgoId[]; cuando: string; k: number; n: number }
 const RUMBO = (ns: number, eo: number) => {
   const v = ns > 0.4 ? 'nor' : ns < -0.4 ? 'sud' : '', h = eo > 0.4 ? 'este' : eo < -0.4 ? 'oeste' : '';
   return v && h ? `${v === 'nor' && h === 'oeste' ? 'nor' : v}${h}` : v ? (v === 'nor' ? 'norte' : 'sur') : h || 'centro';
@@ -100,14 +77,12 @@ export function resumenZonas(d: Datos, que: Que, parte: number | null, zonas: Ui
       const parcial = hit.length < ks.length * 0.6;
       const peso = (k: number) => RIESGOS.reduce((a, r) => a + probEn(d, r, parte, k), 0);
       const k = hit.reduce((a, b) => (peso(b) > peso(a) ? b : a));
-      // Lo típico de la zona afectada, no el pico de una casilla.
-      const tipico = (g: Uint8Array) => hit.map((q) => g[q]).sort((a, b) => a - b)[Math.floor(hit.length * 0.75)];
       const ids = que === 'todo' ? RIESGOS.filter((r) => hit.filter((q) => probEn(d, r, parte, q) >= c).length >= hit.length * 0.3) : [que];
       const horas = [0, 1, 2, 3].map((h) => (d.partes[h] ? hit.filter((q) => probEn(d, que, h, q) >= c).length : 0)), tope = Math.max(...horas);
       const buenas = parte === null && tope ? horas.flatMap((x, h) => (x >= tope * 0.6 ? [`a la ${PARTES[h].toLowerCase()}`] : [])) : [];
       out.push({
         nombre: nombres[z], donde: parcial ? RUMBO((h.y - ns.m) / ns.sd, (h.x - eo.m) / eo.sd) : '', c, ids: ids.length ? ids : [RIESGOS.find((r) => probEn(d, r, parte, k) >= c)!],
-        cuando: buenas.length && buenas.length < 4 ? buenas.join(' y ').replace(/ y (?=.* y )/g, ', ') : '', k, n: hit.length, tam: (tipico(d.g.tam) || 1) as Tamano, kmh: Math.round(tipico(d.g.kmh) / 5) * 5, mm: tipico(d.g.mm),
+        cuando: buenas.length && buenas.length < 4 ? buenas.join(' y ').replace(/ y (?=.* y )/g, ', ') : '', k, n: hit.length,
       });
       break;
     }
@@ -118,5 +93,6 @@ export const nombreZona = (z: Zona) => {
   const n = z.nombre === 'Brasil' ? 'Sur de Brasil' : z.nombre;
   return z.donde && z.nombre !== 'Brasil' ? `${z.donde[0].toUpperCase()}${z.donde.slice(1)} de ${n}` : n;
 };
-export const dichoZona = (z: Zona) =>
-  z.ids.map((i) => (i === 'granizo' ? `posible granizo de ${TAMANO[z.tam].cm}` : i === 'rafagas' ? `posibles ráfagas de hasta ~${z.kmh} km/h` : i === 'lluvia' ? `unos ${z.mm} mm de lluvia` : 'superceldas')).join(', ').replace(/, ([^,]*)$/, ' y $1');
+const PELIGRO: Record<RiesgoId, string> = { granizo: 'granizo grande', rafagas: 'ráfagas muy fuertes', supercelda: 'superceldas', tornado: 'ambiente para tornados', lluvia: 'lluvia fuerte' };
+/** Los peligros de una zona, sin valores: esos se explican aparte (como.ts). */
+export const dichoZona = (z: Zona) => z.ids.map((i) => PELIGRO[i]).join(', ').replace(/, ([^,]*)$/, ' y $1');

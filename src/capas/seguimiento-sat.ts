@@ -3,6 +3,7 @@
  * GOES-19 (server/providers/goes/tormentas.ts) en una trayectoria. El movimiento lo mide el servidor comparando la
  * nube con la imagen anterior; acá solo se proyecta. Funciones puras, sin mapa.
  */
+import { colorPeligro, etiqueta, type PeligroId } from '../../shared/peligros.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { Trayecto } from './trayectorias-layer.ts';
 import { conePolygon, frontBars, headingShort, uncertainty } from './trayectorias.ts';
@@ -22,7 +23,7 @@ const MAX_HALF_KM = 25;
 const n1 = (x: number) => x.toLocaleString('es-AR', { maximumFractionDigits: x < 10 ? 1 : 0 });
 
 /** `past`: las imágenes anteriores, de la más nueva a la más vieja, con los minutos que pasaron hasta la actual. */
-export function satTracks(storms: SatStorm[], past: { min: number; storms: SatStorm[] }[], horizon: number): Trayecto[] {
+export function satTracks(storms: SatStorm[], past: { min: number; storms: SatStorm[] }[], horizon: number, que: PeligroId | null = null): Trayecto[] {
   const out: Trayecto[] = [];
   for (const s of storms) {
     const mv = s.motion;
@@ -48,7 +49,7 @@ export function satTracks(storms: SatStorm[], past: { min: number; storms: SatSt
     for (let m = STEP_MIN; m <= horizon; m += STEP_MIN) steps.push(m);
     const halfW = Math.min(MAX_HALF_KM, Math.max(CORE_KM, Math.sqrt(s.areaKm2 / Math.PI)));
     const ring = (m: number) => conePolygon(0, 0, vx, vy, m, spread, CORE_KM).map(toLL);
-    const jump = s.signals.includes('salto');
+    const jump = s.signals.includes('salto'), pel = que && etiqueta(s.pel, que);
     out.push({
       id: s.id,
       lon: s.lon,
@@ -61,8 +62,10 @@ export function satTracks(storms: SatStorm[], past: { min: number; storms: SatSt
       bars: moves ? frontBars(0, 0, vx, vy, halfW, spread.deg, steps).map((b) => ({ m: b.m, a: toLL(b.a), b: toLL(b.b) })) : [],
       cone: moves ? ring(horizon) : [],
       coneNear: moves ? ring(horizon / 2) : [],
-      label: `Tope ${Math.round(s.minC)} °C · ${moves ? `${headingShort(mv.heading)} ${Math.round(mv.kmh)} km/h` : 'casi quieta'}`,
-      badge: jump ? `SALTO DE RAYOS · ${n1(s.perMin)}/min` : `${n1(s.perMin)} rayos/min`,
+      color: (que && colorPeligro(s.pel, que)) || '',
+      label: `${headingShort(mv.heading)} ${Math.round(mv.kmh)} km/h`,
+      // Con un parámetro de «Severo», la línea dice eso; si no hay nada que decir de esta tormenta, no se escribe.
+      badge: que ? pel || '' : jump ? `SALTO DE RAYOS · ${n1(s.perMin)}/min` : `${n1(s.perMin)} rayos/min`,
     });
   }
   return out;

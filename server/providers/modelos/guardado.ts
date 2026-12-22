@@ -16,7 +16,7 @@ type FieldKey = Exclude<keyof DayGrid, 'date' | 'steps' | 'cubre'>;
 const SCALE: Record<FieldKey, number> = {
   cape: 1, ship: 100, shear: 10, gust: 10, fzl: 0.1, lr75: 100, shear01: 10, pwat: 10, shearStorm: 10, windex: 10,
   tmax: 10, tmin: 10, peak: 1, accStart: 10, accEnd: 10, mm0: 10, mm1: 10, mm2: 10, mm3: 10, te0: 10, te1: 10, te2: 10, te3: 10,
-  ca0: 1, ca1: 1, ca2: 1, ca3: 1,
+  ca0: 1, ca1: 1, ca2: 1, ca3: 1, capeStorm: 1, stp: 100, shipDia: 100, stpDia: 100,
 };
 const KEYS = Object.keys(SCALE) as FieldKey[];
 const NONE = -32768;
