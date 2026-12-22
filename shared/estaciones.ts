@@ -1,11 +1,11 @@
 /** Estaciones meteorológicas de superficie: tipos y reglas compartidos entre el servidor y la web. */
 
-export type RedEstacion = 'SMN' | 'METAR' | 'DMH' | 'INUMET' | 'INA' | 'WU';
+export type RedEstacion = 'SMN' | 'METAR' | 'DMH' | 'INUMET' | 'INA';
 export type PaisEstacion = 'AR' | 'UY' | 'PY' | 'CL' | 'BR';
 
 export interface EstacionMeteo {
   id: string;
-  /** Quién la publica. WU: estación particular que comparte sus datos en Weather Underground (no es oficial). */
+  /** Quién la publica. Todas son de organismos oficiales. */
   red: RedEstacion;
   /** Red u organismo dueño si no es el que la publica (Itaipú, INIA, INMET…). */
   de?: string;
@@ -47,12 +47,6 @@ export interface EstacionMeteo {
 export type ClaveResumen = 'tmax' | 'tmin' | 'rafHoy' | 'raf24' | 'raf7d' | 'mmHoy' | 'mm3' | 'mm6' | 'mm12' | 'mm24' | 'mm48' | 'mm72' | 'mm7d';
 /** [valor, hora (ms)]: cuándo se midió o, en la lluvia, hasta cuándo suma. */
 export type ResumenEst = Partial<Record<ClaveResumen, [number, number]>>;
-
-/**
- * Oficial: la opera un organismo (servicio meteorológico, aeropuerto, red hidrológica), con sensores que mantiene.
- * Las de Weather Underground son de particulares: se ven en el mapa, pero nunca disparan una notificación.
- */
-export const esOficial = (e: Pick<EstacionMeteo, 'red'>): boolean => e.red !== 'WU';
 
 /** Días que se pueden pedir del historial. */
 export const PERIODOS = [1, 7, 30, 365] as const;
@@ -101,14 +95,6 @@ export interface EstacionesResponse {
   generado: string;
   estaciones: EstacionMeteo[];
   fuentes: FuenteEstaciones[];
-  /** El servidor tiene clave de Weather Underground: se pueden pedir las particulares cerca de un punto. */
-  wu: boolean;
-}
-
-export interface CercaResponse {
-  estaciones: EstacionMeteo[];
-  /** true: se llegó al cupo de consultas; va lo último que se tenía. */
-  cupo: boolean;
 }
 
 /** Sur de Brasil: hasta un poco más arriba del norte de Paraguay (que llega a ~19,3° S). */

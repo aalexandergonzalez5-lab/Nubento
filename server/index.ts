@@ -38,8 +38,7 @@ const radarUpstream = radarSim ? (await import('./providers/webmet/simulacion.ts
 
 // Respaldo de grupos del SMN publicados con error: en GitHub si hay NUBENTO_GH_TOKEN (sobrevive a que Render duerma).
 const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: fixtures ? null : riosFetcher,
-  // Clave de Weather Underground: solo en /etc/nubento.env del VPS. Sin ella, van las estaciones oficiales.
-  estaciones: fixtures ? null : { bajar: bajarHttp, wuKey: process.env.NUBENTO_WU_KEY?.trim() || undefined,
+  estaciones: fixtures ? null : { bajar: bajarHttp,
     // Historial de las estaciones (no va a git).
     dir: process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones') },
   radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),

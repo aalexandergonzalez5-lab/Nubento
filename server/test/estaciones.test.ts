@@ -8,7 +8,6 @@ import { csv, fenomenos, leerMetar, leerNombres, nombreAeropuerto } from '../pro
 import { leerLista, leerTiempo, textoDelZip } from '../providers/estaciones/smn.ts';
 import { leerEmasPy, leerInumet } from '../providers/estaciones/vecinas.ts';
 import { dudosas } from '../providers/estaciones/index.ts';
-import { Wunderground, leerObs, type PedirWu } from '../providers/estaciones/wu.ts';
 import { fichaEstacion } from '../../src/estaciones/ficha.ts';
 import { banda } from '../../src/estaciones/capa.ts';
 
@@ -84,57 +83,6 @@ test('si una fuente falla, las otras siguen', async () => {
   const r = s.response(NOW)!;
   assert.equal(r.fuentes.find((f) => f.id === 'smn')!.ok, false);
   assert.ok(r.estaciones.some((e) => e.id === 'metar-SAEZ' && e.nombre === 'Buenos Aires (Pistarini)'));
-  assert.equal(r.wu, false);
-});
-
-const obs = (id: string, o: Record<string, unknown> = {}) => ({ observations: [{ stationID: id, obsTimeUtc: '2026-12-21T21:37:24Z', neighborhood: 'Prueba', lat: -34.6, lon: -58.45, winddir: 98, humidity: 48, qcStatus: 1, metric: { temp: 31.7, dewpt: 19.4, windSpeed: 10.4, windGust: 22.1, pressure: 1012.19, precipRate: 0, precipTotal: 3.2, elev: 16.8 }, ...o }] });
-
-test('Weather Underground: cupo, caché y clave que no se filtra', async () => {
-  let ahora = NOW;
-  const urls: string[] = [];
-  const pedir: PedirWu = async (u) => {
-    urls.push(u);
-    if (u.includes('/near')) return { status: 200, body: { location: { stationId: ['IA1', 'IB2', 'IC3', '../x'], qcStatus: [-1, 1, 0, 1] } } };
-    return { status: 200, body: obs(/stationId=(\w+)/.exec(u)![1]) };
-  };
-  const w = new Wunderground('SECRETA', pedir, () => ahora);
-  const [a, b] = await Promise.all([w.cerca(-58.45, -34.6), w.cerca(-58.41, -34.61)]);
-  assert.equal(a, b, 'el mismo cuadro se pide una vez');
-  assert.deepEqual(a.estaciones.map((e) => e.id).sort(), ['wu-IA1', 'wu-IB2'], 'la dudosa y la de nombre raro, afuera');
-  assert.equal(urls.length, 3);
-  assert.ok(!JSON.stringify(a).includes('SECRETA'));
-  ahora += 10 * 60_000;
-  await w.cerca(-58.45, -34.6);
-  assert.equal(urls.length, 3, 'a los 10 min sale de la caché');
-  assert.deepEqual(await w.cerca(-3.7, 40.4), { estaciones: [], cupo: false });
-  assert.equal(urls.length, 3, 'fuera de la zona no se consulta');
-
-  // Por minuto y por día no se pasa del cupo aunque pidan sin parar.
-  urls.length = 0;
-  let porMin = 0;
-  const w2 = new Wunderground('X', pedir, () => ahora);
-  for (let m = 0; m < 24 * 60; m++) {
-    const n = urls.length;
-    for (let i = 0; i < 12; i++) await w2.cerca(-70 + ((m * 12 + i) % 60) * 0.2, -40 + (Math.floor((m * 12 + i) / 60) % 80) * 0.2);
-    porMin = Math.max(porMin, urls.length - n);
-    ahora += 60_000;
-  }
-  assert.ok(porMin <= 30 && urls.length <= 1500 && urls.length > 1000, `${porMin}/min, ${urls.length}/día`);
-
-  // Con el mapa sin cupo, las estadísticas tienen lo suyo y se guardan.
-  assert.equal((await w2.cerca(-58, -30)).cupo, true);
-  const h0 = urls.length;
-  await w2.historial('IA1', 7, ahora);
-  await w2.historial('IA1', 7, ahora + 60_000);
-  assert.equal(urls.length, h0 + 1);
-
-  // Clave rechazada: se avisa y no se insiste.
-  let n = 0;
-  const w3 = new Wunderground('X', async () => (n++, { status: 401, body: null }), () => ahora);
-  assert.equal((await w3.cerca(-58.45, -34.6)).cupo, true);
-  await w3.cerca(-58.45, -34.6);
-  assert.equal(n, 1);
-  assert.match(w3.error!, /rechazó la clave/);
 });
 
 test('termómetros rotos: se comparan con las vecinas', () => {
@@ -144,13 +92,10 @@ test('termómetros rotos: se comparan con las vecinas', () => {
   assert.equal(dudosas([...xs.slice(0, 3), e('sola', 50, 4)]).size, 0, 'con pocas vecinas no se opina');
 });
 
-test('ficha: dice que la particular no es oficial y escapa lo que viene de afuera', () => {
-  const e = leerObs(obs('IA1', { neighborhood: '<img src=x>' })) as EstacionMeteo;
-  assert.deepEqual([e.viento, e.rafaga, e.lluvia], [10, 22, { mm: 3.2, que: 'dia' }]);
+test('ficha: datos, antigüedad, y escapa lo que viene de afuera', () => {
+  const e: EstacionMeteo = { id: 'inumet-1', red: 'INUMET', pais: 'UY', nombre: '<img src=x>', lon: -56, lat: -34.8, alt: null, t: new Date(NOW).toISOString(), temp: 31.7, rocio: 19.4, st: null, hum: 48, viento: 10, dir: 98, rafaga: 22, presion: null, presionEn: null, lluvia: { mm: 3.2, que: 'hora' }, cielo: null };
   const h = fichaEstacion(e, NOW);
-  assert.ok(!h.includes('<img') && h.includes('No es oficial') && h.includes('del este') && h.includes('3,2 mm en el día'));
-  assert.equal(leerObs(obs('IA1', { qcStatus: 0 })), null);
-  assert.equal(leerObs(null), null);
+  assert.ok(!h.includes('<img') && h.includes('INUMET') && h.includes('del este') && h.includes('22 km/h') && h.includes('3,2 mm en la última hora'));
   assert.ok(fichaEstacion({ ...e, t: new Date(NOW - 3 * 3600_000).toISOString() }, NOW).includes('est-v'));
 });
 

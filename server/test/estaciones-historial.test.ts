@@ -10,7 +10,6 @@ import { InaMeteo, leerCsv, nombreIna } from '../providers/estaciones/ina.ts';
 import { Historial, leerMetarJson, mezclar } from '../providers/estaciones/historial.ts';
 import { Registro, porDia } from '../providers/estaciones/registro.ts';
 import { leer365, leerHorario } from '../providers/estaciones/smn.ts';
-import { leerHistorialWu } from '../providers/estaciones/wu.ts';
 import { check, emptyMemory, type CheckInput } from '../push/reglas.ts';
 import { medidoNuevo, type EntradaMedido } from '../push/medido.ts';
 import { grafico, historialHtml, marcas } from '../../src/estaciones/historial.ts';
@@ -93,7 +92,7 @@ test('historial: junta METAR, lo guardado y el año del SMN', async () => {
   assert.deepEqual(mezclar(m, [p(NOW - H + 60_000, 3)])[0], [NOW - H, 28, 70, 37, 93, 3, 1005]);
   const r = new Registro(null);
   await r.listo;
-  const h = new Historial({ bajar: async () => new TextEncoder().encode(JSON.stringify([{ obsTime: (NOW - H) / 1000, temp: 28, dewp: 22, wspd: 20, wgst: 50 }])), registro: r, ina: null!, wu: null, smn365: async () => [['2026-02-01', 38.4, 21], ['2024-01-01', 45, 1]] });
+  const h = new Historial({ bajar: async () => new TextEncoder().encode(JSON.stringify([{ obsTime: (NOW - H) / 1000, temp: 28, dewp: 22, wspd: 20, wgst: 50 }])), registro: r, ina: null!, smn365: async () => [['2026-02-01', 38.4, 21], ['2024-01-01', 45, 1]] });
   const a = await h.get(est(), 1, NOW);
   assert.deepEqual([a.extremos.rafaga, a.puntos.length], [[93, NOW - H], 1]);
   const y = await h.get(est(), 365, NOW);
@@ -101,20 +100,11 @@ test('historial: junta METAR, lo guardado y el año del SMN', async () => {
   assert.deepEqual((await h.get(est({ id: 'dmh-1', red: 'DMH' }), 7, NOW)).periodos, [1, 7, 30]);
 });
 
-test('Weather Underground: la lluvia acumulada del día pasa a lluvia por hora', () => {
-  const o = (h: number, mm: number, q = 1) => ({ epoch: (NOW + h * H) / 1000, obsTimeLocal: new Date(NOW + (h - 3) * H).toISOString().replace('T', ' '), humidityAvg: 60, qcStatus: q, metric: { tempHigh: 31, tempLow: 29, tempAvg: 30, windgustHigh: 80.4, windspeedHigh: 30, windspeedAvg: 12, precipTotal: mm, pressureMax: 1003, pressureMin: 1001 } });
-  const r = leerHistorialWu({ observations: [o(0, 5), o(1, 12), o(2, 12), o(3, 99, 0), o(6, 1)] });
-  assert.deepEqual(r.puntos.map((p) => p[5]), [5, 7, 0, 1]);
-  assert.deepEqual([r.puntos[0][4], r.puntos[0][6], r.finos[0].max], [80, 1002, 31]);
-  assert.deepEqual(leerHistorialWu(null).puntos, []);
-});
-
 // ---------- notificaciones ----------
 const x = (es: EstacionMeteo[], o: Partial<EntradaMedido> = {}): EntradaMedido => ({ now: NOW, lon: -58.45, lat: -34.62, estaciones: es, storms: [], url: 'u', ...o });
 const nube = (o: Partial<SatStorm> = {}) => ({ id: 1, cx: -58.45, cy: -34.75, hull: [], areaKm2: 300, motion: null, signals: [], perMin: 5, ...o }) as unknown as SatStorm;
 
-test('medido: solo cuentan las oficiales', () => {
-  assert.equal(medidoNuevo({}, x([est({ id: 'wu-X', red: 'WU', rafaga: 140, cielo: 'Tormenta', lluvia: { mm: 90, que: 'hora' }, lluvia24: 300 })])), null);
+test('medido: la ráfaga dice cuánto y dónde', () => {
   assert.match(medidoNuevo({}, x([est({ rafaga: 96 })]))!.title, /^💨 Ráfaga de 96 km\/h a 9 km de vos$/);
 });
 

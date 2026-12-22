@@ -31,12 +31,12 @@ test('resumen: con huecos no se da una suma ni una extrema incompleta', () => {
 });
 
 test('vistas: filtro, ranking y textos', () => {
-  const e = (id: string, raf: number, red: EstacionMeteo['red'] = 'SMN') => ({ id, red, nombre: `<${id}>`, t: new Date(NOW).toISOString(), temp: 20, r: { raf24: [raf, NOW] } }) as unknown as EstacionMeteo;
+  const e = (id: string, raf: number) => ({ id, red: 'SMN', nombre: `<${id}>`, t: new Date(NOW).toISOString(), temp: 20, r: { raf24: [raf, NOW] } }) as unknown as EstacionMeteo;
   const v = vistaDe('raf24');
-  const xs = filtrar([e('a', 59), e('b', 60), e('c', 92, 'WU'), { ...e('d', 0), r: {} }], v, '>=60');
+  const xs = filtrar([e('a', 59), e('b', 60), e('c', 92), { ...e('d', 0), r: {} }], v, '>=60');
   assert.deepEqual(xs.map((f) => f.e.id), ['b', 'c']);
   const h = verHtml(v, '>=60', xs, NOW);
-  assert.ok(h.indexOf('&lt;c&gt;') < h.indexOf('&lt;b&gt;') && !h.includes('<c>') && h.includes('2 estaciones') && h.includes('particular'));
+  assert.ok(h.indexOf('&lt;c&gt;') < h.indexOf('&lt;b&gt;') && !h.includes('<c>') && h.includes('2 estaciones'));
   assert.equal(corteDe(vistaDe('temp'), '>=60'), '', 'el filtro de otra vista no se arrastra');
   assert.equal(filtrar([e('a', 0)], vistaDe('temp'), '<=0').length, 0);
   assert.deepEqual([corto(0, vistaDe('mm24')), corto(3.25, vistaDe('mm24')), corto(-2.6, vistaDe('temp'))], ['0', '3,3', '−3']);

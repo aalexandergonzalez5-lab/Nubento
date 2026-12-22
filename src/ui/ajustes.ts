@@ -28,9 +28,6 @@ export interface Prefs {
   mostrarRios: boolean;
   /** Estaciones meteorológicas en el mapa (botón del termómetro). */
   mostrarEstaciones: boolean;
-  /** Cuáles: oficiales (organismos) y particulares (Weather Underground). */
-  estOficiales: boolean;
-  estParticulares: boolean;
   /** Qué valor muestran (id de src/estaciones/ver.ts) y el filtro ('>=60', '<=0' o '' = todas). */
   estVer: string;
   estCorte: string;
@@ -42,7 +39,7 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estOficiales: true, estParticulares: true, estVer: 'temp', estCorte: '', acpRelleno: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', acpRelleno: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -57,8 +54,6 @@ export function loadPrefs(): Prefs {
       mostrarAlertas: v.mostrarAlertas === true,
       mostrarRios: v.mostrarRios === true,
       mostrarEstaciones: v.mostrarEstaciones === true,
-      estOficiales: v.estOficiales !== false,
-      estParticulares: v.estParticulares !== false,
       estVer: typeof v.estVer === 'string' ? v.estVer : 'temp',
       estCorte: typeof v.estCorte === 'string' ? v.estCorte : '',
       acpRelleno: v.acpRelleno === true,

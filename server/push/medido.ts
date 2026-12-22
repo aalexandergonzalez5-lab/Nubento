@@ -1,6 +1,6 @@
 /**
  * Avisos por lo que MIDE una estación oficial cerca de la persona: una ráfaga muy fuerte o mucha lluvia acumulada.
- * Las estaciones particulares nunca cuentan. Tampoco se usa el radar: solo el dato de la estación.
+ * No se usa el radar: solo el dato de la estación, que siempre es de un organismo oficial.
  *
  * Umbrales:
  * - Ráfaga: 74 km/h (46 mph, aviso por viento del Servicio Meteorológico de EE. UU.) y 93 km/h (58 mph, tormenta severa
@@ -8,7 +8,7 @@
  * - Lluvia en 1 hora: 30 y 60 mm, los cortes más altos del Plan Meteoalerta de AEMET (España; cambian según la zona).
  * - Lluvia en 24 h (100 y 150 mm), distancias, demoras y repeticiones: criterio de Nubento.
  */
-import { esOficial, type EstacionMeteo } from '../../shared/estaciones.ts';
+import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import type { PushPayload } from '../../shared/avisos-push.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import { bearing, distKm, distToHull, rumbo, tipFor } from './reglas.ts';
@@ -62,7 +62,7 @@ export function medidoNuevo(m: MemoriaMedido, x: EntradaMedido): PushPayload | n
   type C = { tipo: Tipo; n: number; v: number; e: EstacionMeteo; km: number; tormenta: boolean };
   const cs: C[] = [];
   for (const e of x.estaciones ?? []) {
-    if (!esOficial(e) || Math.abs(e.lat - x.lat) > 0.3) continue;
+    if (Math.abs(e.lat - x.lat) > 0.3) continue;
     const km = distKm(x.lon, x.lat, e.lon, e.lat);
     const edad = x.now - Date.parse(e.t);
     const r = nivel(e.rafaga, RAFAGA_KMH);
