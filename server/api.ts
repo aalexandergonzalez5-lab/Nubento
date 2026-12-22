@@ -56,7 +56,13 @@ import { createEditor, storeFromEnv, type EditorStore } from './editor.ts';
 import { createComentarios } from './comentarios.ts';
 import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asistente.ts';
 import { cosZenith } from '../shared/sol.ts';
-import type { NubiPedido } from '../shared/nubi.ts';
+import { createEnciclopedia } from './enciclopedia.ts';
+import { lugarDe } from './geo/lugar.ts';
+import { entender, fechaLocal } from '../src/asistente/entender.ts';
+import { contestar } from '../src/asistente/experto.ts';
+import { definiciones, explicar } from '../src/asistente/glosario.ts';
+import { calcular } from '../src/inicio/astro.ts';
+import { PREGUNTA_MAX, type NubiPedido, type Respuesta } from '../shared/nubi.ts';
 import { textFileFromEnv, type TextFile as TF } from './github-file.ts';
 import { Respaldo } from './providers/smn/respaldo.ts';
 import type { TextFile } from './github-file.ts';
@@ -81,6 +87,8 @@ export interface ApiOptions {
   comentarios?: TF;
   /** Preguntas libres a Nubi; por defecto, variables de entorno. null: apagadas. */
   ia?: { cfg: IaConfig; fetch?: typeof fetch } | null;
+  /** Para pruebas: la búsqueda en Wikipedia sin red. */
+  enciclopedia?: typeof fetch;
   /** Avisos oficiales de los países vecinos (con sondeo continuo). Sin esto, apagados. */
   vecinos?: Fetcher | null;
   /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
@@ -147,6 +155,7 @@ export function createApi(opts: ApiOptions): Api {
     secret: process.env.NUBENTO_PUSH_SECRETO || process.env.NUBENTO_PRIV_CLAVE || process.env.NUBENTO_GH_TOKEN || 'nubento-local',
   });
   const nubi = opts.ia === undefined ? createAsistente(iaDelEntorno()) : createAsistente(opts.ia?.cfg ?? null, { fetch: opts.ia?.fetch });
+  const enciclopedia = createEnciclopedia(opts.enciclopedia);
   const editor = createEditor({
     // NUBENTO_EDITOR_CLAVE: el nombre que tuvo un rato (17/12/2026).
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
@@ -275,19 +284,59 @@ export function createApi(opts: ApiOptions): Api {
     };
   }
 
-  /** Pregunta libre a Nubi. La ubicación se redondea a ~1 km y no sale de este servidor. */
+  /**
+   * Pregunta escrita a Nubi, de lo que no gasta nada a lo que sí: reglas propias con nuestros datos, glosario, Wikipedia
+   * (solo meteorología) y, si está prendida, la IA. La ubicación se redondea a ~1 km y no sale de este servidor.
+   */
   async function nubiRoute(req: Request): Promise<Response> {
     const b = (await req.json().catch(() => null)) as Partial<NubiPedido> | null;
     const r2 = (x: unknown) => (typeof x === 'number' ? Math.round(x * 100) / 100 : NaN);
-    const [lat, lon] = [r2(b?.lat), r2(b?.lon)];
-    if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return json({ error: 'lat/lon inválidos' }, 400);
-    const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'x';
-    const r = await nubi.preguntar(b?.pregunta, `${lat},${lon}`, ip, async () => {
-      const now = Date.now();
-      const inicio = await inicioDe(lat, lon, now);
-      return datosPara({ now, p: { lon, lat }, inicio, avisos: snap ? lastFeatures : null, modelos: modelos ? modelos.point(lon, lat) : null, tormentas: satStorms.get(null), dia: cosZenith(lat, lon, now) > 0 });
+    const aca = { lat: r2(b?.lat), lon: r2(b?.lon) };
+    if (!(Math.abs(aca.lat) <= 90) || !(Math.abs(aca.lon) <= 180)) return json({ error: 'lat/lon inválidos' }, 400);
+    const pregunta = typeof b?.pregunta === 'string' ? b.pregunta.replace(/\s+/g, ' ').trim() : '';
+    if (pregunta.length < 3) return json({ error: 'Escribí un poco más.' }, 400);
+    if (pregunta.length > PREGUNTA_MAX) return json({ error: `Máximo ${PREGUNTA_MAX} letras.` }, 400);
+    const now = Date.now();
+    const ok = (r: Respuesta) => json(r, 200, { 'cache-control': 'no-store' });
+    const x = entender(pregunta, now, lugarDe);
+    const p = x.lugar ? { lat: r2(x.lugar.lat), lon: r2(x.lugar.lon) } : aca;
+    const pm = modelos ? modelos.point(p.lon, p.lat, now, 8) : null;
+    const entrada = async () => ({
+      now, p, inicio: await inicioDe(p.lat, p.lon, now), avisos: snap ? lastFeatures : null, modelos: pm, tormentas: satStorms.get(null), dia: cosZenith(p.lat, p.lon, now) > 0,
     });
-    return json(r.body, r.status, { 'cache-control': 'no-store' });
+
+    if (x.concepto) {
+      const ts = x.ajena ? [] : definiciones(pregunta);
+      if (ts.length) return ok(explicar(ts, pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []));
+    } else if (x.temas.length && !(x.dudosa && nubi.activo())) {
+      const astro = x.temas[0] === 'sol' || x.temas[0] === 'luna' ? calcular(p.lat, p.lon, now) : null;
+      return ok(contestar(x, { ...(await entrada()), rios: rios?.estaciones() ?? null, astro }));
+    } else if (!x.temas.length) {
+      // «cape», «mammatus»: la palabra sola también vale.
+      const ts = x.ajena ? [] : definiciones(pregunta, 1);
+      if (ts.length && !x.dudosa) return ok(explicar(ts, []));
+    }
+
+    const h = await enciclopedia(pregunta);
+    const link = h ? [{ texto: `${h.titulo} en Wikipedia`, url: h.url }] : undefined;
+    if (h && x.concepto) return ok({ titulo: h.titulo, texto: h.texto, fuente: 'De Wikipedia, con licencia CC BY-SA 4.0. No es una fuente oficial.', links: link });
+    let porque = '';
+    if (nubi.activo()) {
+      const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'x';
+      const r = await nubi.preguntar(pregunta, `${p.lat},${p.lon}`, ip, async () => `${datosPara(await entrada())}${h ? `\nENCICLOPEDIA (Wikipedia, «${h.titulo}»): ${h.texto}` : ''}`);
+      if ('texto' in r.body)
+        return ok({
+          titulo: 'Nubi dice', texto: r.body.texto, links: link,
+          fuente: `Redactado por una IA con los datos de Nubento${h ? ' y Wikipedia' : ''}: puede equivocarse. Ante una alerta, valen los avisos oficiales.${r.body.ajenos ? ' Ojo: hay valores que no salen de nuestros datos; tomalos como información general.' : ''}`,
+        });
+      porque = r.body.error;
+    }
+    if (h) return ok({ titulo: h.titulo, texto: h.texto, fuente: 'Es lo más parecido que encontré en Wikipedia (CC BY-SA 4.0). No es una fuente oficial.', links: link });
+    return ok({
+      titulo: 'Esa no la sé contestar', texto: porque || undefined,
+      puntos: ['Probá con: «¿Llueve el sábado en Rosario?»', '«¿Qué día viene tormenta?»', '«¿Hay riesgo de granizo mañana?»', '«¿Qué es el CAPE?»'],
+      fuente: 'Contesto sobre el tiempo, los ríos, las alertas y palabras de meteorología.',
+    });
   }
 
   const push = opts.push

@@ -75,9 +75,13 @@ test('datos para la IA: dice lo que falta y no lleva coordenadas', () => {
 test('API: /api/nubi de punta a punta con datos simulados, sin mandar la ubicación', async () => {
   const { f, pedidos } = falso(() => dice('Todo tranquilo.'));
   const nada = async () => { throw new Error('sin red'); };
-  const api = createApi({ fetcher: nada, radarUpstream: simulatedUpstream(), polling: false, waitBudgetMs: 50, ia: { cfg: CFG, fetch: f }, glmUpstream: { list: nada, get: nada } as never, gfsUpstream: { get: nada } as never });
+  const api = createApi({ fetcher: nada, radarUpstream: simulatedUpstream(), polling: false, waitBudgetMs: 50, ia: { cfg: CFG, fetch: f }, enciclopedia: nada as never, glmUpstream: { list: nada, get: nada } as never, gfsUpstream: { get: nada } as never });
   const post = (b: unknown) => api.handle(new Request('https://nubento.example/api/nubi', { method: 'POST', body: JSON.stringify(b) }));
-  const r = (await post({ pregunta: '¿Cómo viene la tarde?', lat: -34.62345, lon: -58.41234 }))!;
+  // Lo que se entiende con reglas y el glosario no gastan IA.
+  assert.equal((await (await post({ pregunta: '¿Llueve mañana?', lat: -34.62345, lon: -58.41234 }))!.json()).entendi, 'Lluvia · mañana · tu lugar');
+  assert.equal((await (await post({ pregunta: '¿Qué es el CAPE?', lat: -34.62345, lon: -58.41234 }))!.json()).titulo, 'CAPE');
+  assert.equal(pedidos.length, 0);
+  const r = (await post({ pregunta: '¿Qué tengo que estudiar para trabajar de esto?', lat: -34.62345, lon: -58.41234 }))!;
   assert.equal(r.status, 200);
   assert.equal((await r.json()).texto, 'Todo tranquilo.');
   assert.doesNotMatch(JSON.stringify(pedidos[0].body), /58\.41|34\.62/);

@@ -71,11 +71,20 @@ export interface ModelSource {
   /** La corrida más nueva que ya tiene todos los pasos (null: ninguna). */
   latestRun(now: number): Promise<Date | null>;
   step(run: Date, h: number): Promise<StepFields>;
+  /** Pasos lejanos: solo lo básico (lluvia, temperatura, ráfaga y CAPE), para llegar a 7 días sin bajar los niveles. */
+  lejos?: { steps: number[]; step(run: Date, h: number): Promise<StepFields> };
 }
 
-/** 3 h hasta 48 h y 6 h hasta 72 h. */
-export const STEPS_3H = [...Array.from({ length: 17 }, (_, i) => i * 3), 54, 60, 66, 72];
-export const STEPS_6H = Array.from({ length: 13 }, (_, i) => i * 6);
+/** 3 h hasta 48 h y 6 h hasta 84 h: tres días enteros (hora argentina) con cualquier corrida. */
+export const STEPS_3H = [...Array.from({ length: 17 }, (_, i) => i * 3), 54, 60, 66, 72, 78, 84];
+/** De ahí a 7 días, cada 6 h y solo lo básico. */
+export const STEPS_LEJOS = Array.from({ length: 14 }, (_, i) => 90 + i * 6);
+/** Un paso lejano: lo que no se baja queda «sin dato», nunca en cero. */
+const basico = (cape: Float32Array, gust: Float32Array, precip: Float32Array, t2: Float32Array): StepFields => {
+  const no = () => new Float32Array(N).fill(NaN);
+  return { cape, gust, precip, t2, shear: no(), fzl: no(), ship: null, lr75: null, shear01: null, pwat: null, windex: null };
+};
+export const STEPS_6H = Array.from({ length: 15 }, (_, i) => i * 6);
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 const ymd = (d: Date) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`;
@@ -167,6 +176,23 @@ export function ecmwf(net: Net): ModelSource {
     const hh = pad(run.getUTCHours());
     return `${BASE}/${ymd(run)}/${hh}z/ifs/0p25/oper/${ymd(run)}${hh}0000-${h}h-oper-fc.${ext}`;
   };
+  const campos = async (run: Date, h: number, jobs: [string, number | undefined][]) => {
+    const idx = await net.text(url(run, h, 'index'));
+    if (!idx) throw new Error(`ECMWF: falta el paso ${h} h`);
+    const entries = idx
+      .trim()
+      .split('\n')
+      .map((l) => JSON.parse(l) as { param: string; levtype: string; levelist?: string; _offset: number; _length: number });
+    const want = (param: string, lv?: number) => entries.find((e) => e.param === param && (lv === undefined ? e.levtype === 'sfc' : e.levtype === 'pl' && Number(e.levelist) === lv));
+    const got = new Map<string, Float32Array>();
+    const grib = url(run, h, 'grib2');
+    await pool(jobs, 4, async ([param, lv]) => {
+      const e = want(param, lv);
+      if (!e) throw new Error(`ECMWF: falta ${param}${lv ?? ''}`);
+      got.set(`${param}${lv ?? ''}`, sampleRegular(decodeGrib2(await net.bytes(grib, [e._offset, e._offset + e._length - 1]), regionLimit)));
+    });
+    return got;
+  };
   return {
     id: 'ecmwf',
     name: 'ECMWF',
@@ -175,17 +201,10 @@ export function ecmwf(net: Net): ModelSource {
     // Solo las corridas de 00 y 12 UTC: en el servidor chico, dos por día alcanzan para el potencial del día.
     everyH: 12,
     async latestRun(now) {
-      for (const run of candidates(now, 12)) if (await net.text(url(run, 72, 'index'))) return run;
+      for (const run of candidates(now, 12)) if (await net.text(url(run, 168, 'index'))) return run;
       return null;
     },
     async step(run, h) {
-      const idx = await net.text(url(run, h, 'index'));
-      if (!idx) throw new Error(`ECMWF: falta el paso ${h} h`);
-      const entries = idx
-        .trim()
-        .split('\n')
-        .map((l) => JSON.parse(l) as { param: string; levtype: string; levelist?: string; _offset: number; _length: number });
-      const want = (param: string, lv?: number) => entries.find((e) => e.param === param && (lv === undefined ? e.levtype === 'sfc' : e.levtype === 'pl' && Number(e.levelist) === lv));
       const jobs: [string, number | undefined][] = [
         ['mucape', undefined], ['10fg', undefined], ['tp', undefined], ['sp', undefined], ['10u', undefined], ['10v', undefined], ['tcwv', undefined], ['2t', undefined], ['2d', undefined],
         ...LV.map((p) => ['gh', p] as [string, number]),
@@ -193,13 +212,7 @@ export function ecmwf(net: Net): ModelSource {
         ...QW_LV.map((p) => ['q', p] as [string, number]),
         ...WIND_LV.flatMap((p) => [['u', p], ['v', p]] as [string, number][]),
       ];
-      const got = new Map<string, Float32Array>();
-      const grib = url(run, h, 'grib2');
-      await pool(jobs, 4, async ([param, lv]) => {
-        const e = want(param, lv);
-        if (!e) throw new Error(`ECMWF: falta ${param}${lv ?? ''}`);
-        got.set(`${param}${lv ?? ''}`, sampleRegular(decodeGrib2(await net.bytes(grib, [e._offset, e._offset + e._length - 1]), regionLimit)));
-      });
+      const got = await campos(run, h, jobs);
       const lvMap = (p: string, lvs: number[], f = (x: number) => x) => new Map(lvs.map((l) => [l, got.get(`${p}${l}`)!.map(f)]));
       const z = lvMap('gh', LV);
       // Altura del suelo: donde la presión de los niveles iguala la de superficie (interpolando en ln p).
@@ -230,6 +243,15 @@ export function ecmwf(net: Net): ModelSource {
         null,
       );
     },
+    lejos: {
+      steps: STEPS_LEJOS,
+      async step(run, h) {
+        // Entre 93 y 144 h la ráfaga se llama «10fg3» (la más fuerte de las últimas 3 h).
+        const raf = h > 90 && h <= 144 ? '10fg3' : '10fg';
+        const g = await campos(run, h, [['mucape', undefined], [raf, undefined], ['tp', undefined], ['2t', undefined]]);
+        return basico(g.get('mucape')!, g.get(raf)!, g.get('tp')!.map((x) => x * 1000), g.get('2t')!.map((x) => x - 273.15));
+      },
+    },
   };
 }
 
@@ -240,6 +262,27 @@ export function gfs(net: Net): ModelSource {
     const hh = pad(run.getUTCHours());
     return `${BASE}/gfs.${ymd(run)}/${hh}/atmos/gfs.t${hh}z.pgrb2.0p50.f${pad(h, 3)}`;
   };
+  const campos = async (run: Date, h: number, jobs: [string, string][]) => {
+    const idx = await net.text(`${url(run, h)}.idx`);
+    if (!idx) throw new Error(`GFS: falta el paso ${h} h`);
+    const lines = idx.trim().split('\n').map((l) => l.split(':'));
+    const range = (key: string): [number, number] | null => {
+      const k = lines.findIndex((p) => `${p[3]}:${p[4]}:${p[5]}`.startsWith(key));
+      if (k < 0) return null;
+      // El último mensaje del archivo no tiene «siguiente»: se pide de más (el servidor corta al final).
+      return [Number(lines[k][1]), k + 1 < lines.length ? Number(lines[k + 1][1]) - 1 : Number(lines[k][1]) + 20_000_000];
+    };
+    // A las 24, 48 y 72 h el GFS lo escribe en días («0-1 day acc»).
+    if (h > 0) jobs.push(['precip', h % 24 === 0 ? `APCP:surface:0-${h / 24} day acc` : `APCP:surface:0-${h} hour acc`]);
+    const got = new Map<string, Float32Array>();
+    const file = url(run, h);
+    await pool(jobs, 4, async ([name, key]) => {
+      const r = range(key);
+      if (!r) throw new Error(`GFS: falta ${key}`);
+      got.set(name, sampleRegular(decodeGrib2(await net.bytes(file, r))));
+    });
+    return got;
+  };
   return {
     id: 'gfs',
     name: 'GFS',
@@ -247,19 +290,10 @@ export function gfs(net: Net): ModelSource {
     steps: STEPS_3H,
     everyH: 12,
     async latestRun(now) {
-      for (const run of candidates(now, 12)) if (await net.text(`${url(run, 72)}.idx`)) return run;
+      for (const run of candidates(now, 12)) if (await net.text(`${url(run, 168)}.idx`)) return run;
       return null;
     },
     async step(run, h) {
-      const idx = await net.text(`${url(run, h)}.idx`);
-      if (!idx) throw new Error(`GFS: falta el paso ${h} h`);
-      const lines = idx.trim().split('\n').map((l) => l.split(':'));
-      const range = (key: string): [number, number] | null => {
-        const k = lines.findIndex((p) => `${p[3]}:${p[4]}:${p[5]}`.startsWith(key));
-        if (k < 0) return null;
-        // El último mensaje del archivo no tiene «siguiente»: se pide de más (el servidor corta al final).
-        return [Number(lines[k][1]), k + 1 < lines.length ? Number(lines[k + 1][1]) - 1 : Number(lines[k][1]) + 20_000_000];
-      };
       const jobs: [string, string][] = [
         ['cape', 'CAPE:255-0 mb above ground:'], ['gust', 'GUST:surface:'], ['fzl', 'HGT:0C isotherm:'], ['ground', 'HGT:surface:'],
         ['u10', 'UGRD:10 m above ground:'], ['v10', 'VGRD:10 m above ground:'], ['pwat', 'PWAT:entire atmosphere (considered as a single layer):'], ['t2', 'TMP:2 m above ground:'], ['q2', 'SPFH:2 m above ground:'],
@@ -268,15 +302,7 @@ export function gfs(net: Net): ModelSource {
         ...QW_LV.map((p) => [`q${p}`, `SPFH:${p} mb:`] as [string, string]),
         ...WIND_LV.flatMap((p) => [[`u${p}`, `UGRD:${p} mb:`], [`v${p}`, `VGRD:${p} mb:`]] as [string, string][]),
       ];
-      // A las 24, 48 y 72 h el GFS lo escribe en días («0-1 day acc»).
-      if (h > 0) jobs.push(['precip', h % 24 === 0 ? `APCP:surface:0-${h / 24} day acc` : `APCP:surface:0-${h} hour acc`]);
-      const got = new Map<string, Float32Array>();
-      const file = url(run, h);
-      await pool(jobs, 4, async ([name, key]) => {
-        const r = range(key);
-        if (!r) throw new Error(`GFS: falta ${key}`);
-        got.set(name, sampleRegular(decodeGrib2(await net.bytes(file, r))));
-      });
+      const got = await campos(run, h, jobs);
       const m = (p: string, lvs: number[]) => new Map(lvs.map((l) => [l, got.get(`${p}${l}`)!]));
       return derive(
         { cape: got.get('cape')!, gust: got.get('gust')!, precip: got.get('precip') ?? new Float32Array(N), ground: got.get('ground')!, u10: got.get('u10')!, v10: got.get('v10')!, pwat: got.get('pwat')!, t2: got.get('t2')!, w2: got.get('q2')!.map(mixingRatio) },
@@ -287,6 +313,13 @@ export function gfs(net: Net): ModelSource {
         m('v', WIND_LV),
         got.get('fzl')!,
       );
+    },
+    lejos: {
+      steps: STEPS_LEJOS,
+      async step(run, h) {
+        const g = await campos(run, h, [['cape', 'CAPE:255-0 mb above ground:'], ['gust', 'GUST:surface:'], ['t2', 'TMP:2 m above ground:']]);
+        return basico(g.get('cape')!, g.get('gust')!, g.get('precip')!, g.get('t2')!.map((x) => x - 273.15));
+      },
     },
   };
 }
@@ -319,7 +352,7 @@ export function icon(net: Net): ModelSource {
     async latestRun(now) {
       for (const run of candidates(now, 12)) {
         const list = await net.text(`${BASE}/VMAX_10M/r/${runDir(run)}/s/`);
-        if (list?.includes('PT072H00M')) return run;
+        if (list?.includes('PT120H00M')) return run;
       }
       return null;
     },
@@ -348,6 +381,15 @@ export function icon(net: Net): ModelSource {
         fzl[i] = Math.max(0, hz[i] - g.hsurf[i]);
       }
       return { cape, ship: null, shear, gust, precip, fzl, lr75: null, shear01: null, pwat, t2, windex: null };
+    },
+    // Hasta 5 días: cada campo es un archivo de todo el mundo.
+    lejos: {
+      steps: [90, 96, 102, 108, 114, 120],
+      async step(run, h) {
+        const g = await gridFor(run);
+        const uno = async (v: string) => sampleIndex(await field(v, run, h), g.idx);
+        return basico(await uno('CAPE_ML'), await uno('VMAX_10M'), await uno('TOT_PREC'), (await uno('T_2M')).map((x) => x - 273.15));
+      },
     },
   };
 }

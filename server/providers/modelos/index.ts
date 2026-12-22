@@ -100,10 +100,23 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
   for (let i = 0; i < N; i++) {
     const cape = Math.max(f.cape[i], prevCape ? prevCape[i] : -Infinity);
     if (!(cape >= WET_CAPE) || !(f.precip[i] - prevAcc[i] >= WET_MM)) continue;
-    if (cape >= SUP_CAPE && !(d.shearStorm[i] >= f.shear[i])) d.shearStorm[i] = f.shear[i];
+    if (cape >= SUP_CAPE && Number.isFinite(f.shear[i]) && !(d.shearStorm[i] >= f.shear[i])) d.shearStorm[i] = f.shear[i];
     if (d.windex && f.windex && !(d.windex[i] >= f.windex[i])) d.windex[i] = f.windex[i];
   }
   d.steps++;
+}
+
+/**
+ * Un día con pasos lejanos no tiene los índices de tormenta de todo el día: quedan «sin dato», no con el valor de la
+ * mañana. Y el último día, si la corrida lo corta antes de las 21, no se muestra: faltaría la tarde.
+ */
+export function cerrar(days: DayGrid[], run: number, src: Pick<ModelSource, 'lejos'>) {
+  const pasos = src.lejos!.steps.map((h) => run + h * 3600_000);
+  const lejanos = new Set(pasos.map(localDate));
+  for (const d of days)
+    if (lejanos.has(d.date)) for (const a of [d.ship, d.shear, d.shear01, d.lr75, d.pwat, d.fzl, d.shearStorm, d.windex]) a?.fill(NaN);
+  const h = new Date(pasos.at(-1)! + AR_OFFSET_MS).getUTCHours();
+  if (h > 0 && h < 21) days.pop();
 }
 
 /** Baja todos los pasos de una corrida y los resume por día. */
@@ -111,14 +124,16 @@ export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Pro
   const days: DayGrid[] = [];
   let prevAcc: Float32Array = new Float32Array(N);
   let prevCape: Float32Array | null = null;
-  for (const h of src.steps) {
-    const f = await src.step(run, h);
+  const pasos = [...src.steps.map((h) => ({ h, de: src.step })), ...(src.lejos?.steps ?? []).map((h) => ({ h, de: src.lejos!.step }))];
+  for (const { h, de } of pasos) {
+    const f = await de(run, h);
     addStep(days, run.getTime() + h * 3600_000, f, prevAcc, prevCape);
     prevAcc = f.precip;
     prevCape = f.cape;
     // Dejar respirar al resto del servidor entre paso y paso.
     if (pauseMs) await new Promise((r) => setTimeout(r, pauseMs));
   }
+  if (src.lejos) cerrar(days, run.getTime(), src);
   return days;
 }
 
@@ -184,13 +199,15 @@ export class ModelStore {
   async refresh(src: ModelSource, now = Date.now()) {
     if (this.busy.has(src.id)) return;
     const have = this.data.get(src.id);
-    if (have && now - have.run.getTime() < src.everyH * 3600_000) return;
+    // Guardada por una versión que llegaba a 3 días: se completa sin dejar de mostrarla.
+    const corta = !!have && !!src.lejos && have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24);
+    if (have && !corta && now - have.run.getTime() < src.everyH * 3600_000) return;
     if (now - (this.lastCheck.get(src.id) ?? 0) < CHECK_MS - 1000) return;
     this.lastCheck.set(src.id, now);
     this.busy.add(src.id);
     try {
       const run = await src.latestRun(now);
-      if (!run || (have && run.getTime() <= have.run.getTime())) return;
+      if (!run || (have && (corta ? run.getTime() < have.run.getTime() : run.getTime() <= have.run.getTime()))) return;
       const t0 = Date.now();
       const days = await this.compute(src, run);
       this.data.set(src.id, { run, days });
@@ -208,7 +225,8 @@ export class ModelStore {
     }
   }
 
-  point(lon: number, lat: number, now = Date.now()): ModelsPointResponse {
+  /** `max`: cuántos días. Los primeros 3 tienen todo; de ahí en adelante, solo lo básico. */
+  point(lon: number, lat: number, now = Date.now(), max = 3): ModelsPointResponse {
     const c = cellOf(lon, lat);
     const today = localDate(now + 60_000);
     const models: ModelPoint[] = this.sources.map((s) => {
@@ -222,7 +240,7 @@ export class ModelStore {
       const r1 = (x: number | null, k = 1) => (x === null ? null : Math.round(x * k) / k);
       const days: ModelDay[] = d.days
         .filter((x) => x.date >= today)
-        .slice(0, 3)
+        .slice(0, max)
         .map((x) => ({
           date: x.date,
           steps: x.steps,

@@ -139,7 +139,7 @@ export function consensusDay(days: ModelDay[]): ModelDay {
   const c = (k: keyof ModelDay) => consensus(days.map((d) => d[k] as number | null));
   // Sin paso con tormenta, la cortante «con tormenta» y el WINDEX valen 0 (no «sin dato»), salvo en el ICON, que
   // no los calcula (sin niveles: lr75 null).
-  const c0 = (k: 'shearStorm' | 'windex') => consensus(days.filter((d) => k === 'shearStorm' || d.lr75 !== null).map((d) => d[k] ?? 0));
+  const c0 = (k: 'shearStorm' | 'windex') => consensus(days.filter((d) => (k === 'shearStorm' ? d.shear !== null : d.lr75 !== null)).map((d) => d[k] ?? 0));
   const peak = c('peakHour');
   return {
     date: days[0]?.date ?? '',
@@ -202,7 +202,7 @@ export function dayProbs(ds: ModelDay[]) {
     // Ráfagas que podría dar una tormenta (WINDEX): solo ECMWF y GFS (los que tienen niveles; el ICON no).
     sgust: p((_, s) => s.wet && s.stormGust, (d) => d.lr75 !== null),
     sgust2: p((_, s) => s.wet && s.stormGustSig, (d) => d.lr75 !== null),
-    sup: p((_, s) => s.wet && s.sup),
+    sup: p((_, s) => s.wet && s.sup, (d) => d.shear !== null),
     rain: p((d) => (d.precip ?? 0) >= RAIN_MM),
   };
 }

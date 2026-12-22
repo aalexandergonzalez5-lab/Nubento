@@ -98,3 +98,16 @@ test('granizo grande cuenta el ambiente de supercelda (no puede salir supercelda
   assert.equal(k.sup.c, 3);
   assert.equal(k.hail.c, 3);
 });
+
+test('pasos lejanos: sin índices de tormenta (no los de la mañana) y sin un último día cortado', async () => {
+  const { computeRun } = await import('../providers/modelos/index.ts');
+  const f = (v: number) => new Float32Array(N).fill(v);
+  const paso = (_: Date, h: number, no = false): StepFields => ({ cape: f(1500), gust: f(9), precip: f(h), t2: f(20), shear: f(no ? NaN : 25), fzl: f(no ? NaN : 4000), ship: no ? null : f(2), lr75: null, shear01: null, pwat: null, windex: null });
+  const src = { id: 'gfs', name: 'GFS', capeKind: 'MU', steps: [0, 6, 12], everyH: 12, latestRun: async () => null, step: async (r: Date, h: number) => paso(r, h), lejos: { steps: [18, 24, 30, 36, 42, 48], step: async (r: Date, h: number) => paso(r, h, true) } } as ModelSource;
+  // 12 UTC: 9 h del 18; el paso de 48 h es a las 9 h del 20.
+  const ds = await computeRun(src, new Date('2026-12-18T12:00:00Z'), 0);
+  assert.deepEqual(ds.map((d) => d.date), ['2026-12-18', '2026-12-19']);
+  assert.equal(ds[0].ship![0], 2);
+  assert.ok(Number.isNaN(ds[1].shear[0]) && Number.isNaN(ds[1].shearStorm[0]));
+  assert.equal(ds[1].accEnd[0] - ds[1].accStart[0], 24);
+});

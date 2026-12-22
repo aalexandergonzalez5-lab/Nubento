@@ -2,6 +2,7 @@
  * Lo que contesta Nubi, con los datos que Nubento ya tiene. No es una IA: son reglas escritas acá, así que no inventa.
  * Los cortes de ropa y de colgar la ropa son criterio de Nubento. Sin DOM ni red: se prueba solo.
  */
+import type { Respuesta } from '../../shared/nubi.ts';
 import type { InicioResponse } from '../../shared/inicio.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatSignal, SatStorm, SatStormsResponse } from '../../shared/tormentas-sat.ts';
@@ -19,16 +20,7 @@ export const PREGUNTAS: { id: PreguntaId; texto: string; grupo: 'dia' | 'obs' }[
   { id: 'potencial', texto: '¿Qué tormenta tiene más potencial?', grupo: 'obs' },
 ];
 
-export interface Respuesta {
-  titulo: string;
-  texto?: string;
-  puntos?: string[];
-  /** De dónde sale, y si es medido o pronóstico. */
-  fuente: string;
-  /** Para ver en el mapa. */
-  ir?: 'tormentas' | 'radar' | 'acp' | 'alertas' | 'rayos';
-  en?: { lon: number; lat: number };
-}
+export type { Respuesta };
 export interface Entrada {
   now: number;
   p: { lon: number; lat: number };
@@ -109,7 +101,7 @@ const ABRIGO: [number, string][] = [
   [5, 'Campera abrigada'],
   [-99, 'Mucho abrigo: campera gruesa, gorro y guantes'],
 ];
-const abrigo = (t: number) => ABRIGO.find(([m]) => t >= m)![1];
+export const abrigo = (t: number) => ABRIGO.find(([m]) => t >= m)![1];
 
 function ponerme(e: Entrada): Respuesta {
   const est = e.inicio?.estacion;

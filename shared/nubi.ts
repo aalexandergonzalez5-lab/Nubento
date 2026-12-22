@@ -1,12 +1,20 @@
-/** Preguntas libres a Nubi (POST /api/nubi): tipos compartidos servidor ↔ web. */
+/** Preguntas a Nubi (POST /api/nubi): tipos compartidos servidor ↔ web. */
 export const PREGUNTA_MAX = 240;
 export interface NubiPedido {
   pregunta: string;
   lat: number;
   lon: number;
 }
-export interface NubiRespuesta {
-  texto: string;
-  /** Trae valores con unidad que no están en los datos de Nubento: se avisa. */
-  ajenos: boolean;
+export interface Respuesta {
+  titulo: string;
+  texto?: string;
+  puntos?: string[];
+  /** De dónde sale, y si es medido o pronóstico. */
+  fuente: string;
+  /** Para ver en el mapa. */
+  ir?: 'tormentas' | 'radar' | 'acp' | 'alertas' | 'rayos' | 'rios';
+  en?: { lon: number; lat: number };
+  /** Lo que se entendió de la pregunta: «Lluvia · sábado 26 · Rosario». */
+  entendi?: string;
+  links?: { texto: string; url: string }[];
 }

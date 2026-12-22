@@ -1,0 +1,98 @@
+/** Glosario de meteorología de Nubento, escrito a mano para explicar sin tecnicismos. Los enlaces son a fuentes oficiales. */
+import { norm } from './entender.ts';
+import { KT_MS, consensusDay, type ModelDay } from '../../shared/modelos.ts';
+import { n0, n1 } from '../inicio/texto.ts';
+
+export interface Termino {
+  t: string;
+  /** Otras formas de nombrarlo, sin acentos. */
+  a: string[];
+  d: string;
+  url?: string;
+  /** Cuánto vale hoy en el lugar, si Nubento lo tiene. */
+  hoy?: (c: ModelDay) => string | null;
+}
+const SPC = 'https://www.spc.noaa.gov/exper/mesoanalysis/help/';
+const v = (x: number | null, f: (x: number) => string) => (x === null ? null : f(x));
+
+export const GLOSARIO: Termino[] = [
+  { t: 'CAPE', a: ['cape', 'energia convectiva', 'inestabilidad', 'inestable'], d: 'Es la energía que tiene disponible el aire para subir, como el combustible de una tormenta. Se mide en J/kg: menos de 1.000 es baja; de 1.000 a 2.500, moderada; más de 2.500, fuerte. Con mucho CAPE puede no pasar nada si falta algo que dispare la tormenta.', hoy: (c) => v(c.cape, (x) => `${n0(x)} J/kg`) },
+  { t: 'Tapa o CIN', a: ['cin', 'tapa', 'inhibicion', 'inversion', 'inversion termica'], d: 'Es una capa de aire más cálido en altura que frena al aire que quiere subir. Puede evitar las tormentas o demorarlas. Si se rompe con mucho CAPE abajo, pueden crecer de golpe.' },
+  { t: 'Cortante del viento', a: ['cortante', 'cizalladura', 'shear', 'cortante 0 6', 'cortante del viento'], d: 'Es cuánto cambia el viento, en velocidad y dirección, entre el suelo y la altura. Organiza a las tormentas y hace que duren más. Entre el suelo y 6 km, desde unos 35 a 40 nudos pueden formarse superceldas, si además hay tormentas.', url: `${SPC}help_shr6.html`, hoy: (c) => v(c.shear, (x) => `${n0(x / KT_MS)} nudos entre 0 y 6 km`) },
+  { t: 'SHIP', a: ['ship', 'indice de granizo'], d: 'Es un índice del SPC de Estados Unidos que resume si el ambiente favorece granizo de 5 cm o más. Por encima de 1 ya es favorable; por encima de 4, muy favorable. No dice que vaya a caer: hace falta que se forme la tormenta.', hoy: (c) => v(c.ship, n1) },
+  { t: 'SCP', a: ['scp', 'indice de superceldas'], d: 'Es un índice del SPC que combina energía (CAPE), cortante y rotación del ambiente para ver si favorece superceldas. Los valores más altos indican un ambiente más favorable.', url: `${SPC}help_scp.html` },
+  { t: 'Helicidad (SRH)', a: ['helicidad', 'srh', 'helicity'], d: 'Mide cuánto puede hacer girar a una tormenta el viento de los primeros kilómetros. Con valores altos, la corriente que sube rota con más facilidad, algo que favorece superceldas.', url: `${SPC}help_srh3.html` },
+  { t: 'WINDEX', a: ['windex'], d: 'Es una estimación de la ráfaga más fuerte que podría dar una tormenta cuando el aire frío cae y se abre contra el suelo. Es un potencial: vale solo donde pase una tormenta.', hoy: (c) => (c.windex ? `hasta ${n0(c.windex * KT_MS * 3.6)} km/h` : null) },
+  { t: 'Gradiente térmico', a: ['gradiente', 'gradiente termico', 'lapse rate'], d: 'Es cuánto se enfría el aire a medida que se sube. Si se enfría rápido, el aire cálido de abajo sube con más fuerza. Entre 700 y 500 hPa, más de 7 °C por kilómetro ya ayuda a tormentas fuertes y granizo.', url: `${SPC}help_laps.html`, hoy: (c) => v(c.lr75, (x) => `${n1(x)} °C/km`) },
+  { t: 'Agua precipitable', a: ['agua precipitable', 'pwat'], d: 'Es cuánta agua habría en el suelo si todo el vapor de la columna de aire cayera como lluvia. Con valores altos, las tormentas pueden dejar mucha agua en poco tiempo.', hoy: (c) => v(c.pwat, (x) => `${n0(x)} mm`) },
+  { t: 'Supercelda', a: ['supercelda', 'superceldas'], d: 'Es una tormenta con una corriente ascendente que rota (el mesociclón). Dura más que una tormenta común y es la que más granizo grande, ráfagas destructivas y tornados fuertes puede dar. La mayoría de las superceldas no produce tornados.', url: 'https://www.spc.noaa.gov/faq/' },
+  { t: 'Mesociclón', a: ['mesociclon', 'mesociclones'], d: 'Es la zona que rota dentro de una supercelda, de unos kilómetros de ancho. En el radar de velocidad se ve como vientos que se acercan y se alejan uno al lado del otro.' },
+  { t: 'Tornado', a: ['tornado', 'tornados'], d: 'Es una columna de aire que gira con violencia y toca el suelo, unida a la base de una nube de tormenta. Si no llega al suelo es una nube embudo. Se clasifica por el daño que deja, con la escala EF, de 0 a 5.', url: 'https://www.spc.noaa.gov/faq/' },
+  { t: 'Escala EF', a: ['escala ef', 'ef', 'fujita', 'escala fujita', 'fujita mejorada'], d: 'Clasifica los tornados de EF0 a EF5 según el daño que dejaron. El viento se estima a partir de ese daño: casi nunca se mide adentro del tornado.', url: 'https://www.spc.noaa.gov/faq/' },
+  { t: 'Granizo', a: ['granizo', 'piedra', 'piedras'], d: 'Son bolas de hielo que crecen dentro de la tormenta: la corriente que sube las sostiene en zonas muy frías, donde se les congela agua encima. Cuanto más fuerte la corriente, más grandes pueden ser. El SPC considera severo al de 2,5 cm o más.', url: 'https://www.spc.noaa.gov/faq/' },
+  { t: 'Tormenta severa', a: ['tormenta severa', 'tormentas severas', 'severo', 'severa', 'severidad'], d: 'Es la que trae granizo grande, ráfagas destructivas o tornados. En Estados Unidos el corte es granizo de 2,5 cm o ráfagas de unos 93 km/h. El SMN usa sus propios criterios para sus avisos.', url: 'https://www.spc.noaa.gov/faq/' },
+  { t: 'Tormenta', a: ['tormenta', 'tormentas', 'cumulonimbo', 'cumulonimbus', 'cb'], d: 'Es una nube de gran altura, el cumulonimbo, que produce rayos y truenos. Necesita tres cosas: humedad, aire inestable y algo que lo haga subir, como un frente o el calor de la tarde.' },
+  { t: 'Reventón o downburst', a: ['reventon', 'reventones', 'downburst', 'microburst', 'microrrafaga', 'macroburst'], d: 'Es aire frío que cae de golpe desde una tormenta y se abre en todas direcciones al tocar el suelo. Puede hacer tanto daño como un tornado, pero los restos quedan tirados hacia afuera y no girando.' },
+  { t: 'Línea de turbonada', a: ['linea de turbonada', 'turbonada', 'linea de inestabilidad', 'squall line', 'qlcs'], d: 'Son tormentas alineadas, a veces por cientos de kilómetros. El mayor peligro suele ser el viento, justo cuando llega el frente de la línea.' },
+  { t: 'Eco en arco', a: ['eco en arco', 'bow echo', 'arco'], d: 'En el radar, es una línea de tormentas curvada como un arco. Se dobla porque atrás empuja viento fuerte: las ráfagas más dañinas suelen estar en la punta del arco.' },
+  { t: 'Sistema convectivo de mesoescala', a: ['mcs', 'scm', 'ccm', 'mcc', 'sistema convectivo', 'complejo convectivo'], d: 'Es un grupo grande de tormentas que funcionan juntas durante horas. Son comunes de noche en el centro y norte argentino, y dejan mucha lluvia, viento y rayos.' },
+  { t: 'Eco en gancho', a: ['gancho', 'eco en gancho', 'hook echo'], d: 'Es una forma de anzuelo en el radar, en un borde de la supercelda. Muestra lluvia que envuelve a la zona que rota. Es una señal de alerta, pero no confirma un tornado.' },
+  { t: 'Nube de pared', a: ['nube de pared', 'wall cloud'], d: 'Es una parte de la base de la tormenta que baja, sin lluvia, debajo de donde el aire sube. Si rota y persiste, puede ser la antesala de un tornado. Desde lejos se confunde con otras nubes bajas.' },
+  { t: 'Nube cornisa', a: ['nube cornisa', 'cornisa', 'shelf cloud', 'arcus', 'nube de repisa'], d: 'Es una nube baja y larga, como una repisa, al frente de una tormenta. La forma el aire frío que sale y levanta al cálido. Impresiona, pero no es un tornado; anuncia ráfagas en minutos.' },
+  { t: 'Mammatus', a: ['mammatus', 'mamatus'], d: 'Son bultos que cuelgan, por lo general, debajo del yunque de una tormenta. No producen tornados ni granizo por sí solos, aunque suelen verse cerca de tormentas fuertes.' },
+  { t: 'Yunque y tope que sobresale', a: ['yunque', 'tope que sobresale', 'overshooting', 'overshooting top', 'tope penetrante'], d: 'El yunque es la parte alta y chata de la tormenta, donde la nube choca con el techo de la atmósfera y se extiende. Si una burbuja lo atraviesa, la corriente que sube es muy fuerte.' },
+  { t: 'Rayo', a: ['rayo', 'rayos', 'relampago', 'relampagos', 'trueno', 'truenos'], d: 'Es una descarga eléctrica dentro de la nube, entre nubes o hasta el suelo. El trueno es el aire que se expande por el calor. Contá los segundos entre la luz y el sonido y dividí por tres: esos son los kilómetros. Si escuchás el trueno, ya te puede alcanzar un rayo.' },
+  { t: 'Salto de rayos', a: ['salto de rayos', 'lightning jump'], d: 'Es un aumento brusco de los rayos de una tormenta. Indica que la corriente que sube se intensificó, y a veces ocurre minutos antes de granizo, ráfagas o un tornado.' },
+  { t: 'Reflectividad y dBZ', a: ['dbz', 'reflectividad', 'colmax', 'eco', 'ecos'], d: 'Es cuánta energía del radar devuelven las gotas y el granizo. A más dBZ, lluvia más intensa: 20 es débil, 40 moderada a fuerte y más de 55 puede incluir granizo. COLMAX muestra el valor más alto de toda la columna.' },
+  { t: 'Velocidad radial', a: ['velocidad radial', 'velocidad doppler', 'doppler'], d: 'Es qué tan rápido se acercan o se alejan del radar las gotas. Sirve para ver rotación y ráfagas dentro de la tormenta. No es el viento en el suelo: el haz pasa más alto cuanto más lejos del radar.' },
+  { t: 'ZDR', a: ['zdr', 'reflectividad diferencial'], d: 'Compara cuánto devuelven las gotas a lo ancho y a lo alto. Las gotas grandes son achatadas y dan valores altos; el granizo, que gira al caer, suele dar cerca de cero. Junto con la reflectividad ayuda a ver granizo.' },
+  { t: 'KDP', a: ['kdp', 'fase diferencial'], d: 'Es una medida de los radares de doble polarización que aumenta con la cantidad de agua líquida. Ayuda a estimar lluvia intensa, incluso mezclada con granizo.' },
+  { t: 'Coeficiente de correlación (CC)', a: ['cc', 'rhohv', 'coeficiente de correlacion'], d: 'Dice qué tan parecidas son las partículas que ve el radar. Cerca de 1, todas son del mismo tipo. Si baja, hay mezcla: granizo con lluvia, insectos o restos levantados por un tornado.' },
+  { t: 'Radiosondeo', a: ['sondeo', 'sondeos', 'radiosondeo', 'skew t', 'diagrama skew t'], d: 'Es la medición de temperatura, humedad y viento desde el suelo hasta gran altura con un globo. En el gráfico, si la línea del punto de rocío va pegada a la de temperatura, esa capa está húmeda. Con él se calculan el CAPE, la tapa y la cortante.' },
+  { t: 'Punto de rocío', a: ['punto de rocio', 'td', 'rocio'], d: 'Es la temperatura a la que habría que enfriar el aire para que se condense. Muestra mejor que la humedad cuánto vapor hay: con más de 20° se siente pesado y hay combustible para tormentas.' },
+  { t: 'Humedad relativa', a: ['humedad', 'humedad relativa'], d: 'Es cuánto vapor tiene el aire comparado con el máximo que puede tener a esa temperatura. Por eso sube de noche, cuando refresca, aunque el vapor sea el mismo.' },
+  { t: 'Sensación térmica', a: ['sensacion termica', 'sensacion', 'indice de calor'], d: 'Es la temperatura que siente el cuerpo. Con calor, la humedad la sube porque el sudor no se evapora. Con frío, el viento la baja porque se lleva el calor de la piel.' },
+  { t: 'Presión atmosférica', a: ['presion', 'presion atmosferica', 'hpa', 'hectopascal'], d: 'Es el peso del aire que hay encima. Cuando baja rápido suele acercarse un frente o una zona de mal tiempo; cuando sube, suele mejorar. Lo que importa es el cambio, más que el valor.' },
+  { t: 'Frente frío', a: ['frente frio', 'frente', 'frentes'], d: 'Es el borde de una masa de aire frío que avanza y empuja hacia arriba al aire cálido. Suele traer tormentas, cambio de viento al sur y después baja la temperatura.' },
+  { t: 'Frente caliente', a: ['frente caliente', 'frente calido'], d: 'Es aire cálido que avanza por encima del frío. Suele dar cielo cubierto y lluvia más pareja y prolongada que un frente frío, a veces con tormentas.' },
+  { t: 'Pampero', a: ['pampero'], d: 'Es viento del sudoeste, frío y fuerte, que entra a la llanura detrás de un frente frío. Puede llegar con tormentas o tierra, y después deja aire seco y cielo despejado.' },
+  { t: 'Sudestada', a: ['sudestada', 'sudestadas'], d: 'Es viento persistente del sudeste sobre el Río de la Plata. Empuja el agua hacia la costa, sube el nivel del río y frena el desagüe de los arroyos: por eso inunda aun con poca lluvia.' },
+  { t: 'Viento Zonda', a: ['zonda', 'viento zonda'], d: 'Es viento seco y muy cálido que baja de la cordillera, sobre todo en Cuyo y el noroeste. El aire deja su humedad del lado chileno y se calienta al bajar. Trae ráfagas fuertes y riesgo de incendios.' },
+  { t: 'Corriente en chorro de capas bajas', a: ['chorro', 'corriente en chorro', 'jet', 'llj', 'capas bajas'], d: 'Es una franja de viento norte fuerte a uno o dos kilómetros de altura. De noche trae humedad y calor desde el Amazonas al centro del país, y alimenta tormentas que duran hasta la madrugada.' },
+  { t: 'Helada', a: ['helada', 'heladas'], d: 'Es cuando el suelo o las plantas bajan de 0°. Puede pasar aunque la estación marque 2° o 3°, porque mide a un metro y medio de altura. Es más común con cielo despejado y sin viento.' },
+  { t: 'Niebla', a: ['niebla', 'neblina', 'bruma'], d: 'Es una nube pegada al suelo que deja ver a menos de un kilómetro; si se ve más lejos, es neblina. Se forma de noche con aire húmedo, cielo despejado y poco viento.' },
+  { t: 'Ola de calor', a: ['ola de calor'], d: 'Son varios días seguidos de temperaturas máximas y mínimas muy altas para ese lugar. Que la noche no refresque es lo más peligroso, porque el cuerpo no se recupera.' },
+  { t: 'El Niño y La Niña', a: ['el nino', 'la nina', 'enso', 'nino', 'nina'], d: 'Son el calentamiento (Niño) o enfriamiento (Niña) del Pacífico ecuatorial. En el centro y noreste argentino, El Niño suele dar más lluvia en primavera y verano, y La Niña, menos. Cambian las chances de una temporada, no el tiempo de un día.' },
+  { t: 'ACP', a: ['acp', 'aviso a muy corto plazo', 'aviso a corto plazo'], d: 'Es el aviso a muy corto plazo del SMN: sale cuando la tormenta ya se detectó y vale por unas pocas horas. Pide actuar en ese momento.' },
+  { t: 'Alerta amarilla, naranja y roja', a: ['alerta', 'alertas', 'alerta amarilla', 'alerta naranja', 'alerta roja'], d: 'Son los niveles del SMN según el impacto posible. Amarilla: puede haber daños e interrumpir actividades. Naranja: fenómenos peligrosos para la gente y los bienes. Roja: excepcionales, con potencial de emergencia o desastre.' },
+  { t: 'Modelos del tiempo', a: ['modelo', 'modelos', 'gfs', 'ecmwf', 'icon', 'europeo', 'modelo numerico'], d: 'Son programas que calculan cómo va a cambiar la atmósfera. ECMWF es el europeo, GFS el de Estados Unidos e ICON el alemán. Si los tres coinciden, hay más confianza; a más días, más error.' },
+  { t: 'Isoterma de 0°', a: ['isoterma', 'isoterma de 0', 'nivel de congelacion'], d: 'Es la altura donde la temperatura llega a 0°. Si está baja, el granizo tiene menos camino para derretirse antes de caer.', hoy: (c) => v(c.fzl, (x) => `${n0(x)} m sobre el suelo`) },
+  { t: 'Satélite GOES-19', a: ['goes', 'goes 19', 'satelite'], d: 'Es un satélite de Estados Unidos que gira a la misma velocidad que la Tierra, así que siempre mira la misma cara. Ve la temperatura del tope de las nubes, de día y de noche, y detecta rayos. No ve directamente la lluvia ni el viento en el suelo.' },
+  { t: 'Milímetros de lluvia', a: ['milimetro', 'milimetros', 'mm'], d: 'Un milímetro es un litro de agua por metro cuadrado. 10 mm es una lluvia normal; 50 mm en una hora puede inundar calles.' },
+];
+
+/** Los términos que nombra el texto; si uno está dentro de otro más largo, gana el largo. */
+export function definiciones(pregunta: string, max = 2): Termino[] {
+  let s = ` ${norm(pregunta)} `;
+  const out: { t: Termino; i: number }[] = [];
+  const alias = GLOSARIO.flatMap((t) => t.a.map((a) => ({ t, a }))).sort((x, y) => y.a.length - x.a.length);
+  for (const { t, a } of alias) {
+    const i = s.indexOf(` ${a} `);
+    if (i < 0) continue;
+    s = s.replace(` ${a} `, ` ${'_'.repeat(a.length)} `);
+    if (!out.some((o) => o.t === t)) out.push({ t, i });
+  }
+  return out.sort((x, y) => x.i - y.i).slice(0, max).map((o) => o.t);
+}
+
+export function explicar(ts: Termino[], hoy: ModelDay[]) {
+  const c = hoy.length ? consensusDay(hoy) : null;
+  const h = ts.map((t) => ({ t, x: c && t.hoy ? t.hoy(c) : null })).filter((x) => x.x);
+  return {
+    titulo: ts.map((t) => t.t).join(' y '),
+    texto: ts.length === 1 ? ts[0].d : undefined,
+    puntos: [...(ts.length > 1 ? ts.map((t) => `${t.t}: ${t.d}`) : []), ...h.map((x) => `Hoy en tu zona, según los modelos: ${x.x}${ts.length > 1 ? ` (${x.t.t})` : ''}.`)],
+    fuente: 'Glosario de Nubento.',
+    links: [...new Set(ts.map((t) => t.url).filter((u): u is string => !!u))].map((url) => ({ texto: 'Más en el SPC (en inglés)', url })),
+  };
+}
