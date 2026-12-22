@@ -39,6 +39,8 @@ import type { ModelStore } from './providers/modelos/index.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
 import { Rios } from './providers/rios/index.ts';
+import { Sondeos, type BajarSondeos } from './providers/sondeos/index.ts';
+import { sondeoCerca } from '../src/sondeos/nubi.ts';
 import { Orilla } from './providers/rios/orilla.ts';
 import type { Bajar } from './providers/estaciones/comun.ts';
 import { PERIODOS } from '../shared/estaciones.ts';
@@ -96,6 +98,8 @@ export interface ApiOptions {
   vecinos?: Fetcher | null;
   /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
   rios?: Fetcher | null;
+  /** Sondeos (globos meteorológicos), con actualización continua; `archivo`: dónde los guarda. Sin esto, apagados. */
+  sondeos?: { bajar?: BajarSondeos; archivo?: string } | null;
   /** Estaciones meteorológicas de la región; `dir`: dónde guarda su historial. */
   estaciones?: { bajar: Bajar; dir?: string } | null;
   /** Dónde guardar el respaldo de grupos del SMN publicados con error (ver respaldo.ts). Sin esto, no hay respaldo. */
@@ -185,6 +189,8 @@ export function createApi(opts: ApiOptions): Api {
   const orilla = new Orilla();
   const rios = opts.rios && opts.polling ? new Rios(opts.rios) : null;
   rios?.start();
+  const sondeos = opts.sondeos && opts.polling ? new Sondeos(opts.sondeos.bajar, opts.sondeos.archivo) : null;
+  void sondeos?.start();
   const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.dir ?? null) : null;
   estaciones?.start();
   let estSnap: { at: number; json: string; etag: string } | null = null;
@@ -211,6 +217,16 @@ export function createApi(opts: ApiOptions): Api {
     const headers = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60', etag: estSnap.etag };
     if (req.headers.get('if-none-match') === estSnap.etag) return new Response(null, { status: 304, headers });
     return new Response(estSnap.json, { status: 200, headers });
+  }
+  function sondeosRoute(url: URL): Response {
+    if (!sondeos) return json({ error: 'Los sondeos no están disponibles en este servidor' }, 404);
+    if (url.pathname === '/api/sondeos/perfil') {
+      const p = sondeos.perfil(url.searchParams.get('id') ?? '', url.searchParams.get('t'));
+      return p ? json(p, 200, { 'cache-control': 'public, max-age=300' }) : json({ error: 'No hay ese sondeo' }, 404);
+    }
+    if (url.pathname !== '/api/sondeos') return json({ error: 'no existe' }, 404);
+    const r = sondeos.response();
+    return r ? json(r, 200, { 'cache-control': 'public, max-age=60' }) : json({ error: 'cargando' }, 503, { 'retry-after': '10', 'cache-control': 'no-store' });
   }
   // La lista se arma como mucho una vez por minuto.
   let riosSnap: { at: number; json: string; etag: string } | null = null;
@@ -351,6 +367,10 @@ export function createApi(opts: ApiOptions): Api {
       now, p, inicio: await inicioDe(p.lat, p.lon, now, true), avisos: snap ? lastFeatures : null, modelos: pm, tormentas: satStorms.get(null), dia: cosZenith(p.lat, p.lon, now) > 0,
     });
 
+    if (sondeos && !x.concepto && !x.ajena && !x.sinLugar && /\b(radio)?sondeos?\b|\bskew\b|globos? meteorologic/.test(x0.n)) {
+      const r = sondeoCerca(sondeos.response(now), p, now, (id, t) => sondeos.perfil(id, t));
+      return ok({ ...r, entendi: x.lugar ? `Sondeo · ${x.lugar.nombre}` : 'Sondeo' });
+    }
     if (x.concepto) {
       const ts = x.ajena ? [] : definiciones(pregunta);
       if (ts.length) return ok(explicar(ts, pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []));
@@ -712,6 +732,7 @@ export function createApi(opts: ApiOptions): Api {
         return json({ lugares: buscar(q), fuente: 'Localidades censales del INDEC vía Georef (datos.gob.ar), CC BY 4.0' }, 200, { 'cache-control': 'public, max-age=86400' });
       }
       if (path === '/api/estaciones' || path.startsWith('/api/estaciones/')) return estacionesRoute(req, url);
+      if (path === '/api/sondeos' || path.startsWith('/api/sondeos/')) return sondeosRoute(url);
       if (path === '/api/rios' || path.startsWith('/api/rios/')) return riosRoute(req, url);
       if (path === '/api/rayos') return rayos(url);
       if (path === '/api/rayos/cerca') {

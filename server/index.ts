@@ -41,6 +41,7 @@ const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: f
   estaciones: fixtures ? null : { bajar: bajarHttp,
     // Historial de las estaciones (no va a git).
     dir: process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones') },
+  sondeos: fixtures ? null : { archivo: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones'), 'sondeos.json') },
   // Búsqueda de Nubi en Wikipedia: apagada salvo que se prenda con deploy/wikipedia.sh.
   enciclopedia: process.env.NUBENTO_WIKIPEDIA === 'si' ? fetch : undefined,
   radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),

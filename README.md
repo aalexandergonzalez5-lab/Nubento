@@ -75,6 +75,7 @@ server/api.ts               la API (/api/*) sobre Request/Response estándar: la
 server/index.ts             HTTP sin framework: API comprimida (brotli/gzip + ETag) y estáticos precomprimidos
 netlify/functions/api.ts    la misma API como función de Netlify (avisos a pedido, sin sondeo de fondo)
 src/map/basemaps.ts         mapa base intercambiable (OpenFreeMap positron/dark), etiquetas en español
+server/providers/sondeos/   globos meteorológicos medidos: partes TEMP (NWS) + archivo IGRA; detalle en docs/sondeos.md
 src/warnings/               lógica pura (tiempo, agrupado, punto-en-polígono) + capas MapLibre + sondeo
 src/ui/panel.ts             panel / bottom-sheet
 shared/radar.ts             modelo normalizado de radar (radares, barridos, leyenda)

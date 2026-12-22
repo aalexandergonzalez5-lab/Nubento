@@ -30,6 +30,8 @@ import { RiosDatos } from './rios/datos.ts';
 import { RIO_COLORES, ponerRios, rioEn } from './rios/capa.ts';
 import { rioInicio, riosAltos, riosTab } from './rios/panel.ts';
 import { leerEnGrafico } from './rios/curva.ts';
+import { SondeosDatos } from './sondeos/datos.ts';
+import { ponerSondeos, sondeoEn } from './sondeos/capa.ts';
 import type { FiltroRios } from './rios/logic.ts';
 import type { EstacionRio } from '../shared/rios.ts';
 import { EstacionesDatos } from './estaciones/datos.ts';
@@ -50,6 +52,9 @@ const modelsCard = new ModelsCard(() => render());
 /** Pantalla de inicio (se crea al arrancar). */
 let inicio: Inicio | null = null;
 const rios = new RiosDatos(() => render());
+const sondeos = new SondeosDatos(() => render());
+/** La pestaña y el diagrama se bajan recién al entrar. */
+let sondUi: typeof import('./sondeos/ui.ts') | null = null;
 const estaciones = new EstacionesDatos(() => {
   refreshMapData();
   estacionesBtn.sync();
@@ -60,6 +65,7 @@ const state = {
   /** Pestaña Ríos: estación abierta, filtros y cuántas filas se muestran. */
   rio: null as string | null,
   rioFiltro: 'altos' as FiltroRios,
+  sond: { id: null as string | null, t: null as string | null },
   rioPais: null as EstacionRio['pais'] | null,
   rioTope: 30,
   data: null as WarningsResponse | null,
@@ -231,6 +237,8 @@ async function initMap() {
     if (clickHook?.(e)) return;
     const rio = riosEnMapa() ? rioEn(map, e.point) : null;
     if (rio) return abrirRio(rio, false);
+    const sd = state.tab === 'sondeos' ? sondeoEn(map, e.point) : null;
+    if (sd) return abrirSondeo(sd, false);
     const est = prefs.mostrarEstaciones ? estaciones.una(estacionEn(map, e.point)) : null;
     if (est) return abrirEstacion(est);
     cerrarEstacion();
@@ -276,6 +284,7 @@ function refreshMapData() {
   const keys = new Set(vis.filter((f) => groupKey(f.properties) === state.selectedKey).map((f) => f.properties.id));
   setWarningData(map, vis, keys, olderAcpIds(all));
   ponerRios(map, riosEnMapa() ? (rios.data?.estaciones ?? null) : null, state.rio, state.theme);
+  ponerSondeos(map, state.tab === 'sondeos' ? (sondeos.data?.estaciones ?? null) : null, state.sond.id, state.theme, Date.now());
   ponerEstaciones(map, prefs.mostrarEstaciones ? estacionesVistas().map((f) => f.e) : null, vistaDe(prefs.estVer));
 }
 
@@ -409,6 +418,29 @@ function abrirRio(id: string | null, mover = true) {
   }
   render();
   if (e) panelBody.querySelector('.rio-ficha')?.scrollIntoView({ block: 'start' });
+}
+
+/** Abre el sondeo de un observatorio (el último), o vuelve a la lista. */
+function abrirSondeo(id: string | null, mover = true) {
+  state.sond = { id, t: null };
+  const e = sondeos.data?.estaciones.find((x) => x.id === id);
+  if (e) {
+    setExpanded(true, false);
+    if (mover) map?.easeTo({ center: [e.lon, e.lat], zoom: Math.max(map.getZoom(), 5), padding: sheetPadding(), duration: 700 });
+  }
+  panelBody.scrollTop = 0;
+  render();
+}
+function sondeosHtml() {
+  sondeos.pedir();
+  if (!sondUi) {
+    void import('./sondeos/ui.ts').then((m) => {
+      sondUi = m;
+      render();
+    });
+    return '<p class="empty-msg muted">Cargando los sondeos…</p>';
+  }
+  return sondUi.sondeosTab({ data: sondeos.data, error: sondeos.error, now: Date.now(), punto: state.probe ?? state.user, ...state.sond, perfil: (id, t) => sondeos.perfil(id, t) });
 }
 
 function sheetPadding() {
@@ -947,7 +979,7 @@ function render() {
     selectedKey: state.selectedKey,
     locating: state.locating,
     now: Date.now(),
-    extraSources: [radar?.status, radar?.lightningStatus, ...(tab === 'rios' ? (rios.data?.fuentes ?? []).map((f) => ({ ...f, lastAttempt: f.lastSuccess }) as unknown as SourceStatus) : [])].filter((x): x is SourceStatus => !!x),
+    extraSources: [radar?.status, radar?.lightningStatus, ...(tab === 'rios' || tab === 'sondeos' ? ((tab === 'rios' ? rios : sondeos).data?.fuentes ?? []).map((f) => ({ ...f, lastAttempt: f.lastSuccess }) as unknown as SourceStatus) : [])].filter((x): x is SourceStatus => !!x),
     showAcp: prefs.mostrarAcp,
     showAlerts: prefs.mostrarAlertas,
     respaldoOn: true,
@@ -966,6 +998,7 @@ function render() {
     fenomenos: alertKinds(),
     riosInicio: tab === 'inicio' ? rioInicio(rios.data, state.probe ?? state.user, Date.now()) : '',
     riosAltos: riosAltos(rios.data),
+    sondeosHtml: tab === 'sondeos' ? sondeosHtml() : '',
     riosHtml:
       tab === 'rios'
         ? riosTab({
@@ -1021,6 +1054,8 @@ panelBody.addEventListener('click', (e) => {
   }
   const rb = (e.target as HTMLElement).closest<HTMLElement>('[data-rio]');
   if (rb) return abrirRio(rb.dataset.rio || null);
+  const sb = (e.target as HTMLElement).closest<HTMLElement>('[data-sond]');
+  if (sb) return abrirSondeo(sb.dataset.sond || null);
   if ((e.target as HTMLElement).closest('[data-rio-mas]')) {
     state.rioTope += 60;
     return render();
@@ -1062,6 +1097,10 @@ panelBody.addEventListener('change', (e) => {
 panelBody.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tchip');
   if (!b) return;
+  if (b.dataset.sondT) {
+    state.sond.t = b.dataset.sondT;
+    return render();
+  }
   if (b.dataset.rf || b.dataset.rp !== undefined) {
     if (b.dataset.rf) state.rioFiltro = b.dataset.rf as FiltroRios;
     else state.rioPais = (b.dataset.rp || null) as EstacionRio['pais'] | null;
@@ -1094,6 +1133,10 @@ for (const ev of ['pointerdown', 'pointermove'] as const)
     const svg = (e.target as Element).closest<SVGSVGElement>('[data-rio-graf]');
     const c = svg && rios.curva(svg.dataset.rioGraf!).c;
     if (svg && c) leerEnGrafico(svg, e.clientX, c);
+    const sk = (e.target as Element).closest<SVGSVGElement>('[data-sk]');
+    const q = sk && sondeos.data?.estaciones.find((x) => x.id === state.sond.id);
+    const d = q && sondeos.perfil(q.id, q.sondeos.find((s) => s.t === state.sond.t)?.t ?? q.sondeos[0].t).d;
+    if (sk && d) sondUi?.leerSkewt(sk, e.clientY, d);
   });
 timesNav.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-tab]');
@@ -1193,7 +1236,7 @@ addEventListener('popstate', (e) => {
 $('ir-inicio').addEventListener('click', irAlInicio);
 
 function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
-  if (d === 'alertas' || d === 'acp' || d === 'rios') state.tab = d;
+  if (d === 'alertas' || d === 'acp' || d === 'rios' || d === 'sondeos') state.tab = d;
   else state.tab = null;
   if (d === 'acp') {
     state.time = null;
@@ -1201,10 +1244,11 @@ function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
     state.day = null;
   }
   if (d === 'alertas') state.fenomeno = null;
-  setExpanded(d === 'alertas' || d === 'acp' || d === 'rios', false);
+  if (d === 'sondeos') state.sond = { id: null, t: null };
+  setExpanded(d === 'alertas' || d === 'acp' || d === 'rios' || d === 'sondeos', false);
   irAlMapa(() => {
     const p = en ?? state.probe ?? state.user;
-    if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'alertas' || d === 'satelite' ? 5.5 : 7.2, padding: sheetPadding(), duration: 600 });
+    if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' ? 5.5 : 7.2, padding: sheetPadding(), duration: 600 });
     const k = CAPA[d];
     const antes = (localStorage.getItem(LS_CAPAS) ?? '').split(',').filter(Boolean) as NonNullable<typeof k>[];
     for (const x of antes) if (x !== k && (x as string) !== 'sinRadar') radar?.capa(x, false);

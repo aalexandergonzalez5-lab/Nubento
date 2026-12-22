@@ -165,9 +165,9 @@ button.ini-ver { cursor: pointer; }
 .ini-pie p { margin-top: 14px; font-size: 12.5px; line-height: 1.5; color: var(--muted); max-width: 60em; }
 
 /* Barra para ir al mapa: siempre a mano. */
-.ini-dock { position: fixed; z-index: 7; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1.35fr repeat(5, 1fr); gap: 2px; padding: 7px 8px calc(7px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
+.ini-dock { position: fixed; z-index: 7; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1.25fr repeat(6, 1fr); gap: 2px; padding: 7px 8px calc(7px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
 .ini-dock button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 52px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--fg); font-size: 11.5px; font-weight: 550; cursor: pointer; }
-.ini-dock [data-ir='estaciones'] span { font-stretch: 82%; }
+.ini-dock [data-ir='estaciones'] span, .ini-dock [data-ir='sondeos'] span { font-stretch: 78%; }
 .ini-dock [data-ir='radar'] { background: var(--accent); color: var(--on-accent); font-size: 13.5px; font-weight: 700; }
 .ini-dock .hay::after { content: ''; position: absolute; top: 5px; left: calc(50% + 9px); width: 9px; height: 9px; border-radius: 50%; background: #dc2626; box-shadow: 0 0 0 2px var(--bg); }
 
@@ -180,7 +180,7 @@ button.ini-ver { cursor: pointer; }
   .ini-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 64px; }
   .ini-tabs { max-width: 480px; }
   .ini-ver { padding: 20px 24px; }
-  .ini-dock { left: 50%; right: auto; bottom: 16px; width: 620px; margin-left: -310px; border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); }
+  .ini-dock { left: 50%; right: auto; bottom: 16px; width: 700px; margin-left: -350px; border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); }
 }
 
 :root[data-theme='oscuro'] { --silueta: #050b1f; }
