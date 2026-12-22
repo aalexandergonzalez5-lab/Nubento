@@ -61,6 +61,7 @@ import { createComentarios } from './comentarios.ts';
 import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asistente.ts';
 import { cosZenith } from '../shared/sol.ts';
 import { createEnciclopedia } from './enciclopedia.ts';
+import { createFuentes, juntar, lecturas } from './fuentes.ts';
 import { lugarDe, parecida } from './geo/lugar.ts';
 import { TEMA_OK, continuar, entender, esAstro, fechaLocal, type Entendido, norm } from '../src/asistente/entender.ts';
 import { actividad, cotidiano, esActividad } from '../src/asistente/cotidiano.ts';
@@ -95,6 +96,8 @@ export interface ApiOptions {
   ia?: { cfg: IaConfig; fetch?: typeof fetch } | null;
   /** Con qué se busca en Wikipedia; sin esto, la búsqueda está apagada. */
   enciclopedia?: typeof fetch;
+  /** Con qué se consulta a NASA y AEMET para Nubi; sin esto, no se les pide nada. */
+  fuentes?: typeof fetch;
   /** Avisos oficiales de los países vecinos (con sondeo continuo). Sin esto, apagados. */
   vecinos?: Fetcher | null;
   /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
@@ -134,6 +137,8 @@ function json(body: unknown, status: number, headers: Record<string, string> = {
   });
 }
 
+const CUANDO_CIELO = /\b(proxim[oa]s?|cuando|se (ven?|puede)|puedo ver|mirar|observar|esta noche|hoy|este mes|eventos?)\b/;
+const EVENTO_CIELO = /\b(eclipse|meteoros?|meteoritos?|estrellas? fuga|lluvias? de estrellas|cometa|superluna|solsticio|equinoccio|aurora|jupiter|saturno|marte|venus|geminidas|perseidas|planetas?)/;
 export function createApi(opts: ApiOptions): Api {
   const fetcher = opts.fetcher ?? httpFetcher;
   const respaldo = opts.respaldo ? new Respaldo(opts.respaldo) : null;
@@ -183,6 +188,7 @@ export function createApi(opts: ApiOptions): Api {
   });
   const nubi = opts.ia === undefined ? createAsistente(iaDelEntorno()) : createAsistente(opts.ia?.cfg ?? null, { fetch: opts.ia?.fetch });
   const enciclopedia = createEnciclopedia(opts.enciclopedia ?? null);
+  const fuentes = createFuentes(opts.fuentes ?? null);
   const editor = createEditor({
     // NUBENTO_EDITOR_CLAVE: el nombre que tuvo un rato (17/12/2026).
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
@@ -323,8 +329,8 @@ export function createApi(opts: ApiOptions): Api {
   }
 
   /**
-   * Pregunta escrita a Nubi, de lo que no gasta nada a lo que sí: reglas propias con nuestros datos, glosario, Wikipedia
-   * (solo meteorología) y, si está prendida, la IA. La ubicación se redondea a ~1 km y no sale de este servidor.
+   * Pregunta escrita a Nubi, de lo que no gasta nada a lo que sí: reglas propias con nuestros datos, glosario, organismos
+   * de ciencia (server/fuentes.ts), Wikipedia y, si está prendida, la IA. La ubicación se redondea a ~1 km y no sale de este servidor.
    */
   /** Lo que manda la página de la pregunta anterior: se revisa, no se confía. */
   const contexto = (c: unknown): Contexto | undefined => {
@@ -384,7 +390,8 @@ export function createApi(opts: ApiOptions): Api {
       const ts = x.ajena ? [] : definiciones(pregunta);
       if (ts.length) {
         const r = explicar(ts, pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []);
-        // Sin link propio, el de Wikipedia para leer más, si es justo ese tema y no hace esperar.
+        r.links = juntar(r.links, lecturas(pregunta));
+        // Sin otro link, el de Wikipedia para leer más, si es justo ese tema y no hace esperar.
         if (!r.links.length && ts.length === 1) {
           const w = await Promise.race([enciclopedia(ts[0].t), new Promise<null>((k) => setTimeout(k, 1500, null).unref())]);
           if (w && norm(w.titulo).startsWith(norm(ts[0].t))) r.links = [{ texto: `Leer más: ${w.titulo} en Wikipedia`, url: w.url }];
@@ -409,26 +416,45 @@ export function createApi(opts: ApiOptions): Api {
     } else if (!x.temas.length) {
       // «cape», «mammatus»: la palabra sola también vale.
       const ts = x.ajena ? [] : definiciones(pregunta, 1);
-      if (ts.length && !x.dudosa) return ok(explicar(ts, []));
+      if (ts.length && !x.dudosa) {
+        const r = explicar(ts, []);
+        return ok({ ...r, links: juntar(r.links, lecturas(pregunta)) });
+      }
     }
 
-    const h = await enciclopedia(pregunta);
-    const link = h ? [{ texto: `${h.titulo} en Wikipedia`, url: h.url }] : undefined;
+    const astro = esAstro(x.n);
+    // «¿Qué se ve en el cielo?», «¿cuándo es la próxima lluvia de meteoros?»: la guía del mes de NASA.
+    const cuando = astro && !/\b(que (es|son|significa)|como se|por ?que|cuant[oa]s?)\b/.test(x.n) && (x.cual || CUANDO_CIELO.test(x.n));
+    const [f, w, mes] = await Promise.all([fuentes.explicar(pregunta), enciclopedia(pregunta), cuando ? fuentes.cielo(fechaLocal(now)) : null]);
+    if (mes) {
+      const e0 = EVENTO_CIELO.exec(x.n)?.[0], evento = e0 && new RegExp(/estrella/.test(e0) ? '\\bmeteor' : /planeta/.test(e0) ? '\\b(mercurio|venus|marte|jupiter|saturno)\\b.*(brill|visible|se ve|conjuncion|alinea|oposicion|cerca de la luna|junto a)' : e0.length > 6 ? `\\b${e0.slice(0, 6)}` : `\\b${e0}\\b`);
+      const ev = mes.eventos.filter((e) => !evento || evento.test(norm(e)));
+      if (ev.length) return ok({
+        titulo: 'Qué mirar en el cielo este mes', puntos: ev, links: juntar([mes.link], lecturas(pregunta)),
+        fuente: 'De la guía mensual de NASA, que es para todo el mundo: desde acá algo puede verse distinto o no verse. Si hay nubes, tampoco se ve.', seguir: ['¿Va a estar nublado esta noche?', '¿Qué es una lluvia de meteoros?'],
+      });
+    }
+    // Primero el organismo de ciencia; Wikipedia, si no lo tiene.
+    const corta = f && f.texto.length < 140 && w;
+    const h = (!corta && f) || (w && { titulo: w.titulo, texto: w.texto, org: 'Wikipedia', link: { texto: `${w.titulo} en Wikipedia`, url: w.url } });
+    const link = juntar([...(h ? [h.link] : []), ...(mes ? [mes.link] : []), ...(f ? [f.link] : []), ...(w ? [{ texto: `${w.titulo} en Wikipedia`, url: w.url }] : [])], x.concepto || astro ? lecturas(pregunta) : []);
+    const deQuien = h === f && f ? `De ${f.org}.` : 'De Wikipedia, con licencia CC BY-SA 4.0. No es una fuente oficial.';
     // Un artículo no sabe qué se ve esta noche ni cuándo es el próximo: que no parezca que lo contesta.
-    const fecha = esAstro(x.n) && (x.cual || /\b(proxim[oa]s?|se ven?|esta noche|hoy)\b/.test(x.n)) ? ['Fechas y horarios de lo que se ve en el cielo todavía no tengo: esto es información general.'] : undefined;
-    if (h && x.concepto) return ok({ titulo: h.titulo, texto: h.texto, puntos: fecha, fuente: 'De Wikipedia, con licencia CC BY-SA 4.0. No es una fuente oficial.', links: link });
+    const fecha = astro && (x.cual || /\b(proxim[oa]s?|se ven?|esta noche|hoy)\b/.test(x.n)) ? ['La fecha o el horario de eso no lo tengo: esto es información general.'] : undefined;
+    if (h && (x.concepto || astro)) return ok({ titulo: h.titulo, texto: h.texto, puntos: fecha, fuente: deQuien, links: link });
     let porque = '';
     if (nubi.activo()) {
       const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'x';
-      const r = await nubi.preguntar(pregunta, `${p.lat},${p.lon}`, ip, async () => `${datosPara(await entrada())}${h ? `\nENCICLOPEDIA (Wikipedia, «${h.titulo}»): ${h.texto}` : ''}`);
+      const r = await nubi.preguntar(pregunta, `${p.lat},${p.lon}`, ip, async () => `${datosPara(await entrada())}${h ? `\nENCICLOPEDIA (${h.org}, «${h.titulo}»): ${h.texto}` : ''}`);
       if ('texto' in r.body)
         return ok({
           titulo: 'Nubi dice', texto: r.body.texto, links: link,
-          fuente: `Redactado por una IA con los datos de Nubento${h ? ' y Wikipedia' : ''}: puede equivocarse. Ante una alerta, valen los avisos oficiales.${r.body.ajenos ? ' Ojo: hay valores que no salen de nuestros datos; tomalos como información general.' : ''}`,
+          fuente: `Redactado por una IA con los datos de Nubento${h ? ` y de ${h.org}` : ''}: puede equivocarse. Ante una alerta, valen los avisos oficiales.${r.body.ajenos ? ' Ojo: hay valores que no salen de nuestros datos; tomalos como información general.' : ''}`,
         });
       porque = r.body.error;
     }
-    if (h) return ok({ titulo: h.titulo, texto: h.texto, fuente: 'Es lo más parecido que encontré en Wikipedia (CC BY-SA 4.0). No es una fuente oficial.', links: link });
+    if (h) return ok({ titulo: h.titulo, texto: h.texto, fuente: `Es lo más parecido que encontré. ${deQuien}`, links: link });
+    if (link.length) return ok({ titulo: 'Eso no lo tengo resumido', texto: 'Pero lo explican bien en estas páginas:', fuente: 'Páginas elegidas de organismos de ciencia.', links: link });
     return ok({
       titulo: 'Esa no la sé contestar', texto: porque || 'Probá con algo de estas, o decímelo de otra forma.',
       fuente: 'Contesto sobre el tiempo y los planes de todos los días.', seguir: ['¿Hoy se come asado?', '¿Va a llover?', '¿Llevo campera?', '¿Cómo viene el finde?'],

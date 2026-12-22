@@ -10,7 +10,7 @@ export interface Hallazgo {
   url: string;
 }
 const API = 'https://es.wikipedia.org/w/api.php';
-const UA = 'Nubento/0.1 (visor del tiempo; caché propia, pocos pedidos)';
+const UA = 'Nubento/0.1 (visor del tiempo)';
 /** El artículo tiene que hablar del tiempo o del clima. */
 const METEO = /meteorol|climat|atmosf|tormenta|precipitacion|ciclon|huracan|nubes?\b|viento/g;
 const CAT_ASTRO = /astronom|astrofisic|planetas?\b|estrellas?\b|galaxia|cosmolog|sistema solar|eclipse|constelacion|satelites de|satelites naturales|meteoroides|lluvias de meteoros|cometas\b|asteroides|luna\b|\bsol\b|estaciones del ano|telescopio/;
