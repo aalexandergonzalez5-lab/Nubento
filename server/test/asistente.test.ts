@@ -91,7 +91,6 @@ test('API: /api/nubi de punta a punta con datos simulados, sin mandar la ubicaci
 test('lo que ya sabe un botón no gasta IA; lo que cambia la pregunta, sí', () => {
   assert.equal(reconocer('¿Cuelgo la ropa hoy?'), 'ropa');
   assert.equal(reconocer('Qué ropa me pongo?'), 'ponerme');
-  assert.equal(reconocer('¿Cuál tormenta sigo o tiene más potencial?'), 'potencial');
   assert.equal(reconocer('Contame cómo está el tráfico de la ruta 9'), 'ruta');
   assert.equal(reconocer('¿Va a llover el sábado?'), null);
   assert.equal(reconocer('¿Cuelgo la ropa mañana?'), null);

@@ -14,8 +14,6 @@ import { loadBasemap, type BaseId, type Theme } from './map/basemaps.ts';
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
 import { PAISES, type Pais, acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, maxLevel, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
-import { esc } from './ui/panel.ts';
-import { ponerViaje } from './viaje/capa.ts';
 import { nubiSvg } from './asistente/personaje.ts';
 import { NOMBRE, iconoSvg } from './warnings/iconos.ts';
 import { FENOMENOS, fenomenoDe, type Fenomeno } from './warnings/fenomeno.ts';
@@ -277,7 +275,6 @@ function refreshMapData() {
   const vis = all.filter((f) => (f.properties.kind === 'acp' ? prefs.mostrarAcp : prefs.mostrarAlertas));
   const keys = new Set(vis.filter((f) => groupKey(f.properties) === state.selectedKey).map((f) => f.properties.id));
   setWarningData(map, vis, keys, olderAcpIds(all));
-  dibujarViaje();
   ponerRios(map, riosEnMapa() ? (rios.data?.estaciones ?? null) : null, state.rio, state.theme);
   ponerEstaciones(map, prefs.mostrarEstaciones ? estacionesVistas().map((f) => f.e) : null, vistaDe(prefs.estVer));
 }
@@ -1177,23 +1174,6 @@ function irAlMapa(hacer?: () => void) {
   else pendiente = hacer ?? null;
 }
 
-const viajeChip = document.createElement('div');
-viajeChip.className = 'vj-chip';
-viajeChip.hidden = true;
-document.body.append(viajeChip);
-viajeChip.addEventListener('click', (e) => {
-  const c = (e.target as HTMLElement).closest('button')?.dataset.c;
-  if (c === 'ver') void inicio?.viajar();
-  if (c === 'quitar') inicio?.viaje?.quitar();
-});
-function dibujarViaje() {
-  const v = inicio?.viaje?.actual ?? null;
-  if (map?.getSource('nb-warnings')) ponerViaje(map, v);
-  document.documentElement.classList.toggle('en-viaje', !!v);
-  viajeChip.hidden = !v;
-  viajeChip.innerHTML = v ? `<button type="button" data-c="ver"><b>${esc(v.r.de.nombre.split(',')[0])} a ${esc(v.r.a.nombre.split(',')[0])}</b>${esc(v.ruta.titulo)}</button><button type="button" data-c="quitar" aria-label="Sacar el viaje del mapa">✕</button>` : '';
-}
-
 function irAlInicio() {
   if ((history.state as { nb?: string } | null)?.nb === 'mapa') return history.back();
   inicio?.mostrar(true);
@@ -1256,23 +1236,6 @@ inicio = new Inicio($('inicio'), {
       abrirEstacion(e);
     }),
   abrirRio: (id) => irAlMapa(() => abrirRio(id)),
-  viaje: {
-    user: () => state.user,
-    cambio: dibujarViaje,
-    verMapa: ({ ruta }) =>
-      irAlMapa(() => {
-        setExpanded(false, false);
-        radar?.capa('enabled', true);
-        dibujarViaje();
-        const xs = ruta.linea.map((p) => p[0]), ys = ruta.linea.map((p) => p[1]);
-        const p = sheetPadding();
-        radar?.plegar();
-        // Que la línea no quede tapada por la barra del radar, el cartelito del viaje ni la escala de colores.
-        const barra = document.querySelector('.rbar')?.getBoundingClientRect().bottom ?? 200;
-        Object.assign(p, { top: barra + 10, bottom: p.bottom + (isMobile() ? 110 : 90) });
-        map.fitBounds([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], { padding: { top: (p.top ?? 0) + 70, bottom: (p.bottom ?? 0) + 40, left: (p.left ?? 0) + 40, right: (p.right ?? 0) + 50 }, duration: 700, maxZoom: 11 });
-      }),
-  },
   ubicar: locateAsync,
   buscar: verLugar,
   mirar: mirarLugar,
