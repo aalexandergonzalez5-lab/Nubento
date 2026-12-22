@@ -177,11 +177,11 @@ export function contestar(x: Entendido, e: EntradaExperto): Respuesta {
   if (!ds.length) return { ...base, titulo: 'Hasta ese día no llego', texto: `Mi pronóstico llega hasta ${nombreDia(todos.at(-1)!.f, e.now)}.`, fuente: FUENTE };
   const usar = temas.length ? temas : (['tiempo'] as Tema[]);
   const filas = ds.map((d) => ({ d, xs: usar.map((k) => linea(k === 'severo' ? 'tormenta' : k, d)) }));
-  const notas: string[] = [];
+  const ya: string[] = [], notas: string[] = [];
   // Lo que está pasando ahora va primero, aunque pregunten por la temperatura.
   if (ds.some((d) => d.f === hoy)) {
     const v = veredicto(e);
-    if (v.tono === 'rojo' || v.tono === 'naranja') notas.push(`Ahora: ${v.titulo}. ${v.texto}`);
+    if (v.tono === 'rojo' || v.tono === 'naranja') ya.push(`Ahora: ${v.titulo}. ${v.texto}`);
   }
   if (x.parte) notas.push('Mi pronóstico es del día entero: todavía no puedo decirte la hora.');
   if (usar.includes('tornado')) notas.push('Nadie puede decir de antemano dónde va a haber un tornado. Esto solo muestra si el ambiente favorece superceldas, las tormentas que más tornados fuertes dan; la mayoría no los produce.');
@@ -194,20 +194,20 @@ export function contestar(x: Entendido, e: EntradaExperto): Respuesta {
     const frio = /\b(fri[oa]|fresco|refresca\w*|hela\w*|minimas?)\b/.test(x.n);
     const v = (d: Dia) => (usar[0] === 'viento' ? kmh(dayProbs(d.ds).cd.gust) : frio ? -(d.t.tmin ?? 99) : (d.t.tmax ?? -99));
     const m = filas.reduce((a, b) => (v(b.d) > v(a.d) ? b : a));
-    return { ...base, titulo: `${may(nombreDia(m.d.f, e.now))}: ${m.xs[0].s.charAt(0).toLowerCase()}${m.xs[0].s.slice(1)}`, texto: `Es el día más ${usar[0] === 'viento' ? 'ventoso' : frio ? 'frío' : 'caluroso'} hasta ${nombreDia(ds.at(-1)!.f, e.now)}.`, puntos: notas, fuente };
+    return { ...base, titulo: `${may(nombreDia(m.d.f, e.now))}: ${m.xs[0].s.charAt(0).toLowerCase()}${m.xs[0].s.slice(1)}`, texto: `Es el día más ${usar[0] === 'viento' ? 'ventoso' : frio ? 'frío' : 'caluroso'} hasta ${nombreDia(ds.at(-1)!.f, e.now)}.`, puntos: [...ya, ...notas], fuente };
   }
   if (x.cual) {
     const si = filas.filter((r) => r.xs[0].c >= 2), quiza = filas.filter((r) => r.xs[0].c === 1);
     const q = si[0] ?? quiza[0];
-    return { ...base, titulo: q ? `${si.length ? 'Lo más probable' : 'Con pocas chances'}: ${nombreDia(q.d.f, e.now)}` : `No veo nada hasta ${nombreDia(ds.at(-1)!.f, e.now)}`, puntos: [...(q ? filas.filter((r) => r.xs[0].c > 0) : []).map((r) => `${may(nombreDia(r.d.f, e.now))}: ${r.xs[0].s.charAt(0).toLowerCase()}${r.xs[0].s.slice(1)}.`), ...notas], fuente };
+    return { ...base, titulo: q ? `${si.length ? 'Lo más probable' : 'Con pocas chances'}: ${nombreDia(q.d.f, e.now)}` : `No veo nada hasta ${nombreDia(ds.at(-1)!.f, e.now)}`, puntos: [...ya, ...(q ? filas.filter((r) => r.xs[0].c > 0) : []).map((r) => `${may(nombreDia(r.d.f, e.now))}: ${r.xs[0].s.charAt(0).toLowerCase()}${r.xs[0].s.slice(1)}.`), ...notas], fuente };
   }
   if (filas.length === 1) {
     const [a, ...b] = filas[0].xs;
     const c = consensusDay(filas[0].d.ds);
     const extra = x.temas.includes('severo') && c.cape !== null ? [`CAPE ${n0(c.cape)} J/kg${c.shear !== null ? `, cortante 0–6 km ${n0(c.shear / KT_MS)} nudos` : ''}${c.ship !== null ? `, SHIP ${n1(c.ship)}` : ''}.`] : [];
-    return { ...base, titulo: `${may(nombreDia(filas[0].d.f, e.now))}: ${a.s.charAt(0).toLowerCase()}${a.s.slice(1)}`, puntos: [...b.map((y) => `${y.s}.`), ...extra, ...notas], fuente };
+    return { ...base, titulo: `${may(nombreDia(filas[0].d.f, e.now))}: ${a.s.charAt(0).toLowerCase()}${a.s.slice(1)}`, puntos: [...ya, ...b.map((y) => `${y.s}.`), ...extra, ...notas], fuente };
   }
-  return { ...base, titulo: `${usar.map((k) => NOMBRE[k]).join(' y ')}${x.lugar ? ` en ${x.lugar.nombre}` : ''}`, puntos: [...filas.map((r) => `${may(nombreDia(r.d.f, e.now))}: ${r.xs.map((y) => y.s.charAt(0).toLowerCase() + y.s.slice(1)).join('; ')}.`), ...notas], fuente };
+  return { ...base, titulo: `${usar.map((k) => NOMBRE[k]).join(' y ')}${x.lugar ? ` en ${x.lugar.nombre}` : ''}`, puntos: [...ya, ...filas.map((r) => `${may(nombreDia(r.d.f, e.now))}: ${r.xs.map((y) => y.s.charAt(0).toLowerCase() + y.s.slice(1)).join('; ')}.`), ...notas], fuente };
 }
 
 function dias(e: EntradaExperto, fechas: string[] | null): Dia[] {

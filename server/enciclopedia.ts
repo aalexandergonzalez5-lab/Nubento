@@ -43,25 +43,32 @@ export function elegir(paginas: Pagina[], claves: string[]): Hallazgo | null {
   return null;
 }
 
-export function createEnciclopedia(pedir: typeof fetch = fetch, now: () => number = Date.now) {
+/** Sin `pedir`, la búsqueda está apagada. */
+export function createEnciclopedia(pedir: typeof fetch | null, now: () => number = Date.now) {
   const hechas = new Map<string, { at: number; r: Hallazgo | null }>();
-  let minuto = 0, n = 0;
+  let minuto = 0, n = 0, pausa = 0;
   return async (pregunta: string): Promise<Hallazgo | null> => {
+    if (!pedir) return null;
     const claves = palabrasClave(pregunta);
     if (!claves.length) return null;
     const k = claves.join(' ');
     const ya = hechas.get(k);
     if (ya && now() - ya.at < 24 * 3600_000) return ya.r;
-    // Pocos pedidos: como mucho 20 por minuto entre todos.
+    // Si Wikipedia pidió frenar, no se insiste. Y pocos pedidos: como mucho 5 por minuto entre todos.
+    if (now() < pausa) return null;
     const m = Math.floor(now() / 60_000);
     if (m !== minuto) [minuto, n] = [m, 0];
-    if (++n > 20) return null;
+    if (++n > 5) return null;
     const q = new URLSearchParams({
       action: 'query', format: 'json', formatversion: '2', generator: 'search', gsrsearch: k, gsrlimit: '5', prop: 'extracts|info|pageprops|categories',
       exintro: '1', explaintext: '1', exlimit: '5', inprop: 'url', ppprop: 'disambiguation', cllimit: '100', clshow: '!hidden',
     });
     try {
       const r = await pedir(`${API}?${q}`, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(6000) });
+      if (r.status === 429 || r.status === 503) {
+        const s = Number(r.headers.get('retry-after'));
+        pausa = now() + Math.max(10 * 60_000, Number.isFinite(s) ? s * 1000 : 0);
+      }
       if (!r.ok) return null;
       const j = (await r.json()) as { query?: { pages?: Pagina[] } };
       const h = elegir(j.query?.pages ?? [], claves);
