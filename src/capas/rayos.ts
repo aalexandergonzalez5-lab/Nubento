@@ -150,7 +150,9 @@ export class Lightning {
         source: SRC,
         filter: ['<', ['get', 'm'], 1] as never,
         layout: { visibility: 'none' },
-        paint: { 'circle-radius': 4, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.6, 'circle-stroke-opacity': 0 },
+        paint: { 'circle-radius': 4, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.6, 'circle-stroke-opacity': 0,
+          // Sin fundido entre pasos: con el de fábrica (300 ms) el mapa entero se redibujaba 60 veces por segundo sin parar.
+          'circle-radius-transition': { duration: 0 }, 'circle-stroke-opacity-transition': { duration: 0 } },
       },
       beforeId,
     );
@@ -372,7 +374,8 @@ export class Lightning {
       // Mientras se cambia el mapa de fondo la capa no existe: se corta y vuelve con el próximo dato.
       this.ring = requestAnimationFrame(step);
       // ~12 cuadros por segundo alcanzan para el anillo y cuidan la batería (cada paso redibuja el mapa).
-      if (now - last < 80) return;
+      // Con el inicio encima el mapa no se ve: no se redibuja.
+      if (now - last < 80 || document.documentElement.classList.contains('en-inicio')) return;
       last = now;
       const k = (now % 1400) / 1400;
       try {

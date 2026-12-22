@@ -221,8 +221,13 @@ button.ini-ver { cursor: pointer; }
 .mr-que .tt { width: 20px; height: 20px; color: currentColor !important; }
 .mr-que [aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); --tt-bg: var(--accent); }
 .mr-caja { position: relative; margin-top: 10px; border-radius: 16px; overflow: hidden; background: #071029; scroll-margin-top: 10px; }
-.mr-map { display: block; width: 100%; cursor: grab; -webkit-user-select: none; user-select: none; }
-.mr-map:active { cursor: grabbing; }
+.mr-map { width: 100%; height: min(108vw, 62vh, 620px); min-height: 330px; background: #1b2850; font: inherit; }
+.mr-map > p { margin: 0; padding: 60px 20px; color: #dfe7ff; }
+.mr-todo.grande .mr-map { position: absolute !important; inset: 0; height: 100%; }
+.mr-map .maplibregl-canvas { outline: none; }
+.mr-map .maplibregl-cooperative-gesture-screen { font: 600 17px/1.3 inherit; background: rgb(7 16 41 / .55); }
+.mr-osm { position: absolute; left: 0; bottom: 0; padding: 1px 7px; border-radius: 0 8px 0 0; background: rgb(7 16 41 / .6); color: #aab8dc; font-size: 10px; }
+.mr-osm a { color: inherit; text-decoration: none; }
 .sv-como details { border-bottom: 1px solid var(--border); }
 .sv-como summary { display: flex; align-items: center; gap: 10px; min-height: 50px; font-size: 16px; font-weight: 650; cursor: pointer; list-style: none; }
 .sv-como summary::-webkit-details-marker { display: none; }
