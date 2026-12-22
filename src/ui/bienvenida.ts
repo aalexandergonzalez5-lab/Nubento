@@ -208,51 +208,27 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
 /** Cambia la clave cuando cambia el cartel: así todos lo ven de nuevo una vez. */
 export const LS_AVISO = 'nb.aviso2';
 
-const AVISO_PAGES = [
-  `<h2>⚠️ Aviso importante</h2>
-   <ul class="wlist">
-     <li>Nubento es una plataforma de <b>información y seguimiento meteorológico</b>. Los datos y estimaciones pueden tener incertidumbres, retrasos o imprecisiones, por ejemplo si falta información de las fuentes.</li>
-     <li>Los pronósticos <b>no son certezas</b>, y las estimaciones del satélite o de los modelos no reemplazan mediciones directas. La meteorología es <b>probabilística</b>.</li>
-     <li>Nubento <b>no reemplaza las alertas ni los comunicados oficiales del SMN</b>. Para decisiones de seguridad, consultá siempre las fuentes oficiales.</li>
-   </ul>`,
-  `<h2>🚀 Lo que se viene</h2>
-   <ul class="wlist wsmallist">
-     <li><b>Alertas más confiables</b>: que lleguen bien y a tiempo. Es lo más importante.</li>
-     <li><b>Mini outlooks</b>: el riesgo de tormentas severas de un vistazo.</li>
-     <li><b>Nubi con IA</b>: una IA a la que le preguntás de todo («¿qué ropa me pongo?», «¿qué parámetros severos hay en mi zona?»).</li>
-     <li><b>Tormentas en 3D</b>, para ver su estructura y altura.</li>
-   </ul>`,
-];
-
-/** Cartel de la primera entrada (una vez por dispositivo): aviso legal y lo que se viene. */
+/** Cartel de la primera entrada (una vez por dispositivo): el aviso legal. */
 export function showAviso(onDone: () => void) {
   if (localStorage.getItem(LS_AVISO)) return onDone();
-  let page = 0;
   const host = document.createElement('div');
   host.className = 'welcome';
   host.setAttribute('role', 'dialog');
   host.setAttribute('aria-modal', 'true');
   host.setAttribute('aria-label', 'Antes de empezar');
   host.style.zIndex = '60';
-  const paint = () => {
-    const last = page === AVISO_PAGES.length - 1;
-    host.innerHTML = `<div class="welcome-in wb">${AVISO_PAGES[page]}
-      <button type="button" class="wbtn" data-a="${last ? 'ok' : 'next'}">${last ? 'Entendido, empezar' : 'Siguiente'}</button>
-      ${page ? '<button type="button" class="wlink" data-a="back">Atrás</button>' : ''}
-      <div class="wdots" aria-hidden="true">${AVISO_PAGES.map((_, i) => `<i${i === page ? ' class="on"' : ''}></i>`).join('')}</div>
+  host.innerHTML = `<div class="welcome-in wb"><h2>⚠️ Aviso importante</h2>
+   <ul class="wlist">
+     <li>Nubento es una plataforma de <b>información y seguimiento meteorológico</b>. Los datos y estimaciones pueden tener incertidumbres, retrasos o imprecisiones, por ejemplo si falta información de las fuentes.</li>
+     <li>Los pronósticos <b>no son certezas</b>, y las estimaciones del satélite o de los modelos no reemplazan mediciones directas. La meteorología es <b>probabilística</b>.</li>
+     <li>Nubento <b>no reemplaza las alertas ni los comunicados oficiales del SMN</b>. Para decisiones de seguridad, consultá siempre las fuentes oficiales.</li>
+   </ul>
+      <button type="button" class="wbtn">Entendido, empezar</button>
     </div>`;
-  };
-  host.addEventListener('click', (e) => {
-    const a = (e.target as HTMLElement).closest<HTMLElement>('[data-a]')?.dataset.a;
-    if (a === 'next') page++;
-    if (a === 'back') page--;
-    if (a === 'ok') {
-      localStorage.setItem(LS_AVISO, '1');
-      host.remove();
-      return onDone();
-    }
-    if (a) paint();
+  host.querySelector('button')!.addEventListener('click', () => {
+    localStorage.setItem(LS_AVISO, '1');
+    host.remove();
+    onDone();
   });
-  paint();
   document.body.appendChild(host);
 }

@@ -1047,7 +1047,6 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .tour-nav button { border: 0; background: none; color: var(--accent); font-weight: 600; padding: 6px 4px; cursor: pointer; }
 .tour-nav .tour-next { background: var(--accent); color: #fff; border-radius: 9px; padding: 7px 14px; }
 
-.wsmallist li { font-size: 13.5px; margin: 5px 0; }
 
 .cbox { gap: 2px; }
 .cchips { display: flex; gap: 8px; justify-content: center; margin: 6px 0 10px; }
