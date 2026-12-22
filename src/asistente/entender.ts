@@ -48,10 +48,10 @@ const SEMANA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 
 
 /** En este orden se muestran; los primeros mandan. */
 const TEMAS: [Tema, RegExp][] = [
-  ['ruta', /\b(trafico|transito|rutas?|autopistas?|cortes? de ruta|viaj(?:o|e|ar|amos|es)|manejar)\b/g],
+  ['ruta', /\b(trafico|transito|rutas?|autopistas?|cortes? de ruta)\b/g],
   ['ropa', /\b(colg\w*|cuelg\w*|tend\w*|tiend\w*|sec\w*|lav\w*)\b.*\bropa\b|\bropa\b.*\b(sec\w*|colg\w*|tend\w*)\b/g],
   ['ponerme', /\b(me pongo|ponerme|abrig\w*|camper\w*|buzo|que ropa|llevo ropa)\b/g],
-  ['potencial', /\b(mas potencial|(sigo|seguir|persigo|perseguir|cazar|cazo)( una| la| cual)? tormentas?|(cual|que) tormentas? (sigo|persigo|conviene))\b/g],
+  ['potencial', /\b(mas potencial|(sigo|seguir|persigo|perseguir|persecucion)( una| la| cual)? tormentas?|(cual|que) tormentas? (sigo|persigo|conviene|es (la )?(mejor|mas favorable))|(mejor|favorable)( la| una)? tormenta|tormentas? (mas )?favorables?|caz(?:o|ar|amos|a|adores?|ando)( una| la| las| de)?( tormentas?)?|observa(?:r|dores)( una| la| las| de)? tormentas?|(donde|desde donde) (la |las )?(miro|mirar|veo|observo|observar)( una| la| las)? tormentas?)\b/g],
   ['tornado', /\btornados?\b/g],
   ['severo', /\b(parametros?|severos?|severas?|severidad|superceldas?|cape|cortantes?|ship|windex|inestabilidad|cizalladura)\b/g],
   ['granizo', /\b(granizo|granizar|granizada|graniza|piedras?|pedrada)\b/g],

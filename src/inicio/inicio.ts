@@ -19,10 +19,8 @@ import { markSvg } from '../ui/marca.ts';
 import { hace } from '../estaciones/ficha.ts';
 import { nubiSvg } from '../asistente/personaje.ts';
 import { animoDe, type Entrada } from '../asistente/respuestas.ts';
-import type { Viaje, ViajeCtx } from '../viaje/viaje.ts';
 import type { Chat } from '../asistente/chat.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
-import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
 import { aire, cambioLuz, contraAyer, duracion, fecha, hora, lecturaEn, n0, n1, nubes, veredicto, type Veredicto } from './texto.ts';
@@ -47,7 +45,6 @@ export interface InicioCtx {
   abrir(d: Destino, en?: { lon: number; lat: number }): void;
   abrirEstacion(e: EstacionMeteo): void;
   abrirRio(id: string): void;
-  viaje: ViajeCtx;
   ubicar(): Promise<unknown>;
   buscar(): void;
   mirar(l: Lugar | null): void;
@@ -72,7 +69,7 @@ const ICO = {
   rios: ico('<path d="M3 8c3-2.6 6-2.6 9 0s6 2.6 9 0M3 13c3-2.6 6-2.6 9 0s6 2.6 9 0M3 18c3-2.6 6-2.6 9 0s6 2.6 9 0"/>'),
   estaciones: ico('<path d="M9.2 13.6V5.2a2.8 2.8 0 0 1 5.6 0v8.4a5 5 0 1 1-5.6 0Z"/><path d="M12 9v8"/>'),
   pin: ico('<path d="M12 21s6.6-6 6.6-11.4a6.6 6.6 0 0 0-13.2 0C5.4 15 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/>'),
-  auto: ico('<path d="M4 16.5v-4l2-5.2a2 2 0 0 1 1.9-1.3h8.200a2 2 0 0 1 1.9 1.3l2 5.2v4zM4.5 12h15M6 16.5V19M18 16.5V19M7.5 14.3h.1M16.4 14.3h.1"/>'),
+  caza: ico('<path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/><circle cx="12" cy="12" r="6.5"/><path d="m12.8 8.6-2.6 3.8h3.6l-2.6 3.3"/>'),
   campana: ico('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4zM10 20.6a2.2 2.2 0 0 0 4 0"/>'),
   ajustes: ico('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
 };
@@ -99,9 +96,6 @@ export class Inicio {
   private vista: Vista = 'ahora';
   private chat: Promise<Chat> | null = null;
   private charla: Chat | null = null;
-  viaje: Viaje | null = null;
-  /** Tormentas de todo el mapa: se piden solo para «más potencial». */
-  private torm: { at: number; d: SatStormsResponse } | null = null;
 
   constructor(host: HTMLElement, c: InicioCtx) {
     this.host = host;
@@ -119,7 +113,7 @@ export class Inicio {
         <div data-s="veredicto"></div>
         <div data-s="rio"></div>
         <section class="nb-in" data-s="nubi" aria-label="Preguntale a Nubi"></section>
-        <button type="button" class="vj-ir" data-i="viaje">${ICO.auto}<span><b>¿Salís a la ruta?</b>Mirá el tiempo en el camino</span></button>
+        <button type="button" class="caza" data-i="caza">${ICO.caza}<span><b>¿Cazás tormentas?</b>Cuál mirar y desde dónde</span></button>
         <div class="ini-tabs" role="tablist" aria-label="Qué ver">${VISTAS.map(([v, t]) => `<button type="button" role="tab" data-v="${v}">${t}</button>`).join('')}</div>
         <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="medido" class="ini-sec"></section></div><section data-s="alrededor" class="ini-sec"></section></div>
         <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div>
@@ -344,8 +338,7 @@ export class Inicio {
           entrada: () => this.entrada(),
           nombre: () => this.nombreLugar(),
           ia: () => !!this.dato?.ia,
-          pedirTormentas: () => this.pedirTormentas(),
-          abrir: (d, en) => (d === 'viaje' ? void this.viajar(en?.nombre ? { lon: en.lon, lat: en.lat, nombre: en.nombre } : undefined) : this.c.abrir(d, en)),
+          abrir: (d, en) => this.c.abrir(d, en),
           buscar: () => this.c.buscar(),
           alAbrir: () => this.actualizar(),
         }),
@@ -358,40 +351,16 @@ export class Inicio {
     }
   }
 
-  /** «Viaje»: también se carga recién la primera vez. */
-  async viajar(a?: { lon: number; lat: number; nombre: string }) {
-    try {
-      this.viaje ??= new (await import('../viaje/viaje.ts')).Viaje(this.c.viaje);
-      this.viaje.abrir(a);
-    } catch {
-      /* sin conexión: se puede volver a tocar */
-    }
-  }
-
   private entrada(): Entrada | null {
     const p = this.lugar;
     if (!p) return null;
     const now = Date.now();
-    return { now, p, inicio: this.dato, avisos: this.c.avisos()?.data.features ?? null, modelos: this.c.modelos.punto(p.lon, p.lat)?.data ?? null, tormentas: this.torm?.d ?? null, dia: cosZenith(p.lat, p.lon, now) > 0 };
+    return { now, p, inicio: this.dato, avisos: this.c.avisos()?.data.features ?? null, modelos: this.c.modelos.punto(p.lon, p.lat)?.data ?? null, tormentas: null, dia: cosZenith(p.lat, p.lon, now) > 0 };
   }
 
   private nombreLugar() {
     const p = this.lugar, otro = this.c.otro();
     return p ? (otro?.nombre ?? this.c.nombre(p) ?? (otro ? 'Punto elegido' : 'Tu ubicación')) : 'Elegí tu lugar';
-  }
-
-  private pedirTormentas() {
-    if (this.torm && Date.now() - this.torm.at <= CADA_MS) return;
-    this.torm = null;
-    const listo = (d: SatStormsResponse) => {
-      // Si no había imagen, la próxima vez que se toque se vuelve a pedir.
-      this.torm = { at: d.time ? Date.now() : 0, d };
-      this.pintar();
-    };
-    fetch('/api/satelite/tormentas')
-      .then(async (x) => (x.ok ? ((await x.json()) as SatStormsResponse) : Promise.reject(new Error(String(x.status)))))
-      .then(listo)
-      .catch(() => listo({ generatedAt: '', frame: null, time: null, flashesFrom: null, storms: [], reason: 'No pude conectarme. Probá de nuevo en unos minutos.' }));
   }
 
   /** Los tres días de un vistazo; tocar lleva al detalle. */
@@ -611,7 +580,7 @@ export class Inicio {
       case 'buscar': return this.c.buscar();
       case 'campana': return this.c.campana();
       case 'ajustes': return this.c.ajustes();
-      case 'viaje': return void this.viajar();
+      case 'caza': return void this.charlar('¿Qué tormenta cazo ahora?');
       case 'comentar': return this.c.comentar();
       case 'estacion': return void (this.dato?.estacion && this.c.abrirEstacion(this.dato.estacion));
       case 'ubicar': {

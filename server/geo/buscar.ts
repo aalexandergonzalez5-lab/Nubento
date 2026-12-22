@@ -42,18 +42,14 @@ const BIG = new Set(GRANDES.map(norm));
 
 export const esGrande = (nombre: string) => BIG.has(norm(nombre));
 
-/** La localidad más cercana a un punto (a `max` km o menos). */
-export function masCercana(lon: number, lat: number, max = 60): { l: Lugar; km: number } | null {
+const CABECERA = new Set(LIST.filter((x) => BIG.has(x.n) || norm(x.l.departamento) === x.n).map((x) => x.l));
+/** Las localidades a `km` o menos de un punto. */
+export function cercaDe(lon: number, lat: number, km: number): (Lugar & { cabecera: boolean })[] {
   const k = Math.cos((lat * Math.PI) / 180) * 111.32;
-  let b: Lugar | null = null, d = max * max;
-  for (const { l } of LIST) {
-    const y = (l.lat - lat) * 110.57;
-    if (y * y > d) continue;
-    const q = y * y + ((l.lon - lon) * k) ** 2;
-    if (q <= d) [b, d] = [l, q];
-  }
-  return b ? { l: b, km: Math.sqrt(d) } : null;
+  return LIST.filter(({ l }) => ((l.lat - lat) * 110.57) ** 2 + ((l.lon - lon) * k) ** 2 <= km * km).map(({ l }) => ({ ...l, cabecera: CABECERA.has(l) }));
 }
+/** Las ciudades grandes, con su punto. */
+export const ciudadesGrandes = (): Lugar[] => GRANDES.map((n) => buscar(n, 1)[0]).filter(Boolean);
 
 /** Hasta `max` localidades que coinciden con lo escrito (primero las que empiezan igual). */
 export function buscar(q: string, max = 8): Lugar[] {

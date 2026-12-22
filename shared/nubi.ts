@@ -19,8 +19,8 @@ export interface Respuesta {
   /** De dónde sale, y si es medido o pronóstico. */
   fuente: string;
   /** Para ver en el mapa. */
-  ir?: 'tormentas' | 'radar' | 'acp' | 'alertas' | 'rayos' | 'rios' | 'viaje';
-  en?: { lon: number; lat: number; nombre?: string };
+  ir?: 'tormentas' | 'radar' | 'acp' | 'alertas' | 'rayos' | 'rios';
+  en?: { lon: number; lat: number };
   /** Lo que se entendió de la pregunta: «Lluvia · sábado 26 · Rosario». */
   entendi?: string;
   /** Para mandar con la próxima pregunta. */

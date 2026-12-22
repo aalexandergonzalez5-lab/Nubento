@@ -22,7 +22,7 @@ const FUENTE = 'Pronóstico: acuerdo entre ECMWF, GFS e ICON (temperaturas: ECMW
 const FUENTE_PARTE = 'Pronóstico por parte del día: ECMWF y GFS. «Media» o «alta» dice cuántos modelos coinciden, no es un porcentaje.';
 const NOMBRE: Record<Tema, string> = {
   ropa: 'Colgar la ropa', ponerme: 'Qué ponerte', lluvia: 'Lluvia', tormenta: 'Tormentas', granizo: 'Granizo', viento: 'Viento', temp: 'Temperatura', medido: 'Datos de ahora', rayos: 'Rayos', rio: 'Ríos',
-  aviso: 'Alertas', severo: 'Parámetros severos', tornado: 'Tornados', potencial: 'Tormentas con más potencial', sol: 'Sol', luna: 'Luna', plan: 'Plan al aire libre', nieve: 'Nieve', tiempo: 'El tiempo', ruta: 'Rutas', saludo: 'Hola',
+  aviso: 'Alertas', severo: 'Parámetros severos', tornado: 'Tornados', potencial: 'Cazar tormentas', sol: 'Sol', luna: 'Luna', plan: 'Plan al aire libre', nieve: 'Nieve', tiempo: 'El tiempo', ruta: 'Rutas', saludo: 'Hola',
 };
 const PARTES = ['a la madrugada', 'a la mañana', 'a la tarde', 'a la noche'];
 const mediodia = (f: string) => Date.parse(`${f}T12:00:00-03:00`);
@@ -205,7 +205,7 @@ function responderA(x: Entendido, e: EntradaExperto): Respuesta {
   const base = { entendi: entendi(x, e.now) };
   const t = x.temas[0];
   if (x.sinLugar) return { titulo: `No encontré «${x.sinLugar}»`, texto: 'Probá con el nombre completo o con una ciudad cercana.', fuente: 'Busco en las localidades de Argentina y las ciudades principales de los países vecinos.' };
-  if (t === 'ruta') return x.lugar ? { ...RUTA, titulo: `Te muestro el tiempo en el camino a ${x.lugar.nombre}`, en: { lon: x.lugar.lon, lat: x.lugar.lat, nombre: x.lugar.nombre } } : RUTA;
+  if (t === 'ruta') return RUTA;
   if (t === 'saludo') return { titulo: '¡Hola! Soy Nubi', texto: 'Preguntame por la lluvia, tormentas, granizo, viento, temperatura, ríos o alertas, para el día y la ciudad que quieras. También te explico palabras de meteorología.', fuente: 'Contesto con los datos de Nubento.' };
   if (x.pasado) return { ...base, titulo: 'Solo sé de ahora en adelante', texto: 'Para ver lo que ya pasó, tocá una estación en el mapa: ahí está su historial.', fuente: '' };
   if (t === 'nieve') return { ...base, titulo: 'Todavía no pronostico nieve', texto: 'Te puedo decir la temperatura y la lluvia de ese día. Para nieve, mirá el pronóstico y las alertas del SMN.', fuente: '' };

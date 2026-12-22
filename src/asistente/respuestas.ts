@@ -186,7 +186,6 @@ export function responder(id: PreguntaId, e: Entrada): Respuesta {
 export function reconocer(texto: string): PreguntaId | 'ruta' | null {
   const s = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
   if (/\b(trafico|transito|cortes? de rutas?|rutas? cortadas?|estado de (la|las) rutas?)\b/.test(s)) return 'ruta';
-  if (/^(cual|que) tormenta (sigo|persigo|tiene mas potencial)( o tiene mas potencial)?$/.test(s)) return 'potencial';
   const q = s.replace(/ (hoy|ahora)$/, '');
   if (/^(cuelgo|tiendo|puedo colgar|puedo tender) la ropa$/.test(q)) return 'ropa';
   if (/^que (ropa )?me pongo$/.test(q)) return 'ponerme';
@@ -196,9 +195,8 @@ export function reconocer(texto: string): PreguntaId | 'ruta' | null {
   return null;
 }
 export const RUTA: Respuesta = {
-  titulo: 'Te muestro el tiempo en el camino',
-  texto: 'Veo tormentas, alertas, lluvia, viento y ríos crecidos por donde pasás. No sé de tráfico, cortes ni rutas inundadas, y no puedo decirte si un camino es seguro: antes de salir, consultá a Vialidad.',
-  ir: 'viaje',
+  titulo: 'Todavía no tengo datos de tránsito',
+  texto: 'No sé de tráfico, cortes ni rutas inundadas, y no puedo decirte si un camino es seguro. Antes de salir, consultá a Vialidad y mirá los avisos y el radar de todo el recorrido.',
   fuente: 'Nubento no tiene una fuente oficial de rutas.',
 };
 

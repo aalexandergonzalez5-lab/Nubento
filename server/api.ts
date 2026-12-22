@@ -24,10 +24,9 @@
  *  - a pedido: sin procesos de fondo (funciones serverless); cada pedido actualiza
  *    los feeds vencidos, con un tope de espera para no pasarse del tiempo de la función.
  */
-import { buscar, masCercana } from './geo/buscar.ts';
-import { ErrorRuta, Rutas } from './viaje/rutas.ts';
-import { analizar, faltantes, type DatosViaje } from './viaje/analizar.ts';
-import { SALIDA_MAX_H, type ViajePedido, type ViajeResponse } from '../shared/viaje.ts';
+import { buscar, cercaDe, ciudadesGrandes } from './geo/buscar.ts';
+import { cazarAhora, cazarDia, ordenar, type DatosCaza } from './caza.ts';
+import { celdasRayos } from './celdas-rayos.ts';
 import { createHash } from 'node:crypto';
 import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { PushService } from './push/index.ts';
@@ -61,8 +60,8 @@ import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asist
 import { cosZenith } from '../shared/sol.ts';
 import { createEnciclopedia } from './enciclopedia.ts';
 import { lugarDe, parecida } from './geo/lugar.ts';
-import { TEMA_OK, continuar, entender, fechaLocal } from '../src/asistente/entender.ts';
-import { comparar, contestar, usaAhora } from '../src/asistente/experto.ts';
+import { TEMA_OK, continuar, entender, fechaLocal, type Entendido } from '../src/asistente/entender.ts';
+import { comparar, contestar, entendi, nombreDia, usaAhora } from '../src/asistente/experto.ts';
 import { definiciones, explicar } from '../src/asistente/glosario.ts';
 import { calcular } from '../src/inicio/astro.ts';
 import { PREGUNTA_MAX, type Contexto, type NubiPedido, type Respuesta } from '../shared/nubi.ts';
@@ -92,8 +91,6 @@ export interface ApiOptions {
   ia?: { cfg: IaConfig; fetch?: typeof fetch } | null;
   /** Con qué se busca en Wikipedia; sin esto, la búsqueda está apagada. */
   enciclopedia?: typeof fetch;
-  /** Para pedir recorridos al servicio de rutas; sin esto, los viajes están apagados. */
-  rutas?: typeof fetch;
   /** Avisos oficiales de los países vecinos (con sondeo continuo). Sin esto, apagados. */
   vecinos?: Fetcher | null;
   /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
@@ -161,7 +158,6 @@ export function createApi(opts: ApiOptions): Api {
   });
   const nubi = opts.ia === undefined ? createAsistente(iaDelEntorno()) : createAsistente(opts.ia?.cfg ?? null, { fetch: opts.ia?.fetch });
   const enciclopedia = createEnciclopedia(opts.enciclopedia ?? null);
-  const rutas = opts.rutas ? new Rutas(opts.rutas) : null;
   const editor = createEditor({
     // NUBENTO_EDITOR_CLAVE: el nombre que tuvo un rato (17/12/2026).
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
@@ -308,6 +304,33 @@ export function createApi(opts: ApiOptions): Api {
     return { temas: x.temas.filter((t) => TEMA_OK.has(t)).slice(0, 3), fechas: x.fechas.filter((f) => typeof f === 'string' && /^20\d\d-\d\d-\d\d$/.test(f)).slice(0, 7), lugar: bien ? { nombre: l.nombre, lat: l.lat, lon: l.lon } : null };
   };
 
+  let celdasDe: { hasta: number; lista: ReturnType<typeof celdasRayos> } | null = null;
+  /** «¿Qué tormenta cazo?»: cuál conviene mirar y desde dónde (server/caza.ts). */
+  async function caza(y: Entendido, p: { lat: number; lon: number }, now: number): Promise<Respuesta> {
+    const x: Entendido = { ...y, temas: ['potencial'] };
+    const dia = x.fechas[0] && x.fechas[0] !== fechaLocal(now) ? x.fechas[0] : null;
+    if (!dia) await inicioDe(p.lat, p.lon, now, true);
+    const st = satStorms.get(null), hora = st.time ? Date.parse(st.time) : 0, hasta = glm.latest();
+    const rayos = hasta && now - hasta < 10 * 60_000 ? glm.flashesBetween(hasta - 30 * 60_000, hasta) : null;
+    if (rayos && !dia && celdasDe?.hasta !== hasta) celdasDe = { hasta, lista: celdasRayos(rayos, hasta) };
+    const d: DatosCaza = {
+      now, p, celdas: { hora: hasta, lista: rayos && !dia ? celdasDe!.lista : [] }, avisos: snap ? lastFeatures : null,
+      sat: hora && now - hora < 40 * 60_000 ? { hora, lista: st.storms } : null,
+      rayos,
+      modelos: modelos ? (lon, lat) => modelos.point(lon, lat, now, 8) : null,
+      pueblos: cercaDe, dia: (lon, lat, t) => cosZenith(lat, lon, t) > 0.05,
+    };
+    // El radar suma detalle (granizo) a las primeras; si tarda, se contesta sin él.
+    if (!dia) {
+      const cs = ordenar(d).slice(0, 3).map((e) => nucleosCerca(e.s.lon, e.s.lat));
+      if (cs.length) d.nucleos = await Promise.race([Promise.all(cs.map((c) => c.catch(() => []))).then((r) => r.flat()), new Promise<undefined>((r) => setTimeout(() => r(undefined), 2500))]);
+    }
+    return {
+      ...(dia ? cazarDia(d, dia, nombreDia(dia, now), ciudadesGrandes()) : cazarAhora(d)), entendi: entendi(x, now),
+      ctx: { temas: x.temas, fechas: x.fechas, lugar: x.lugar }, seguir: dia ? ['¿Qué tormenta cazo ahora?', '¿Qué es una supercelda?'] : ['¿Y mañana?', '¿Qué parámetros severos hay?', '¿Qué es una supercelda?'],
+    };
+  }
+
   async function nubiRoute(req: Request): Promise<Response> {
     const b = (await req.json().catch(() => null)) as Partial<NubiPedido> | null;
     const r2 = (x: unknown) => (typeof x === 'number' ? Math.round(x * 100) / 100 : NaN);
@@ -330,6 +353,7 @@ export function createApi(opts: ApiOptions): Api {
       if (ts.length) return ok(explicar(ts, pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []));
     } else if (x.temas.length && !(x.dudosa && nubi.activo())) {
       const astro = x.temas[0] === 'sol' || x.temas[0] === 'luna' ? calcular(p.lat, p.lon, now) : null;
+      if (x.temas[0] === 'potencial' && !x.sinLugar && !x.pasado) return ok(await caza(x, p, now));
       // Lo de mañana en adelante no necesita el satélite ni los rayos: se contesta sin esperarlos.
       const de = async (q: { lat: number; lon: number }) => ({
         now, p: q, inicio: usaAhora(x, now) ? await inicioDe(q.lat, q.lon, now, true) : null, avisos: snap ? lastFeatures : null, modelos: modelos ? modelos.point(q.lon, q.lat, now, 8) : null,
@@ -368,48 +392,6 @@ export function createApi(opts: ApiOptions): Api {
       puntos: ['Probá con: «¿Llueve el sábado en Rosario?»', '«¿Qué día viene tormenta?»', '«¿Hay riesgo de granizo mañana?»', '«¿Qué es el CAPE?»'],
       fuente: 'Contesto sobre el tiempo, los ríos, las alertas y palabras de meteorología.',
     });
-  }
-
-  /** El tiempo en el camino. Afuera sale solo la localidad más cercana a cada punta, no la ubicación de la persona. */
-  async function viajeRoute(req: Request): Promise<Response> {
-    if (!rutas) return json({ error: 'Los viajes no están disponibles en este servidor' }, 404);
-    const b = (await req.json().catch(() => null)) as Partial<ViajePedido> | null;
-    const bien = (p: unknown): p is { lat: number; lon: number } => { const x = p as { lat?: unknown; lon?: unknown } | null; return typeof x?.lat === 'number' && typeof x.lon === 'number' && Math.abs(x.lat) <= 90 && Math.abs(x.lon) <= 180; };
-    if (!b || !bien(b.de) || !bien(b.a)) return json({ error: 'Faltan la salida o la llegada' }, 400);
-    const now = Date.now();
-    const s = b.salida === undefined ? now : Date.parse(b.salida);
-    if (!(s >= now - 10 * 60_000 && s <= now + SALIDA_MAX_H * 3600_000)) return json({ error: `La salida tiene que ser de ahora a ${SALIDA_MAX_H} horas` }, 400);
-    const salida = Math.max(now, s);
-    const [de, a] = [b.de, b.a].map((p) => masCercana(p.lon, p.lat)?.l);
-    if (!de || !a) return json({ error: 'Por ahora los viajes son solo dentro de la Argentina' }, 400);
-    if (de === a) return json({ error: 'La salida y la llegada son el mismo lugar' }, 400);
-    let rs;
-    try {
-      rs = await rutas.entre(de, a);
-    } catch (e) {
-      if (e instanceof ErrorRuta) return json({ error: e.message }, 502, { 'cache-control': 'no-store' });
-      throw e;
-    }
-    // Lo nuevo se pide, pero no se espera más que un rato: si falta, se dice.
-    if (now - glm.latest() > 150_000 || !satStorms.get(null).time) await Promise.race([Promise.all([sat.refresh(), gfs.get(), glm.refresh(now, 30)]).catch(() => null), new Promise((r) => setTimeout(r, Math.min(waitBudgetMs, 4000)))]);
-    const st = satStorms.get(null), hasta = glm.latest();
-    const viejo = (t: number, min: number) => now - t > min * 60_000;
-    const datos: DatosViaje = {
-      now, avisos: snap ? lastFeatures : null,
-      tormentas: st.time && !viejo(Date.parse(st.time), 40) ? { hora: Date.parse(st.time), lista: st.storms } : null,
-      rayos: hasta && !viejo(hasta, 10) && glm.near(de.lon, de.lat).complete ? glm.flashesBetween(hasta - 15 * 60_000, hasta) : null,
-      rios: rios?.response() ? rios.estaciones() : null,
-      estaciones: estaciones?.oficiales(now) ?? [],
-      modelos: modelos && modelos.point(de.lon, de.lat, now, 3).models.some((m) => m.days.length) ? (lon, lat) => modelos.point(lon, lat, now, 3) : null,
-      lugar: (lon, lat) => masCercana(lon, lat, 30)?.l.nombre ?? null,
-    };
-    const punta = (l: typeof de) => ({ nombre: `${l.nombre}, ${l.provincia}`, lat: l.lat, lon: l.lon });
-    const r: ViajeResponse = {
-      salida: new Date(salida).toISOString(), de: punta(de), a: punta(a),
-      rutas: rs.map((x) => analizar(x, salida, datos)),
-      faltan: faltantes(datos, salida + Math.max(...rs.map((x) => x.s)) * 1000),
-    };
-    return json(r, 200, { 'cache-control': 'no-store' });
   }
 
   const push = opts.push
@@ -711,7 +693,6 @@ export function createApi(opts: ApiOptions): Api {
         return json(r.body, r.status, { 'cache-control': 'no-store' });
       }
       if (path === '/api/nubi' && req.method === 'POST') return nubiRoute(req);
-      if (path === '/api/viaje' && req.method === 'POST') return viajeRoute(req);
       if (path.startsWith('/api/push/')) return pushRoute(req, path);
       if (path === '/api/modelos/punto') {
         if (!modelos) return json({ error: 'Los modelos no están disponibles en este servidor' }, 503);
