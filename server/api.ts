@@ -60,7 +60,8 @@ import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asist
 import { cosZenith } from '../shared/sol.ts';
 import { createEnciclopedia } from './enciclopedia.ts';
 import { lugarDe, parecida } from './geo/lugar.ts';
-import { TEMA_OK, continuar, entender, fechaLocal, type Entendido } from '../src/asistente/entender.ts';
+import { TEMA_OK, continuar, entender, fechaLocal, type Entendido, norm } from '../src/asistente/entender.ts';
+import { actividad, cotidiano, esActividad } from '../src/asistente/cotidiano.ts';
 import { comparar, contestar, entendi, nombreDia, usaAhora } from '../src/asistente/experto.ts';
 import { definiciones, explicar } from '../src/asistente/glosario.ts';
 import { calcular } from '../src/inicio/astro.ts';
@@ -301,7 +302,7 @@ export function createApi(opts: ApiOptions): Api {
     if (!x || !Array.isArray(x.temas) || !Array.isArray(x.fechas)) return undefined;
     const l = x.lugar;
     const bien = l && typeof l.nombre === 'string' && l.nombre.length < 80 && Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180;
-    return { temas: x.temas.filter((t) => TEMA_OK.has(t)).slice(0, 3), fechas: x.fechas.filter((f) => typeof f === 'string' && /^20\d\d-\d\d-\d\d$/.test(f)).slice(0, 7), lugar: bien ? { nombre: l.nombre, lat: l.lat, lon: l.lon } : null };
+    return { temas: x.temas.filter((t) => TEMA_OK.has(t)).slice(0, 3), fechas: x.fechas.filter((f) => typeof f === 'string' && /^20\d\d-\d\d-\d\d$/.test(f)).slice(0, 7), lugar: bien ? { nombre: l.nombre, lat: l.lat, lon: l.lon } : null, act: esActividad(x.act) ? x.act : undefined };
   };
 
   let celdasDe: { hasta: number; lista: ReturnType<typeof celdasRayos> } | null = null;
@@ -341,7 +342,9 @@ export function createApi(opts: ApiOptions): Api {
     if (pregunta.length > PREGUNTA_MAX) return json({ error: `Máximo ${PREGUNTA_MAX} letras.` }, 400);
     const now = Date.now();
     const ok = (r: Respuesta) => json(r, 200, { 'cache-control': 'no-store' });
-    const x = continuar(entender(pregunta, now, lugarDe), contexto(b?.antes));
+    const x0 = entender(pregunta, now, lugarDe), antes = contexto(b?.antes), x = continuar(x0, antes);
+    // Cosas de todos los días: lo que pregunta, o lo que se venía hablando («¿y mañana?»).
+    const act = x.concepto || x.ajena || x.sinLugar || x.pasado || x.lugar2 || ['potencial', 'ruta', 'aviso', 'rio', 'luna'].includes(x.temas[0]) ? null : (actividad(x0.lugar ? x0.n.replace(norm(x0.lugar.nombre), '') : x0.n, x0.temas) ?? (!x0.temas.length && x.temas[0] === 'plan' ? (antes?.act ?? 'plan') : x.temas[0] === 'plan' ? 'plan' : null));
     const p = x.lugar ? { lat: r2(x.lugar.lat), lon: r2(x.lugar.lon) } : aca;
     const pm = modelos ? modelos.point(p.lon, p.lat, now, 8) : null;
     const entrada = async () => ({
@@ -351,19 +354,19 @@ export function createApi(opts: ApiOptions): Api {
     if (x.concepto) {
       const ts = x.ajena ? [] : definiciones(pregunta);
       if (ts.length) return ok(explicar(ts, pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []));
-    } else if (x.temas.length && !(x.dudosa && nubi.activo())) {
+    } else if (act || (x.temas.length && !(x.dudosa && nubi.activo()))) {
       const astro = x.temas[0] === 'sol' || x.temas[0] === 'luna' ? calcular(p.lat, p.lon, now) : null;
       if (x.temas[0] === 'potencial' && !x.sinLugar && !x.pasado) return ok(await caza(x, p, now));
       // Lo de mañana en adelante no necesita el satélite ni los rayos: se contesta sin esperarlos.
       const de = async (q: { lat: number; lon: number }) => ({
-        now, p: q, inicio: usaAhora(x, now) ? await inicioDe(q.lat, q.lon, now, true) : null, avisos: snap ? lastFeatures : null, modelos: modelos ? modelos.point(q.lon, q.lat, now, 8) : null,
+        now, p: q, inicio: (act ? !x.fechas.length || x.ahora || x.fechas.includes(fechaLocal(now)) : usaAhora(x, now)) ? await inicioDe(q.lat, q.lon, now, true) : null, avisos: snap ? lastFeatures : null, modelos: modelos ? modelos.point(q.lon, q.lat, now, 8) : null,
         tormentas: satStorms.get(null), dia: cosZenith(q.lat, q.lon, now) > 0, rios: rios?.estaciones() ?? null, astro,
       });
       if (x.lugar && x.lugar2) {
         const [a, c] = await Promise.all([de(p), de({ lat: r2(x.lugar2.lat), lon: r2(x.lugar2.lon) })]);
         return ok(comparar(x, a, c));
       }
-      const r = contestar(x, await de(p));
+      const r = act ? cotidiano(act, x, await de(p)) : contestar(x, await de(p));
       const otra = x.sinLugar ? parecida(x.sinLugar) : null;
       return ok(otra ? { ...r, texto: `¿Quisiste decir ${otra}?`, seguir: [pregunta.replace(x.sinLugar!, otra)] } : r);
     } else if (!x.temas.length) {
@@ -388,9 +391,8 @@ export function createApi(opts: ApiOptions): Api {
     }
     if (h) return ok({ titulo: h.titulo, texto: h.texto, fuente: 'Es lo más parecido que encontré en Wikipedia (CC BY-SA 4.0). No es una fuente oficial.', links: link });
     return ok({
-      titulo: 'Esa no la sé contestar', texto: porque || undefined,
-      puntos: ['Probá con: «¿Llueve el sábado en Rosario?»', '«¿Qué día viene tormenta?»', '«¿Hay riesgo de granizo mañana?»', '«¿Qué es el CAPE?»'],
-      fuente: 'Contesto sobre el tiempo, los ríos, las alertas y palabras de meteorología.',
+      titulo: 'Esa no la sé contestar', texto: porque || 'Probá con algo de estas, o decímelo de otra forma.',
+      fuente: 'Contesto sobre el tiempo y los planes de todos los días.', seguir: ['¿Hoy se come asado?', '¿Va a llover?', '¿Llevo campera?', '¿Cómo viene el finde?'],
     });
   }
 

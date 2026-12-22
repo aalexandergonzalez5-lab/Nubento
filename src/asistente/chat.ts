@@ -27,10 +27,11 @@ type Msg =
   | { de: 'nubi'; r: Respuesta | null; viva?: (e: Entrada) => Respuesta };
 
 const TEMAS: [string, string[]][] = [
-  ['Ahora y hoy', ['¿Viene una tormenta?', '¿Va a llover?', '¿Hay rayos cerca?', '¿Hay alertas?', '¿Cuelgo la ropa?', '¿Qué me pongo?']],
-  ['Los próximos días', ['¿Llueve mañana?', '¿A qué hora llueve mañana?', '¿Qué día llueve?', '¿Cómo viene el finde?', '¿Va a caer granizo?']],
-  ['Para cazadores de tormentas', ['¿Qué tormenta cazo ahora?', '¿Dónde conviene cazar mañana?', '¿Qué parámetros severos hay en mi zona?']],
-  ['Para aprender', ['Contame algo', '¿Qué es el CAPE?', '¿Qué es una supercelda?', '¿Qué es un ACP?']],
+  ['Planes', ['¿Hoy se come asado?', '¿Está para la pileta?', '¿Salgo a correr?', '¿Se juega el partido?', '¿Cómo viene el finde?']],
+  ['En casa', ['¿Cuelgo la ropa?', '¿Lavo el auto?', '¿Riego las plantas?', '¿Duermo con la ventana abierta?', '¿Saco al perro?']],
+  ['Antes de salir', ['¿Qué me pongo?', '¿Llevo paraguas?', '¿Llevo campera?', '¿Puedo ir en moto?']],
+  ['El tiempo', ['¿Va a llover?', '¿Viene una tormenta?', '¿Hay alertas?', '¿Hay rayos cerca?', '¿Cuándo refresca?', '¿Cómo va a estar en Navidad?']],
+  ['Para curiosos', ['Contame algo', '¿Qué tormenta cazo ahora?', '¿Qué parámetros severos hay en mi zona?']],
 ];
 const SIGUE: Record<PreguntaId, string[]> = {
   tormenta: ['¿Hay rayos cerca?', '¿Y mañana?', '¿Hay alertas?'],
@@ -131,7 +132,7 @@ export class Chat {
       texto: `${v.titulo}${/[.…!?]$/.test(v.titulo) ? '' : '.'} ${v.texto}`,
       ir: v.ir ?? undefined,
       fuente: e.inicio && e.avisos ? 'Avisos oficiales, satélite, rayos y modelos.' : '',
-      seguir: v.tono === 'rojo' || v.tono === 'naranja' || v.tono === 'amarillo' ? ['¿Viene una tormenta?', '¿Hay rayos cerca?', '¿Hay alertas?', '¿Y mañana?'] : h >= 18 ? ['¿Llueve mañana?', '¿Qué me pongo mañana?', '¿Cómo viene el finde?', 'Contame algo'] : ['¿Va a llover?', '¿Cuelgo la ropa?', '¿Qué me pongo?', '¿Cómo viene el finde?'],
+      seguir: v.tono === 'rojo' || v.tono === 'naranja' || v.tono === 'amarillo' ? ['¿Viene una tormenta?', '¿Hay rayos cerca?', '¿Hay alertas?', '¿Y mañana?'] : h >= 18 ? ['¿Mañana se come asado?', '¿Llueve mañana?', '¿Duermo con la ventana abierta?', '¿Cómo viene el finde?'] : ['¿Hoy se come asado?', '¿Va a llover?', '¿Cuelgo la ropa?', '¿Llevo campera?', '¿Lavo el auto?'],
     };
   };
 

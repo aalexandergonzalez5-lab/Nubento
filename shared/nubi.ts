@@ -11,6 +11,8 @@ export interface Contexto {
   temas: string[];
   fechas: string[];
   lugar: { nombre: string; lat: number; lon: number } | null;
+  /** De qué se hablaba («asado», «paraguas»), para seguir con «¿y mañana?». */
+  act?: string;
 }
 export interface Respuesta {
   titulo: string;

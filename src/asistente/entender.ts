@@ -49,7 +49,7 @@ const SEMANA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 
 /** En este orden se muestran; los primeros mandan. */
 const TEMAS: [Tema, RegExp][] = [
   ['ruta', /\b(trafico|transito|rutas?|autopistas?|cortes? de ruta)\b/g],
-  ['ropa', /\b(colg\w*|cuelg\w*|tend\w*|tiend\w*|sec\w*|lav\w*)\b.*\bropa\b|\bropa\b.*\b(sec\w*|colg\w*|tend\w*)\b/g],
+  ['ropa', /\b(colg\w*|cuelg\w*|tend\w*|tiend\w*|sec\w*|lav\w*)\b.*\b(ropa|sabanas|toallas|zapatillas)\b|\b(ropa|sabanas|toallas|zapatillas)\b.*\b(sec\w*|colg\w*|tend\w*)\b/g],
   ['ponerme', /\b(me pongo|ponerme|abrig\w*|camper\w*|buzo|que ropa|llevo ropa)\b/g],
   ['potencial', /\b(mas potencial|(sigo|seguir|persigo|perseguir|persecucion)( una| la| cual)? tormentas?|(cual|que) tormentas? (sigo|persigo|conviene|es (la )?(mejor|mas favorable))|(mejor|favorable)( la| una)? tormenta|tormentas? (mas )?favorables?|caz(?:o|ar|amos|a|adores?|ando)( una| la| las| de)?( tormentas?)?|observa(?:r|dores)( una| la| las| de)? tormentas?|(donde|desde donde) (la |las )?(miro|mirar|veo|observo|observar)( una| la| las)? tormentas?)\b/g],
   ['tornado', /\btornados?\b/g],
@@ -80,6 +80,8 @@ const NO_LUGAR = /^(mi|casa|la zona|la ciudad|el barrio|esta|este|un|una|general
 const MARCA = ' | ';
 const PARTE: Record<string, 0 | 1 | 2 | 3> = { madrugada: 0, manana: 1, mediodia: 2, tarde: 2, siesta: 2, tardecita: 3, noche: 3 };
 
+const FIESTAS: [RegExp, number, number][] = [[/\b(la )?(nochebuena|noche ?buena)\b/g, 12, 24], [/\bnavidad\b/g, 12, 25], [/\b(fin de ano|ano viejo)\b/g, 12, 31], [/\b(ano nuevo|primero de ano)\b/g, 1, 1], [/\b(dia de )?reyes\b/g, 1, 6]];
+
 /** Días que nombra, y el texto sin esas palabras. */
 function cuando(s: string, now: number) {
   const hoy = new Date(now - AR).getUTCDay();
@@ -102,6 +104,13 @@ function cuando(s: string, now: number) {
     parte = PARTE[m[1]];
     f.add(0);
   });
+  // Fechas con nombre: la próxima.
+  for (const [re, mes, dia] of FIESTAS)
+    quitar(re, () => {
+      const [a, m, d] = fechaLocal(now).split('-').map(Number);
+      const en = (y: number) => Math.round((Date.UTC(y, mes - 1, dia) - Date.UTC(a, m - 1, d)) / DIA);
+      f.add(en(a) >= 0 ? en(a) : en(a + 1));
+    });
   quitar(/\bpasado( manana)?\b/g, () => f.add(2));
   quitar(/\bmanana\b/g, () => f.add(1));
   quitar(/\bhoy\b/g, () => f.add(0));
@@ -183,7 +192,7 @@ export function entender(cruda: string, now: number, buscar: (q: string, seguro:
 
 const CONOCIDAS = 'llueve llover lluvia tormenta tormentas granizo viento rafagas temperatura manana pasado sabado domingo lunes martes miercoles jueves viernes alerta alertas pronostico tornado sudestada humedad presion nieve helada calor noche tarde madrugada semana relampagos'.split(' ');
 const MAL: Record<string, string> = { yueve: 'llueve', yover: 'llover', yovera: 'llover', yuvia: 'lluvia', llober: 'llover', yoviendo: 'lloviendo', graniso: 'granizo', biento: 'viento', mna: 'manana', mnn: 'manana', tmb: 'tambien', oi: 'hoy' };
-const OTRA_COSA = new Set(['manzana', 'manzanas', 'banana', 'tarjeta', 'coche', 'color', 'valor', 'viene']);
+const OTRA_COSA = new Set(['manzana', 'manzanas', 'banana', 'tarjeta', 'pesado', 'pesada', 'lavado', 'nubes', 'coche', 'color', 'valor', 'viene']);
 /** Una letra de más, de menos, cambiada, o dos dadas vuelta. */
 export function cerca(a: string, b: string): boolean {
   if (a === b || Math.abs(a.length - b.length) > 1) return a === b;

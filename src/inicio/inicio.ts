@@ -69,7 +69,6 @@ const ICO = {
   rios: ico('<path d="M3 8c3-2.6 6-2.6 9 0s6 2.6 9 0M3 13c3-2.6 6-2.6 9 0s6 2.6 9 0M3 18c3-2.6 6-2.6 9 0s6 2.6 9 0"/>'),
   estaciones: ico('<path d="M9.2 13.6V5.2a2.8 2.8 0 0 1 5.6 0v8.4a5 5 0 1 1-5.6 0Z"/><path d="M12 9v8"/>'),
   pin: ico('<path d="M12 21s6.6-6 6.6-11.4a6.6 6.6 0 0 0-13.2 0C5.4 15 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/>'),
-  caza: ico('<path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/><circle cx="12" cy="12" r="6.5"/><path d="m12.8 8.6-2.6 3.8h3.6l-2.6 3.3"/>'),
   campana: ico('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4zM10 20.6a2.2 2.2 0 0 0 4 0"/>'),
   ajustes: ico('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
 };
@@ -113,7 +112,6 @@ export class Inicio {
         <div data-s="veredicto"></div>
         <div data-s="rio"></div>
         <section class="nb-in" data-s="nubi" aria-label="Preguntale a Nubi"></section>
-        <button type="button" class="caza" data-i="caza">${ICO.caza}<span><b>¿Cazás tormentas?</b>Cuál mirar y desde dónde</span></button>
         <div class="ini-tabs" role="tablist" aria-label="Qué ver">${VISTAS.map(([v, t]) => `<button type="button" role="tab" data-v="${v}">${t}</button>`).join('')}</div>
         <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="medido" class="ini-sec"></section></div><section data-s="alrededor" class="ini-sec"></section></div>
         <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div>
@@ -325,7 +323,7 @@ export class Inicio {
   }
 
   private nubiHtml(v: Veredicto | null, dia: boolean) {
-    const qs = v && (v.tono === 'rojo' || v.tono === 'naranja' || v.tono === 'amarillo') ? ['¿Viene una tormenta?', '¿Hay rayos cerca?', '¿Y mañana?'] : ['¿Va a llover?', '¿Cuelgo la ropa?', '¿Qué me pongo?'];
+    const qs = v && (v.tono === 'rojo' || v.tono === 'naranja' || v.tono === 'amarillo') ? ['¿Viene una tormenta?', '¿Hay rayos cerca?', '¿Y mañana?'] : ['¿Hoy se come asado?', '¿Va a llover?', '¿Cuelgo la ropa?', '¿Llevo campera?'];
     return `<button type="button" class="nb-in-a" data-nubi>${nubiSvg(animoDe(v?.tono ?? null, dia))}<span><b>Preguntale a Nubi</b><i>Escribile lo que quieras saber…</i></span></button>
       <div class="nb-in-q">${qs.map((q) => `<button type="button" data-nubi="${q}">${q}</button>`).join('')}</div>`;
   }
@@ -580,7 +578,6 @@ export class Inicio {
       case 'buscar': return this.c.buscar();
       case 'campana': return this.c.campana();
       case 'ajustes': return this.c.ajustes();
-      case 'caza': return void this.charlar('¿Qué tormenta cazo ahora?');
       case 'comentar': return this.c.comentar();
       case 'estacion': return void (this.dato?.estacion && this.c.abrirEstacion(this.dato.estacion));
       case 'ubicar': {
