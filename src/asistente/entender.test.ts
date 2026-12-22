@@ -69,6 +69,8 @@ test('contesta el día que le piden y muestra qué entendió', () => {
   assert.match(R('¿llueve mañana a la noche?').puntos!.join(' '), /día entero/);
   assert.match(R('¿va a llover el 30?').titulo, /no llego/);
   assert.match(R('¿cuándo va a hacer calor?', { modelos: modelos(dia('2026-12-22'), dia('2026-12-23', { tmax: 36 }), dia('2026-12-24')) }).titulo, /^Mañana: entre 17° y 36°/);
+  const rayo = { rayos: { complete: true, within: { km: 1, minAgo: 2 }, nearest: { km: 1, minAgo: 2 } }, tormentas: { hora: '', lista: [] }, estacion: null } as never;
+  assert.match(R('pronóstico de la semana', { inicio: rayo }).puntos![0], /^Ahora: .*bajo techo/, 'el peligro de ahora va primero');
   assert.match(R('¿llueve mañana?', { modelos: null }).titulo, /falta el pronóstico/);
 });
 

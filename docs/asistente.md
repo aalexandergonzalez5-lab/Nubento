@@ -12,6 +12,16 @@ No usa IA: no tiene cupo, no cuesta y no inventa. Cada respuesta dice de dónde 
 - Si la respuesta dice que algo es «seguro» o manda hacia una tormenta, se cambia por un texto fijo. Si trae valores que
   no están en los datos, se avisa. Si se corta el servicio, quedan los botones.
 
+**Motor propio (22/12/2026).** Lo escrito pasa primero por reglas nuestras, sin IA y sin gastar cupo:
+- `entender.ts`: qué, cuándo y dónde. Si no conoce el lugar lo dice, no adivina. La respuesta muestra lo que entendió.
+- `experto.ts`: contesta con los datos de Nubento. Es por día entero, no por hora.
+- `glosario.ts`: palabras de meteorología, escritas a mano.
+- Días lejanos: los modelos se bajan completos hasta 84 h; de ahí a 7 días (ICON, 5), solo lluvia, temperatura, ráfaga y
+  CAPE. Sin los niveles de altura no se calcula granizo ni superceldas: dice que es pronto para saberlo.
+- `server/enciclopedia.ts`: Wikipedia en español, solo artículos de meteorología y siempre con el link. Manda solo las
+  palabras clave. Apagada: falta probarla (`deploy/wikipedia.sh`), porque desde la nube respondió 429. Si la frenan, espera.
+- A la IA, si está prendida, le llega solo lo que nada de esto pudo contestar.
+
 **Etapa 3, sondeos.** Primero hace falta la fuente (radiosondeos medidos o perfil de los modelos) y dibujarlo.
 
 **Etapa 4, Mirador: rutas y tráfico (sin empezar).** Nombre provisorio.

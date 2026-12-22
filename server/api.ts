@@ -87,7 +87,7 @@ export interface ApiOptions {
   comentarios?: TF;
   /** Preguntas libres a Nubi; por defecto, variables de entorno. null: apagadas. */
   ia?: { cfg: IaConfig; fetch?: typeof fetch } | null;
-  /** Para pruebas: la búsqueda en Wikipedia sin red. */
+  /** Con qué se busca en Wikipedia; sin esto, la búsqueda está apagada. */
   enciclopedia?: typeof fetch;
   /** Avisos oficiales de los países vecinos (con sondeo continuo). Sin esto, apagados. */
   vecinos?: Fetcher | null;
@@ -155,7 +155,7 @@ export function createApi(opts: ApiOptions): Api {
     secret: process.env.NUBENTO_PUSH_SECRETO || process.env.NUBENTO_PRIV_CLAVE || process.env.NUBENTO_GH_TOKEN || 'nubento-local',
   });
   const nubi = opts.ia === undefined ? createAsistente(iaDelEntorno()) : createAsistente(opts.ia?.cfg ?? null, { fetch: opts.ia?.fetch });
-  const enciclopedia = createEnciclopedia(opts.enciclopedia);
+  const enciclopedia = createEnciclopedia(opts.enciclopedia ?? null);
   const editor = createEditor({
     // NUBENTO_EDITOR_CLAVE: el nombre que tuvo un rato (17/12/2026).
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),

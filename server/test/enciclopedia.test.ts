@@ -26,6 +26,19 @@ test('enciclopedia: manda solo palabras clave, guarda la respuesta y aguanta err
   assert.equal(await createEnciclopedia((async () => { throw new Error('sin red'); }) as never)('¿qué es un derecho?'), null);
 });
 
+test('enciclopedia: apagada no pide nada, y si la frenan espera', async () => {
+  assert.equal(await createEnciclopedia(null)('¿qué es un derecho?'), null);
+  let t = 0, n = 0;
+  const e = createEnciclopedia((async () => (n++, new Response('', { status: 429, headers: { 'retry-after': '1200' } }))) as never, () => t);
+  await e('¿qué es un derecho?');
+  t = 19 * 60_000;
+  await e('¿qué es la virga?');
+  assert.equal(n, 1);
+  t = 21 * 60_000;
+  await e('¿qué es la virga?');
+  assert.equal(n, 2);
+});
+
 test('enciclopedia: corta en una oración entera', () => {
   const s = `${'Una oración bastante larga para llenar el espacio. '.repeat(20)}`;
   const r = recortar(s, 300);

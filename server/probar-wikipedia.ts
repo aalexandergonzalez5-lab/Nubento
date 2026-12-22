@@ -1,0 +1,15 @@
+/** Prueba manual de la búsqueda de Nubi en Wikipedia: cinco preguntas, de a una y con pausa. La usa deploy/wikipedia.sh. */
+import { createEnciclopedia } from './enciclopedia.ts';
+
+let estado = 0;
+const e = createEnciclopedia(async (u, o) => {
+  const r = await fetch(u, o);
+  estado = r.status;
+  return r;
+});
+for (const q of ['¿Qué es el vórtice polar?', '¿Qué es la virga?', '¿Qué es la zona de convergencia intertropical?', '¿Cómo se forma un huracán?', '¿Qué es el bitcoin?']) {
+  const h = await e(q);
+  console.log(`» ${q}\n  ${h ? `${h.titulo} · ${h.url}\n  ${h.texto}` : `Sin resultado (Wikipedia respondió ${estado || 'nada'})`}\n`);
+  if (estado === 429 || !estado) process.exit(1);
+  await new Promise((r) => setTimeout(r, 5000));
+}
