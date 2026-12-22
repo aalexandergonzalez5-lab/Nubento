@@ -41,7 +41,7 @@ export interface Entendido {
 }
 
 /** Preguntas de astronomía: se contestan con la enciclopedia, no con el pronóstico. La luna y el sol solos no alcanzan: eso ya se calcula. */
-const ASTRO = /\b(eclipses?|planetas?|exoplanetas?|jupiter|saturno|marte|venus|neptuno|urano|pluton|via lactea|galaxias?|constelacion(es)?|cometas? (halley|de)|asteroides?|meteoritos?|meteoros?|lluvias? de (estrellas|meteor\w*)|estrellas? (fugaz|fugaces|polar|mas)|estrellas?|agujeros? negros?|nebulosas?|supernovas?|big bang|universo|sistema solar|astronom\w*|auroras?|tormentas? (solar|geomagnetica)(es|s)?|manchas? solares?|viento solar|solsticios?|equinoccios?|estaciones del ano|cruz del sur|geminidas|perseidas|telescopios?|superluna)\b/;
+const ASTRO = /\b(eclipses?|planetas?|exoplanetas?|jupiter|saturno|marte|venus|neptuno|urano|pluton|via lactea|galaxias?|constelacion(es)?|cometas?|asteroides?|meteoritos?|meteoros?|lluvias? de (estrellas|meteor\w*)|estrellas? (fugaz|fugaces|polar|mas)|estrellas?|agujeros? negros?|nebulosas?|supernovas?|big bang|universo|materia oscura|energia oscura|sistema solar|astronom\w*|auroras?|tormentas? (solar|geomagnetica)(es|s)?|manchas? solares?|viento solar|solsticios?|equinoccios?|estaciones del ano|cruz del sur|geminidas|perseidas|telescopios?|superluna|(se (ve|puede ver)|ver|mirar|observar|hay para ver)( \w+){0,4} (el|del) cielo|cielo nocturno)\b/;
 const LUNA_SOL = /\b(lunas?|sol)\b/, SABER = /\b(por ?que|distancia|tamano|mide|pesa|edad|temperatura del sol|que (es|son)|como se form\w*|cuantas lunas|hech[oa] de|gira)\b/;
 /** Quiere saber cómo va a estar el cielo: eso sí es pronóstico. */
 const CIELO_HOY = /\b(nublado|despejad\w*|nubes|llueve|llover|va a estar|protector|quema\w*|(hay|hace|con|sin|sale) sol)\b/;

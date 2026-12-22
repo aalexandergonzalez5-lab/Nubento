@@ -23,6 +23,9 @@
 .nch-g ul { margin: 7px 0 0; padding-left: 18px; }
 .nch-g li { margin: 4px 0; }
 .nch-g a { color: var(--accent); font-weight: 600; }
+.nch-l { display: flex; flex-direction: column; margin-top: 9px; }
+.nch-l b { color: var(--muted); font-size: 12.5px; }
+.nch-l a { padding: 5px 0; line-height: 1.3; }
 .nch-ir { display: inline-flex; align-items: center; min-height: 42px; margin-top: 10px; padding: 0 16px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 650; cursor: pointer; }
 .nch-l { align-self: center; margin: 8px 0; color: var(--muted); font-size: 13px; }
 .nch-s { display: flex; flex-wrap: wrap; gap: 8px; }

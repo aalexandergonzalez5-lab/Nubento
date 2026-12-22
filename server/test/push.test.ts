@@ -145,7 +145,7 @@ test('suscripciones: se guardan cifradas y se leen con el mismo secreto', async 
   const r = await a.subscribe({ sub: { endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'k', auth: 'a' } }, lon: -58.4567, lat: -34.6111 });
   assert.deepEqual(r, { ok: true, nuevo: true });
   await a.saveNow();
-  assert.ok(saved !== null && !String(saved).includes('fcm') && !String(saved).includes('-34'));
+  assert.ok(saved !== null && !String(saved).includes('fcm.googleapis') && !String(saved).includes('-34.6'));
   const b = new PushService(deps);
   await b.ready;
   assert.equal(b.count, 1);

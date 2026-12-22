@@ -23,6 +23,10 @@ No usa IA: no tiene cupo, no cuesta y no inventa. Cada respuesta dice de dónde 
 - `glosario.ts`: palabras de meteorología, escritas a mano.
 - Días lejanos: los modelos se bajan completos hasta 84 h; de ahí a 7 días (ICON, 5), solo lluvia, temperatura, ráfaga y
   CAPE. Sin los niveles de altura no se calcula granizo ni superceldas: dice que es pronto para saberlo.
+- `server/fuentes.ts`: lista cerrada de organismos de ciencia, siempre con el link. Con texto: NASA Ciencia en español (su buscador abierto; también
+  la guía mensual del cielo) y AEMET (MeteoGlosario; permite reproducir las definiciones citándola). Solo link: OMM, NOAA y su Servicio
+  Meteorológico, SMN y NASA Space Place. Manda solo palabras clave; hasta 20 pedidos por minuto a cada sitio, con caché, y si uno frena o rechaza
+  no se insiste. Va prendido; `NUBENTO_FUENTES=no` lo apaga. El identificador va sin acentos: con acento, AEMET rechazaba el pedido.
 - `server/enciclopedia.ts`: Wikipedia en español, solo artículos de meteorología o astronomía y siempre con el link. Las preguntas de
   astronomía (`esAstro`) van directo ahí; las fases de la luna y las horas del sol se calculan. No dice qué se ve cada noche ni cuándo es un eclipse. Manda solo las
   palabras clave. Apagada: falta probarla (`deploy/wikipedia.sh`), porque desde la nube respondió 429. Si la frenan, espera.

@@ -36,6 +36,8 @@ const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: f
     // Historial de las estaciones (no va a git).
     dir: process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones') },
   sondeos: fixtures ? null : { archivo: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones'), 'sondeos.json') },
+  // Nubi consulta a NASA y AEMET (server/fuentes.ts). NUBENTO_FUENTES=no lo apaga.
+  fuentes: fixtures || process.env.NUBENTO_FUENTES === 'no' ? undefined : fetch,
   // Búsqueda de Nubi en Wikipedia: apagada salvo que se prenda con deploy/wikipedia.sh.
   enciclopedia: process.env.NUBENTO_WIKIPEDIA === 'si' ? fetch : undefined,
   // Historia de la lluvia estimada (24 h, ~20 MB; no va a git).

@@ -107,9 +107,26 @@ test('API: astronomía con su fuente y el link, sin gastar IA; el glosario suma 
   const e = await pide('¿Qué es un eclipse solar?');
   assert.equal(e.links[0].url, 'https://es.wikipedia.org/wiki/Eclipse_solar');
   assert.match(e.fuente, /Wikipedia/);
-  assert.match((await pide('¿Cuándo es el próximo eclipse?')).puntos[0], /todavía no tengo/);
+  assert.match((await pide('¿Cuándo es el próximo eclipse?')).puntos[0], /no lo tengo/);
   const v = await pide('¿Qué es la virga?');
   assert.match(v.fuente, /Glosario/);
-  assert.equal(v.links[0].url, 'https://es.wikipedia.org/wiki/Virga');
+  assert.equal(v.links[0].url, 'https://cloudatlas.wmo.int/es/supplementary-features-and-accessory-clouds-cumulonimbus.html');
   assert.equal(pedidos.length, 0);
+});
+
+test('API: NASA contesta con su link, y el cielo del mes no se inventa', async () => {
+  const mes = new Date(Date.now() - 3 * 3600_000), nom = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][mes.getUTCMonth()];
+  const nasa = (async (u: string) => Response.json(
+    u.includes('/search?') ? [{ id: 1, title: 'Agujeros negros', subtype: 'topic', url: 'https://ciencia.nasa.gov/agujerosnegros/' }]
+      : u.includes('/posts?') ? [{ title: { rendered: `Consejos de la NASA para observar el cielo en ${nom} de ${mes.getUTCFullYear()}` }, link: 'https://ciencia.nasa.gov/cielo/', content: { rendered: `<h2>Eventos</h2><ul><li>31 de ${nom}: Una superluna ilumina el cielo.</li></ul>` } }]
+        : { content: { rendered: `<p>${'Son enormes concentraciones de materia compactada en un espacio muy pequeño. '.repeat(2).trim()}</p>` } })) as never;
+  const app = createApi({ fetcher: async () => { throw new Error('sin red'); }, polling: false, waitBudgetMs: 50, ia: null, fuentes: nasa });
+  const preguntar = async (pregunta: string) => (await (await app.handle(new Request('http://x/api/nubi', { method: 'POST', body: JSON.stringify({ pregunta, lat: -34.6, lon: -58.4 }) })))!.json()) as { titulo: string; puntos?: string[]; fuente: string; links?: { url: string }[] };
+  const a = await preguntar('¿Qué es un agujero negro?');
+  assert.equal(a.titulo, 'Agujeros negros');
+  assert.match(a.fuente, /NASA/);
+  assert.equal(a.links![0].url, 'https://ciencia.nasa.gov/agujerosnegros/');
+  assert.match((await preguntar('¿Qué se ve en el cielo este mes?')).puntos![0], /superluna/);
+  assert.ok(!/superluna/.test(JSON.stringify(await preguntar('¿Qué planetas se ven hoy?'))));
+  assert.ok(!/superluna/.test(JSON.stringify(await preguntar('¿Cuándo es el próximo eclipse?'))));
 });
