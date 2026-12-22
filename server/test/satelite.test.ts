@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { cosZenith } from '../../shared/sol.ts';
-import { SAT_GRID, VIS_GRID, irColor, satCode, satTemp, visBright, visCode } from '../../shared/satelite.ts';
+import { SAT_GRID, VIS_GRID, irColor, irEnhanced, satCode, satTemp, visBright, visCode } from '../../shared/satelite.ts';
+import { decodePngRgba } from '../png.ts';
 import { scanAngles } from '../providers/goes/abi.ts';
 import { GoesSat, cmiPrefix, frameId } from '../providers/goes/index.ts';
 
@@ -24,6 +25,9 @@ test('códigos: ida y vuelta de temperatura y reflectancia', () => {
   assert.ok(Math.abs(visBright(visCode(0.64)) - Math.sqrt(0.64 / 1.2)) < 0.005);
   assert.equal(irColor(20)[3], 0, 'el suelo caliente es transparente');
   assert.ok(irColor(-70)[3] > 200);
+  assert.deepEqual(irEnhanced(-59), [255, 225, 31, 255]);
+  assert.equal(irEnhanced(25)[3], 0);
+  assert.deepEqual(irEnhanced(-120), irEnhanced(-110));
 });
 
 test('archivos: carpeta por hora y id de la imagen', () => {
@@ -31,7 +35,7 @@ test('archivos: carpeta por hora y id de la imagen', () => {
   assert.equal(frameId('x/OR_ABI-L2-CMIPF-M6C13_G19_s20263512300213_e1_c1.nc'), '20263512300');
 });
 
-test('nubes: de noche sale el infrarrojo, de día el visible, por tema', async () => {
+test('foto: temperatura, brillo visible y cuánto es de día', async () => {
   const key = (b: string, n: number, h = String(n).padStart(2, '0')) => `ABI-L2-CMIPF/2026/351/${h}/OR_ABI-L2-CMIPF-M6${b}_G19_s2026351${h}00213_e2026351${h}09522_c2026351${h}10000.nc`;
   const files = (b: string) => `<Key>${key(b, 3)}</Key><Key>${key(b, 17)}</Key>`;
   const up = { text: async (u: string) => (u.includes('C01') ? files('C01') : files('C13')), bytes: async (u: string) => new TextEncoder().encode(u) };
@@ -49,12 +53,17 @@ test('nubes: de noche sale el infrarrojo, de día el visible, por tema', async (
   assert.equal(visCalls, 1, 'de noche no se baja el visible');
   assert.ok(Math.abs(s.value(f[1].id, -64, -31)! + 60) < 0.5);
   for (const id of f.map((x) => x.id)) {
-    const dark = s.tile('nubes', id, 5, 10, 18, 'oscuro'), light = s.tile('nubes', id, 5, 10, 18, 'claro');
-    assert.equal(dark.status, 200);
-    assert.notDeepEqual(dark.body, light.body);
+    const t = s.tile('foto', id, 5, 10, 18);
+    assert.equal(t.status, 200);
+    const im = decodePngRgba(t.body!)!, en = (fila: number) => im.rgba[(fila * 256 + 128) * 4];
+    assert.deepEqual([im.width, im.height], [256, 768]);
+    assert.ok(Math.abs(satTemp(en(128)) - 213) < 0.5);
+    // Cuánto pesa lo visible: de día todo, de noche nada.
+    assert.equal(en(640), id === f[1].id ? 255 : 0);
+    if (id === f[1].id) assert.ok(en(384) > 200);
   }
-  assert.equal(s.tile('nubes', f[0].id, 5, 0, 0, 'oscuro').status, 204);
-  assert.equal(s.tile('nubes', 'nada', 5, 10, 18, 'oscuro').status, 404);
+  assert.equal(s.tile('foto', f[0].id, 5, 0, 0).status, 204);
+  assert.equal(s.tile('foto', 'nada', 5, 10, 18).status, 404);
 });
 
 test('nubes: busca en todas las horas, sin saltear ninguna', async () => {
@@ -81,13 +90,13 @@ test('vapor de agua: se baja solo cuando alguien lo pide, y pinta seco y húmedo
   assert.equal(wvCalls, 0, 'sin pedirlo no se baja');
   assert.ok(!asked.some((u) => u.includes('C09')));
   const id = s.frames().frames[0].id;
-  assert.equal(s.tile('vapor', id, 5, 10, 18, 'oscuro').status, 404);
+  assert.equal(s.tile('wv', id, 5, 10, 18).status, 404);
   await s.wantVapor(t + 1000);
   assert.equal(wvCalls, 1);
   assert.equal(s.frames().frames[0].wv, true);
   assert.ok(Math.abs(s.vaporValue(id, -74, -30)! + 15) < 0.5);
   assert.ok(Math.abs(s.vaporValue(id, -50, -30)! + 60) < 0.5);
-  const dry = s.tile('vapor', id, 6, 18, 37, 'oscuro'), wet = s.tile('vapor', id, 6, 23, 37, 'oscuro');
+  const dry = s.tile('wv', id, 6, 18, 37), wet = s.tile('wv', id, 6, 23, 37);
   assert.equal(dry.status, 200);
   assert.equal(wet.status, 200);
   assert.notDeepEqual(dry.body, wet.body);

@@ -1,6 +1,6 @@
 # Tiempo severo: qué puede traer cada tormenta
 
-Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda y altura del tope. Código: `shared/peligros.ts` (el cálculo), `server/peligros.ts` y `src/capas/peligro-layer.ts`.
+Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda y altura del tope. Se pueden prender varios a la vez: el círculo de cada tormenta toma el color de lo más probable y al lado se escribe cada cosa. Código: `shared/peligros.ts` (el cálculo), `server/peligros.ts` y `src/capas/peligro-layer.ts`.
 
 **Es un criterio propio de Nubento y todavía no está comparado con granizo ni viento denunciados.** El satélite no ve el granizo, la rotación ni el viento en el suelo. Por eso se dice en palabras (muy baja, baja, media, alta), nunca con porcentaje.
 

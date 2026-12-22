@@ -13,24 +13,25 @@ import { infoBtn, infoText, installInfo, optCol, optRow } from '../ui/info.ts';
 import { esc } from '../ui/panel.ts';
 import { CapeLayer } from './cape-layer.ts';
 import { PeligroLayer } from './peligro-layer.ts';
-import { PEL_NOMBRE } from '../../shared/peligros.ts';
+import { PEL_NOMBRE, PELIGROS } from '../../shared/peligros.ts';
 import { canMakeVideo, copyLink, saveAnimation, saveImage, shareLink, type CaptureInfo, type CaptureSource } from './captura.ts';
 import { escenaImg, pintarEscenas } from './escena.ts';
 import { LongFlashLayer, longFlashText } from './largos-layer.ts';
 import { card, num, section, type Tile } from './lectura.ts';
 import { Leyenda } from './leyenda.ts';
-import { LluviaLayer, registrarProtocolo, variante } from './lluvia-layer.ts';
+import { LluviaLayer, variante } from './lluvia-layer.ts';
+import { registrarProtocolo } from './pintor.ts';
 import { ago, cuadrosDe, hhmm, ventana, type Cuadro } from './logic.ts';
 import { CAPAS, CATEGORIAS, SUB, type Categoria } from './menu.ts';
 import { acumHeadline, exagera, lluviaHeadline, satHeadline, stormClass, type PointCtx } from './mezcla.ts';
 import { FRAME_MS, loadOptions, saveOptions, type Opciones } from './options.ts';
-import { draftFrom, draftGradient, draftPalette, editorView, importView, paletteSection, setStopColor, type Draft } from './paleta-ui.ts';
+import { draftFrom, draftGradient, draftPalette, editorView, importView, muestras, paletteSection, setStopColor, type Draft } from './paleta-ui.ts';
 import { deleteCustom, saveCustom, selectedPalette } from './paletas-store.ts';
-import { familyOf, PalError, parsePal, toPal, type Palette } from './paletas.ts';
+import { ESCALA, esSat, familyOf, PalError, parsePal, toPal, type Family, type Palette } from './paletas.ts';
 import { closePanel } from './panel.ts';
-import { esLluvia, fmtMm, LIMITES, nombreDe, NUBES, PRODUCTOS, rainId, VISTAS, type LluviaId, type Producto, type VistaId } from './productos.ts';
+import { esLluvia, fmtMm, LIMITES, nombreDe, NUBES, PRODUCTOS, rainId, VISTAS, type VistaId } from './productos.ts';
 import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
-import { irWord, SatLayer } from './satelite-layer.ts';
+import { irWord, SatLayer, varianteSat } from './satelite-layer.ts';
 import { satTracks } from './seguimiento-sat.ts';
 import { SplitView, type SplitHost } from './split.ts';
 import { SatTopsLayer } from './topes-sat-layer.ts';
@@ -70,7 +71,7 @@ function focusSelector(el: HTMLElement): string | null {
   if (el.dataset.seg) return `[data-seg="${CSS.escape(el.dataset.seg)}"]${q('value', (el as HTMLButtonElement).value)}`;
   const n = el.getAttribute('name');
   if (n) return `[name="${CSS.escape(n)}"]${el instanceof HTMLInputElement && el.type === 'radio' ? q('value', el.value) : ''}`;
-  for (const k of ['data-q', 'data-tab', 'data-r', 'data-pal', 'data-pe']) if (el.getAttribute(k)) return q(k, el.getAttribute(k));
+  for (const k of ['data-q', 'data-tab', 'data-r', 'data-paleta', 'data-pal', 'data-pe']) if (el.getAttribute(k)) return q(k, el.getAttribute(k));
   return null;
 }
 
@@ -100,6 +101,8 @@ export class CapasController {
   /** Pantalla del diálogo de opciones: principal, importar paleta o editor. */
   private view: 'main' | 'import' | 'edit' = 'main';
   private draft: Draft | null = null;
+  /** De qué es la paleta que se está cambiando. */
+  private palFam: Family = 'ir';
   private palError: string | null = null;
   /** Sube cada vez que se guarda una paleta propia: obliga a repintar aunque el id sea el mismo. */
   private palVersion = 0;
@@ -179,20 +182,19 @@ export class CapasController {
     this.apply();
   }
 
-  /** Lluvia del momento o acumulada (la elegida, aunque esté apagada). */
-  private get product(): Producto {
-    return PRODUCTOS[this.opts.producto];
-  }
-
   private get palette(): Palette {
     return this.paletaDe(this.opts.producto);
   }
 
-  private paletaDe(p: LluviaId): Palette {
-    return selectedPalette(familyOf(p), this.opts.palettes[familyOf(p)]);
+  private paletaDe(v: VistaId): Palette {
+    return this.paletaFam(familyOf(v));
+  }
+  private paletaFam(f: Family): Palette {
+    return selectedPalette(f, this.opts.palettes[f]);
   }
 
-  private varianteDe(p: LluviaId): string {
+  private varianteDe(p: VistaId): string {
+    if (!esLluvia(p)) return varianteSat(p, this.paletaDe(p), this.palVersion);
     return variante(this.paletaDe(p), PRODUCTOS[p].range[0], this.opts.smooth, this.palVersion);
   }
 
@@ -272,14 +274,14 @@ export class CapasController {
   /** Las demás capas, con la hora del cuadro. */
   private syncCapas() {
     const o = this.opts, t = this.hora;
-    this.sat?.show(o.satelite, t, this.slots[0]?.time ?? null, o.satEstilo);
+    this.sat?.show(o.satelite, t, this.slots[0]?.time ?? null, o.satEstilo, this.varianteDe(o.satEstilo), o.satOpacity);
     this.cape?.show(o.capeSat);
-    const pel = o.peligro === 'no' ? null : o.peligro;
+    const pel = o.peligros;
     // Con «Severo» el círculo de cada tormenta se pinta según el peligro; los triángulos de los topes sobran.
-    this.satOt?.show(o.tormentasSat && !pel, t);
+    this.satOt?.show(o.tormentasSat && !pel.length, t);
     this.largos?.show(o.megarrayos, t);
-    this.tsat?.setPeligro(pel);
-    this.tsat?.show(o.tormentasSat || !!pel, t);
+    this.tsat?.setPeligros(pel);
+    this.tsat?.show(o.tormentasSat || pel.length > 0, t);
     this.peligro?.show(pel, this.tsat?.current() ?? null);
     this.rayos?.setActive(o.rayos);
     this.rayos?.setMapTime(t);
@@ -317,7 +319,7 @@ export class CapasController {
       variante: (p) => this.varianteDe(p),
       basemap: () => this.splitHooks!.basemap(),
       pick: (lng, lat) => this.splitHooks!.pick(lng, lat),
-      main: () => ({ vista: this.vista ?? 'foto', time: this.slots[this.index]?.time ?? null }),
+      main: () => ({ vista: this.vista ?? 'color', time: this.slots[this.index]?.time ?? null }),
     });
     void this.split.setLayout(n, this.opts.splitVistas);
     this.split.setTime(this.hora, this.slots[0]?.time ?? null, this.animated);
@@ -349,7 +351,7 @@ export class CapasController {
   /** Toque en el mapa: un megarrayo o una tormenta abren su cartel y nada más; si no, se cierra el que hubiera. */
   tap(lng: number, lat: number, px: { x: number; y: number }): boolean {
     if (this.opts.megarrayos && this.largos?.tap(lng, lat)) return true;
-    if ((this.opts.tormentasSat || this.opts.peligro !== 'no' || this.trackOn) && this.tsat?.tap(px)) return true;
+    if ((this.opts.tormentasSat || this.opts.peligros.length || this.trackOn) && this.tsat?.tap(px)) return true;
     closePanel();
     return false;
   }
@@ -359,7 +361,7 @@ export class CapasController {
     // Sin lluvia, la barra de tiempo se arma con las nubes.
     if (!this.slots.length && !this.loading && this.lastFetch && !this.acumulado && this.sat?.times().length) return this.rebuild([]);
     this.applyTracks();
-    this.peligro?.show(this.opts.peligro === 'no' ? null : this.opts.peligro, this.tsat?.current() ?? null);
+    this.peligro?.show(this.opts.peligros, this.tsat?.current() ?? null);
     this.renderLegend();
     this.render();
     if (!this.dialog.hidden && this.tab === 'rayos' && this.view === 'main') this.renderDialog();
@@ -374,10 +376,10 @@ export class CapasController {
       opts: o,
       pal: this.palette,
       rayos: o.rayos ? (this.rayos?.stats() ?? null) : null,
-      sat: o.satelite && (sat || this.hora === null) ? { when: h(sat?.time), vis: Boolean(sat?.vis), style: o.satEstilo } : null,
-      ot: o.tormentasSat && o.peligro === 'no' && this.satOt ? { r: this.satOt.current(), when: h(ot) } : null,
+      sat: o.satelite && (sat || this.hora === null) ? { when: h(sat?.time), vis: Boolean(sat?.vis), style: o.satEstilo, pal: this.paletaDe(o.satEstilo) } : null,
+      ot: o.tormentasSat && !o.peligros.length && this.satOt ? { r: this.satOt.current(), when: h(ot) } : null,
       largos: o.megarrayos ? this.largos : null,
-      tsat: o.tormentasSat || o.peligro !== 'no' ? this.tsat : null,
+      tsat: o.tormentasSat || o.peligros.length ? this.tsat : null,
       sinModelos: this.peligro?.sinModelos ?? false,
       camino: this.camino,
       cape: o.capeSat && this.cape ? { info: this.cape.info, when: h(cape), error: this.cape.error } : null,
@@ -501,13 +503,13 @@ export class CapasController {
     const infoOf = (v: VistaId | null, time: number | null, pal: Palette | null): CaptureInfo => {
       const p = v && esLluvia(v) ? PRODUCTOS[v] : null;
       return {
-        title: this.opts.peligro !== 'no' && v === this.vista ? `${PEL_NOMBRE[this.opts.peligro]} (estimado)` : v === 'acumulado' ? `Lluvia en ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : v ? nombreDe(v).name : 'Mapa',
+        title: this.opts.peligros.length && v === this.vista ? `${this.opts.peligros.map((q) => PEL_NOMBRE[q]).join(' + ')} (estimado)` : v === 'acumulado' ? `Lluvia en ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : v ? nombreDe(v).name : 'Mapa',
         time,
         linea: p ? 'Lluvia estimada por satélite' : 'Satélite GOES-19',
-        unit: p?.unit ?? '',
-        pal: p ? pal : null,
-        range: p?.range ?? [0, 1],
-        ticks: p?.ticks ?? [],
+        unit: pal ? ESCALA[pal.family].unit : '',
+        pal: v && v !== 'foto' ? pal : null,
+        range: pal ? ESCALA[pal.family].range : [0, 1],
+        ticks: pal ? ESCALA[pal.family].ticks : [],
       };
     };
     return {
@@ -530,7 +532,7 @@ export class CapasController {
       },
       product: () => this.vista ?? 'mapa',
       panels: () => [
-        { map: this.map, info: infoOf(this.vista, this.slots[this.index]?.time ?? null, this.palette) },
+        { map: this.map, info: infoOf(this.vista, this.slots[this.index]?.time ?? null, this.vista ? this.paletaDe(this.vista) : null) },
         ...(this.split?.captureList() ?? []).map((x) => ({ map: x.map, info: infoOf(x.vista, x.time, x.pal) })),
       ],
     };
@@ -694,13 +696,11 @@ export class CapasController {
       if (q.startsWith('lluvia:')) return this.setOption('lluvia', false);
       if (q.startsWith('estilo:')) return this.setOption('satelite', false);
       if (q.startsWith('split:')) return this.setOption('split', 1);
-      // Al apagarlo vuelve la lluvia.
-      if (q.startsWith('peligro:')) return this.cambiar({ peligro: 'no', lluvia: true });
     }
-    // La lluvia taparía las manchas y los colores: se ve una cosa o la otra.
-    if (q.startsWith('peligro:')) return this.cambiar({ peligro: q.slice(8) as Opciones['peligro'], lluvia: false });
-    if (q === 'lluvia:ahora') return this.cambiar({ peligro: 'no', lluvia: true, producto: 'lluvia' });
-    if (q.startsWith('lluvia:')) return this.cambiar({ peligro: 'no', lluvia: true, producto: 'acumulado', acumHoras: Number(q.slice(7)) as Opciones['acumHoras'] });
+    // Las de «Severo» se suman: cada toque prende o apaga la suya.
+    if (q.startsWith('peligro:')) return this.setOption('peligros', PELIGROS.filter((p) => (p === q.slice(8)) !== o.peligros.includes(p)));
+    if (q === 'lluvia:ahora') return this.cambiar({ lluvia: true, producto: 'lluvia' });
+    if (q.startsWith('lluvia:')) return this.cambiar({ lluvia: true, producto: 'acumulado', acumHoras: Number(q.slice(7)) as Opciones['acumHoras'] });
     if (q.startsWith('split:')) return this.setOption('split', Number(q.slice(6)) as Opciones['split']);
     if (q.startsWith('estilo:')) return this.cambiar({ satelite: true, satEstilo: q.slice(7) as Opciones['satEstilo'] });
     if (q === 'alertas') return void document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
@@ -717,7 +717,7 @@ export class CapasController {
     if (q.startsWith('lluvia:')) return o.lluvia && (o.producto === 'lluvia' ? q === 'lluvia:ahora' : q === `lluvia:${o.acumHoras}`);
     if (q.startsWith('estilo:')) return o.satelite && o.satEstilo === q.slice(7);
     if (q.startsWith('split:')) return o.split === Number(q.slice(6));
-    if (q.startsWith('peligro:')) return o.peligro === q.slice(8);
+    if (q.startsWith('peligro:')) return (o.peligros as string[]).includes(q.slice(8));
     if (q === 'alertas') return this.alertsShown;
     if (q === 'rayos') return o.rayos && !o.rayosDensidad;
     if (q === 'rayosDensidad') return o.rayos && o.rayosDensidad;
@@ -738,6 +738,8 @@ export class CapasController {
       const cat = (e.target as HTMLElement).closest<HTMLElement>('[data-cat]')?.dataset.cat;
       if (cat) return this.toggleTray(cat as Categoria);
       if (a === 'live') return this.stepTo(this.slots.length - 1);
+      const mu = (e.target as HTMLElement).closest<HTMLElement>('[data-paleta]');
+      if (mu) return this.choosePalette(mu.dataset.paleta!, mu.dataset.fam as Family);
       if (q) this.elegir(q);
     });
     // En el celu, tocar el mapa cierra las fotos: queda más lugar para mirar.
@@ -763,7 +765,12 @@ export class CapasController {
       const q = t.closest<HTMLElement>('[data-q]')?.dataset.q;
       if (q) return this.elegir(q);
       const pal = t.closest<HTMLElement>('[data-pal]')?.dataset.pal;
-      if (pal) return this.paletteAction(pal);
+      const mu = t.closest<HTMLElement>('[data-paleta]');
+      if (mu) return this.choosePalette(mu.dataset.paleta!, mu.dataset.fam as Family);
+      if (pal) {
+        this.palFam = (t.closest<HTMLElement>('[data-fam]')?.dataset.fam as Family) ?? this.palFam;
+        return this.paletteAction(pal);
+      }
       const pe = t.closest<HTMLElement>('[data-pe]')?.dataset.pe;
       if (pe === 'add' || pe === 'del') return this.editDraft(t, pe);
       const tab = t.closest<HTMLButtonElement>('[data-tab]')?.dataset.tab;
@@ -788,20 +795,20 @@ export class CapasController {
       const el = e.target as HTMLInputElement;
       if (el.dataset.pal === 'file') return void this.readFile(el);
       if (el.dataset.pe) return this.editDraft(el, el.dataset.pe);
-      if (el.name === 'palette') return this.choosePalette(el.value);
       const k = el.name as keyof Opciones;
       if (el.type === 'checkbox' && k in this.opts) this.setOption(k, el.checked as never);
     });
     this.dialog.addEventListener('input', (e) => {
       const el = e.target as HTMLInputElement;
-      if (el.name === 'opacity') {
+      if (el.name === 'opacity' || el.name === 'satOpacity') {
         // Mientras se arrastra no se rearma el diálogo (perdía el scroll y el dedo): solo el número.
         const v = Number(el.value);
         const out = el.closest('label')?.querySelector('.muted');
         if (out) out.textContent = `${v} %`;
-        this.opts = { ...this.opts, opacity: v / 100 };
+        this.opts = { ...this.opts, [el.name]: v / 100 };
         saveOptions(this.opts);
         this.syncLluvia();
+        this.syncCapas();
         this.split?.setTime(this.hora, this.slots[0]?.time ?? null, this.animated);
       }
       if (el.dataset.pe === 'v' || el.dataset.pe === 'c') this.editDraft(el, el.dataset.pe, false);
@@ -814,8 +821,8 @@ export class CapasController {
   }
 
   // ---------- paletas ----------
-  private choosePalette(id: string) {
-    this.setOption('palettes', { ...this.opts.palettes, [familyOf(this.opts.producto)]: id });
+  private choosePalette(id: string, f = this.palFam) {
+    this.setOption('palettes', { ...this.opts.palettes, [f]: id });
   }
 
   private showView(v: 'main' | 'import' | 'edit') {
@@ -823,17 +830,15 @@ export class CapasController {
     this.palError = null;
     this.renderDialog();
     this.dialog.querySelector<HTMLElement>('.sheet')?.scrollTo(0, 0);
-    this.dialog.querySelector<HTMLElement>(v === 'main' ? '[name="palette"]' : '[data-pal="back"]')?.focus();
+    this.dialog.querySelector<HTMLElement>(v === 'main' ? '[data-paleta][aria-pressed="true"]' : '[data-pal="back"]')?.focus();
   }
 
   private paletteAction(a: string) {
-    const p = this.product;
-    const pal = this.palette;
-    const range = p.range;
+    const pal = this.paletaFam(this.palFam);
     if (a === 'back') return this.showView('main');
     if (a === 'import') return this.showView('import');
     if (a === 'new' || a === 'edit') {
-      this.draft = draftFrom(pal, range, a === 'new' || !pal.custom);
+      this.draft = draftFrom(pal, a === 'new' || !pal.custom);
       return this.showView('edit');
     }
     if (a === 'export') {
@@ -867,19 +872,19 @@ export class CapasController {
   }
 
   private saveImport() {
-    const p = this.product;
+    const fam = this.palFam;
     const text = this.dialog.querySelector<HTMLTextAreaElement>('[name="paltext"]')?.value ?? '';
     const name = this.dialog.querySelector<HTMLInputElement>('[name="palname"]')?.value.trim() || 'Paleta importada';
     try {
-      const parsed = parsePal(text, { id: 'x', name, family: familyOf(p.id) });
+      const parsed = parsePal(text, { id: 'x', name, family: fam });
       const id = saveCustom({ name, family: parsed.family, text });
       this.palVersion++;
       this.view = 'main';
-      if (parsed.family !== familyOf(p.id)) {
-        // Es para la otra lluvia: queda elegida para esa y se avisa.
+      if (parsed.family !== fam) {
+        // Es para otra cosa: queda elegida para esa y se avisa.
         this.opts = { ...this.opts, palettes: { ...this.opts.palettes, [parsed.family]: id } };
         saveOptions(this.opts);
-        alert(`La paleta es de ${parsed.family === 'acc' ? 'lluvia acumulada: se va a usar cuando la elijas' : 'la lluvia de ahora: se va a usar cuando la elijas'}.`);
+        alert(`La paleta es de ${ESCALA[parsed.family].nombre}: se va a ver cuando la prendas.`);
         return this.renderDialog();
       }
       this.choosePalette(id);
@@ -895,23 +900,22 @@ export class CapasController {
   /** Cambios en el editor. `redraw` false: solo se actualiza la vista previa (no se pierde el foco al escribir). */
   private editDraft(el: HTMLElement, what: string, redraw = true) {
     const d = this.draft;
-    const p = this.product;
     if (!d) return;
-    const range = p.range;
+    const range = ESCALA[d.family].range, sat = esSat(d.family);
     const name = this.dialog.querySelector<HTMLInputElement>('[name="palname"]');
     if (name) d.name = name.value;
     const i = Number(el.closest<HTMLElement>('[data-i]')?.dataset.i);
     const s = d.stops[i];
     if (what === 'add') {
       const last = d.stops[d.stops.length - 1];
-      d.stops.push({ v: last ? Math.min(range[1], +(last.v + (range[1] - range[0]) / 10).toFixed(1)) : range[0], c: last ? [...last.c] : [0, 200, 0, 255] });
+      d.stops.push({ v: last ? sat ? last.v + 5 : Math.min(range[1], +(last.v + (range[1] - range[0]) / 10).toFixed(1)) : range[0], c: last ? [...last.c] : [0, 200, 0, 255] });
     } else if (what === 'del' && s) d.stops.splice(i, 1);
     else if (what === 'v' && s) s.v = Number((el as HTMLInputElement).value);
     else if (what === 'c' && s) setStopColor(s, (el as HTMLInputElement).value);
     else if (what === 'solid' && s) s.solid = (el as HTMLInputElement).checked;
     if (redraw && (what === 'add' || what === 'del')) return this.renderDialog();
     const prev = this.dialog.querySelector<HTMLElement>('.pal-prev');
-    if (prev) prev.style.background = draftGradient(d, range);
+    if (prev) prev.style.background = draftGradient(d);
   }
 
   private saveDraft() {
@@ -986,12 +990,12 @@ export class CapasController {
   /** La foto de ejemplo de lo que se está viendo. */
   private escActual(): string | null {
     const v = this.vista;
-    if (this.opts.peligro !== 'no') return this.opts.peligro;
+    if (this.opts.peligros.length) return this.opts.peligros[0];
     return v === 'acumulado' ? `acum${this.opts.acumHoras}` : v;
   }
 
-  /** Paleta de cada foto de ejemplo (solo las de lluvia usan una). */
-  private palEsc = (id: string): Palette | null => (id === 'lluvia' ? this.paletaDe('lluvia') : id.startsWith('acum') ? this.paletaDe('acumulado') : null);
+  /** Paleta de cada foto de ejemplo. */
+  private palEsc = (id: string): Palette | null => (id === 'lluvia' || id === 'color' || id === 'combo' || id === 'vapor' ? this.paletaDe(id) : id.startsWith('acum') ? this.paletaDe('acumulado') : null);
 
   /** Bandeja y pestañas: se rearman solo si cambió algo (render() corre en cada paso de la animación). */
   private renderQuick() {
@@ -1012,14 +1016,26 @@ export class CapasController {
     document.documentElement.classList.toggle('rb-abierta', Boolean(this.tray));
     // Conservar adónde se deslizó.
     const x = host.dataset.de === this.tray ? (host.firstElementChild?.scrollLeft ?? 0) : 0;
+    const xt = host.dataset.de === this.tray ? host.querySelector('.pm-t')?.scrollLeft : undefined;
     host.dataset.de = this.tray ?? '';
     host.innerHTML = this.tray
       ? `<div class="rb-tiles" role="group">${CAPAS[this.tray]
           .map((t) => `<button type="button" class="rt" data-q="${t.q}" aria-pressed="${this.prendido(t.q)}" title="${esc(t.frase)}">${escenaImg(t.esc, true)}<span>${esc(t.nombre)}</span></button>`)
-          .join('')}${this.tray === 'mas' ? `<button type="button" class="rt rt-ico" data-q="opts">${ICO.opciones}<span>Opciones</span></button>` : ''}</div>`
+          .join('')}${this.tray === 'mas' ? `<button type="button" class="rt rt-ico" data-q="opts">${ICO.opciones}<span>Opciones</span></button>` : ''}</div>${this.tiraPaletas()}`
       : '';
     if (host.firstElementChild) host.firstElementChild.scrollLeft = x;
+    const tira = host.querySelector<HTMLElement>('.pm-t'), el = tira?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (tira && el) tira.scrollLeft = xt ?? el.offsetLeft - tira.clientWidth / 2 + el.offsetWidth / 2;
     pintarEscenas(this.bar, this.palEsc);
+  }
+
+  /** Los colores de lo que se ve, a un toque, debajo de las fotos de Satélite y de Lluvia. */
+  private tiraPaletas(): string {
+    const o = this.opts;
+    const v: VistaId | null = this.tray === 'satelite' && o.satelite && o.satEstilo !== 'foto' ? o.satEstilo : this.tray === 'lluvia' && o.lluvia ? o.producto : null;
+    if (!v) return '';
+    const p = this.paletaDe(v);
+    return `<div class="pm-t" role="group" aria-label="Colores (${ESCALA[p.family].nombre})">${muestras(p.family, p.id)}</div>`;
   }
 
   private render() {
@@ -1038,8 +1054,8 @@ export class CapasController {
     }
     const rtext = this.bar.querySelector('.rtext')!;
     rtext.innerHTML = text;
-    const pel = this.opts.peligro;
-    const nombre = pel !== 'no' ? PEL_NOMBRE[pel] : !this.vista ? 'Mapa' : this.acumulado ? `Lluvia · ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : this.opts.lluvia ? 'Lluvia ahora' : NUBES[this.opts.satEstilo].name;
+    const pel = this.opts.peligros;
+    const nombre = pel.length > 2 ? `Severo · ${pel.length} a la vez` : pel.length ? pel.map((q) => PEL_NOMBRE[q].split(' ')[0]).join(' + ') : !this.vista ? 'Mapa' : this.acumulado ? `Lluvia · ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : this.opts.lluvia ? 'Lluvia ahora' : NUBES[this.opts.satEstilo].name;
     const nm = this.bar.querySelector('.rb-name')!;
     if (nm.textContent !== nombre) nm.textContent = nombre;
     this.renderQuick();
@@ -1096,9 +1112,8 @@ export class CapasController {
   }
 
   private renderDialogHtml() {
-    const p = this.product;
-    if (this.view === 'import') return void (this.dialog.innerHTML = importView(p, this.palError));
-    if (this.view === 'edit' && this.draft) return void (this.dialog.innerHTML = editorView(this.draft, p.range, p.unit, this.palError));
+    if (this.view === 'import') return void (this.dialog.innerHTML = importView(this.palFam, this.palError));
+    if (this.view === 'edit' && this.draft) return void (this.dialog.innerHTML = editorView(this.draft, this.palError));
     const o = this.opts;
     const sw: SwFn = (name, label, help) =>
       optRow(`r-${name}`, SUB[name] ? `${label}<small>${SUB[name]}</small>` : label, help, `<input type="checkbox" class="switch" name="${name}" ${o[name] ? 'checked' : ''}>`, 'label');
@@ -1128,15 +1143,18 @@ export class CapasController {
 
   private tabMapa(sw: SwFn, seg: SegFn): string {
     const o = this.opts;
-    return `${grupo('Lluvia', `
+    return `${grupo('Satélite', `
+      ${sw('satelite', 'Mostrar las nubes', 'Las ve el satélite GOES-19 de NOAA, cada 10 minutos. El infrarrojo mide la temperatura del tope, de día y de noche: cuanto más fría, más alta la nube. La foto (canal visible) solo sale de día. Hay imágenes de las últimas 2 horas.')}
+      ${o.satelite ? `${optCol('r-est', 'Cómo se ven', '', seg('satEstilo', [['color', 'Infrarrojo'], ['combo', 'Foto color'], ['foto', 'Foto'], ['vapor', 'Vapor']], 'seg4'))}
+      <label class="opt col"><span class="ot"><strong>Opacidad</strong> <span class="muted">${Math.round(o.satOpacity * 100)} %</span></span>
+        <input type="range" name="satOpacity" min="20" max="100" step="5" value="${Math.round(o.satOpacity * 100)}"></label>
+      ${o.satEstilo === 'foto' ? '' : paletteSection(this.paletaDe(o.satEstilo))}` : ''}`)}${grupo('Lluvia', `
       ${sw('lluvia', 'Mostrar la lluvia', LIMITES)}
       ${this.acumulado ? optCol('r-acum', 'Lluvia de las últimas', '', seg('acumHoras', [['1', '1 hora'], ['3', '3 horas'], ['24', '24 horas']])) : ''}
       <label class="opt col"><span class="ot"><strong>Opacidad</strong> <span class="muted">${Math.round(o.opacity * 100)} %</span></span>
         <input type="range" name="opacity" min="20" max="100" step="5" value="${Math.round(o.opacity * 100)}"></label>
       ${sw('smooth', 'Suavizado', 'La estimación viene en cuadros de ~2 km. Suavizada se ven bordes redondeados; es solo visual, no agrega información.')}
-      ${paletteSection(this.product, this.palette)}`)}${grupo('Satélite', `
-      ${sw('satelite', 'Mostrar las nubes', 'Las ve el satélite GOES-19 de NOAA, cada 10 minutos. De día es la foto (canal visible); de noche, según la temperatura (infrarrojo). Hay imágenes de las últimas 2 horas.')}
-      ${o.satelite ? optCol('r-est', 'Cómo se ven', '', seg('satEstilo', [['foto', 'Nubes'], ['color', 'Temperatura'], ['vapor', 'Vapor']])) : ''}`)}${grupo('Tiempo y pantalla', `
+      ${paletteSection(this.palette)}`)}${grupo('Tiempo y pantalla', `
       ${this.acumulado ? '' : optCol('r-min', 'Hasta dónde llega la barra', 'Cuánto para atrás se puede ver y animar. Con más tiempo, la animación tarda más en cargar.', seg('minutes', [['60', '1 h'], ['120', '2 h'], ['180', '3 h'], ['360', '6 h']], 'seg4'))}
       ${optCol('r-split', 'Pantalla dividida', '<p>Ver la misma tormenta de distintas formas a la vez: 2 o 4 paneles, todos con el mismo lugar, zoom y hora. Qué muestra cada panel se elige en su etiqueta.</p><p class="muted">Cada panel es otro mapa: en celulares viejos puede andar más lento.</p>', seg('split', [['1', 'Uno'], ['2', 'Dos'], ['4', 'Cuatro']]))}`)}
       <p class="muted small">Muestra lo que ya está pasando, no un pronóstico. Fuentes: NOAA (GOES-19 y lluvia estimada). El mapa de fondo se cambia en Ajustes → Mapa.</p>`;

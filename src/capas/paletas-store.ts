@@ -1,7 +1,8 @@
 /**
  * Catálogo de paletas disponibles en el navegador: las de Nubento, las aptas para daltonismo y las propias del usuario (guardadas solo en este navegador, como texto .pal).
  */
-import { ACCESSIBLE, NUBENTO_PALETTES, parsePal, type Family, type Palette } from './paletas.ts';
+import { SAT_PALETTES } from './paletas-sat.ts';
+import { ACCESSIBLE, FAMILIAS, MAS_LLUVIA, NUBENTO_PALETTES, parsePal, type Family, type Palette } from './paletas.ts';
 
 const KEY = 'nb.paletas';
 
@@ -15,7 +16,7 @@ interface Stored {
 function readStored(): Stored[] {
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '[]');
-    return Array.isArray(v) ? v.filter((s) => s && typeof s.text === 'string' && typeof s.id === 'string' && (s.family === 'rr' || s.family === 'acc')) : [];
+    return Array.isArray(v) ? v.filter((s) => s && typeof s.text === 'string' && typeof s.id === 'string' && FAMILIAS.includes(s.family)) : [];
   } catch {
     return [];
   }
@@ -49,17 +50,13 @@ export function deleteCustom(id: string) {
   localStorage.setItem(KEY, JSON.stringify(readStored().filter((s) => s.id !== id)));
 }
 
-/** Todas las paletas de una familia, agrupadas para el menú. */
-export function palettesFor(fam: Family): { group: string; items: Palette[] }[] {
-  return [
-    { group: 'Nubento', items: NUBENTO_PALETTES.filter((x) => x.family === fam) },
-    { group: 'Daltonismo', items: ACCESSIBLE.filter((x) => x.family === fam) },
-    { group: 'Mis paletas', items: customPalettes().filter((x) => x.family === fam) },
-  ].filter((g) => g.items.length);
+/** Todas las paletas de una familia: las de Nubento, las aptas para daltonismo y las propias. La primera es la inicial. */
+export function palettesFor(fam: Family): Palette[] {
+  return [...NUBENTO_PALETTES, ...SAT_PALETTES, ...MAS_LLUVIA, ...ACCESSIBLE, ...customPalettes()].filter((x) => x.family === fam);
 }
 
 /** La paleta elegida; si ya no existe (p. ej. se borró), la de Nubento. */
 export function selectedPalette(fam: Family, id: string | undefined): Palette {
-  const all = palettesFor(fam).flatMap((g) => g.items);
+  const all = palettesFor(fam);
   return all.find((x) => x.id === id) ?? all[0];
 }

@@ -20,7 +20,7 @@ export interface Referencias {
   pal: Palette;
   rayos: LightningStats | null;
   /** Nubes: hora de la imagen y si es la foto visible. */
-  sat: { when: string; vis: boolean; style: SatStyle } | null;
+  sat: { when: string; vis: boolean; style: SatStyle; pal: Palette } | null;
   ot: { r: ReturnType<SatTopsLayer['current']>; when: string } | null;
   largos: LongFlashLayer | null;
   tsat: SatStormsLayer | null;
@@ -45,7 +45,7 @@ export class Leyenda {
 
   update(r: Referencias) {
     const { opts: o } = r;
-    const nubes = r.sat ? satLegendHtml(r.sat.when, r.sat.vis, r.sat.style) : '';
+    const nubes = r.sat ? satLegendHtml(r.sat.when, r.sat.vis, r.sat.style, r.sat.pal) : '';
     // Los colores de las nubes hacen falta a la vista; la foto se entiende sola. Lo largo queda plegado: tapaba el mapa.
     const nubesAparte = r.sat && r.sat.style !== 'foto';
     const resto = [
@@ -58,7 +58,7 @@ export class Leyenda {
       o.lluvia ? lluviaHtml(o, r.pal) : '',
       o.rayos ? rayosHtml(o, r.rayos) : '',
       r.camino ? caminoHtml(r.camino, o) : '',
-      r.tsat ? (o.peligro === 'no' ? satStormsKeyHtml() : peligroLegendHtml(o.peligro, r.sinModelos)) : '',
+      r.tsat ? (o.peligros.length ? peligroLegendHtml(o.peligros, r.sinModelos) : satStormsKeyHtml()) : '',
       r.cape ? capeLegendHtml(r.cape.info, r.cape.when, r.cape.error) : '',
       nubesAparte ? nubes : '',
       resto ? `<details class="rl-mas"${this.mas ? ' open' : ''}><summary>${r.tsat ? 'Lista de tormentas y más' : 'Más referencias'}</summary>${resto}</details>` : '',

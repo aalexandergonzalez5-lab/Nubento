@@ -4,7 +4,7 @@
  * la izquierda, en texto, para no tapar nada.
  */
 import type { Map as MlMap } from 'maplibre-gl';
-import { colorAt, type Palette } from './paletas.ts';
+import { colorDe, enEscala, posEscala, type Palette } from './paletas.ts';
 
 export interface CaptureInfo {
   title: string;
@@ -70,26 +70,24 @@ function scaleKm(map: MlMap, maxPx: number): { km: number; px: number } {
 
 /** Escala de colores con números, al estilo de los visores profesionales. */
 function colorBar(g: CanvasRenderingContext2D, i: CaptureInfo, x: number, y: number, w: number, h: number, s: number) {
-  const st = i.pal!.stops, k0 = i.pal!.scale || 1;
-  const lo = i.range[0] * k0, hi = i.range[1] * k0;
+  const p = i.pal!;
   g.fillStyle = '#000';
   g.fillRect(x - 1, y - 1, w + 2, h + 2);
-  // Logarítmica, como la del mapa.
-  const pos = (v: number) => Math.log(v / lo) / Math.log(hi / lo);
   const n = Math.round(w);
   for (let k = 0; k < n; k++) {
-    const c = colorAt(st, lo * Math.pow(hi / lo, k / Math.max(1, n - 1)));
+    const c = colorDe(p, enEscala(p.family, i.range, k / Math.max(1, n - 1)));
     g.fillStyle = c && c[3] ? `rgb(${c[0]},${c[1]},${c[2]})` : '#1f2937';
     g.fillRect(x + k, y, 1.5, h);
   }
   g.fillStyle = '#e5e7eb';
   g.font = `${Math.round(9.5 * s)}px system-ui, sans-serif`;
   g.textBaseline = 'top';
-  const ticks = i.ticks.map((t) => t * k0).filter((t) => t >= lo && t <= hi);
-  for (const t of ticks) {
-    const tx = x + pos(t) * w;
+  for (const t of i.ticks) {
+    const f = posEscala(p.family, i.range, t);
+    if (f < 0 || f > 1) continue;
+    const tx = x + f * w;
     g.fillRect(tx, y + h, 1, 3 * s);
-    const txt = String(Math.round((t / k0) * 10) / 10);
+    const txt = String(Math.round(t * 10) / 10);
     const tw = g.measureText(txt).width;
     g.fillText(txt, Math.min(x + w - tw, Math.max(x, tx - tw / 2)), y + h + 3.5 * s);
   }
@@ -151,7 +149,7 @@ function compose(out: HTMLCanvasElement, shots: { p: CapturePanel; c: HTMLCanvas
     const pw = w - 18 * s;
     g.textBaseline = 'top';
     // Una línea por dato: producto (con unidad), hora (local y UTC), escala de colores; sin amontonar.
-    const title = `${i.title}${i.pal ? ` [${i.pal.units || i.unit}]` : ''}`;
+    const title = `${i.title}${i.pal ? ` [${i.unit}]` : ''}`;
     g.font = `700 ${Math.round(12.5 * s)}px system-ui, sans-serif`;
     g.fillStyle = '#fff';
     g.fillText(title, px, by + 6 * s, pw);

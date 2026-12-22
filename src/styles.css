@@ -509,6 +509,16 @@ img[data-esc]:not([src]) { visibility: hidden; }
 .input.num { width: 88px; flex: none; }
 .pal-prev { height: 14px; border-radius: 7px; border: 1px solid var(--border); background-color: var(--bg-2); }
 .pal-prev.big { height: 22px; margin: 6px 0; }
+/* Muestras de paletas: tira deslizable en la bandeja y grilla en las opciones. */
+.pm { flex: none; display: flex; flex-direction: column; gap: 3px; width: 74px; padding: 0; border: 0; background: none; color: var(--fg); font-size: 11px !important; cursor: pointer; text-align: center; }
+.pm i { display: block; height: 18px; border-radius: 6px; background-color: #16233a; }
+.pm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pm[aria-pressed='true'] i { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+.pm[aria-pressed='true'] span { font-weight: 700; }
+.pm-t { position: relative; display: flex; gap: 9px; margin: 7px -7px 0; padding: 5px 9px 1px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.pm-t::-webkit-scrollbar { display: none; }
+.pm-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); gap: 11px 10px; padding: 5px 2px; }
+.pm-g .pm { width: auto; }
 .pal-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .chipbtn { border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
 .chipbtn:hover { border-color: var(--accent); }

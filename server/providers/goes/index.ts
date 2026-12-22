@@ -6,12 +6,12 @@
  *  - Canal 9 (vapor de agua de niveles medios, 6,9 µm, ~17 MB): humedad en altura. Solo la última hora y solo
  *    mientras alguien lo mira.
  * Se bajan a pedido (nadie mirando = ningún pedido), de a uno, y de cada uno se guarda solo la grilla de Argentina.
- * Al navegador le llegan teselas PNG ya pintadas y el valor de un punto.
+ * Al navegador le llegan teselas PNG grises con el valor (él les pone el color de la paleta elegida) y el valor de un punto.
  */
-import { SAT_GRID, VIS_GRID, irColor, irEnhanced, satTemp, visBright, wvColor, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
+import { SAT_BORDE, SAT_GRID, VIS_GRID, satTemp, visBright, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
 import { cosZenith } from '../../../shared/sol.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
-import { encodePngIndexed } from '../../png.ts';
+import { encodePngGray } from '../../png.ts';
 import { errorText, fileTimes, httpGlm, listKeys, type GlmUpstream } from '../glm/index.ts';
 import { fork, type ChildProcess } from 'node:child_process';
 import { setPriority } from 'node:os';
@@ -101,8 +101,8 @@ function startAbiProcess(): AbiReaders {
   return { ir: run('C13'), vis: run('C01'), wv: run('C09'), dsi: run('DSI'), rr: run('RR') };
 }
 
-export type SatTheme = 'claro' | 'oscuro';
-export type SatLayerKind = 'nubes' | 'topes' | 'vapor';
+/** ir: temperatura del tope · wv: vapor de agua · foto: temperatura, brillo visible y cuánto es de día. */
+export type SatLayerKind = 'ir' | 'wv' | 'foto';
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
@@ -115,46 +115,6 @@ export function cmiPrefix(ms: number, band: 'C01' | 'C09' | 'C13'): string {
 
 /** "…_s20263512300213_…" → "20263512300" (año, día, hora, minuto). */
 export const frameId = (key: string) => /_s(\d{11})/.exec(key)?.[1] ?? '';
-
-/**
- * Colores de las nubes por tema. Tema oscuro: blancas. Tema claro: gris pizarra (una nube blanca sobre un mapa
- * claro no se vería). Infrarrojo de noche con la misma lógica: más fría (más alta), más marcada.
- */
-function cloudRgb(theme: SatTheme): (k: number) => [number, number, number] {
-  return theme === 'oscuro' ? (k) => [205 + 50 * k, 210 + 45 * k, 218 + 37 * k] : (k) => [128 - 52 * k, 138 - 52 * k, 152 - 50 * k];
-}
-
-/** Paleta de 256: índice = opacidad (0–15) × 16 + tono (0–15). El 0 es transparente. */
-const palettes = new Map<SatTheme, Uint8Array>();
-function cloudPalette(theme: SatTheme): Uint8Array {
-  let p = palettes.get(theme);
-  if (p) return p;
-  const rgb = cloudRgb(theme);
-  p = new Uint8Array(256 * 4);
-  for (let ai = 0; ai < 16; ai++)
-    for (let ki = 0; ki < 16; ki++) {
-      const [r, g, b] = rgb(ki / 15), o = (ai * 16 + ki) * 4;
-      p[o] = Math.round(r);
-      p[o + 1] = Math.round(g);
-      p[o + 2] = Math.round(b);
-      p[o + 3] = Math.round((ai / 15) * 235);
-    }
-  palettes.set(theme, p);
-  return p;
-}
-
-/** Opacidad de una nube visible según su brillo (0–1, raíz de la reflectancia): el suelo (~0,3) transparente. */
-const visAlpha = (b: number) => Math.max(0, Math.min(1, (b - 0.36) / 0.42));
-/**
- * Opacidad y tono de una nube infrarroja por código de temperatura (cada 1/4 de código, ~0,2 K), con la paleta de
- * shared/satelite.ts: tabla hecha una vez, en vez de recalcular la paleta en cada píxel.
- */
-const IR_A = new Float32Array(256 * 4 + 1), IR_K = new Float32Array(256 * 4 + 1);
-for (let q = 4; q <= 255 * 4; q++) {
-  const c = satTemp(q / 4) - 273.15;
-  IR_A[q] = irColor(c)[3] / 255;
-  IR_K[q] = Math.max(0, Math.min(1, (10 - c) / 80));
-}
 
 interface Frame {
   time: number;
@@ -280,7 +240,10 @@ export class GoesSat {
     if (!pts.some(([la, lo]) => cosZenith(la, lo, f.time) > 0.05)) return;
     f.vis = await this.readVis(`${ABI_BUCKET}/${key}`, f.time);
     // Las teselas de esta imagen hechas solo con infrarrojo ya no sirven.
-    for (const k of [...this.tiles.keys()]) if (k.includes(`/${id}/`)) this.tiles.delete(k);
+    for (const k of [...this.tiles.keys()]) if (k.startsWith(`foto/${id}/`)) {
+      this.tileBytes -= this.tiles.get(k)!.length;
+      this.tiles.delete(k);
+    }
   }
 
   private async loadWv(id: string) {
@@ -359,67 +322,55 @@ export class GoesSat {
   }
 
   /**
-   * Tesela PNG de nubes (256 px): de día el visible, de noche el infrarrojo, mezclados en el atardecer según la
-   * altura del sol. 404: no hay esa imagen; 204: fuera de la zona.
+   * Tesela PNG con valores. `ir` y `wv`: el código de temperatura (satCode), 256 px más SAT_BORDE por lado. `foto`: tres
+   * imágenes de 256 px una debajo de la otra: temperatura, brillo visible (0–255) y cuánto pesa lo visible (255 de día, 0
+   * de noche, según la altura del sol). 404: no hay esa imagen; 204: fuera de la zona.
    */
-  tile(kind: SatLayerKind, id: string, z: number, x: number, y: number, theme: SatTheme): { status: number; body: Buffer | null } {
+  tile(kind: SatLayerKind, id: string, z: number, x: number, y: number): { status: number; body: Buffer | null } {
     const f = this.data.get(id);
     if (!f) return { status: 404, body: null };
-    const key = `${kind}/${theme}/${id}/${z}/${x}/${y}`;
+    const key = `${kind}/${id}/${z}/${x}/${y}`;
     const hit = this.tiles.get(key);
     if (hit) return { status: 200, body: hit };
-    const S = 256, n = 2 ** z;
-    const R = SAT_GRID;
-    const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
+    const S = 256, n = 2 ** z, R = SAT_GRID;
+    const lonOf = (px: number) => ((x + px / S) / n) * 360 - 180;
     const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI;
-    if (lon1 < R.w || lon0 > R.e || latOf(S) > R.n || latOf(0) < R.s) return { status: 204, body: null };
-    if (kind === 'topes') return this.store(key, enhancedTile(f.ir, z, x, y, 'ir'));
-    if (kind === 'vapor') return f.wv ? this.store(key, enhancedTile(f.wv, z, x, y, 'wv')) : { status: 404, body: null };
-    // 16 tonos × 16 opacidades en una paleta: la tesela pesa varias veces menos y a la vista es lo mismo.
-    const pal = cloudPalette(theme);
-    const out = new Uint8Array(S * S);
+    if (lonOf(S) < R.w || lonOf(0) > R.e || latOf(S) > R.n || latOf(0) < R.s) return { status: 204, body: null };
+    if (kind !== 'foto') {
+      const g = kind === 'ir' ? f.ir : f.wv;
+      if (!g) return { status: 404, body: null };
+      const B = SAT_BORDE, W = S + 2 * B, out = new Uint8Array(W * W);
+      for (let py = 0; py < W; py++) {
+        const lat = latOf(py - B + 0.5);
+        if (lat > R.n || lat < R.s) continue;
+        for (let px = 0; px < W; px++) out[py * W + px] = Math.round(cubic(g, R, lonOf(px - B + 0.5), lat));
+      }
+      return this.store(key, encodePngGray(W, W, out));
+    }
+    const out = new Uint8Array(S * S * 3), V = S * S;
     // El sol cambia despacio: se calcula cada 16 px y se interpola (en vez de en cada píxel).
-    const G = 16, gn = S / G + 1;
-    const sun = new Float32Array(gn * gn);
-    if (f.vis)
-      for (let gy = 0; gy < gn; gy++)
-        for (let gx = 0; gx < gn; gx++) sun[gy * gn + gx] = cosZenith(latOf(gy * G), lon0 + ((gx * G) / S) * (lon1 - lon0), f.time);
+    const G = 16, gn = S / G + 1, sun = new Float32Array(gn * gn);
+    if (f.vis) for (let gy = 0; gy < gn; gy++) for (let gx = 0; gx < gn; gx++) sun[gy * gn + gx] = cosZenith(latOf(gy * G), lonOf(gx * G), f.time);
     for (let py = 0; py < S; py++) {
       const lat = latOf(py + 0.5);
       if (lat > R.n || lat < R.s) continue;
-      const gy = Math.min(gn - 2, Math.floor(py / G)), fy = (py + 0.5) / G - gy;
+      const gy = Math.floor(py / G), fy = (py + 0.5) / G - gy;
       for (let px = 0; px < S; px++) {
-        const lon = lon0 + ((px + 0.5) / S) * (lon1 - lon0);
+        const lon = lonOf(px + 0.5), k = py * S + px;
         if (lon < R.w || lon > R.e) continue;
-        // Peso del visible: 1 con el sol a más de ~10° sobre el horizonte, 0 de noche.
-        let day = 0;
-        if (f.vis) {
-          const gx = Math.min(gn - 2, Math.floor(px / G)), fx = (px + 0.5) / G - gx, k0 = gy * gn + gx;
-          const cz = (sun[k0] * (1 - fx) + sun[k0 + 1] * fx) * (1 - fy) + (sun[k0 + gn] * (1 - fx) + sun[k0 + gn + 1] * fx) * fy;
-          day = Math.max(0, Math.min(1, (cz - 0.05) / 0.12));
-        }
-        let a = 0, k = 0;
-        if (day > 0) {
-          const b = visBright(bilinear(f.vis!, VIS_GRID, lon, lat));
-          if (Number.isFinite(b)) {
-            a += day * visAlpha(b);
-            k += day * b;
-          }
-        }
-        if (day < 1) {
-          const code = bilinear(f.ir, SAT_GRID, lon, lat);
-          if (code > 0) {
-            const q = Math.round(code * 4);
-            a += (1 - day) * IR_A[q];
-            k += (1 - day) * IR_K[q];
-          }
-        }
-        const ai = Math.round(Math.min(1, a) * 15);
-        if (!ai) continue;
-        out[py * S + px] = ai * 16 + Math.round(Math.min(1, k) * 15);
+        out[k] = Math.round(bilinear(f.ir, R, lon, lat));
+        if (!f.vis) continue;
+        const b = visBright(bilinear(f.vis, VIS_GRID, lon, lat));
+        if (!Number.isFinite(b)) continue;
+        // De a 2 niveles: a la vista es igual y pesa bastante menos.
+        out[V + k] = Math.round(b * 127) * 2;
+        const gx = Math.floor(px / G), fx = (px + 0.5) / G - gx, k0 = gy * gn + gx;
+        const cz = (sun[k0] * (1 - fx) + sun[k0 + 1] * fx) * (1 - fy) + (sun[k0 + gn] * (1 - fx) + sun[k0 + gn + 1] * fx) * fy;
+        // 1 con el sol a más de ~10° sobre el horizonte, 0 de noche.
+        out[2 * V + k] = Math.round(Math.max(0, Math.min(1, (cz - 0.05) / 0.12)) * 255);
       }
     }
-    return this.store(key, encodePngIndexed(S, S, out, pal));
+    return this.store(key, encodePngGray(S, S * 3, out));
   }
 
   private store(key: string, body: Buffer): { status: number; body: Buffer } {
@@ -432,52 +383,6 @@ export class GoesSat {
     }
     return { status: 200, body };
   }
-}
-
-/**
- * Paletas indexadas: temperatura del tope (infrarrojo) y vapor de agua. Los colores se redondean (cada ~2 °C y 16
- * niveles de gris), así la tesela comprime bien y a la vista es lo mismo. `idx[código]` es el índice de la paleta.
- */
-const enhCache = new Map<'ir' | 'wv', { pal: Uint8Array; idx: Uint8Array }>();
-function enhanced(which: 'ir' | 'wv'): { pal: Uint8Array; idx: Uint8Array } {
-  const hit = enhCache.get(which);
-  if (hit) return hit;
-  const color = which === 'ir' ? irEnhanced : wvColor;
-  const colors: number[][] = [[0, 0, 0, 0]];
-  const seen = new Map<string, number>([['0,0,0,0', 0]]);
-  const idx = new Uint8Array(256);
-  for (let code = 1; code < 256; code++) {
-    // Cada 2 °C (los códigos van de a 0,7 K): pocas entradas en la paleta.
-    const c = Math.round((satTemp(code) - 273.15) / 2) * 2;
-    const rgba = color(c).map((v) => Math.round(v / 17) * 17);
-    const k = rgba.join(',');
-    let i = seen.get(k);
-    if (i === undefined) seen.set(k, (i = colors.push(rgba) - 1));
-    idx[code] = i;
-  }
-  const pal = new Uint8Array(colors.length * 4);
-  colors.forEach((c, i) => pal.set(c, i * 4));
-  const r = { pal, idx };
-  enhCache.set(which, r);
-  return r;
-}
-
-/** Tesela de temperatura del tope (infrarrojo) o de vapor de agua: siempre igual, de día y de noche. */
-function enhancedTile(ir: Uint8Array, z: number, x: number, y: number, which: 'ir' | 'wv'): Buffer {
-  const S = 256, n = 2 ** z, R = SAT_GRID;
-  const { pal, idx } = enhanced(which);
-  const lon0 = (x / n) * 360 - 180, lon1 = ((x + 1) / n) * 360 - 180;
-  const out = new Uint8Array(S * S);
-  for (let py = 0; py < S; py++) {
-    const lat = (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + (py + 0.5) / S)) / n))) * 180) / Math.PI;
-    if (lat > R.n || lat < R.s) continue;
-    for (let px = 0; px < S; px++) {
-      const lon = lon0 + ((px + 0.5) / S) * (lon1 - lon0);
-      if (lon < R.w || lon > R.e) continue;
-      out[py * S + px] = idx[Math.round(bilinear(ir, SAT_GRID, lon, lat))];
-    }
-  }
-  return encodePngIndexed(S, S, out, pal);
 }
 
 /** Código de la celda que contiene el punto (0 = sin dato). */
@@ -495,4 +400,20 @@ export function bilinear(g: Uint8Array, s: GridSpec, lon: number, lat: number): 
   const a = g[k], b = g[k + 1], c = g[k + s.W], d = g[k + s.W + 1];
   if (a && b && c && d) return (a * (1 - wi) + b * wi) * (1 - wj) + (c * (1 - wi) + d * wi) * wj;
   return sample(g, s, lon, lat);
+}
+
+/** Interpolación cúbica (Catmull-Rom, 16 celdas): más nítida que la bilineal. En los bordes o si falta algo, la bilineal. */
+export function cubic(g: Uint8Array, s: GridSpec, lon: number, lat: number): number {
+  const fi = (lon - s.w) / s.step - 0.5, fj = (s.n - lat) / s.step - 0.5, i = Math.floor(fi), j = Math.floor(fj);
+  if (i < 1 || j < 1 || i + 2 >= s.W || j + 2 >= s.H) return bilinear(g, s, lon, lat);
+  const x = fi - i, y = fj - j;
+  const x0 = ((2 - x) * x - 1) * x * 0.5, x1 = ((3 * x - 5) * x * x + 2) * 0.5, x2 = ((4 - 3 * x) * x + 1) * x * 0.5, x3 = (x - 1) * x * x * 0.5;
+  const y0 = ((2 - y) * y - 1) * y * 0.5, y1 = ((3 * y - 5) * y * y + 2) * 0.5, y2 = ((4 - 3 * y) * y + 1) * y * 0.5, y3 = (y - 1) * y * y * 0.5;
+  let v = 0;
+  for (let r = 0; r < 4; r++) {
+    const k = (j - 1 + r) * s.W + i, a = g[k - 1], b = g[k], c = g[k + 1], d = g[k + 2];
+    if (!a || !b || !c || !d) return bilinear(g, s, lon, lat);
+    v += (a * x0 + b * x1 + c * x2 + d * x3) * (r === 0 ? y0 : r === 1 ? y1 : r === 2 ? y2 : y3);
+  }
+  return Math.max(1, Math.min(255, v));
 }

@@ -5,13 +5,13 @@
  * scripts/escena-satelite.ts) y acá solo se pintan, con la paleta que cada uno eligió. Se bajan al abrir el menú.
  */
 import { capeColor, CAPE_MIN } from '../../shared/inestabilidad.ts';
-import { irColor, irEnhanced, wvColor } from '../../shared/satelite.ts';
+import { irColor, irEnhanced } from '../../shared/satelite.ts';
 import { LARGO_COLORS } from './largos-layer.ts';
-import { colorAt, type Palette } from './paletas.ts';
+import { colorDe, type Palette } from './paletas.ts';
 import { AGE_CLASSES, DENS_CLASSES } from './rayos.ts';
 import { RAYOS } from './escena/rayos.ts';
 
-export type Capa = 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas' | 'granizo' | 'rafagas' | 'supercelda' | 'altura';
+export type Capa = 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'combo' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas' | 'granizo' | 'rafagas' | 'supercelda' | 'altura';
 type Tema = 'claro' | 'oscuro';
 
 const W = 798, H = 498;
@@ -105,7 +105,7 @@ function poner(g: CanvasRenderingContext2D, im: ImageData, alfa: number) {
   g.globalAlpha = 1;
 }
 
-const con = (pal: Palette | null, f: (v: number) => number = (v) => v) => (v: number): Color => (pal ? colorAt(pal.stops, f(v) * pal.scale) : null);
+const con = (pal: Palette | null, f: (v: number) => number = (v) => v) => (v: number): Color => (pal ? colorDe(pal, f(v)) : null);
 /** La lluvia está guardada como logaritmo de los mm. */
 const mm = (k: number) => (v: number) => k * 10 ** v;
 
@@ -147,6 +147,18 @@ function azar(n: number) {
 async function sandwich(g: CanvasRenderingContext2D) {
   await foto(g);
   await pintar(g, 'ir', (c) => (c > -38 ? null : [...irEnhanced(c).slice(0, 3), 255 * Math.min(1, (-38 - c) / 8)]), 0.78);
+}
+/** La foto con los colores de la temperatura, como en el mapa (pintarFoto). */
+async function combo(g: CanvasRenderingContext2D, pal: Palette | null) {
+  await foto(g);
+  const s = await campo('ir'), im = new ImageData(W, H), color = con(pal);
+  for (let i = 0; i < s.length; i += 4) {
+    const t = -90 + ((s[i] - 1) / 254) * 120, a = Math.max(0, Math.min(1, (-28 - t) / 12)), c = a ? color(t) : null;
+    if (!c) continue;
+    const luz = 0.5 + 0.62 * Math.max(0, Math.min(1, (s[i + 1] / 255 - 0.3) / 0.62)) ** 1.35;
+    im.data.set([c[0] * luz, c[1] * luz, c[2] * luz, a * 255], i);
+  }
+  poner(g, im, 1);
 }
 /** Líneas blancas con sombra suave: se leen sobre cualquier color y no quedan como calcomanía. */
 function trazo(g: CanvasRenderingContext2D, ancho: number, dibujo: () => void) {
@@ -190,8 +202,9 @@ async function capa(g: CanvasRenderingContext2D, id: Capa, pal: Palette | null):
     case 'acum3': return lluvia(g, 'acum', con(pal, mm(1)));
     case 'acum24': return lluvia(g, 'acum', con(pal, mm(2.2)));
     case 'foto': return foto(g);
-    case 'color': return pintar(g, 'ir', irEnhanced, 0.92);
-    case 'vapor': return pintar(g, 'vapor', wvColor, 0.92);
+    case 'color': return pintar(g, 'ir', con(pal), 0.95);
+    case 'combo': return combo(g, pal);
+    case 'vapor': return pintar(g, 'vapor', con(pal), 0.95);
     case 'capeSat': {
       // Energía del aire: más al norte y al oeste. Donde hay nubes el satélite no la puede medir.
       const s = await campo('ir');
@@ -435,7 +448,7 @@ async function hacer(e: Escena, t: Tema): Promise<string> {
   if (e.id.startsWith('split')) {
     // Pantalla dividida: la misma tormenta de distintas formas.
     const n = Number(e.id.slice(5));
-    const ids = n === 2 ? ['lluvia', 'color'] : ['lluvia', 'color', 'acum24', 'vapor'];
+    const ids = n === 2 ? ['color', 'combo'] : ['color', 'combo', 'lluvia', 'vapor'];
     const col = 2, fil = n > 2 ? 2 : 1;
     const cw = w / col, ch = h / fil;
     for (const [i, id] of ids.entries()) {

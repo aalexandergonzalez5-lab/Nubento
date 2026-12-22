@@ -10,7 +10,7 @@ import type { SatSignal, SatStorm, SatStormsResponse } from '../../shared/tormen
 import { hhmm } from './logic.ts';
 import { etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
 import { CHANCE_TEXT, type Chance } from '../../shared/modelos.ts';
-import { colorAltura } from './peligro-layer.ts';
+import { colorAltura, colorPeligro, maxPeligro } from './peligro-layer.ts';
 
 const SRC = 'nb-tsat';
 const L_FILL = 'nb-tsat-fill';
@@ -51,7 +51,7 @@ export class SatStormsLayer {
   private byFrame = new Map<string, SatStormsResponse>();
   private visible = false;
   /** Con «Severo»: el círculo y el texto dicen esto en vez de las señales. */
-  private peligro: PeligroId | null = null;
+  private peligros: PeligroId[] = [];
   /** El seguimiento (trayectorias-layer.ts) usa estas tormentas aunque la capa esté apagada. */
   private tracking = false;
   /** Ids de las tormentas que dibuja el seguimiento. */
@@ -159,8 +159,8 @@ export class SatStormsLayer {
     this.sync();
   }
 
-  setPeligro(q: PeligroId | null) {
-    this.peligro = q;
+  setPeligros(qs: PeligroId[]) {
+    this.peligros = qs;
   }
 
   setTracked(ids: number[]) {
@@ -255,11 +255,11 @@ export class SatStormsLayer {
     const r = this.visible ? this.current() : null;
     const f0 = this.visible ? this.frame() : null;
     for (const s of r?.storms ?? []) {
-      const q = this.peligro, p = s.pel;
+      const qs = this.peligros, q = qs.length > 0, altura = qs.length === 1 && qs[0] === 'altura', p = s.pel;
       // `ns`: qué tan grande y qué tan arriba va el círculo (señales, o la probabilidad de lo elegido).
-      const ns = !q ? s.signals.length : q === 'altura' ? Math.max(0, Math.min(3, Math.floor(((p?.altura ?? 0) - 10) / 2))) : (p?.[q].c ?? 0);
-      const c = !q ? SIG_COLORS[Math.min(3, ns)] : q === 'altura' ? (p?.altura ? colorAltura(p.altura) : PEL_COLORS[0]) : PEL_COLORS[ns];
-      const label = q ? etiqueta(p, q) : `${n1(s.perMin)} rayos/min${ns ? ` · ${ns} señal${ns > 1 ? 'es' : ''}` : ''}`;
+      const ns = !q ? s.signals.length : altura ? Math.max(0, Math.min(3, Math.floor(((p?.altura ?? 0) - 10) / 2))) : maxPeligro(p, qs);
+      const c = !q ? SIG_COLORS[Math.min(3, ns)] : colorPeligro(p, qs) || PEL_COLORS[0];
+      const label = q ? (qs.length === 1 ? etiqueta(p, qs[0]) : qs.map((x) => (x === 'altura' ? 'Tope: ' : '') + etiqueta(p, x).replace('\n', ' · ')).filter((t) => t && t !== 'Tope: ').join('\n')) : `${n1(s.perMin)} rayos/min${ns ? ` · ${ns} señal${ns > 1 ? 'es' : ''}` : ''}`;
       const sel = s.id === this.sel ? 1 : 0;
       if (sel && s.hull.length > 2) out.push({ type: 'Feature', properties: { k: 'hull', c }, geometry: { type: 'Polygon', coordinates: [[...s.hull, s.hull[0]]] } });
       // Seguimiento: camino a 60 min con marcas cada 15 y cono de desvío posible (±15°).
