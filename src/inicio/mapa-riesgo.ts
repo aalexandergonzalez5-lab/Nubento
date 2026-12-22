@@ -274,7 +274,7 @@ export class MapaRiesgo {
     const hoy = this.s.dia === 0 && this.que !== 'lluvia' ? `<button type="button" class="ini-sg" data-pel="${this.que === 'todo' ? 'granizo' : this.que}">Ver con el satélite</button>` : '';
     return `<h3>${this.que === 'todo' ? 'Las zonas más comprometidas' : this.que === 'tornado' ? 'Dónde el ambiente ayuda a los tornados' : `Dónde es más probable: ${DICHO[this.que].toLowerCase()}`}</h3>${
       zs.length ? zs.slice(0, max).map(fila).join('') + (zs.length > max ? `<details><summary>Ver ${zs.length - max} más</summary>${zs.slice(max).map(fila).join('')}</details>` : '') : `<p class="ini-sub">${this.que === 'tornado' ? 'Ninguna zona tiene ambiente favorable' : 'Ninguna zona llega a probabilidad media'}${this.parte === null ? ' este día' : ' en esas horas'}.</p>`
-    }<div class="ini-acc"><button type="button" class="ini-pri" data-rs>Compartir el mapa</button>${hoy}</div>
+    }<div class="ini-acc">${this.que === 'tornado' ? '' : '<button type="button" class="ini-pri" data-rs>Compartir el mapa</button>'}${hoy}</div>
     <p class="ini-fte">Hecho con ${d.modelos.map((m) => m.nombre).join(', ')}. Es una estimación de Nubento, no un aviso oficial: para eso está el SMN.</p>`;
   }
 
@@ -518,10 +518,10 @@ export class MapaRiesgo {
     this.pintar();
   }
 
-  /** Imagen vertical para redes: el mapa como está, con título, colores, zonas y fuente. Sin la ubicación de la persona. */
+  /** Imagen vertical para redes: el mapa como está, con título, colores, zonas y fuente. Sin la ubicación de la persona. El de tornado no se comparte: una captura suelta se malinterpreta. */
   private async compartir(b: HTMLButtonElement) {
     const d = this.d;
-    if (!d) return;
+    if (!d || this.que === 'tornado') return;
     b.disabled = true;
     try {
       const cv = document.createElement('canvas'), g = cv.getContext('2d')!, W = 1080, H = 1350, alto = 930, v = this.vista(...this.medida());
@@ -544,7 +544,7 @@ export class MapaRiesgo {
       txt(DICHO[this.que], 168, 84, 50, 800, '#fff', W - 200);
       txt(`${dia[0].toUpperCase()}${dia.slice(1)}${this.parte === null ? '' : `, ${PARTES[this.parte].toLowerCase()} (${HORAS[this.parte]} h)`}`, 168, 130, 32, 600, '#b9c6ea', W - 200);
       let x = 40;
-      for (const [n, c] of [...([3, 2, 1] as const).map((c) => [(this.que === 'tornado' ? TORNADO_TEXT : CHANCE_TEXT)[c], c] as const), ['Comunes', 0]] as [string, number][]) {
+      for (const [n, c] of [...([3, 2, 1] as const).map((c) => [CHANCE_TEXT[c], c] as const), ['Comunes', 0]] as [string, number][]) {
         g.fillStyle = css(COL[c]);
         g.beginPath();
         g.roundRect(x, 1124, 28, 28, 8);
@@ -559,7 +559,7 @@ export class MapaRiesgo {
         g.fill();
         txt(`${nombreZona(z)}: ${dichoZona(z)}`, 78, 1200 + i * 44, 30, 600, '#fff', W - 118);
       });
-      if (!zs.length) txt(this.que === 'tornado' ? 'Ninguna zona tiene ambiente favorable.' : 'Ninguna zona llega a probabilidad media.', 40, 1200, 30);
+      if (!zs.length) txt('Ninguna zona llega a probabilidad media.', 40, 1200, 30);
       txt('nubento.online', 40, 1312, 38, 800);
       g.textAlign = 'right';
       txt(`Estimación con ${d.modelos.map((m) => m.nombre).join(', ')}.`, W - 40, 1290, 24, 600, '#b9c6ea');

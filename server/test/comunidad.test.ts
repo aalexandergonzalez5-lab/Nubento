@@ -176,7 +176,7 @@ test('comunidad: el disco no tiene correos ni ubicaciones, los mensajes vencen y
   assert.equal(statSync(dir).mode & 0o77, 0);
   m.c.cerrar();
   // Al volver a arrancar, la cuenta sigue y lo viejo del grupo se borra.
-  const n = createComunidad({ dir, segura: true, now: () => 1_800_000_000_000 + 8 * 86_400_000, correo: async () => {} })!;
+  const n = createComunidad({ dir, segura: true, now: () => 1_800_000_000_000 + 86_400_001, correo: async () => {} })!;
   assert.equal((await j(pedir(n, 'estado', a.cookie))).yo.nombre, 'Ana');
   assert.equal((await j(pedir(n, 'mensajes?sala=r:ar-centro', a.cookie))).mensajes.length, 0);
   await pedir(n, 'borrar-cuenta', a.cookie, {});

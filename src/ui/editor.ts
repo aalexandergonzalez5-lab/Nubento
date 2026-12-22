@@ -14,7 +14,7 @@
 import type { Map as MlMap, MapMouseEvent } from 'maplibre-gl';
 import type { WarningLevel } from '../../shared/warnings.ts';
 import { esc } from './panel.ts';
-import type { Denuncia } from '../../shared/comunidad.ts';
+import type { Denuncia, Limitada } from '../../shared/comunidad.ts';
 import { LEVEL_COLORS } from '../warnings/layers.ts';
 
 type Nivel = Exclude<WarningLevel, 'desconocido'>;
@@ -82,7 +82,7 @@ let dlg: HTMLElement;
 let bar: HTMLElement;
 let token: string | null = sessionStorage.getItem(TOKEN_KEY);
 let vista: 'entrar' | 'inicio' | 'lista' | 'editar' | 'historial' | 'comentarios' | 'comunidad' = 'entrar';
-let comu: { prendida: boolean; cuentas: number; conectados: number; denuncias: Denuncia[] } | null = null;
+let comu: { prendida: boolean; cuentas: number; conectados: number; limitadas: Limitada[]; denuncias: Denuncia[] } | null = null;
 let coms: { id: string; t: string; tipo: string; texto: string; contacto: string | null; donde: string | null }[] | null = null;
 
 interface HistGrupo { nombre: string; emision: string; avisos: number; provincias: string[]; copiaDe?: string; respaldoDe?: string }
@@ -217,7 +217,7 @@ function vistaComunidad() {
         ${d.txt ? `<p>${esc(d.txt)}</p>` : '<p class="muted small">Denunció el perfil, no un mensaje.</p>'}
         ${d.mid && d.contra.existe ? b('mensaje', 'Borrar mensaje', d.id) : ''} ${d.img ? b('foto', 'Sacar foto', d.id) : ''} ${d.contra.suspendido ? b('perdonar', 'Levantar suspensión', d.id) : b('suspender', 'Suspender cuenta', d.id)} ${b('cerrar', 'Descartar denuncia', d.id)}</li>`,
       )
-      .join('')}</ul>`;
+      .join('')}</ul>${comu.limitadas.length ? `<h3 class="sec">No pueden escribir (10 mensajes frenados)</h3><ul class="priv-coms">${comu.limitadas.map((x) => `<li><div class="pc-h"><b>${esc(x.nombre)}</b><span class="muted small">desde ${esc(fmt(new Date(x.t).toISOString()))}</span></div><button type="button" class="link" data-ed="comu" data-a="habilitar" data-uid="${esc(x.id)}">Volver a habilitar</button></li>`).join('')}</ul>` : ''}`;
 }
 
 function vistaHistorial() {
@@ -487,10 +487,10 @@ function onClick(e: Event) {
     vista = 'comunidad';
     msg = '';
     render();
-    void api('comunidad', a === 'comu' ? { method: 'POST', body: JSON.stringify({ accion: b.dataset.a, id: Number(b.dataset.id) }) } : undefined)
+    void api('comunidad', a === 'comu' ? { method: 'POST', body: JSON.stringify({ accion: b.dataset.a, id: Number(b.dataset.id), uid: b.dataset.uid }) } : undefined)
       .then((j) => (comu = j))
       .catch((err) => {
-        comu ??= { prendida: false, cuentas: 0, conectados: 0, denuncias: [] };
+        comu ??= { prendida: false, cuentas: 0, conectados: 0, limitadas: [], denuncias: [] };
         if ((err as Error).message !== 'sesión') msg = (err as Error).message;
       })
       .finally(render);

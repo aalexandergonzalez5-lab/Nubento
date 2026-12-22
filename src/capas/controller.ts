@@ -556,7 +556,14 @@ export class CapasController {
     };
   }
 
+  /** El mapa de tornado (solo o en un panel) no se guarda ni se comparte: una captura suelta, sin la explicación, se malinterpreta. */
+  private get conTornado() {
+    const o = this.opts;
+    return o.peligro === 'tornado' || (o.split > 1 && o.splitVistas.slice(0, o.split - 1).includes('tornado'));
+  }
+
   private openSave() {
+    if (this.conTornado) return;
     document.querySelector('.cap-menu')?.remove();
     const m = document.createElement('div');
     m.className = 'cap-menu';
@@ -1095,6 +1102,7 @@ export class CapasController {
 
   private render() {
     this.skeleton();
+    this.bar.querySelector<HTMLElement>('[data-q="guardar"]')!.hidden = this.conTornado;
     const o = this.opts, cur = this.slots[this.index];
     const falta = o.lluvia && this.error !== null && !cur?.f;
     let text: string;

@@ -4,7 +4,7 @@
  * Qué se guarda, y qué no:
  *  - El correo no se guarda: solo una huella (HMAC) para reconocer la cuenta cuando vuelve a entrar.
  *  - La ubicación vive en memoria mientras la persona la tiene prendida y está conectada. Nunca va al disco ni a los registros.
- *  - Los mensajes del grupo duran 7 días; los privados, 90.
+ *  - Los mensajes, del grupo y privados, duran 24 horas.
  *  - Todo queda en un SQLite en el servidor. Nunca va a la rama de datos de GitHub, que es pública.
  */
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
@@ -12,7 +12,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { MOTIVOS, NOMBRE_MAX, NOMBRE_MIN, TERMINOS_VERSION, TEXTO_MAX, regionDe, regionOk, type Charla, type Denuncia, type EnMapa, type EstadoComunidad, type Mensaje, type Persona, type Yo } from '../../shared/comunidad.ts';
+import { FALTAS_MAX, MOTIVOS, NOMBRE_MAX, NOMBRE_MIN, TERMINOS_VERSION, TEXTO_MAX, regionDe, regionOk, type Charla, type Denuncia, type Limitada, type EnMapa, type EstadoComunidad, type Mensaje, type Persona, type Yo } from '../../shared/comunidad.ts';
 import { placeAt } from '../geo/zonas.ts';
 import type { Correo } from './correo.ts';
 import { DICHO, revisar } from './filtro.ts';
@@ -31,6 +31,7 @@ const ESQUEMA = `
 PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON;
 CREATE TABLE IF NOT EXISTS usuarios(id TEXT PRIMARY KEY, mail TEXT UNIQUE NOT NULL, nombre TEXT, clave TEXT UNIQUE, foto BLOB, fotov INTEGER NOT NULL DEFAULT 0, region TEXT, creado INTEGER NOT NULL, terminos INTEGER NOT NULL, acepto INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sesiones(h TEXT PRIMARY KEY, uid TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, vence INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS faltas(mail TEXT PRIMARY KEY, n INTEGER NOT NULL, t INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS vetados(mail TEXT PRIMARY KEY, t INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS mensajes(id INTEGER PRIMARY KEY AUTOINCREMENT, sala TEXT NOT NULL, uid TEXT NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE, txt TEXT NOT NULL, t INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS i_sala ON mensajes(sala, id);
@@ -121,6 +122,11 @@ export function createComunidad(o: OpcionesComunidad) {
   };
   const vetado = (mail: string) => !!uno('SELECT 1 FROM vetados WHERE mail=?', mail);
 
+  /** Mensajes frenados que juntó. Va con la huella del correo: borrar la cuenta no lo vuelve a cero. */
+  const faltas = (mail: string) => uno<{ n: number }>('SELECT n FROM faltas WHERE mail=?', mail)?.n ?? 0;
+  const limitado = (u: Fila) => faltas(u.mail) >= FALTAS_MAX;
+  const LIMITADO = `Te frenamos ${FALTAS_MAX} mensajes que no cumplían las reglas: ya no podés escribir ni usar la ubicación. Si creés que es un error, escribinos desde Comentarios.`;
+
   function gente(): EnMapa[] {
     const t = now(), l: EnMapa[] = [];
     for (const [id, u] of ubic) {
@@ -135,8 +141,8 @@ export function createComunidad(o: OpcionesComunidad) {
   function repartir(solo?: Cable) {
     const l = gente();
     for (const c of solo ? [solo] : cables) {
-      const no = ocultos(c.uid);
-      c.manda('gente', l.filter((p) => !no.has(p.id)));
+      const u = usuario(c.uid), no = ocultos(c.uid);
+      c.manda('gente', !u || limitado(u) ? [] : l.filter((p) => !no.has(p.id)));
     }
   }
   const apagar = (uid: string) => {
@@ -204,7 +210,7 @@ export function createComunidad(o: OpcionesComunidad) {
   function charlas(u: Fila): Charla[] {
     const no = ocultos(u.id), r: Charla[] = [];
     const resumen = (sala: string) => {
-      const l = todos<FilaMsg>(`${MSG} WHERE m.sala=? ORDER BY m.id DESC LIMIT 60`, sala).filter((m) => !no.has(m.uid));
+      const l = todos<FilaMsg>(`${MSG} WHERE m.sala=? AND m.t>? ORDER BY m.id DESC LIMIT 60`, sala, now() - DIA).filter((m) => !no.has(m.uid));
       const hasta = uno<{ hasta: number }>('SELECT hasta FROM leidos WHERE uid=? AND sala=?', u.id, sala)?.hasta ?? 0;
       return { ultimo: l[0] ? { txt: l[0].txt.slice(0, 90), t: l[0].t, mio: l[0].uid === u.id } : null, sinLeer: l.filter((m) => m.id > hasta && m.uid !== u.id).length };
     };
@@ -223,13 +229,20 @@ export function createComunidad(o: OpcionesComunidad) {
   function mandar(u: Fila, b: Record<string, unknown>): Response {
     const txt = textoOk(b.txt);
     if (!txt) return mal('Escribí algo.');
+    if (limitado(u)) return mal(LIMITADO, 403);
     if (txt.length > TEXTO_MAX) return mal(`Máximo ${TEXTO_MAX} letras.`);
     if ((silencio.get(u.id) ?? 0) > now()) return mal('Varios mensajes tuyos no cumplían las reglas. Podés volver a escribir en unos minutos.', 429);
     const f = revisar(txt);
     if (f) {
       // Insistir hace esperar. Lo que no salió no se guarda.
       if (!deja(`filtro ${u.id}`, 5, 10 * MIN)) silencio.set(u.id, now() + 10 * MIN);
-      return mal(DICHO[f], 422);
+      hacer('INSERT INTO faltas(mail, n, t) VALUES(?,1,?) ON CONFLICT(mail) DO UPDATE SET n=n+1, t=excluded.t', u.mail, now());
+      const n = faltas(u.mail);
+      if (n < FALTAS_MAX) return mal(`${DICHO[f]} Ya te frenamos ${n} de ${FALTAS_MAX}: al llegar a ${FALTAS_MAX} no vas a poder escribir ni usar la ubicación.`, 422);
+      ubic.delete(u.id);
+      repartir();
+      avisar(u.id, 'limitado', true);
+      return mal(LIMITADO, 403);
     }
     if (!deja(`msg ${u.id}`, 8, 20_000)) return mal('Vas muy rápido: esperá unos segundos.', 429);
     let sala: string, para: string[] | null = null;
@@ -306,7 +319,7 @@ export function createComunidad(o: OpcionesComunidad) {
     hacer('INSERT INTO sesiones(h, uid, vence) VALUES(?,?,?)', hash(token), u.id, now() + SESION_DIAS * DIA);
     return json({ yo: yo(u) }, 200, { 'set-cookie': cookie(token, SESION_DIAS * 86_400) });
   }
-  const yo = (u: Fila): Yo => ({ ...persona(u), nombre: u.nombre ?? '', region: u.region, bloqueados: todos<{ id: string; nombre: string; fotov: number }>('SELECT u.id, u.nombre, u.fotov FROM bloqueos b JOIN usuarios u ON u.id=b.otro WHERE b.uid=?', u.id).map(persona) });
+  const yo = (u: Fila): Yo => ({ ...persona(u), nombre: u.nombre ?? '', region: u.region, limitado: limitado(u), bloqueados: todos<{ id: string; nombre: string; fotov: number }>('SELECT u.id, u.nombre, u.fotov FROM bloqueos b JOIN usuarios u ON u.id=b.otro WHERE b.uid=?', u.id).map(persona) });
   function sesion(req: Request): { u: Fila; h: string } | null {
     const v = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]{20,})`).exec(req.headers.get('cookie') ?? '')?.[1];
     if (!v) return null;
@@ -328,7 +341,9 @@ export function createComunidad(o: OpcionesComunidad) {
 
   function limpiar() {
     const t = now();
-    hacer("DELETE FROM mensajes WHERE (sala LIKE 'r:%' AND t<?) OR t<?", t - 7 * DIA, t - 90 * DIA);
+    hacer('DELETE FROM mensajes WHERE t<?', t - DIA);
+    // Un pedido que nadie contestó vence con su mensaje.
+    hacer("DELETE FROM charlas WHERE estado='pedido' AND t<?", t - DIA);
     hacer('DELETE FROM denuncias WHERE t<?', t - 180 * DIA);
     hacer('DELETE FROM sesiones WHERE vence<?', t);
     // Quien nunca puso nombre no terminó de registrarse.
@@ -339,7 +354,7 @@ export function createComunidad(o: OpcionesComunidad) {
   }
   limpiar();
   const relojes = [
-    setInterval(limpiar, 60 * MIN),
+    setInterval(limpiar, 10 * MIN),
     // Las posiciones se reparten juntas, cada 3 segundos y solo si algo cambió.
     setInterval(() => {
       gente();
@@ -428,7 +443,7 @@ export function createComunidad(o: OpcionesComunidad) {
       const sala = url.searchParams.get('sala') ?? '', antes = Number(url.searchParams.get('antes')) || Number.MAX_SAFE_INTEGER;
       if (!puedeVer(u, sala)) return mal('No podés ver esa charla.', 403);
       const no = ocultos(u.id);
-      return json({ mensajes: todos<FilaMsg>(`${MSG} WHERE m.sala=? AND m.id<? ORDER BY m.id DESC LIMIT 50`, sala, antes).filter((m) => !no.has(m.uid)).reverse().map(msg) });
+      return json({ mensajes: todos<FilaMsg>(`${MSG} WHERE m.sala=? AND m.id<? AND m.t>? ORDER BY m.id DESC LIMIT 50`, sala, antes, now() - DIA).filter((m) => !no.has(m.uid)).reverse().map(msg) });
     }
     if (req.method !== 'POST') return mal('No existe', 404);
     if (que === 'mensaje') return mandar(u, b);
@@ -447,6 +462,7 @@ export function createComunidad(o: OpcionesComunidad) {
         apagar(u.id);
         return json({ ok: true });
       }
+      if (limitado(u)) return mal(LIMITADO, 403);
       const lat = b.lat, lon = b.lon, c = [...cables].find((x) => x.id === b.cable && x.uid === u.id);
       if (typeof lat !== 'number' || typeof lon !== 'number' || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return mal('Ubicación inválida');
       // Sin la página abierta y conectada no se aparece en el mapa.
@@ -494,6 +510,15 @@ export function createComunidad(o: OpcionesComunidad) {
   async function priv(req: Request): Promise<Response> {
     if (req.method === 'POST') {
       const b = ((await req.json().catch(() => null)) as Record<string, unknown> | null) ?? {};
+      if (b.accion === 'habilitar') {
+        const x = usuario(String(b.uid ?? ''));
+        if (!x) return mal('Esa cuenta ya no existe.', 404);
+        hacer('DELETE FROM faltas WHERE mail=?', x.mail);
+        silencio.delete(x.id);
+        avisar(x.id, 'limitado', false);
+        repartir();
+        return estado();
+      }
       // Todo sale de la denuncia: así se puede suspender también a quien borró la cuenta para escaparse.
       const d = uno<{ contra: string; cmail: string; mid: number | null }>('SELECT contra, cmail, mid FROM denuncias WHERE id=?', Number(b.id) || 0), u = d && usuario(d.contra);
       if (!d) return mal('Esa denuncia ya no está.', 404);
@@ -515,6 +540,9 @@ export function createComunidad(o: OpcionesComunidad) {
       else if (b.accion === 'mensaje' || b.accion === 'foto') return mal('Eso ya no está.', 404);
       else return mal('Nada para hacer');
     } else if (req.method !== 'GET') return mal('método', 405);
+    return estado();
+  }
+  function estado(): Response {
     interface F { id: number; t: number; motivo: string; txt: string | null; mid: number | null; de: string | null; uid: string; nombre: string | null; fotov: number | null; vet: number; total: number }
     const l = todos<F>('SELECT d.id, d.t, d.motivo, d.txt, d.mid, q.nombre de, d.contra uid, COALESCE(u.nombre, d.cnombre) nombre, u.fotov, EXISTS(SELECT 1 FROM vetados v WHERE v.mail=d.cmail) vet, (SELECT COUNT(DISTINCT de) FROM denuncias x WHERE x.cmail=d.cmail) total FROM denuncias d LEFT JOIN usuarios u ON u.id=d.contra LEFT JOIN usuarios q ON q.id=d.de ORDER BY d.t DESC LIMIT 200');
     const foto = (id: string) => {
@@ -523,6 +551,7 @@ export function createComunidad(o: OpcionesComunidad) {
     };
     return json({
       prendida: !!o.correo, cuentas: uno<{ n: number }>('SELECT COUNT(*) n FROM usuarios WHERE nombre IS NOT NULL')!.n, conectados: new Set([...cables].map((c) => c.uid)).size,
+      limitadas: todos<{ id: string; nombre: string | null; t: number }>('SELECT u.id, u.nombre, f.t FROM faltas f JOIN usuarios u ON u.mail=f.mail WHERE f.n>=? ORDER BY f.t DESC LIMIT 200', FALTAS_MAX).map((x): Limitada => ({ id: x.id, nombre: x.nombre ?? 'Sin nombre', t: x.t })),
       denuncias: l.map((d, i): Denuncia => ({
         img: i < 40 ? foto(d.uid) : null, id: d.id, t: d.t, motivo: d.motivo, txt: d.txt, mid: d.mid, de: d.de ?? '', total: d.total, contra: { ...persona({ id: d.uid, nombre: d.nombre, fotov: d.fotov ?? 0 }), suspendido: !!d.vet, existe: d.fotov !== null } })),
     });
