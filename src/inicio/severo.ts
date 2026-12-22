@@ -33,8 +33,8 @@ export interface Riesgo {
 }
 /** Qué puede hacer el viento, según qué tan probable es la ráfaga severa. */
 const DANO: Record<Chance, string> = { 0: 'Nada fuera de lo común en una tormenta', 1: 'Podría volar lo que esté suelto', 2: 'Pueden volar chapas y quebrarse ramas', 3: 'Pueden volar chapas y caer árboles y cables' };
-/** Los peligros de un día en el lugar, en palabras: los valores y las cuentas se explican en como.ts. */
-export function riesgosDe(ds: ModelDay[]): Riesgo[] {
+/** Los peligros de un día en el lugar, en palabras: los valores y las cuentas se explican en como.ts. `conTornado`: solo el mapa de tornado lo muestra. */
+export function riesgosDe(ds: ModelDay[], conTornado = false): Riesgo[] {
   const { tormenta, granizo, rafagas, supercelda, tornado, lluvia } = peligrosDia(ds), hay = tormenta.n > 0, { lo, hi } = lluvia;
   const xs: Omit<Riesgo, 'pal'>[] = [
     { id: 'granizo', nombre: 'Granizo grande', corto: 'Granizo', ico: 'granizo', ...granizo, texto: hay ? `Si cae, podría ser ${TAMANO[granizo.tam].como}` : 'Sin tormentas en los modelos' },
@@ -43,7 +43,7 @@ export function riesgosDe(ds: ModelDay[]): Riesgo[] {
     { id: 'tornado', nombre: 'Ambiente para tornados', corto: 'Tornado', ico: 'tornado', ...tornado, texto: tornado.c >= 2 ? 'Una supercelda podría dar uno. Igual, casi ninguna tormenta lo hace' : tornado.c ? 'Hay algo de giro cerca del suelo, pero falta' : supercelda.n ? 'Poco giro o poca humedad cerca del suelo' : hay ? 'Falta lo que necesitan' : 'Sin tormentas en los modelos' },
     { id: 'lluvia', nombre: 'Lluvia fuerte', corto: 'Lluvia fuerte', ico: 'lluvia', ...lluvia, texto: lo === null || hi === null ? 'Sin datos' : hi < RAIN_MM ? 'Casi sin lluvia' : lluvia.c >= 2 ? 'Puede juntarse agua en calles y zonas bajas' : lluvia.n ? 'Los modelos no se ponen de acuerdo en cuánta' : 'Puede llover, pero no tanto' },
   ];
-  return xs.map((x) => ({ ...x, pal: (x.id === 'tornado' ? TORNADO_TEXT : CHANCE_TEXT)[x.c] }));
+  return xs.filter((x) => conTornado || x.id !== 'tornado').map((x) => ({ ...x, pal: (x.id === 'tornado' ? TORNADO_TEXT : CHANCE_TEXT)[x.c] }));
 }
 
 const medidor = (c: Chance) => `<span class="sv-m" aria-hidden="true">${[1, 2, 3].map((i) => `<i${c >= i ? ' class="on"' : ''}></i>`).join('')}</span>`;
@@ -80,7 +80,7 @@ export function ingredientesDe(cd: ModelDay): { nombre: string; pct: number; c: 
   };
   mete(cd.cape, 4000, (v) => nv(v, WET_CAPE, 1000, 2500), ['Casi nada', 'Poca', 'Bastante', 'Mucha'], 'Energía', 'El combustible: cuánto puede empujar el aire hacia arriba.');
   mete(cd.shear, 30, (v) => nv(v, 10, SUPERCELL_SHEAR_MS, 25), ['Poco', 'Algo', 'Fuerte', 'Muy fuerte'], 'Viento en altura', 'Ordena la tormenta y la hace durar más.');
-  mete(cd.shear01, 15, (v) => nv(v, 5, TORNADO_SHEAR01_MS, 12), ['Poco', 'Algo', 'Fuerte', 'Muy fuerte'], 'Giro cerca del suelo', 'Si hay superceldas, es uno de los ingredientes de los tornados. Solo no alcanza.');
+  mete(cd.shear01, 15, (v) => nv(v, 5, TORNADO_SHEAR01_MS, 12), ['Poco', 'Algo', 'Fuerte', 'Muy fuerte'], 'Giro cerca del suelo', 'Ayuda a que una tormenta rote. Solo no alcanza.');
   mete(cd.pwat, 60, (v) => nv(v, 20, 35, 50), ['Poca', 'Algo', 'Bastante', 'Mucha'], 'Humedad', 'Cuánta agua hay para llover.');
   mete(cd.lr75, 9, (v) => nv(v, LR_STABLE, 6.5, 7.5), ['Poco', 'Algo', 'Bastante', 'Mucho'], 'Aire frío arriba', 'Cuanto más rápido se enfría con la altura, más grande crece el granizo.');
   return out;
@@ -95,17 +95,16 @@ export function ingredientesHtml(r: ModelsPointResponse, f: string, s: SondeoCer
     <p class="ini-fte">Lo más alto del día, de acuerdo entre los modelos. Tener los ingredientes no asegura que haya tormenta.</p>`;
 }
 
-const CONSEJOS: Record<Riesgo['id'], string> = {
+const CONSEJOS: Partial<Record<Riesgo['id'], string>> = {
   granizo: 'Guardá el auto bajo techo antes de que llegue y alejate de ventanas y claraboyas.',
   rafagas: 'Entrá o atá lo que pueda volarse. No te refugies debajo de árboles ni carteles.',
-  tornado: 'Si ves una nube que gira o baja hacia el suelo: al cuarto más interno y bajo de una casa firme, lejos de ventanas. No te quedes en un auto ni en una casilla.',
   supercelda: 'Mirá el mapa seguido: estas tormentas cambian de rumbo y de fuerza rápido.',
   lluvia: 'No cruces calles ni arroyos con agua corriendo, ni a pie ni en auto.',
 };
 export function consejosHtml(r: ModelsPointResponse, f: string): string {
   const ds = diasDe(r, f);
   if (!dayLevel(ds).level) return '';
-  const xs = riesgosDe(ds).filter((x) => x.c >= 2).map((x) => CONSEJOS[x.id]);
+  const xs = riesgosDe(ds).filter((x) => x.c >= 2).flatMap((x) => CONSEJOS[x.id] ?? []);
   return `<h2 class="sv-otro">Qué conviene hacer</h2><ul class="sv-q">${[...xs, 'Si escuchás un trueno, entrá a una casa o a un auto cerrado y esperá 30 minutos desde el último.', 'Tené el celular cargado y los avisos de Nubento prendidos.'].map((x) => `<li>${x}</li>`).join('')}</ul>
     <p class="ini-fte">Emergencias en Argentina: 911, bomberos 100, Defensa Civil 103.</p>`;
 }

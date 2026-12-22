@@ -297,7 +297,7 @@ export class CapasController {
     this.satOt?.show(o.tormentasSat && !pel, t);
     this.largos?.show(o.megarrayos, t);
     this.tsat?.setPeligro(pel);
-    this.tsat?.show(o.tormentasSat || Boolean(pel), t);
+    this.tsat?.show(o.tormentasSat || Boolean(pel), t, pel === 'tornado');
     this.peligro?.show(pel, this.tsat?.current() ?? null);
     this.rayos?.setActive(o.rayos);
     this.rayos?.setMapTime(t);

@@ -173,7 +173,7 @@ button.ini-ver { cursor: pointer; }
 .sv-tira { display: block; width: 100%; margin-top: 12px; padding: 13px 14px 14px; border: 0; border-radius: 18px; background: var(--bg); text-align: left; cursor: pointer; --tt-bg: var(--bg); }
 .sv-tira > b { display: flex; justify-content: space-between; gap: 10px; font-size: 16px; }
 .sv-tira > b i { font-style: normal; font-weight: 600; font-size: 14px; color: var(--accent); }
-.sv-tira > span { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin-top: 11px; }
+.sv-tira > span { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 11px; }
 .sv-c { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; font-size: 12.5px; color: var(--muted); }
 .sv-otro { margin-top: 26px !important; }
 .sv-tira .sv-c .tt, .sv-l .sv-p .tt { width: 27px; height: 27px; color: var(--pt); }

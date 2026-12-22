@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { consejosHtml, diaSevero, riesgosDe, severasHtml } from '../../src/inicio/severo.ts';
-import { enMapa } from '../../src/inicio/riesgo-cuentas.ts';
-import { partesDe } from '../../shared/riesgo.ts';
+import { consejosHtml, diaSevero, ingredientesHtml, riesgosDe, severasHtml, tiraHtml } from '../../src/inicio/severo.ts';
+import { enMapa, N, probEn, type Datos } from '../../src/inicio/riesgo-cuentas.ts';
+import { CAPAS, partesDe } from '../../shared/riesgo.ts';
 import { severasDe, sondeoDe } from '../inicio.ts';
-import type { ModelDay, ModelsPointResponse } from '../../shared/modelos.ts';
+import { summaryPayload } from '../push/reglas.ts';
+import { dayLevel, type ModelDay, type ModelsPointResponse } from '../../shared/modelos.ts';
 import type { InicioResponse } from '../../shared/inicio.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 
@@ -18,20 +19,32 @@ test('riesgos: el granizo no puede ser más probable que la tormenta', () => {
   assert.deepEqual([g.id, g.n, g.of, g.c], ['granizo', 2, 2, 2]);
   assert.match(g.texto, /como un huevo o más grande/);
   assert.equal(riesgosDe([dia(), dia()])[0].c, 3);
-  assert.deepEqual(riesgosDe([seco, seco]).map((x) => x.c), [0, 0, 0, 0, 0]);
+  assert.deepEqual(riesgosDe([seco, seco]).map((x) => x.c), [0, 0, 0, 0]);
   assert.match(riesgosDe([seco])[0].texto, /Sin tormentas/);
-  assert.match(riesgosDe([dia({ precip: 40 }), dia({ precip: 5 })])[4].texto, /no se ponen de acuerdo/);
+  assert.match(riesgosDe([dia({ precip: 40 }), dia({ precip: 5 })])[3].texto, /no se ponen de acuerdo/);
   // En palabras: ni centímetros, ni km/h, ni milímetros.
   for (const ds of [[dia(), dia()], [seco], [dia({ precip: 40 }), dia({ precip: 5 })]]) for (const x of riesgosDe(ds)) assert.doesNotMatch(x.nombre + x.texto + x.pal, /\d/);
 });
 
 test('tornado: hace falta supercelda e índice favorable, y se dice en palabras de ambiente', () => {
-  const t = (o: Partial<ModelDay>) => { const x = riesgosDe([dia(o), dia(o)])[3]; return [x.id, x.c, x.pal]; };
+  const t = (o: Partial<ModelDay>) => { const x = riesgosDe([dia(o), dia(o)], true)[3]; return [x.id, x.c, x.pal]; };
   assert.deepEqual(t({}), ['tornado', 2, 'Favorable']);
   assert.deepEqual(t({ stp: 3.5 }), ['tornado', 3, 'Muy favorable']);
   assert.deepEqual(t({ stp: 0.6 }), ['tornado', 1, 'Poco favorable']);
   assert.deepEqual(t({ stp: 3.5, shearStorm: 10 }), ['tornado', 0, 'Sin señal']);
   assert.deepEqual(t({ stp: 0.1 }), ['tornado', 0, 'Sin señal']);
+});
+
+test('el tornado está solo en su mapa: ni inicio, ni «Todo», ni nivel del día, ni avisos', async () => {
+  const d = dia({ stp: 5, date: '2026-12-22' }), r = { models: [{ days: [d] }, { days: [d] }] } as unknown as ModelsPointResponse;
+  const payload = summaryPayload(r, '2026-12-22', '/', 'Córdoba')!;
+  for (const x of [tiraHtml(r, '2026-12-22'), diaSevero(r, ['2026-12-22'], 0, NOW), consejosHtml(r, '2026-12-22'), ingredientesHtml(r, '2026-12-22', null, NOW), payload.title, payload.body]) assert.doesNotMatch(x, /tornado/i);
+  const flojo = { ship: 0.3, windex: 20, gust: 5 };
+  assert.equal(dayLevel([dia({ ...flojo, stp: 5 })]).level, dayLevel([dia({ ...flojo, stp: 0 })]).level);
+  const g = Object.fromEntries(CAPAS.map((k) => [k, new Uint8Array(N)])) as Datos['g'];
+  g.tornado[7] = 3;
+  const datos = { fecha: '', modelos: [], partes: [], g };
+  assert.deepEqual([probEn(datos, 'todo', null, 7), probEn(datos, 'tornado', null, 7)], [0, 3]);
 });
 
 test('cómo se calcula: explica cada peligro y no afirma un porcentaje', async () => {

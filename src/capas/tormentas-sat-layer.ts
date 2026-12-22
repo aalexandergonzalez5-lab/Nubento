@@ -142,7 +142,10 @@ export class SatStormsLayer {
     this.sync();
   }
 
-  show(on: boolean, t: number | null) {
+  /** Se está mirando el mapa de tornado: solo ahí la ficha lo nombra. */
+  private tornado = false;
+  show(on: boolean, t: number | null, tornado = false) {
+    this.tornado = tornado;
     this.visible = on;
     this.time = t;
     if (on || this.tracking) void this.load(false);
@@ -368,7 +371,7 @@ export class SatStormsLayer {
       this.box.innerHTML = `<div class="lf-h"><b>Tormenta</b><button type="button" data-tx aria-label="Cerrar">✕</button></div><div class="lf-s">En esta imagen ya no tiene rayos o se disipó.</div>`;
       return;
     }
-    this.box.innerHTML = stormCardHtml(s.place ? s : { ...s, place: nearPlace(this.map, s.lon, s.lat) }, this.current()!);
+    this.box.innerHTML = stormCardHtml(s.place ? s : { ...s, place: nearPlace(this.map, s.lon, s.lat) }, this.current()!, this.tornado);
   }
 }
 
@@ -410,18 +413,18 @@ function spark(rates: number[], jumpAt: number | null, end: number): string {
 }
 
 /** «Qué puede traer»: granizo con su tamaño, ráfagas, supercelda y altura, con barritas y el porqué. */
-function traeHtml(s: SatStorm): string {
+function traeHtml(s: SatStorm, tornado: boolean): string {
   const p = s.pel;
   if (!p) return '';
   const fila = (n: string, c: Chance, t: string, pal = CHANCE_TEXT[c] as string) => `<li><b>${n}</b><span class="tr-b" aria-hidden="true">${[1, 2, 3].map((i) => `<i${i <= c ? ` style="background:${PEL_COLORS[c]}"` : ''}></i>`).join('')}</span><em>${pal}</em><small>${t}</small></li>`;
   const g = TAMANO[p.granizo.tam];
-  return `<ul class="tr-l" aria-label="Qué puede traer">${fila('Granizo', p.granizo.c, p.granizo.c ? `si cae, podría ser ${g.corto}, ${g.como}` : 'sin señales de granizo')}${fila('Ráfagas', p.rafagas.c, p.rafagas.c ? 'puede volar lo que esté suelto; si es alta, chapas y ramas' : 'sin señales de viento destructivo')}${fila('Supercelda', p.supercelda.c, p.supercelda.c ? 'por el ambiente y las señales; el satélite no ve la rotación' : 'sin ambiente para superceldas')}${p.tornado ? fila('Tornado', p.tornado.c, p.tornado.c ? 'es el ambiente, no una probabilidad: el satélite no puede ver un tornado y casi ninguna tormenta da uno' : 'el ambiente no ayuda', TORNADO_TEXT[p.tornado.c]) : ''}${
+  return `<ul class="tr-l" aria-label="Qué puede traer">${fila('Granizo', p.granizo.c, p.granizo.c ? `si cae, podría ser ${g.corto}, ${g.como}` : 'sin señales de granizo')}${fila('Ráfagas', p.rafagas.c, p.rafagas.c ? 'puede volar lo que esté suelto; si es alta, chapas y ramas' : 'sin señales de viento destructivo')}${fila('Supercelda', p.supercelda.c, p.supercelda.c ? 'por el ambiente y las señales; el satélite no ve la rotación' : 'sin ambiente para superceldas')}${tornado && p.tornado ? fila('Tornado', p.tornado.c, p.tornado.c ? 'es el ambiente, no una probabilidad: el satélite no puede ver un tornado y casi ninguna tormenta da uno' : 'el ambiente no ayuda', TORNADO_TEXT[p.tornado.c]) : ''}${
     p.altura !== null ? `<li><b>Tope</b><span class="tr-b"><i style="width:100%;background:${colorAltura(p.altura)}"></i></span><em>~${n1(p.altura)} km</em><small>altura estimada con la temperatura y el modelo GFS</small></li>` : ''
   }</ul><details class="tr-p"><summary>¿Por qué?</summary><p><b>Lo que se ve:</b> ${p.ve.length ? p.ve.join('; ') : 'ninguna señal de tormenta fuerte por ahora'}.</p><p><b>Lo que dan los modelos hoy ahí:</b> ${p.modelos.length ? p.modelos.join('; ') : 'sin datos'}.</p><p>Es información no oficial: un cálculo propio de Nubento, todavía sin comparar con granizo denunciado. No reemplaza los avisos del SMN.</p></details>`;
 }
 
 /** Ficha de una tormenta: señales (sí/no), rayos, tope, movimiento y entorno. */
-export function stormCardHtml(s: SatStorm, r: SatStormsResponse): string {
+export function stormCardHtml(s: SatStorm, r: SatStormsResponse, tornado = false): string {
   const ns = s.signals.length;
   const end = r.time ? Date.parse(r.time) : Date.now();
   const all: SatSignal[] = ['ot', 'uv', 'salto'];
@@ -454,7 +457,7 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse): string {
   const stat = (k: string, v: string, sub = '') => `<div class="ts-st"><span>${k}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   return `<div class="lf-h"><b><i class="ts-dot" style="background:${SIG_COLORS[Math.min(3, ns)]}"></i>${s.big ? 'Sistema de tormentas' : SIG_WORDS[Math.min(3, ns)].split(' con')[0]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
 <div class="lf-s">${ns ? `<b>${ns} de 3</b> señales de tormenta severa` : 'Sin señales de tormenta severa'} · satélite GOES-19, ${r.time ? hhmm(Date.parse(r.time)) : ''}${s.big ? ' · del tamaño de un complejo convectivo (Maddox 1980)' : ''}</div>
-${traeHtml(s)}
+${traeHtml(s, tornado)}
 <ul class="ts-sig">${chips}</ul>
 <div class="ts-ray"><div>${stat('Rayos', `${n1(s.perMin)}/min`, `${s.flashes10} en 10 min`)}${s.mega ? stat('Megarrayos', `${s.mega.n}`, `el más largo ${s.mega.maxKm} km`) : ''}</div>${s.rates ? spark(s.rates, s.jump ? Date.parse(s.jump.at) : null, end) : ''}</div>
 <div class="ts-grid">${stat('Tope más frío', `${s.minC} °C`, cool)}${stat('Se mueve', dir, s.motion && s.motion.kmh ? `seguimiento: dónde estaría cada ${TICK_MIN} min si sigue igual (el cono es el desvío posible)` : '')}${stat('Nube fría', `${Math.round(s.areaKm2).toLocaleString('es-AR')} km²`, `a −38 °C o menos · vista hace ${age}`)}${

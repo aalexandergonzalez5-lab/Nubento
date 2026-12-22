@@ -93,7 +93,7 @@ honesta, se muestra en cuántos modelos aparece cada señal.
   - *Tormentas posibles*: al menos uno sí.
   - *Ambiente para tormentas fuertes*: además SHIP mayor a 1, o señal de superceldas, o ráfaga (del modelo o de
     tormenta, WINDEX) de 93 km/h o más.
-  - *Ambiente para tormentas severas*: ambiente de supercelda y además SHIP mayor a 1, WINDEX de 121 km/h o STP de 1; o SHIP mayor a 4, o
+  - *Ambiente para tormentas severas*: ambiente de supercelda y además SHIP mayor a 1 o WINDEX de 121 km/h; o SHIP mayor a 4, o
     ráfaga del modelo de 121 km/h o más.
 - **Resumen de la mañana** (celu): de 8 a 12, una vez por día, solo si el nivel es «fuertes» o más, o si al menos 2
   modelos dan lluvia con inestabilidad. Arriba va lo de mayor potencial («Mayor potencial: SUPERCELDAS, PROB. ALTA»,

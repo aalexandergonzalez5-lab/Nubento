@@ -16,7 +16,7 @@ Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda
 - Se suman puntos de cada columna. **Sin ninguna señal en la tormenta no pasa de «baja»**, aunque el ambiente sea muy bueno.
 - **Tamaño del granizo:** «5 cm o más» con SHIP de 1,5 o más y al menos dos puntos de la tormenta; «2 a 5 cm» con SHIP desde 0,5 y alguna señal; si no, «menos de 2 cm».
 - **Supercelda:** hace falta el ambiente (cortante de 20 m/s con energía). Un sistema enorme no pasa de «baja».
-- **Tornado:** qué tan favorable es el ambiente (STP), nunca más que la supercelda. El satélite no ve tornados. En el mapa se escribe solo desde «favorable».
+- **Tornado** (solo en su mapa, nunca en avisos ni en Nubi)**:** qué tan favorable es el ambiente (STP), nunca más que la supercelda. El satélite no ve tornados. En el mapa se escribe solo desde «favorable».
 - **Altura del tope:** temperatura del tope más frío contra la isoterma de −20 °C y la tropopausa del GFS; por encima de la tropopausa, 1 km más cada 8 °C.
 - **Mancha de fondo:** dónde los modelos dan hoy ese ambiente, solo donde alguno da lluvia con energía.
 - **Lila:** topes que sobresalen de las 2 horas anteriores: por dónde pasó lo más fuerte. No es granizo medido.

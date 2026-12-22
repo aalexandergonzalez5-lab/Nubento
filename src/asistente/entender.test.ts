@@ -84,7 +84,10 @@ test('lejos no inventa: ni «granizo muy baja» ni superceldas', () => {
 
 test('la ruta nunca es «segura» y el tornado no se predice', () => {
   assert.match(R('¿la ruta 9 está cortada?').texto!, /no puedo decirte si un camino es seguro/);
-  assert.match(R('¿va a haber tornados mañana?').puntos!.join(' '), /Nadie puede decir/);
+  const t = R('¿va a haber tornados mañana?');
+  assert.match(t.titulo + t.texto, /No pronostico tornados.*Nadie puede decir/);
+  assert.doesNotMatch(JSON.stringify(t), /favorable/i);
+  assert.match(JSON.stringify(R('¿granizo o tornados mañana?')), /[Gg]ranizo.*No pronostico tornados/);
   assert.match(R('¿hay sudestada?', { rios: [] }).puntos!.join(' '), /no la pronostico/);
 });
 

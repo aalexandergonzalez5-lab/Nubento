@@ -33,6 +33,7 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     `Son tormentas que rotan y duran horas. Un modelo cuenta si, a la hora de la tormenta, hay mucha energía (CAPE de ${n0(SUP_CAPE)} J/kg o más) y el viento cambia ${n0(SUP_SHEAR_MS / KT_MS)} nudos o más entre el suelo y los 6 km.`,
   ]),
   t('tornado', 'Ambiente para tornados', [
+    'Se ve solo en su mapa: no suma en «Todo» y Nubento no manda avisos por esto. Los avisos oficiales son los del SMN.',
     'Acá no hay una probabilidad: dice qué tan favorable es el ambiente. Nadie puede saber con un día de anticipación dónde va a haber un tornado.',
     'Se usa el índice STP. Junta la energía, el giro del viento en el primer kilómetro, el cambio del viento hasta los 6 km y la altura de la base de la nube. El giro se calcula para el hemisferio sur.',
     `Hace falta ambiente de supercelda y un STP de ${n1(STP_FAVORABLE)} o más para «favorable», y de ${n1(STP_MUY)} o más, con todos de acuerdo, para «muy favorable». Aun así, casi ninguna tormenta da un tornado.`,

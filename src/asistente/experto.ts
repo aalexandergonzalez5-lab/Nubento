@@ -4,7 +4,7 @@
  */
 import type { Respuesta } from '../../shared/nubi.ts';
 import { esActual, type EstacionRio } from '../../shared/rios.ts';
-import { CHANCE_TEXT, chanceOf, KT_MS, LEVEL_TEXT, consensusDay, dayLevel, dayProbs, dayTemps, TORNADO_TEXT, type ModelDay } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, chanceOf, KT_MS, LEVEL_TEXT, consensusDay, dayLevel, dayProbs, dayTemps, type ModelDay } from '../../shared/modelos.ts';
 import { rumbo } from '../../shared/estaciones.ts';
 import { activeAt, endMs, groupWarnings, notExpired, sentenceCase, warningsAtPoint, whenWord } from '../warnings/logic.ts';
 import { cercanas, enAlerta } from '../rios/logic.ts';
@@ -47,7 +47,9 @@ export interface Dia {
 }
 const kmh = (ms: number | null) => (ms ?? 0) * 3.6;
 
-const SEVEROS = new Set<Tema>(['granizo', 'tornado']);
+const SEVEROS = new Set<Tema>(['granizo']);
+/** Nubi no estima tornados: es fácil que se tome como un aviso. */
+const SIN_TORNADO = { titulo: 'No pronostico tornados', texto: 'Nadie puede decir de antemano dónde va a haber uno. Guiate por los avisos del SMN, y si ves una nube que gira o baja hacia el suelo, metete en el cuarto más interno y bajo de una casa firme.' };
 const lejano = (d: Dia) => d.ds.every((m) => m.shear === null);
 
 /** Una línea por tema y día, y qué tan importante es (0 nada, 3 seguro). */
@@ -65,7 +67,6 @@ function linea(t: Tema, d: Dia): { s: string; c: number } {
     case 'lluvia': return { s: may(lluvia), c: p.rain.c };
     case 'tormenta': return { s: `${LEVEL_TEXT[L.level]} (${L.wet} de ${L.of} modelos)`, c: L.level ? Math.max(1, p.storm.c) : 0 };
     case 'granizo': return { s: `Probabilidad ${ch(p.hail.c)} de granizo grande${p.storm.c && !p.hail.c ? '. Con cualquier tormenta puede caer granizo chico' : ''}`, c: p.hail.c };
-    case 'tornado': return { s: `Ambiente para tornados: ${TORNADO_TEXT[p.tor.c].toLowerCase()} (estimación no oficial)${p.tor.c ? '. Aun con todo a favor, casi ninguna tormenta da uno' : ''}`, c: p.tor.c };
     case 'viento': return { s: `${may(viento)}${p.sgust.c ? `; en una tormenta, hasta ${n0((p.cd.windex ?? 0) * KT_MS * 3.6)} km/h` : ''}`, c: raf >= 60 || p.sgust.c >= 2 ? 3 : raf >= 40 ? 2 : 0 };
     case 'temp': return { s: `${may(temp)}${d.t.tmin !== null && d.t.tmin <= 3 ? '. Puede helar' : ''}`, c: 0 };
     case 'ponerme': return { s: d.t.tmax === null ? 'Sin datos de temperatura' : `${abrigo(d.t.tmax)} (${temp})${p.rain.c >= 2 ? '; llevá algo para la lluvia' : ''}`, c: 0 };
@@ -101,7 +102,7 @@ function lineaParte(t: Tema, q: Parte): string {
 }
 const CON_PARTES = new Set<Tema>(['lluvia', 'tormenta', 'temp', 'ponerme', 'ropa', 'plan', 'tiempo']);
 
-const POR_DIA = new Set<Tema>(['lluvia', 'tormenta', 'granizo', 'tornado', 'viento', 'temp', 'ponerme', 'ropa', 'plan', 'tiempo', 'severo']);
+const POR_DIA = new Set<Tema>(['lluvia', 'tormenta', 'granizo', 'viento', 'temp', 'ponerme', 'ropa', 'plan', 'tiempo', 'severo']);
 
 /** Vale en algún momento de ese día. */
 const enDia = (f: Parameters<typeof notExpired>[0], d: string) => {
@@ -206,6 +207,7 @@ function responderA(x: Entendido, e: EntradaExperto): Respuesta {
   const t = x.temas[0];
   if (x.sinLugar) return { titulo: `No encontré «${x.sinLugar}»`, texto: 'Probá con el nombre completo o con una ciudad cercana.', fuente: 'Busco en las localidades de Argentina y las ciudades principales de los países vecinos.' };
   if (t === 'ruta') return RUTA;
+  if (t && x.temas.every((k) => k === 'tornado')) return { ...base, ...SIN_TORNADO, fuente: '' };
   if (t === 'saludo') return { titulo: '¡Hola! Soy Nubi', texto: 'Preguntame por la lluvia, tormentas, granizo, viento, temperatura, ríos o alertas, para el día y la ciudad que quieras. También te explico palabras de meteorología.', fuente: 'Contesto con los datos de Nubento.' };
   if (x.pasado) return { ...base, titulo: 'Solo sé de ahora en adelante', texto: 'Para ver lo que ya pasó, tocá una estación en el mapa: ahí está su historial.', fuente: '' };
   if (t === 'nieve') return { ...base, titulo: 'Todavía no pronostico nieve', texto: 'Te puedo decir la temperatura y la lluvia de ese día. Para nieve, mirá el pronóstico y las alertas del SMN.', fuente: '' };
@@ -268,7 +270,7 @@ function responderA(x: Entendido, e: EntradaExperto): Respuesta {
     }
   }
   if (x.parte !== null) notas.push('Por parte del día solo puedo decirte la lluvia y la temperatura de hoy y de mañana; esto es del día entero.');
-  if (usar.includes('tornado')) notas.push('Nadie puede decir de antemano dónde va a haber un tornado. Esto solo muestra si el ambiente favorece superceldas, las tormentas que más tornados fuertes dan; la mayoría no los produce.');
+  if (x.temas.includes('tornado')) notas.push(`${SIN_TORNADO.titulo}. ${SIN_TORNADO.texto}`);
   if (/\bhela(r|da|das)?\b/.test(x.n) && ds.every((d) => d.t.tmin !== null && d.t.tmin > 5)) notas.push('No espero heladas.');
   if (ds.some(lejano)) notas.push(usar.some((k) => SEVEROS.has(k)) ? 'El riesgo de granizo y superceldas lo calculo solo para los próximos 3 días.' : 'A más de 3 días puede cambiar bastante: volvé a mirar más cerca de la fecha.');
   if (x.fechas.length > ds.length) notas.push(`Mi pronóstico llega hasta ${nombreDia(todos.at(-1)!.f, e.now)}.`);
