@@ -45,3 +45,11 @@ test('enciclopedia: corta en una oración entera', () => {
   assert.ok(r.length <= 300 && r.endsWith('.'));
   assert.equal(recortar('Hola[1] mundo.'), 'Hola mundo.');
 });
+
+test('enciclopedia: astronomía sí; mitología, horóscopo y otras cosas no', () => {
+  const claves = palabrasClave('¿Qué es Júpiter?'), dios = pag('Júpiter (mitología)', 'Es el dios principal.', 'Dioses de la mitología romana', 1), planeta = pag('Júpiter (planeta)', 'Es el planeta más grande.', 'Planetas del sistema solar', 2);
+  assert.equal(elegir([dios, planeta], claves)!.titulo, 'Júpiter (planeta)');
+  assert.equal(elegir([pag('Aries (astrología)', 'Es un signo.', 'Signos del Zodiaco')], ['aries']), null);
+  assert.equal(elegir([pag('Bitcoin', 'Es una moneda.', 'Criptomonedas')], ['bitcoin']), null);
+  assert.deepEqual(palabrasClave('¿Cuántas lunas tiene Saturno?'), ['lunas', 'saturno']);
+});

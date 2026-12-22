@@ -144,3 +144,11 @@ test('dos lugares, y cuándo hace falta mirar el satélite', () => {
   assert.equal(usaAhora(x, now), false);
   for (const q of ['¿llueve?', '¿hay rayos cerca?', '¿cuándo llueve?', '¿llueve hoy o mañana?']) assert.equal(usaAhora(E(q), now), true, q);
 });
+
+test('astronomía: va a la enciclopedia; el cielo de hoy, la fase de la luna y la hora del sol no', () => {
+  for (const q of ['¿Qué es un eclipse solar?', '¿Por qué la luna cambia de forma?', '¿Cuántas lunas tiene Saturno?', '¿Qué es una tormenta solar?', '¿A qué distancia está el sol?', '¿Cuándo es la próxima lluvia de meteoros?', '¿Hace frío en Marte?'])
+    assert.deepEqual([E(q).concepto, E(q).ajena, E(q).temas.length], [true, true, 0], q);
+  assert.deepEqual(E('¿qué luna hay hoy?').temas, ['luna']);
+  assert.deepEqual(E('¿a qué hora sale el sol?').temas, ['sol']);
+  for (const q of ['¿va a estar nublado para el eclipse?', '¿por qué no hay sol?', '¿llueve el martes?', '¿Qué es el CAPE?']) assert.equal(E(q).ajena, false, q);
+});

@@ -1,6 +1,6 @@
 /**
  * Búsqueda en internet para Nubi, solo en sitios elegidos: Wikipedia en español (API pública, CC BY-SA 4.0), y solo
- * artículos de meteorología. Se manda nada más que las palabras del tema: ni el lugar, ni la IP, ni la pregunta entera.
+ * artículos de meteorología o astronomía. Se manda nada más que las palabras del tema: ni el lugar, ni la IP, ni la pregunta entera.
  */
 import { norm } from '../src/asistente/entender.ts';
 
@@ -13,7 +13,10 @@ const API = 'https://es.wikipedia.org/w/api.php';
 const UA = 'Nubento/0.1 (visor del tiempo; caché propia, pocos pedidos)';
 /** El artículo tiene que hablar del tiempo o del clima. */
 const METEO = /meteorol|climat|atmosf|tormenta|precipitacion|ciclon|huracan|nubes?\b|viento/g;
-const COMUNES = new Set('que como cual cuando donde por para con sin los las del una uno unos unas son esta este hay fue mas muy sobre entre explicame explica contame significa forma forman funciona funcionan quiere decir diferencia sirve mide hizo paso argentina historia famosa famoso peor mejor'.split(' '));
+const CAT_ASTRO = /astronom|astrofisic|planetas?\b|estrellas?\b|galaxia|cosmolog|sistema solar|eclipse|constelacion|satelites de|satelites naturales|meteoroides|lluvias de meteoros|cometas\b|asteroides|luna\b|\bsol\b|estaciones del ano|telescopio/;
+/** Mitología, horóscopo y ficción comparten nombres con los planetas. */
+const NO_CIENCIA = /mitolog|diose?s\b|diosas|astrolog|zodiac|pelicul|album|cancion|novela|personajes|ficcion|banda|grupos de musica|videojuego|empresa/;
+const COMUNES = new Set('que como cual cuando donde por para con sin los las del una uno unos unas son esta este hay fue mas muy sobre entre explicame explica contame significa forma forman funciona funcionan quiere decir diferencia sirve mide hizo paso argentina historia famosa famoso peor mejor cuanto cuanta cuantos cuantas tiene tienen proximo proxima ven ver cambia contame hablame noche hoy distancia lejos'.split(' '));
 export const palabrasClave = (q: string) => norm(q).split(' ').filter((w) => w.length > 2 && !COMUNES.has(w)).slice(0, 6);
 
 /** Hasta la última oración entera que entra. */
@@ -36,9 +39,9 @@ export function elegir(paginas: Pagina[], claves: string[]): Hallazgo | null {
   for (const p of [...paginas].sort((a, b) => a.index - b.index)) {
     if (!p.extract || !p.fullurl?.startsWith('https://es.wikipedia.org/') || p.pageprops?.disambiguation !== undefined) continue;
     const ti = norm(p.title), tx = norm(p.extract), cat = norm((p.categories ?? []).map((c) => c.title).join(' '));
-    const deMeteo = /meteorol|climat|tormenta|ciclon|huracan|tornado|nubes|vientos|precipitacion|atmosf/.test(cat) || (tx.match(METEO) ?? []).length >= 3;
+    const sirve = !NO_CIENCIA.test(cat) && (CAT_ASTRO.test(cat) || /meteorol|climat|tormenta|ciclon|huracan|tornado|nubes|vientos|precipitacion|atmosf/.test(cat) || (tx.match(METEO) ?? []).length >= 3);
     // Alguna palabra buscada en el título, para no contestar con un artículo que solo la nombra de paso.
-    if (deMeteo && claves.some((c) => ti.includes(c.slice(0, Math.max(4, c.length - 2))))) return { titulo: p.title, texto: recortar(p.extract), url: p.fullurl };
+    if (sirve && claves.some((c) => ti.includes(c.slice(0, Math.max(4, c.length - 2))))) return { titulo: p.title, texto: recortar(p.extract), url: p.fullurl };
   }
   return null;
 }

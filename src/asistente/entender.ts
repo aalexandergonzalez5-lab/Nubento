@@ -40,6 +40,13 @@ export interface Entendido {
   n: string;
 }
 
+/** Preguntas de astronomía: se contestan con la enciclopedia, no con el pronóstico. La luna y el sol solos no alcanzan: eso ya se calcula. */
+const ASTRO = /\b(eclipses?|planetas?|exoplanetas?|jupiter|saturno|marte|venus|neptuno|urano|pluton|via lactea|galaxias?|constelacion(es)?|cometas? (halley|de)|asteroides?|meteoritos?|meteoros?|lluvias? de (estrellas|meteor\w*)|estrellas? (fugaz|fugaces|polar|mas)|estrellas?|agujeros? negros?|nebulosas?|supernovas?|big bang|universo|sistema solar|astronom\w*|auroras?|tormentas? (solar|geomagnetica)(es|s)?|manchas? solares?|viento solar|solsticios?|equinoccios?|estaciones del ano|cruz del sur|geminidas|perseidas|telescopios?|superluna)\b/;
+const LUNA_SOL = /\b(lunas?|sol)\b/, SABER = /\b(por ?que|distancia|tamano|mide|pesa|edad|temperatura del sol|que (es|son)|como se form\w*|cuantas lunas|hech[oa] de|gira)\b/;
+/** Quiere saber cómo va a estar el cielo: eso sí es pronóstico. */
+const CIELO_HOY = /\b(nublado|despejad\w*|nubes|llueve|llover|va a estar|protector|quema\w*|(hay|hace|con|sin|sale) sol)\b/;
+export const esAstro = (n: string) => !CIELO_HOY.test(n) && (ASTRO.test(n) || (LUNA_SOL.test(n) && SABER.test(n)));
+
 export const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 
 const DIA = 86_400_000, AR = 3 * 3600_000;
@@ -178,6 +185,8 @@ function donde(s: string, cruda: string, buscar: (q: string, seguro: boolean) =>
 /** `buscar(q, seguro)`: con `seguro` acepta cualquier localidad con ese nombre exacto; si no, solo ciudades conocidas. */
 export function entender(cruda: string, now: number, buscar: (q: string, seguro: boolean) => LugarHallado | null = () => null): Entendido {
   const { sueltas, ...x } = leer(norm(cruda), cruda, now, buscar);
+  // «Marte» no es un martes mal escrito.
+  if (esAstro(x.n)) return x;
   // Errores de tipeo: solo se corrigen palabras que no se entendieron, contra las que Nubi conoce.
   let hubo = false;
   const n = x.n.split(' ').map((w) => {
@@ -238,7 +247,7 @@ function leer(n: string, cruda: string, now: number, buscar: (q: string, seguro:
   }
   let resto = d.s;
   // Cosas que suenan parecido y no son el tiempo.
-  const ajena = /\b(tormentas? (solar|geomagnetica)(es|s)?|auroras?|(quien|como) (gano|salio)|resultado)\b/.test(n);
+  const astro = esAstro(n), ajena = astro || /\b(tormentas? (solar|geomagnetica)(es|s)?|auroras?|(quien|como) (gano|salio)|resultado)\b/.test(n);
   const temas: Tema[] = [];
   for (const [t, re] of TEMAS) {
     re.lastIndex = 0;
@@ -253,6 +262,6 @@ function leer(n: string, cruda: string, now: number, buscar: (q: string, seguro:
   const sueltas = resto.split(' ').filter((w) => w.length > 2 && w !== '|' && !VACIAS.has(w) && !/^\d+$/.test(w));
   return {
     temas: quedan.slice(0, 3), fechas: c.fechas, ahora: c.ahora, parte: c.parte, pasado: c.pasado || /\b(llovio|ha llovido|nevo|helo|hubo|cayeron)\b/.test(n),
-    cual: /^(y )?(cuando|que dias?|en que dia)\b/.test(n), lugar: d.lugar, lugar2, sinLugar: d.sinLugar, concepto, dudosa: sueltas.length >= 3, ajena, limpia: !sueltas.length, n, sueltas,
+    cual: /^(y )?(cuando|que dias?|en que dia)\b/.test(n), lugar: d.lugar, lugar2, sinLugar: astro ? null : d.sinLugar, concepto: concepto || astro, dudosa: sueltas.length >= 3, ajena, limpia: !sueltas.length, n, sueltas,
   };
 }

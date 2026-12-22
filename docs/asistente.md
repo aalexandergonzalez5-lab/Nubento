@@ -23,7 +23,8 @@ No usa IA: no tiene cupo, no cuesta y no inventa. Cada respuesta dice de dónde 
 - `glosario.ts`: palabras de meteorología, escritas a mano.
 - Días lejanos: los modelos se bajan completos hasta 84 h; de ahí a 7 días (ICON, 5), solo lluvia, temperatura, ráfaga y
   CAPE. Sin los niveles de altura no se calcula granizo ni superceldas: dice que es pronto para saberlo.
-- `server/enciclopedia.ts`: Wikipedia en español, solo artículos de meteorología y siempre con el link. Manda solo las
+- `server/enciclopedia.ts`: Wikipedia en español, solo artículos de meteorología o astronomía y siempre con el link. Las preguntas de
+  astronomía (`esAstro`) van directo ahí; las fases de la luna y las horas del sol se calculan. No dice qué se ve cada noche ni cuándo es un eclipse. Manda solo las
   palabras clave. Apagada: falta probarla (`deploy/wikipedia.sh`), porque desde la nube respondió 429. Si la frenan, espera.
 - A la IA, si está prendida, le llega solo lo que nada de esto pudo contestar.
 
