@@ -3,28 +3,24 @@
  * está lo peor ahora y qué hacer). La probabilidad va en palabras y dice cuántos modelos lo muestran: no es un porcentaje
  * ni un pronóstico oficial. Criterios y fuentes: docs/severo-inicio.md.
  */
-import type { InicioResponse, SondeoCerca, TormentaSevera } from '../../shared/inicio.ts';
+import type { InicioResponse, SondeoCerca } from '../../shared/inicio.ts';
 import {
-  CHANCE_TEXT, KT_MS, LEVEL_TEXT, LR_STABLE, RAIN_MM, SHIP_FAVORABLE, SUPERCELL_SHEAR_MS, SUP_SHEAR_MS, TORNADO_SHEAR01_MS, WET_CAPE, WET_MM,
-  chanceOf, consensus, dayLevel, dayProbs, type Chance, type ModelDay, type ModelsPointResponse,
+  CHANCE_TEXT, KT_MS, LEVEL_TEXT, LR_STABLE, RAIN_MM, SUPERCELL_SHEAR_MS, TORNADO_SHEAR01_MS, WET_CAPE,
+  dayLevel, dayProbs, type Chance, type ModelDay, type ModelsPointResponse,
 } from '../../shared/modelos.ts';
-import { ALT_STOPS, SHIP_ALGO, TAMANO, type PeligroId, type Tamano } from '../../shared/peligros.ts';
+import { HORAS, LLUVIA_FUERTE_MM, PARTES, partesDe, peligrosDia, type RiesgoId } from '../../shared/riesgo.ts';
+import { ALT_STOPS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
 import { rumbo } from '../../shared/estaciones.ts';
 import { cuandoSondeo } from '../sondeos/cuando.ts';
 import { esc } from '../ui/panel.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
-import { PAISES, PROVINCIAS } from './contorno.ts';
 import { hora, n0, n1, nombreDia } from './texto.ts';
-
-export type MapaId = Exclude<PeligroId, 'altura'>;
-/** Lluvia de un día que ya puede anegar calles (criterio de Nubento, no un umbral oficial). */
-export const LLUVIA_FUERTE_MM = 30;
 
 export const fechasDe = (r: ModelsPointResponse | null) => [...new Set((r?.models ?? []).flatMap((m) => m.days.map((d) => d.date)))].sort().slice(0, 3);
 const diasDe = (r: ModelsPointResponse, f: string) => r.models.flatMap((m) => m.days.filter((d) => d.date === f));
 
 export interface Riesgo {
-  id: 'granizo' | 'rafagas' | 'supercelda' | 'lluvia';
+  id: RiesgoId;
   nombre: string;
   corto: string;
   ico: Icono;
@@ -35,19 +31,12 @@ export interface Riesgo {
 }
 /** Los cuatro peligros de un día en el lugar. */
 export function riesgosDe(ds: ModelDay[]): Riesgo[] {
-  const p = dayProbs(ds), cd = p.cd, hay = p.storm.n > 0;
-  const ship = cd.ship ?? 0;
-  const tam: Tamano = ship > SHIP_FAVORABLE ? 3 : ship >= SHIP_ALGO || (cd.shearStorm ?? 0) >= SUP_SHEAR_MS ? 2 : 1;
-  const kmh = cd.windex ? Math.round((cd.windex * KT_MS * 3.6) / 5) * 5 : 0;
-  // La ráfaga puede ser de tormenta (WINDEX) o de viento que da el modelo: vale la más probable.
-  const r = p.gust.c > p.sgust.c ? p.gust : p.sgust;
-  const mms = ds.flatMap((d) => (d.precip === null ? [] : [d.precip])), nl = mms.filter((x) => x >= LLUVIA_FUERTE_MM).length;
-  const lo = Math.min(...mms), hi = Math.max(...mms);
+  const { tormenta, granizo, rafagas, supercelda, lluvia } = peligrosDia(ds), hay = tormenta.n > 0, { lo, hi } = lluvia;
   return [
-    { id: 'granizo', nombre: 'Granizo grande', corto: 'Granizo', ico: 'granizo', ...p.hail, texto: hay ? `Si cae, podría ser de ${TAMANO[tam].cm} (${TAMANO[tam].como})` : 'Sin tormentas en los modelos' },
-    { id: 'rafagas', nombre: 'Ráfagas muy fuertes', corto: 'Ráfagas', ico: 'viento', ...r, texto: hay && kmh ? `Una tormenta podría dar hasta ~${kmh} km/h` : cd.gust !== null ? `Viento de hasta ${n0(cd.gust * 3.6)} km/h` : 'Sin tormentas en los modelos' },
-    { id: 'supercelda', nombre: 'Superceldas', corto: 'Supercelda', ico: 'tormenta', ...p.sup, texto: p.sup.n ? 'Tormentas que rotan: las que dan el peor granizo y viento' : hay ? 'Falta viento en altura para que roten' : 'Sin tormentas en los modelos' },
-    { id: 'lluvia', nombre: `Lluvia de ${LLUVIA_FUERTE_MM} mm o más`, corto: 'Lluvia fuerte', ico: 'lluvia', n: nl, of: mms.length, c: chanceOf(nl, mms.length), texto: !mms.length ? 'Sin datos' : hi < RAIN_MM ? 'Casi sin lluvia' : Math.round(lo) === Math.round(hi) ? `Unos ${n0(hi)} mm en el día` : `Entre ${n0(lo)} y ${n0(hi)} mm en el día, según el modelo` },
+    { id: 'granizo', nombre: 'Granizo grande', corto: 'Granizo', ico: 'granizo', ...granizo, texto: hay ? `Si cae, podría ser de ${TAMANO[granizo.tam].cm} (${TAMANO[granizo.tam].como})` : 'Sin tormentas en los modelos' },
+    { id: 'rafagas', nombre: 'Ráfagas muy fuertes', corto: 'Ráfagas', ico: 'viento', ...rafagas, texto: rafagas.kmh ? `Una tormenta podría dar hasta ~${rafagas.kmh} km/h` : rafagas.viento !== null ? `Viento de hasta ${n0(rafagas.viento)} km/h` : 'Sin tormentas en los modelos' },
+    { id: 'supercelda', nombre: 'Superceldas', corto: 'Supercelda', ico: 'tormenta', ...supercelda, texto: supercelda.n ? 'Tormentas que rotan: las que dan el peor granizo y viento' : hay ? 'Falta viento en altura para que roten' : 'Sin tormentas en los modelos' },
+    { id: 'lluvia', nombre: `Lluvia de ${LLUVIA_FUERTE_MM} mm o más`, corto: 'Lluvia fuerte', ico: 'lluvia', ...lluvia, texto: lo === null || hi === null ? 'Sin datos' : hi < RAIN_MM ? 'Casi sin lluvia' : Math.round(lo) === Math.round(hi) ? `Unos ${n0(hi)} mm en el día` : `Entre ${n0(lo)} y ${n0(hi)} mm en el día, según el modelo` },
   ];
 }
 
@@ -57,20 +46,9 @@ const medidor = (c: Chance) => `<span class="sv-m" aria-hidden="true">${[1, 2, 3
 export function tiraHtml(r: ModelsPointResponse, f: string): string {
   const ds = diasDe(r, f);
   if (!ds.length) return '';
-  return `<button type="button" class="sv-tira" data-v="severo"><b>Tiempo severo hoy <i>Ver todo</i></b><span>${riesgosDe(ds)
+  return `<button type="button" class="sv-tira" data-v="severo"><b>Tiempo severo hoy <i>Ver el mapa</i></b><span>${riesgosDe(ds)
     .map((x) => `<span class="sv-c p${x.c}">${iconoSvg(x.ico)}${x.corto}<strong>${CHANCE_TEXT[x.c]}</strong>${medidor(x.c)}</span>`)
     .join('')}</span></button>`;
-}
-
-const PARTES = ['Madrugada', 'Mañana', 'Tarde', 'Noche'], HORAS = ['0 a 6', '6 a 12', '12 a 18', '18 a 24'];
-/** Tormenta en cada parte del día: cuántos modelos dan ahí lluvia con aire inestable. null: esa parte no la da ninguno. */
-export function partesDe(ds: ModelDay[]): ({ c: Chance; mm: number } | null)[] {
-  // Una parte no puede ser más probable que el día entero (pasa si a un modelo le falta esa parte).
-  const dia = dayProbs(ds).storm.c;
-  return PARTES.map((_, k) => {
-    const xs = ds.flatMap((d) => { const q = d.partes?.[k]; return q && q.mm !== null && typeof q.cape === 'number' ? [{ mm: q.mm, cape: q.cape }] : []; });
-    return xs.length ? { c: Math.min(dia, chanceOf(xs.filter((q) => q.mm >= WET_MM && q.cape >= WET_CAPE).length, xs.length)) as Chance, mm: consensus(xs.map((q) => q.mm))! } : null;
-  });
 }
 
 export function diaSevero(r: ModelsPointResponse | null, fechas: string[], i: number, now: number): string {
@@ -123,25 +101,6 @@ export function consejosHtml(r: ModelsPointResponse, f: string): string {
   const xs = riesgosDe(ds).filter((x) => x.c >= 2).map((x) => CONSEJOS[x.id]);
   return `<h2 class="sv-otro">Qué conviene hacer</h2><ul class="sv-q">${[...xs, 'Si escuchás un trueno, entrá a una casa o a un auto cerrado y esperá 30 minutos desde el último.', 'Tené el celular cargado y los avisos de Nubento prendidos.'].map((x) => `<li>${x}</li>`).join('')}</ul>
     <p class="ini-fte">Emergencias en Argentina: 911, bomberos 100, Defensa Civil 103.</p>`;
-}
-
-const MAPAS: [MapaId, string, string][] = [['granizo', 'Granizo', 'granizo grande'], ['rafagas', 'Ráfagas', 'ráfagas muy fuertes'], ['supercelda', 'Supercelda', 'superceldas']];
-const W = 420, LON0 = -80, KX = W / ((35 * Math.PI) / 180);
-const my = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
-/** Punto en el dibujo (la misma proyección que /api/modelos/ambiente). */
-export const enMapa = (lon: number, lat: number): [number, number] => [((lon - LON0) * Math.PI) / 180 * KX, (my(-15) - my(lat)) * KX];
-
-export function mapaHtml(que: MapaId, p: { lon: number; lat: number }, ts: TormentaSevera[]): string {
-  const alto = Math.round(enMapa(0, -60)[1]);
-  // Las tormentas fuertes son del centro y el norte: el sur se muestra solo si la persona está ahí.
-  const [x0, y0] = enMapa(-76, -20.5), [x1, y1] = enMapa(-46.5, p.lat < -42 ? -56 : -43.5), f = (v: number) => v.toFixed(1);
-  const [ux, uy] = enMapa(p.lon, p.lat);
-  const t = MAPAS.find((m) => m[0] === que)!;
-  return `<h2>Dónde está el riesgo hoy</h2>
-    <div class="sv-seg" role="group" aria-label="Qué mirar">${MAPAS.map(([id, n]) => `<button type="button" data-sm="${id}" aria-pressed="${id === que}">${n}</button>`).join('')}</div>
-    <button type="button" class="sv-map" data-pel="${que}" aria-label="Ambiente para ${t[2]} hoy. Abrir en el mapa"><svg viewBox="${f(x0)} ${f(y0)} ${f(x1 - x0)} ${f(y1 - y0)}"><image href="/api/modelos/ambiente/${que}.png" width="${W}" height="${alto}" preserveAspectRatio="none"/><path d="${PROVINCIAS}" class="pr"/><path d="${PAISES}" class="pa"/>${ts.map((s) => { const [x, y] = enMapa(s.lon, s.lat); return `<circle cx="${f(x)}" cy="${f(y)}" r="3.6" class="to"/>`; }).join('')}<circle cx="${f(ux)}" cy="${f(uy)}" r="4.2" class="vo"/></svg></button>
-    <p class="sv-ley"><span class="p1"><i></i>Algo</span><span class="p2"><i></i>Bastante</span><span class="p3"><i></i>Mucho</span>${ts.length ? '<span><i class="to"></i>Tormenta severa ahora</span>' : ''}<span><i class="vo"></i>Vos</span></p>
-    <p class="ini-fte">Ambiente para ${t[2]} según los modelos, donde alguno da tormentas. Tocá el mapa para verlo en grande.</p>`;
 }
 
 const colorAlt = (km: number) => [...ALT_STOPS].reverse().find(([k]) => km >= k)?.[1] ?? ALT_STOPS[0][1];

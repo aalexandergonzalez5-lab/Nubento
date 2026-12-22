@@ -3,6 +3,7 @@
  * fuente, y un link que abre Nubento en el mismo lugar y con lo mismo. La marca «nubento.online» va chiquita arriba a
  * la izquierda, en texto, para no tapar nada.
  */
+import { deliver } from '../ui/entregar.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import { colorDe, enEscala, posEscala, type Palette } from './paletas.ts';
 
@@ -193,27 +194,6 @@ function stamp() {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
-}
-
-/** Comparte el archivo (celular) o lo descarga. */
-async function deliver(blob: Blob, name: string) {
-  const file = new File([blob], name, { type: blob.type });
-  const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
-  if (nav.canShare?.({ files: [file] }) && matchMedia('(pointer: coarse)').matches) {
-    try {
-      await navigator.share({ files: [file], title: 'Nubento' });
-      return;
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return;
-    }
-  }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
 }
 
 /** Encaja la imagen en 9:16 (vertical, para celu y stories) o 16:9 (horizontal), con fondo oscuro, sin recortar nada. */

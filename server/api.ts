@@ -48,6 +48,7 @@ import { countNear, SatTops } from './providers/goes/topes.ts';
 import { abiProcess, GoesSat } from './providers/goes/index.ts';
 import { SatDsi } from './providers/goes/dsi.ts';
 import { enZona, fotoAviso } from './push/foto.ts';
+import { crearRiesgo } from './riesgo.ts';
 import { crearPeligros, esAmbiente } from './peligros.ts';
 import { SatStorms } from './providers/goes/tormentas.ts';
 import { idTime, SatRainNoaa } from './providers/lluvia/index.ts';
@@ -165,6 +166,7 @@ export function createApi(opts: ApiOptions): Api {
   /** Fotos de las notificaciones ya hechas. */
   const fotos = new Map<string, Buffer>();
   const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames });
+  const riesgo = crearRiesgo(() => opts.modelos ?? null);
   const satStorms = new SatStorms(sat, {
     peligros: (s, k) => peligros.de(s, k),
     tops: (id) => satTops.get(id),
@@ -718,6 +720,14 @@ export function createApi(opts: ApiOptions): Api {
         const r = esAmbiente(amb) ? peligros.ambiente(amb) : null;
         if (!r) return json({ error: 'Todavía sin modelos' }, 404, { 'cache-control': 'no-store' });
         return new Response(new Uint8Array(r.body), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=600' } });
+      }
+      const rd = /^\/api\/riesgo\/([0-2])$/.exec(path)?.[1];
+      if (rd) {
+        const r = await riesgo(Number(rd));
+        if (!r) return json({ error: 'Los modelos todavía se están calculando' }, 503, { 'cache-control': 'no-store' });
+        const h = { 'cache-control': 'public, max-age=300', etag: r.etag };
+        if (req.headers.get('if-none-match') === r.etag) return new Response(null, { status: 304, headers: h });
+        return new Response(r.json, { headers: { ...h, 'content-type': 'application/json; charset=utf-8' } });
       }
       if (path === '/api/modelos/punto') {
         if (!modelos) return json({ error: 'Los modelos no están disponibles en este servidor' }, 503);

@@ -181,6 +181,34 @@ export type RunComputer = (src: ModelSource, run: Date) => Promise<DayGrid[]>;
 /** Dónde se guarda la última corrida de cada modelo (para no recalcular al despertar). */
 export type RunStorage = (id: ModelId) => { load(): Promise<SavedRun | null>; save(r: SavedRun, mensaje: string): Promise<void> };
 
+/**
+ * El día de un modelo en una casilla de 0,25° (~25 km). El valor en el punto: antes era el máximo de ±1 casilla y un pico
+ * a 30 km inflaba el SHIP de todo el día.
+ */
+function diaEn(x: DayGrid, c: number): ModelDay {
+  const at = (a: Float32Array | null) => (a && Number.isFinite(a[c]) ? a[c] : null);
+  const r1 = (v: number | null, k = 1) => (v === null ? null : Math.round(v * k) / k);
+  return {
+    date: x.date,
+    steps: x.steps,
+    cape: r1(at(x.cape)),
+    ship: r1(at(x.ship), 100),
+    shear: r1(at(x.shear), 10),
+    shear01: r1(at(x.shear01), 10),
+    lr75: r1(at(x.lr75), 10),
+    gust: r1(at(x.gust), 10),
+    precip: r1(Math.max(0, x.accEnd[c] - x.accStart[c]), 10),
+    pwat: r1(at(x.pwat)),
+    fzl: Number.isFinite(x.fzl[c]) ? Math.round(x.fzl[c] / 10) * 10 : null,
+    shearStorm: r1(at(x.shearStorm), 10),
+    windex: r1(at(x.windex)),
+    tmax: r1(at(x.tmax)),
+    tmin: r1(at(x.tmin)),
+    partes: PARTES.some((k) => x[`mm${k}`]) ? PARTES.map((k) => ({ mm: r1(at(x[`mm${k}`] ?? null), 10), t: r1(at(x[`te${k}`] ?? null)), cape: r1(at(x[`ca${k}`] ?? null)) })) : null,
+    peakHour: (at(x.cape) ?? 0) > 0 ? x.peak[c] : null,
+  };
+}
+
 export class ModelStore {
   private data = new Map<ModelId, RunData>();
   private errors = new Map<ModelId, string>();
@@ -288,6 +316,21 @@ export class ModelStore {
     return out;
   }
 
+  /** Las fechas con pronóstico de acá en más (hasta 3) y, de una de ellas, el día de cada modelo casilla por casilla. */
+  fechas(now = Date.now()): string[] {
+    const hoy = localDate(now + 60_000);
+    return [...new Set([...this.data.values()].flatMap((d) => d.days.map((x) => x.date)))].filter((f) => f >= hoy).sort().slice(0, 3);
+  }
+  dia(fecha: string): { modelos: { nombre: string; run: string }[]; en: (c: number) => ModelDay[]; llueve: (c: number) => boolean } {
+    const xs = this.sources.flatMap((s) => { const r = this.data.get(s.id), d = r?.days.find((x) => x.date === fecha); return r && d ? [{ s, r, d }] : []; });
+    return {
+      modelos: xs.map(({ s, r }) => ({ nombre: s.name, run: r.run.toISOString() })),
+      en: (c) => xs.map(({ d }) => diaEn(d, c)),
+      // Para saltear rápido las casillas donde no pasa nada: sin lluvia ni viento fuerte en ningún modelo.
+      llueve: (c) => xs.some(({ d }) => d.accEnd[c] - d.accStart[c] >= WET_MM / 2 || d.gust[c] >= 20),
+    };
+  }
+
   /** `max`: cuántos días. Los primeros 3 tienen todo; de ahí en adelante, solo lo básico. */
   point(lon: number, lat: number, now = Date.now(), max = 3): ModelsPointResponse {
     const c = cellOf(lon, lat);
@@ -297,32 +340,7 @@ export class ModelStore {
       const base = { id: s.id, name: s.name, capeKind: s.capeKind, run: d?.run.toISOString() ?? null };
       if (c < 0) return { ...base, days: [], error: 'Fuera de la zona de los modelos' };
       if (!d) return { ...base, days: [], error: this.errors.get(s.id) ?? (this.busy.has(s.id) ? 'Bajando la corrida…' : 'Todavía sin datos') };
-      // El valor en el punto (la casilla de 0,25° que lo contiene, ~25 km). Antes era el máximo de ±1 casilla: un
-      // pico a 30 km inflaba el SHIP de todo el día.
-      const at = (a: Float32Array | null) => (a && Number.isFinite(a[c]) ? a[c] : null);
-      const r1 = (x: number | null, k = 1) => (x === null ? null : Math.round(x * k) / k);
-      const days: ModelDay[] = d.days
-        .filter((x) => x.date >= today)
-        .slice(0, max)
-        .map((x) => ({
-          date: x.date,
-          steps: x.steps,
-          cape: r1(at(x.cape)),
-          ship: r1(at(x.ship), 100),
-          shear: r1(at(x.shear), 10),
-          shear01: r1(at(x.shear01), 10),
-          lr75: r1(at(x.lr75), 10),
-          gust: r1(at(x.gust), 10),
-          precip: r1(Math.max(0, x.accEnd[c] - x.accStart[c]), 10),
-          pwat: r1(at(x.pwat)),
-          fzl: Number.isFinite(x.fzl[c]) ? Math.round(x.fzl[c] / 10) * 10 : null,
-          shearStorm: r1(at(x.shearStorm), 10),
-          windex: r1(at(x.windex)),
-          tmax: r1(at(x.tmax)),
-          tmin: r1(at(x.tmin)),
-          partes: PARTES.some((k) => x[`mm${k}`]) ? PARTES.map((k) => ({ mm: r1(at(x[`mm${k}`] ?? null), 10), t: r1(at(x[`te${k}`] ?? null)), cape: r1(at(x[`ca${k}`] ?? null)) })) : null,
-          peakHour: (at(x.cape) ?? 0) > 0 ? x.peak[c] : null,
-        }));
+      const days = d.days.filter((x) => x.date >= today).slice(0, max).map((x) => diaEn(x, c));
       return { ...base, days, error: null };
     });
     return { lon, lat, generatedAt: new Date(now).toISOString(), models };

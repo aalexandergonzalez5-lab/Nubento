@@ -22,7 +22,8 @@ import { animoDe, type Entrada } from '../asistente/respuestas.ts';
 import type { Chat } from '../asistente/chat.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import type { PeligroId } from '../../shared/peligros.ts';
-import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, mapaHtml, severasHtml, tiraHtml, type MapaId } from './severo.ts';
+import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraHtml } from './severo.ts';
+import type { MapaRiesgo } from './mapa-riesgo.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
 import { aire, cambioLuz, contraAyer, duracion, fecha, hora, lecturaEn, n0, n1, nombreDia, nubes, veredicto, type Veredicto } from './texto.ts';
@@ -97,9 +98,10 @@ export class Inicio {
   private pidiendo = '';
   private intentos = 0;
   private vista: Vista = 'ahora';
-  /** Pestaña «Severo»: día elegido y qué se pinta en el mapita. */
+  /** Pestaña «Severo»: día elegido, y el mapa de riesgo (se carga recién al entrar). */
   private dia = 0;
-  private mapa: MapaId = 'granizo';
+  private riesgo: MapaRiesgo | null = null;
+  private cargandoRiesgo = false;
   private chat: Promise<Chat> | null = null;
   private charla: Chat | null = null;
 
@@ -122,7 +124,7 @@ export class Inicio {
         <section class="nb-in" data-s="nubi" aria-label="Preguntale a Nubi"></section>
         <div class="ini-tabs" role="tablist" aria-label="Qué ver">${VISTAS.map(([v, t]) => `<button type="button" role="tab" data-v="${v}">${t}</button>`).join('')}</div>
         <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="medido" class="ini-sec"></section></div><section data-s="alrededor" class="ini-sec"></section></div>
-        <div class="ini-cols" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section></div></div>
+        <div class="ini-cols sv-orden" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section></div></div>
         <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div>
         <div class="ini-cols" data-vista="cielo" role="tabpanel"><div><section data-s="sol" class="ini-sec"></section><section data-s="noche" class="ini-sec"></section></div><section data-s="luna" class="ini-sec"></section></div>
         <footer data-s="pie" class="ini-pie"></footer>
@@ -263,7 +265,6 @@ export class Inicio {
     this.poner('tira', p && fechas.length ? tiraHtml(modelos!, fechas[0]) : '');
     this.poner('sevdia', p ? diaSevero(modelos, fechas, this.dia, now) : '');
     this.poner('sevque', p && fechas.length ? ingredientesHtml(modelos!, fechas[this.dia], this.dia === 0 ? (d?.sondeo ?? null) : null, now) + consejosHtml(modelos!, fechas[this.dia]) : '');
-    this.poner('sevmapa', p && fechas.length ? mapaHtml(this.mapa, p, d?.severas?.lista ?? []) : '');
     this.poner('sevahora', p && d ? severasHtml(d, now, this.acps(now)) : '');
     this.verVista();
     this.poner('alrededor', p && d ? this.alrededorHtml(d, p, now) : '');
@@ -296,6 +297,18 @@ export class Inicio {
       b.tabIndex = b.dataset.v === v ? 0 : -1;
     }
     for (const x of this.host.querySelectorAll<HTMLElement>('[data-vista]')) x.hidden = x.dataset.vista !== v;
+    if (v === 'severo') this.verRiesgo();
+  }
+  private verRiesgo() {
+    const p = this.lugar, fechas = p ? fechasDe(this.c.modelos.punto(p.lon, p.lat)?.data ?? null) : [];
+    if (!fechas.length) return;
+    if (this.riesgo) return this.riesgo.estado({ dia: this.dia, fechas, lugar: p, severas: this.dato?.severas?.lista ?? [] });
+    if (this.cargandoRiesgo) return;
+    this.cargandoRiesgo = true;
+    void import('./mapa-riesgo.ts').then((m) => {
+      this.riesgo = new m.MapaRiesgo(this.host.querySelector<HTMLElement>('[data-s="sevmapa"]')!, { mirar: (l) => { this.c.mirar(l); this.verTab('ahora'); this.host.scrollTo({ top: 0 }); } });
+      this.verRiesgo();
+    }).catch(() => (this.cargandoRiesgo = false));
   }
   private verTab(v: Vista) {
     this.vista = v;
@@ -594,8 +607,6 @@ export class Inicio {
     if (nubi !== undefined) return void this.charlar(nubi || undefined);
     const sd = t.closest<HTMLElement>('[data-sd]')?.dataset.sd;
     if (sd) return void ((this.dia = Number(sd)), this.pintar());
-    const sm = t.closest<HTMLElement>('[data-sm]')?.dataset.sm as MapaId | undefined;
-    if (sm) return void ((this.mapa = sm), this.pintar());
     const pel = t.closest<HTMLElement>('[data-pel]');
     if (pel) return this.c.abrirPeligro(pel.dataset.pel as PeligroId, pel.dataset.en ? { lon: Number(pel.dataset.en.split(',')[0]), lat: Number(pel.dataset.en.split(',')[1]) } : undefined);
     const v = t.closest<HTMLElement>('[data-v]')?.dataset.v as Vista | undefined;
