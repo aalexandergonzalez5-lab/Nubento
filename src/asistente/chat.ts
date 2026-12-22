@@ -8,7 +8,7 @@ import { esc } from '../ui/panel.ts';
 import { veredicto } from '../inicio/texto.ts';
 import { GLOSARIO } from './glosario.ts';
 import { nubiSvg, type Animo } from './personaje.ts';
-import { RUTA, animoDe, reconocer, responder, type Entrada, type PreguntaId, type Respuesta } from './respuestas.ts';
+import { animoDe, reconocer, responder, type Entrada, type PreguntaId, type Respuesta } from './respuestas.ts';
 
 export interface ChatCtx {
   /** Lo que se sabe del lugar; null si todavía no eligió uno. */
@@ -17,7 +17,7 @@ export interface ChatCtx {
   /** Lo que no se sepa lo puede contestar una IA externa. */
   ia(): boolean;
   pedirTormentas(): void;
-  abrir(d: NonNullable<Respuesta['ir']>, en?: { lon: number; lat: number }): void;
+  abrir(d: NonNullable<Respuesta['ir']>, en?: Respuesta['en']): void;
   buscar(): void;
   alAbrir(): void;
 }
@@ -29,7 +29,7 @@ type Msg =
 
 const TEMAS: [string, string[]][] = [
   ['Ahora y hoy', ['¿Viene una tormenta?', '¿Va a llover?', '¿Hay rayos cerca?', '¿Hay alertas?', '¿Cuelgo la ropa?', '¿Qué me pongo?']],
-  ['Los próximos días', ['¿Llueve mañana?', '¿A qué hora llueve mañana?', '¿Qué día llueve?', '¿Cómo viene el finde?', '¿Va a caer granizo?']],
+  ['Los próximos días', ['¿Llueve mañana?', '¿A qué hora llueve mañana?', '¿Qué día llueve?', '¿Cómo viene el finde?', '¿Va a caer granizo?', '¿Cómo está el camino para viajar?']],
   ['Para observadores de tormentas', ['¿Qué parámetros severos hay en mi zona?', '¿Qué tormenta tiene más potencial?']],
   ['Para aprender', ['Contame algo', '¿Qué es el CAPE?', '¿Qué es una supercelda?', '¿Qué es un ACP?']],
 ];
@@ -183,7 +183,7 @@ export class Chat {
     if (m.de === 'yo') return `<div class="nch-g yo${n}">${esc(m.t)}</div>`;
     const r = m.r;
     if (!r) return '<div class="nch-g nubi pensando" aria-label="Nubi está pensando"><i></i><i></i><i></i></div>';
-    return `<div class="nch-g nubi${n}">${r.entendi ? `<p class="nch-e">${esc(r.entendi)}</p>` : ''}<h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.links?.length ? `<p>${r.links.map((k) => `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.texto)}</a>`).join(' ')}</p>` : ''}${r.ir ? `<button type="button" class="nch-ir" data-ir="${r.ir}"${r.en ? ` data-en="${r.en.lon},${r.en.lat}"` : ''}>${r.ir === 'acp' || r.ir === 'alertas' ? 'Ver el aviso' : 'Ver en el mapa'}</button>` : ''}${r.fuente ? `<p class="nch-f">${esc(r.fuente)}</p>` : ''}</div>${ultimo && r.seguir?.length ? `<div class="nch-s${n}">${r.seguir.map((x) => `<button type="button" data-p="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}`;
+    return `<div class="nch-g nubi${n}">${r.entendi ? `<p class="nch-e">${esc(r.entendi)}</p>` : ''}<h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.links?.length ? `<p>${r.links.map((k) => `<a href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.texto)}</a>`).join(' ')}</p>` : ''}${r.ir ? `<button type="button" class="nch-ir" data-ir="${r.ir}"${r.en ? ` data-en="${r.en.lon},${r.en.lat}" data-nom="${esc(r.en.nombre ?? '')}"` : ''}>${r.ir === 'acp' || r.ir === 'alertas' ? 'Ver el aviso' : r.ir === 'viaje' ? 'Armar el viaje' : 'Ver en el mapa'}</button>` : ''}${r.fuente ? `<p class="nch-f">${esc(r.fuente)}</p>` : ''}</div>${ultimo && r.seguir?.length ? `<div class="nch-s${n}">${r.seguir.map((x) => `<button type="button" data-p="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}`;
   }
 
   /** Alguien le dice algo a Nubi. Lo que sabe un botón se contesta acá mismo; el resto, el servidor. */
@@ -204,11 +204,7 @@ export class Chat {
       m.r = { titulo: `¿Sabés qué es? ${t.t}`, texto: t.d, fuente: 'Glosario de Nubento.', links: t.url ? [{ texto: 'Leer más (en inglés o en la fuente oficial)', url: t.url }] : undefined, seguir: ['Otro dato', '¿Va a llover?'] };
       return this.pintar();
     }
-    if (id === 'ruta') {
-      m.r = RUTA;
-      return this.pintar();
-    }
-    if (id) {
+    if (id && id !== 'ruta') {
       if (id === 'potencial') this.c.pedirTormentas();
       m.viva = (x) => ({ ...responder(id, x), seguir: SIGUE[id] });
       this.ctx = id === 'potencial' ? undefined : { temas: [id], fechas: [], lugar: null };
@@ -234,7 +230,7 @@ export class Chat {
     const ir = t.closest<HTMLElement>('[data-ir]');
     if (ir) {
       const [lon, lat] = (ir.dataset.en ?? '').split(',').map(Number);
-      return this.irse(() => this.c.abrir(ir.dataset.ir as NonNullable<Respuesta['ir']>, ir.dataset.en ? { lon, lat } : undefined));
+      return this.irse(() => this.c.abrir(ir.dataset.ir as NonNullable<Respuesta['ir']>, ir.dataset.en ? { lon, lat, nombre: ir.dataset.nom || undefined } : undefined));
     }
     switch (t.closest<HTMLElement>('[data-n]')?.dataset.n) {
       case 'cerrar': return this.cerrar();

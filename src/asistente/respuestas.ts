@@ -196,8 +196,9 @@ export function reconocer(texto: string): PreguntaId | 'ruta' | null {
   return null;
 }
 export const RUTA: Respuesta = {
-  titulo: 'Todavía no tengo datos de tránsito',
-  texto: 'No sé de tráfico, cortes ni rutas inundadas, y no puedo decirte si un camino es seguro. Antes de salir, consultá a Vialidad y mirá los avisos y el radar de todo el recorrido.',
+  titulo: 'Te muestro el tiempo en el camino',
+  texto: 'Veo tormentas, alertas, lluvia, viento y ríos crecidos por donde pasás. No sé de tráfico, cortes ni rutas inundadas, y no puedo decirte si un camino es seguro: antes de salir, consultá a Vialidad.',
+  ir: 'viaje',
   fuente: 'Nubento no tiene una fuente oficial de rutas.',
 };
 

@@ -1116,3 +1116,11 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 :root[data-theme='oscuro'] :is(.tt-lluvia) { color: #7cbaff; } :root[data-theme='oscuro'] .tt-granizo { color: #67d3e8; }
 :is(.tchip, .tag) .tt { color: inherit; }
 .nubi-ctrl .nu { display: block; width: 28px; height: 22px; margin: auto; }
+
+/* Viaje dibujado en el mapa */
+.vj-chip { position: absolute; z-index: 4; left: 50%; transform: translateX(-50%); top: calc(var(--rbar-b, 200px) + 8px); display: flex; max-width: calc(100% - 20px); border-radius: 14px; background: var(--bg); box-shadow: var(--shadow); }
+.vj-chip button { min-height: 46px; border: 0; background: none; cursor: pointer; }
+.vj-chip [data-c='ver'] { min-width: 0; padding: 5px 4px 5px 14px; text-align: left; font-size: 13px; color: var(--muted); }
+.vj-chip b { display: block; color: var(--fg); font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vj-chip [data-c='quitar'] { flex: none; width: 46px; font-size: 16px; }
+.en-viaje .near-ray, .en-inicio .vj-chip, .vj-chip[hidden] { display: none !important; }
