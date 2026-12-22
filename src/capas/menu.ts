@@ -8,7 +8,7 @@ export const CATEGORIAS: { id: Categoria; nombre: string; titulo: string; bajada
   { id: 'lluvia', nombre: 'Lluvia', titulo: 'Lluvia', bajada: 'Cuánto llueve y cuánto llovió, estimado con satélites por NOAA. Se ve una a la vez.' },
   { id: 'rayos', nombre: 'Rayos', titulo: 'Rayos', bajada: 'Los detecta el satélite, casi en vivo.' },
   { id: 'tormentas', nombre: 'Tormentas', titulo: 'Seguir las tormentas', bajada: 'Dónde están, hacia dónde van y qué avisó el SMN. Se pueden sumar.' },
-  { id: 'severo', nombre: 'Severo', titulo: 'Tiempo severo', bajada: 'Qué puede traer cada tormenta, juntando el satélite con los modelos. Es una estimación: el satélite no ve el granizo ni el viento.' },
+  { id: 'severo', nombre: 'Severo', titulo: 'Tiempo severo', bajada: 'Qué puede traer cada tormenta, juntando el satélite con los modelos. Podés prender varias a la vez. Es una estimación: el satélite no ve el granizo ni el viento.' },
   { id: 'mas', nombre: 'Más', titulo: 'Pantalla', bajada: 'Comparar dos o cuatro mapas lado a lado.' },
 ];
 
@@ -25,8 +25,9 @@ export interface Boton {
 
 export const CAPAS: Record<Categoria, Boton[]> = {
   satelite: [
-    { q: 'estilo:foto', esc: 'foto', nombre: 'Nubes', frase: 'La foto del satélite. De noche, según la temperatura.' },
-    { q: 'estilo:color', esc: 'color', nombre: 'Temperatura', frase: 'Qué tan fría y alta es la nube. Lo violeta es lo más alto.' },
+    { q: 'estilo:color', esc: 'color', nombre: 'Infrarrojo', frase: 'La temperatura de las nubes, de día y de noche. Lo rojo y lo blanco es lo más alto y frío.' },
+    { q: 'estilo:combo', esc: 'combo', nombre: 'Foto color', frase: 'El relieve de la foto con los colores del infrarrojo. De noche queda solo el infrarrojo.' },
+    { q: 'estilo:foto', esc: 'foto', nombre: 'Foto', frase: 'Las nubes como en una foto. De noche, en grises según la temperatura.' },
     { q: 'estilo:vapor', esc: 'vapor', nombre: 'Vapor', frase: 'Humedad en altura, aunque no haya nubes. Lo marrón es aire seco.' },
     { q: 'capeSat', esc: 'capeSat', nombre: 'Inestabilidad', frase: 'La energía disponible para tormentas (CAPE). Solo con cielo despejado.' },
   ],

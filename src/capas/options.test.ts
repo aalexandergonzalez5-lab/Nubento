@@ -10,8 +10,14 @@ test('opciones guardadas de antes: se aprovecha lo que existe y lo demás vuelve
   assert.equal(o.rayosTiempo, 'mapa');
   assert.equal(o.minutes, DEFAULT_OPTIONS.minutes);
   assert.equal(o.opacity, 0.2);
-  assert.deepEqual(o.splitVistas, ['color', 'foto', 'vapor']);
+  assert.deepEqual(o.splitVistas, ['combo', 'foto', 'vapor']);
   assert.equal(o.palettes.rr, 'nb-viridis-rr');
   assert.ok(!('range' in o) && !('product' in o));
   assert.deepEqual(limpiar(null), DEFAULT_OPTIONS);
+});
+
+test('se arranca con el infrarrojo y sin la lluvia encima; de «Severo» se guardan varios a la vez, sin repetir ni inventar', () => {
+  assert.deepEqual([DEFAULT_OPTIONS.satelite, DEFAULT_OPTIONS.satEstilo, DEFAULT_OPTIONS.lluvia, DEFAULT_OPTIONS.peligros], [true, 'color', false, []]);
+  assert.deepEqual(limpiar({ peligros: ['altura', 'granizo', 'granizo', 'otro'] }).peligros, ['granizo', 'altura']);
+  assert.deepEqual(limpiar({ peligros: 'granizo' }).peligros, []);
 });

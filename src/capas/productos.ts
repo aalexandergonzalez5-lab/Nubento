@@ -2,7 +2,7 @@
 import type { RainProductId } from '../../shared/lluvia.ts';
 
 export type LluviaId = 'lluvia' | 'acumulado';
-export type NubesId = 'foto' | 'color' | 'vapor';
+export type NubesId = 'foto' | 'color' | 'combo' | 'vapor';
 /** Cualquier cosa que ocupa un panel de la pantalla dividida. */
 export type VistaId = LluviaId | NubesId;
 export type Horas = 1 | 3 | 24;
@@ -47,10 +47,11 @@ export const LIMITES =
 
 export const NUBES: Record<NubesId, { name: string; short: string }> = {
   foto: { name: 'Nubes', short: 'Nubes' },
-  color: { name: 'Temperatura de las nubes', short: 'Temperatura' },
+  color: { name: 'Infrarrojo', short: 'Infrarrojo' },
+  combo: { name: 'Foto color', short: 'Foto color' },
   vapor: { name: 'Vapor de agua', short: 'Vapor' },
 };
-export const VISTAS: VistaId[] = ['lluvia', 'acumulado', 'foto', 'color', 'vapor'];
+export const VISTAS: VistaId[] = ['color', 'combo', 'foto', 'vapor', 'lluvia', 'acumulado'];
 export const esLluvia = (v: VistaId): v is LluviaId => v === 'lluvia' || v === 'acumulado';
 export const nombreDe = (v: VistaId) => (esLluvia(v) ? PRODUCTOS[v] : NUBES[v]);
 

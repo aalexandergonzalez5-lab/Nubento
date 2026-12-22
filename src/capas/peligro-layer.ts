@@ -4,10 +4,13 @@
  * texto los pone tormentas-sat-layer.ts.
  */
 import type { ImageSource, Map as MlMap } from 'maplibre-gl';
-import { ALT_STOPS, AMBIENTE, PEL_COLORS, PEL_NOMBRE, ZONA_KM, type PeligroId, type TrazaResponse } from '../../shared/peligros.ts';
+import { ALT_STOPS, AMBIENTE, PEL_COLORS, PEL_NOMBRE, ZONA_KM, type PeligroId, type Peligros, type TrazaResponse } from '../../shared/peligros.ts';
+import { FONDO } from './satelite-layer.ts';
 import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
 
-const IMG = 'nb-pel-amb';
+const IMG = 'nb-pel-amb-';
+/** Los que tienen un ambiente que mostrar (la altura es solo de la tormenta). */
+const CON_FONDO: PeligroId[] = ['granizo', 'rafagas', 'supercelda'];
 const SRC = 'nb-pel';
 const L_TRAZA = 'nb-pel-traza', L_ZONA = 'nb-pel-zona', L_BORDE = 'nb-pel-borde';
 const ESQUINAS: [[number, number], [number, number], [number, number], [number, number]] = [[-80, -15], [-45, -15], [-45, -60], [-80, -60]];
@@ -20,14 +23,23 @@ export function colorAltura(km: number): string {
   return c;
 }
 
+/** Lo más probable de lo elegido (0–3), sin contar la altura. */
+export const maxPeligro = (p: Peligros | null | undefined, qs: PeligroId[]) => Math.max(0, ...qs.map((q) => (q === 'altura' || !p ? 0 : p[q].c)));
+/** Color de una tormenta: el del peligro elegido más probable, o el de la altura si es lo único elegido. '' si no hay. */
+export function colorPeligro(p: Peligros | null | undefined, qs: PeligroId[]): string {
+  if (qs.length === 1 && qs[0] === 'altura') return p?.altura ? colorAltura(p.altura) : '';
+  const c = maxPeligro(p, qs);
+  return c ? PEL_COLORS[c] : '';
+}
+
 export class PeligroLayer {
   private map: MlMap;
   private onUpdate: () => void;
-  private que: PeligroId | null = null;
+  private que: PeligroId[] = [];
   private storms: SatStormsResponse | null = null;
   private traza = new Map<string, TrazaResponse>();
   private pidiendo = '';
-  private url = '';
+  private urls = new Map<PeligroId, string>();
   private tic = 0;
   /** El ambiente de los modelos no se pudo cargar. */
   sinModelos = false;
@@ -36,12 +48,12 @@ export class PeligroLayer {
     this.map = map;
     this.onUpdate = onUpdate;
     setInterval(() => {
-      if (this.que && !document.hidden) (this.tic++, void this.ambiente());
+      if (this.que.length && !document.hidden) (this.tic++, void this.ambiente());
     }, REFRESH_MS);
   }
 
   attach(beforeId: string | undefined) {
-    this.url = '';
+    this.urls.clear();
     const m = this.map;
     if (!m.getSource(SRC)) m.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
     for (const id of [L_TRAZA, L_ZONA, L_BORDE]) if (m.getLayer(id)) m.removeLayer(id);
@@ -53,13 +65,13 @@ export class PeligroLayer {
     this.pintar();
   }
 
-  show(que: PeligroId | null, r: SatStormsResponse | null) {
-    const cambio = que !== this.que;
+  show(que: PeligroId[], r: SatStormsResponse | null) {
+    const cambio = que.join() !== this.que.join();
     this.que = que;
     this.storms = r;
     if (cambio) void this.ambiente();
     this.pintar();
-    if (que && r?.frame && !this.traza.has(r.frame)) void this.pedirTraza(r.frame);
+    if (que.length && r?.frame && !this.traza.has(r.frame)) void this.pedirTraza(r.frame);
   }
 
   private async pedirTraza(id: string) {
@@ -78,43 +90,38 @@ export class PeligroLayer {
     }
   }
 
+  /** El fondo de cada peligro elegido, debajo de las nubes. Con varios a la vez, más transparentes. */
   private async ambiente() {
-    const m = this.map, q = this.que;
-    if (!q || q === 'altura') {
-      if (m.getLayer(IMG)) m.setLayoutProperty(IMG, 'visibility', 'none');
-      return;
-    }
-    const url = `/api/modelos/ambiente/${q}.png${this.tic ? `?n=${this.tic}` : ''}`;
-    if (url !== this.url) {
-      this.url = url;
+    const m = this.map, qs = CON_FONDO.filter((q) => this.que.includes(q));
+    for (const q of CON_FONDO) if (!qs.includes(q) && m.getLayer(IMG + q)) m.setLayoutProperty(IMG + q, 'visibility', 'none');
+    if (!qs.length) return;
+    const antes = this.sinModelos;
+    const oks = await Promise.all(qs.map(async (q) => {
+      const url = `/api/modelos/ambiente/${q}.png${this.tic ? `?n=${this.tic}` : ''}`;
       const ok = await fetch(url).then((r) => r.ok, () => false);
-      if (this.url !== url) return;
-      const antes = this.sinModelos;
-      this.sinModelos = !ok;
-      if (antes !== this.sinModelos) this.onUpdate();
-      if (!ok) {
-        this.url = '';
-        if (m.getLayer(IMG)) m.setLayoutProperty(IMG, 'visibility', 'none');
-        return;
-      }
-      const s = m.getSource(IMG) as ImageSource | undefined;
-      if (s) s.updateImage({ url, coordinates: ESQUINAS });
-      else m.addSource(IMG, { type: 'image', url, coordinates: ESQUINAS });
-    }
-    if (!m.getSource(IMG)) return;
-    if (!m.getLayer(IMG)) m.addLayer({ id: IMG, type: 'raster', source: IMG, paint: { 'raster-fade-duration': 0 } }, m.getLayer('nb-cape-anchor') ? 'nb-cape-anchor' : undefined);
-    m.setLayoutProperty(IMG, 'visibility', this.que && this.que !== 'altura' ? 'visible' : 'none');
+      // Mientras llegaba se pudo apagar, o el mapa cambió de estilo.
+      if (!ok || !this.que.includes(q) || !m.getLayer(FONDO)) return ok;
+      const s = m.getSource(IMG + q) as ImageSource | undefined;
+      if (!s) m.addSource(IMG + q, { type: 'image', url, coordinates: ESQUINAS });
+      else if (this.urls.get(q) !== url) s.updateImage({ url, coordinates: ESQUINAS });
+      this.urls.set(q, url);
+      if (!m.getLayer(IMG + q)) m.addLayer({ id: IMG + q, type: 'raster', source: IMG + q, paint: { 'raster-fade-duration': 0 } }, FONDO);
+      m.setLayoutProperty(IMG + q, 'visibility', 'visible');
+      m.setPaintProperty(IMG + q, 'raster-opacity', [1, 0.8, 0.5, 0.35][CON_FONDO.filter((x) => this.que.includes(x)).length]);
+      return true;
+    }));
+    this.sinModelos = !oks.some(Boolean);
+    if (antes !== this.sinModelos) this.onUpdate();
   }
 
   private pintar() {
     const s = this.map.getSource(SRC) as { setData(d: unknown): void } | undefined;
     if (!s) return;
-    const q = this.que, fs: unknown[] = [];
-    if (q) {
+    const qs = this.que, fs: unknown[] = [];
+    if (qs.length) {
       for (const t of this.traza.get(this.storms?.frame ?? '')?.topes ?? []) fs.push({ type: 'Feature', properties: { k: 'traza', min: t.min }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
       for (const st of this.storms?.storms ?? []) {
-        if (!st.pel) continue;
-        const c = q === 'altura' ? (st.pel.altura === null ? '' : colorAltura(st.pel.altura)) : st.pel[q].c ? PEL_COLORS[st.pel[q].c] : '';
+        const c = colorPeligro(st.pel, qs);
         if (c) for (const [lon, lat] of st.topes ?? []) fs.push({ type: 'Feature', properties: { k: 'zona', c }, geometry: { type: 'Polygon', coordinates: [circulo(lon, lat, ZONA_KM)] } });
       }
     }
@@ -131,9 +138,11 @@ function circulo(lon: number, lat: number, km: number): [number, number][] {
 }
 
 /** Referencias de lo elegido. */
-export function peligroLegendHtml(q: PeligroId, sinModelos: boolean): string {
+export function peligroLegendHtml(qs: PeligroId[], sinModelos: boolean): string {
   const punto = (c: string, t: string) => `<span><i style="background:${c};border-radius:50%;width:10px;height:10px"></i>${t}</span>`;
-  const colores = q === 'altura' ? ALT_STOPS.map(([v, c]) => punto(c, `${v}`)).join('') + '<span>km</span>' : ['muy baja', 'baja', 'media', 'alta'].map((t, i) => punto(PEL_COLORS[i], t)).join('');
-  const fondo = q === 'altura' ? '' : `<div class="rl-words rl-static">${sinModelos ? 'Los modelos todavía no están cargados.' : `Fondo: ambiente de hoy según los modelos (${AMBIENTE[q].titulo}).`}</div>`;
-  return `<div class="rl-sat"><div class="rl-title"><span class="rl-t">${PEL_NOMBRE[q]} <span class="muted">${q === 'altura' ? '(estimada)' : '(posible, estimado)'}</span></span></div><div class="rl-types rl-clave">${colores}</div>${fondo}<div class="rl-words rl-static">Borde blanco: lo más fuerte ahora. Lila: por dónde pasó. Tocá una tormenta para ver por qué.</div></div>`;
+  const soloAltura = qs.length === 1 && qs[0] === 'altura', conFondo = qs.filter((q) => q !== 'altura') as Exclude<PeligroId, 'altura'>[];
+  const colores = soloAltura ? ALT_STOPS.map(([v, c]) => punto(c, `${v}`)).join('') + '<span>km</span>' : ['muy baja', 'baja', 'media', 'alta'].map((t, i) => punto(PEL_COLORS[i], t)).join('');
+  const fondo = soloAltura ? '' : `<div class="rl-words rl-static">${sinModelos ? 'Los modelos todavía no están cargados.' : `Fondo: ambiente de hoy según los modelos (${conFondo.map((q) => AMBIENTE[q].titulo).join('; ')}).`}</div>`;
+  const varias = conFondo.length > 1 ? '<div class="rl-words rl-static">El color de cada tormenta es el de lo más probable; al lado, cada cosa.</div>' : '';
+  return `<div class="rl-sat"><div class="rl-title"><span class="rl-t">${qs.map((q) => PEL_NOMBRE[q]).join(' + ')} <span class="muted">${soloAltura ? '(estimada)' : '(posible, estimado)'}</span></span></div><div class="rl-types rl-clave">${colores}</div>${varias}${fondo}<div class="rl-words rl-static">Borde blanco: lo más fuerte ahora. Lila: por dónde pasó. Tocá una tormenta para ver por qué.</div></div>`;
 }

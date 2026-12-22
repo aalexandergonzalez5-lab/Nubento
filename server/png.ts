@@ -52,6 +52,32 @@ export function encodePngIndexed(width: number, height: number, idx: Uint8Array,
   ]);
 }
 
+/**
+ * PNG en gris (1 byte por píxel) para mandar valores: cada fila se guarda como resta con la de al lado o la de arriba, lo
+ * que dé números más chicos (los campos suaves pesan mucho menos así).
+ */
+export function encodePngGray(width: number, height: number, px: Uint8Array): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  const raw = Buffer.alloc((width + 1) * height), izq = new Uint8Array(width), arr = new Uint8Array(width);
+  for (let y = 0; y < height; y++) {
+    const o = y * width;
+    let si = 0, sa = 0;
+    for (let x = 0; x < width; x++) {
+      const v = px[o + x];
+      izq[x] = v - (x ? px[o + x - 1] : 0);
+      arr[x] = v - (y ? px[o + x - width] : 0);
+      si += izq[x] < 128 ? izq[x] : 256 - izq[x];
+      sa += arr[x] < 128 ? arr[x] : 256 - arr[x];
+    }
+    raw[y * (width + 1)] = sa < si ? 2 : 1;
+    raw.set(sa < si ? arr : izq, y * (width + 1) + 1);
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw, { level: 6 })), chunk('IEND', new Uint8Array(0))]);
+}
+
 /** PNG a todo color (3 bytes por píxel), con la resta con el píxel de la izquierda: comprime bien los degradés. */
 export function encodePngRgb(width: number, height: number, rgb: Uint8Array): Buffer {
   const ihdr = Buffer.alloc(13);

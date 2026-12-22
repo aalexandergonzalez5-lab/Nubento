@@ -9,10 +9,10 @@
  *   GET /api/buscar?q= → localidades que coinciden (INDEC), para elegir tu lugar sin compartir la ubicación
  *   GET /api/lluvia/cuadros?producto=lluvia|acum1|acum3|acum24&min=120 → imágenes de lluvia estimada (NOAA)
  *   GET /api/lluvia/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas con el valor codificado (shared/lluvia.ts)
- *   GET /api/satelite/cuadros · /api/satelite/teselas/nubes/{id}/{z}/{x}/{y}.png?tema=claro|oscuro · /api/satelite/punto?id=&lon=&lat=
+ *   GET /api/satelite/cuadros · /api/satelite/teselas/{foto|ir}/{id}/{z}/{x}/{y}.png (con el valor codificado) · /api/satelite/punto?id=&lon=&lat=
  *   GET /api/satelite/topes?id= (topes que sobresalen y sus rayos) · /api/satelite/tormentas?id= (cada tormenta y sus señales)
  *   GET /api/satelite/inestabilidad · /api/satelite/teselas/cape/{id}/{z}/{x}/{y}.png (CAPE y LI del GOES-19, cielo despejado)
- *   GET /api/satelite/cuadros?vapor=1 · /api/satelite/teselas/{topes|vapor}/{id}/{z}/{x}/{y}.png (temperatura, vapor de agua)
+ *   GET /api/satelite/cuadros?vapor=1 · /api/satelite/teselas/wv/{id}/{z}/{x}/{y}.png (vapor de agua)
  *
  * Dos modos para los avisos del SMN:
  *  - polling: un proceso que vive siempre consulta cada feed con su intervalo (Node).
@@ -114,7 +114,7 @@ export interface Api {
   handle(req: Request): Promise<Response | null>;
 }
 
-const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(nubes|topes|vapor|cape)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
+const SAT_TILE_RE = /^\/api\/satelite\/teselas\/(foto|ir|wv|cape)\/(\d{11})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 const RAIN_TILE_RE = /^\/api\/lluvia\/teselas\/([a-z]+\d*)\/(\d{12})\/(\d{1,2})\/(\d{1,5})\/(\d{1,5})\.png$/;
 
 /**
@@ -678,7 +678,7 @@ export function createApi(opts: ApiOptions): Api {
     if (m) {
       const [z, x, y] = m.slice(3).map(Number);
       if (z > 10 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
-      const t = m[1] === 'cape' ? satDsi.tile(m[2], z, x, y) : sat.tile(m[1] === 'topes' || m[1] === 'vapor' ? m[1] : 'nubes', m[2], z, x, y, url.searchParams.get('tema') === 'claro' ? 'claro' : 'oscuro');
+      const t = m[1] === 'cape' ? satDsi.tile(m[2], z, x, y) : sat.tile(m[1] as 'foto' | 'ir' | 'wv', m[2], z, x, y);
       if (t.status === 204) return new Response(null, { status: 204, headers: { 'cache-control': 'public, max-age=86400' } });
       if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
       return new Response(new Uint8Array(t.body), { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400, immutable' } });

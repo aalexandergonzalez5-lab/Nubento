@@ -82,8 +82,11 @@ export async function loadBasemap(theme: Theme, enhanced = true, base: BaseId = 
   }
   const style = structuredClone(await cache.get(id)!) as StyleSpecification;
   style.layers = style.layers.map(spanishLabels);
-  // Los límites (provincias/países) y todas las etiquetas quedan arriba de los avisos.
-  const before = style.layers.find((l) => l.id.startsWith('boundary') || l.type === 'symbol');
+  // Los límites (provincias/países) y todas las etiquetas quedan arriba de las nubes y de los avisos; las rutas, abajo (en
+  // el mapa oscuro son líneas negras y rayaban los colores del satélite).
+  const arriba = (l: LayerSpecification) => l.id.startsWith('boundary') || l.type === 'symbol';
+  style.layers = [...style.layers.filter((l) => !arriba(l)), ...style.layers.filter(arriba)];
+  const before = style.layers.find(arriba);
   if (bm.foto) ponerFoto(style);
   if (bm.terreno) await (await import('./terreno.ts')).ponerTerreno(style, bm.terreno, bm.tone);
   if (enhanced) enhance(style, bm.tone, pueblos);

@@ -12,9 +12,9 @@ import { LluviaLayer } from './lluvia-layer.ts';
 import { cercano, cuadrosDe, hhmm, ventana, type Cuadro } from './logic.ts';
 import type { Opciones } from './options.ts';
 import { paletteGradient } from './paleta-ui.ts';
-import { familyOf, type Palette } from './paletas.ts';
+import { ESCALA, familyOf, type Palette } from './paletas.ts';
 import { selectedPalette } from './paletas-store.ts';
-import { esLluvia, fmtMm, nombreDe, PRODUCTOS, rainId, VISTAS, type VistaId } from './productos.ts';
+import { esLluvia, fmtMm, nombreDe, rainId, VISTAS, type VistaId } from './productos.ts';
 import { SatLayer } from './satelite-layer.ts';
 
 export type SplitCount = 1 | 2 | 4;
@@ -22,7 +22,7 @@ export type SplitCount = 1 | 2 | 4;
 export interface SplitHost {
   opts(): Opciones;
   /** Deja lista la paleta de ese producto y devuelve su variante (para las teselas). */
-  variante(p: 'lluvia' | 'acumulado'): string;
+  variante(p: VistaId): string;
   basemap(): Promise<{ style: StyleSpecification; beforeId?: string }>;
   /** Se tocó un punto en un panel: lo mismo que tocar el mapa principal. */
   pick(lng: number, lat: number): void;
@@ -218,7 +218,7 @@ export class SplitView {
       pane.lluvia.sync(keep.map((c) => c.f!), pane.cur?.f ?? null, o, rainId(v, o.acumHoras), this.host.variante(v));
     } else {
       pane.lluvia.clear();
-      pane.sat.show(true, this.time, this.keepAll ? this.since : (this.time ?? Date.now()), v);
+      pane.sat.show(true, this.time, this.keepAll ? this.since : (this.time ?? Date.now()), v, this.host.variante(v), o.satOpacity);
       const f = pane.sat.current();
       pane.cur = f ? { time: Date.parse(f.time), f: null } : null;
       pane.status = pane.sat.error ? 'sin datos' : '';
@@ -241,7 +241,7 @@ export class SplitView {
   }
 
   private paleta(v: VistaId): Palette | null {
-    return esLluvia(v) ? selectedPalette(familyOf(v), this.host.opts().palettes[familyOf(v)]) : null;
+    return v !== 'foto' ? selectedPalette(familyOf(v), this.host.opts().palettes[familyOf(v)]) : null;
   }
 
   private fillChip(chip: HTMLElement, n: number, vista: VistaId, when: string) {
@@ -254,7 +254,7 @@ export class SplitView {
       return;
     }
     chip.dataset.key = key;
-    chip.innerHTML = `<label class="rpane-sel"><span class="sr-only">Qué muestra el panel ${n}</span><select>${VISTAS.map((x) => `<option value="${x}"${x === vista ? ' selected' : ''}>${nombreDe(x).short}</option>`).join('')}</select></label><span class="rpane-t">${when}</span>${pal && esLluvia(vista) ? miniScale(vista, pal, h) : ''}`;
+    chip.innerHTML = `<label class="rpane-sel"><span class="sr-only">Qué muestra el panel ${n}</span><select>${VISTAS.map((x) => `<option value="${x}"${x === vista ? ' selected' : ''}>${nombreDe(x).short}</option>`).join('')}</select></label><span class="rpane-t">${when}</span>${pal ? miniScale(vista, pal, h) : ''}`;
     chip.querySelector('select')!.onchange = (e) =>
       document.dispatchEvent(new CustomEvent('nb-split-vista', { detail: { pane: n - 2, vista: (e.target as HTMLSelectElement).value as VistaId } }));
   }
@@ -321,7 +321,7 @@ export class SplitView {
 }
 
 /** Escala chiquita del panel: el degradé de la paleta con los extremos. */
-function miniScale(v: 'lluvia' | 'acumulado', pal: Palette, hours: number): string {
-  const p = PRODUCTOS[v], [lo, hi] = p.range;
-  return `<span class="rpane-scale"><i style="background:${paletteGradient(pal, lo, hi, 24)}"></i><span>${fmtMm(lo)}</span><span>${fmtMm(hi)} ${p.unit}${v === 'acumulado' ? ` · ${hours} h` : ''}</span></span>`;
+function miniScale(v: VistaId, pal: Palette, hours: number): string {
+  const { range: [lo, hi], unit } = ESCALA[pal.family], f = (x: number) => (esLluvia(v) ? fmtMm(x) : String(x));
+  return `<span class="rpane-scale"><i style="background-image:${paletteGradient(pal, 24)}"></i><span>${f(lo)}</span><span>${f(hi)} ${unit}${v === 'acumulado' ? ` · ${hours} h` : ''}</span></span>`;
 }

@@ -6,14 +6,32 @@
  * quedan cargadas y se cambia la opacidad.
  */
 import type { Map as MlMap } from 'maplibre-gl';
-import { IR_ENH_STOPS, IR_STOPS, irWord, SAT_REGION, WV_STOPS, type SatFrame, type SatFramesResponse } from '../../shared/satelite.ts';
+import { FOTO_ZMAX, IR_STOPS, irWord, SAT_REGION, SAT_ZMAX, type SatFrame, type SatFramesResponse } from '../../shared/satelite.ts';
 
-export type SatStyle = 'foto' | 'color' | 'vapor';
+import { paletteGradient } from './paleta-ui.ts';
+import { ESCALA, posEscala, type Palette } from './paletas.ts';
+import { lutNoche, lutTemp } from './pintar.ts';
+import { prepararVariante } from './pintor.ts';
+import type { NubesId as SatStyle } from './productos.ts';
+
+export type { SatStyle };
+
+/** Deja lista la tabla de colores de una vista del satélite y devuelve su variante. Con más zoom, el doble de puntos. */
+export function varianteSat(style: SatStyle, pal: Palette, version: number): string {
+  const claro = document.documentElement.dataset.theme === 'claro', t = claro ? 'c' : 'o';
+  if (style === 'foto') return prepararVariante(`foto.${t}`, claro ? 'fotoc' : 'foto', () => lutNoche(claro));
+  const k = `${style}.${pal.id}.${version}.${t}`;
+  if (style === 'combo') return prepararVariante(k, 'combo', () => lutTemp(pal, false));
+  return prepararVariante(k, 'temp2', () => lutTemp(pal, claro));
+}
+
 
 /** Las nubes van debajo de los bordes de los avisos (y de la lluvia, que se pone después). */
 const ABOVE = ['nb-alert-line'];
 const REFRESH_MS = 120_000;
 const ANCHOR = 'nb-sat-anchor';
+/** Lo que va debajo de las nubes (el ambiente de «Severo»). */
+export const FONDO = 'nb-fondo-anchor';
 const src = (id: string) => `nb-sat-${id}`;
 /** Más viejo que la primera imagen que tiene el servidor (menos esto): no hay nubes para mostrar. */
 const TOL_MS = 10 * 60_000;
@@ -36,8 +54,11 @@ export class SatLayer {
   private warm = false;
   private warmTimer: ReturnType<typeof setTimeout> | null = null;
   error: string | null = null;
-  /** Nubes: «foto» (visible de día, infrarrojo de noche), «color» (temperatura del tope) o «vapor» (canal 9). */
-  style: SatStyle = 'foto';
+  /** «color» (infrarrojo), «foto» (visible de día, infrarrojo de noche), «combo» (las dos) o «vapor» (canal 9). */
+  style: SatStyle = 'color';
+  /** Tabla de colores (varianteSat). */
+  private pal = '';
+  private opacity = 0.9;
 
   constructor(map: MlMap, onUpdate: () => void) {
     this.map = map;
@@ -55,12 +76,22 @@ export class SatLayer {
     if (!this.map.getLayer(ANCHOR)) {
       const before = ABOVE.find((l) => this.map.getLayer(l)) ?? fallbackBeforeId;
       this.map.addLayer({ id: ANCHOR, type: 'background', layout: { visibility: 'none' }, paint: { 'background-opacity': 0 } }, before);
+      this.map.addLayer({ id: FONDO, type: 'background', layout: { visibility: 'none' }, paint: { 'background-opacity': 0 } }, ANCHOR);
     }
     this.sync();
   }
 
   /** Prender o apagar; `t`: hora del cuadro que se mira (null = lo último). */
-  show(on: boolean, t: number | null, since: number | null = null, style: SatStyle = this.style) {
+  show(on: boolean, t: number | null, since: number | null = null, style: SatStyle = this.style, pal = this.pal, opacity = this.opacity) {
+    const otraOpacidad = opacity !== this.opacity;
+    this.opacity = opacity;
+    // Al cambiar de vista o de colores, primero la imagen que se mira; las demás (para animar) después.
+    if ((pal !== this.pal || style !== this.style)) {
+      if (this.warmTimer) clearTimeout(this.warmTimer);
+      this.warmTimer = null;
+      this.warm = false;
+    }
+    this.pal = pal;
     const toVapor = style === 'vapor' && this.style !== 'vapor';
     this.style = style;
     // El vapor de agua el servidor lo baja recién cuando alguien lo pide.
@@ -73,6 +104,7 @@ export class SatLayer {
     this.since = since;
     if (on && Date.now() - this.lastFetch > REFRESH_MS) void this.load();
     this.sync();
+    if (otraOpacidad && this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', opacity);
   }
 
   /** Las horas de las imágenes que hay (para la barra de tiempo si falta la lluvia). */
@@ -129,12 +161,10 @@ export class SatLayer {
         this.warm = true;
         this.sync();
       }, 4000);
-    const tema = document.documentElement.dataset.theme === 'claro' ? 'claro' : 'oscuro';
-    const color = this.style === 'color';
     const vapor = this.vapor();
-    const path = color ? 'topes' : vapor ? 'vapor' : 'nubes';
-    const keyFor = (f: SatFrame) =>
-      color ? 'c=2' : vapor ? 'w=1' : `tema=${tema}${f.vis ? '&v=1' : ''}`;
+    const path = this.style === 'color' ? 'ir' : vapor ? 'wv' : 'foto';
+    // `v=1` cuando ya hay visible: así no sale una tesela vieja del caché.
+    const keyFor = (f: SatFrame) => `v=${path === 'foto' && f.vis ? 1 : 0}&k=${encodeURIComponent(this.pal)}`;
     const ids = new Map(want.map((f) => [f.id, keyFor(f)]));
     for (const id of [...this.shown]) {
       if (ids.get(id) === this.keyOf.get(id)) continue;
@@ -148,12 +178,10 @@ export class SatLayer {
       if (this.shown.has(f.id)) continue;
       this.map.addSource(src(f.id), {
         type: 'raster',
-        // Nubes: `v=1` cuando ya hay visible: así no sale una tesela vieja del caché.
-        tiles: [`/api/satelite/teselas/${path}/${f.id}/{z}/{x}/{y}.png?${keyFor(f)}`],
+        tiles: [`nbval://satelite/teselas/${path}/${f.id}/{z}/{x}/{y}.png?${keyFor(f)}`],
         tileSize: 256,
-        // Más zoom no agrega detalle: hasta 7 (~1 km por píxel).
-        // Más cerca se amplían las mismas teselas: muchos menos pedidos.
-        maxzoom: 7,
+        // Más zoom no agrega detalle: se amplían las mismas teselas (muchos menos pedidos).
+        maxzoom: path === 'foto' ? FOTO_ZMAX : SAT_ZMAX,
         bounds: [SAT_REGION.w, SAT_REGION.s, SAT_REGION.e, SAT_REGION.n],
         attribution: vapor ? 'Vapor de agua: NOAA GOES-19' : 'Nubes: NOAA GOES-19',
       });
@@ -164,31 +192,23 @@ export class SatLayer {
     const id = cur?.id ?? null;
     if (id === this.visibleId) return;
     if (this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', 0);
-    if (id) this.map.setPaintProperty(src(id), 'raster-opacity', vapor ? 0.8 : 0.85);
+    if (id) this.map.setPaintProperty(src(id), 'raster-opacity', this.opacity);
     this.visibleId = id;
   }
 
 }
 
-/**
- * Leyenda: de día (foto visible) solo el título; de noche la escala del infrarrojo, degradado de +10 a −75 °C sobre
- * fondo oscuro para que se vean los grises.
- */
-export function satLegendHtml(when: string, vis = false, style: SatStyle = 'foto'): string {
-  if (style === 'color' || style === 'vapor') {
-    const wv = style === 'vapor';
-    // Escala continua de +10 °C (vapor: −5 °C) a −90 °C (vapor: −80 °C).
-    const hi = wv ? -5 : 10, lo = wv ? -80 : -90;
-    const pos = (c: number) => ((hi - c) / (hi - lo)) * 100;
-    const stops: [number, string][] = wv ? WV_STOPS : [[10, 'rgba(141,148,156,.15)'], [0, 'rgba(163,170,178,.35)'], [-15, 'rgba(192,198,204,.55)'], [-29, 'rgba(221,225,229,.75)'], ...IR_ENH_STOPS];
-    const grad = stops.map(([c, col]) => `${col} ${Math.max(0, pos(c)).toFixed(1)}%`).join(',');
-    const ticks = wv ? [-20, -40, -60] : [0, -30, -50, -70, -90];
+/** Leyenda: la escala de la paleta elegida; la foto de día no necesita (de noche, los grises del infrarrojo). */
+export function satLegendHtml(when: string, vis: boolean, style: SatStyle, pal: Palette): string {
+  if (style !== 'foto') {
+    const wv = style === 'vapor', { range, ticks } = ESCALA[pal.family];
+    const pos = (c: number) => posEscala(pal.family, range, c) * 100;
     const title = wv ? 'Vapor de agua · °C' : 'Temperatura del tope · °C';
     const src = wv ? 'GOES-19 canal 9' : 'GOES-19 infrarrojo';
     const words = wv
-      ? `<div class="rl-words"><span style="left:${pos(-12)}%">seco</span><span style="left:${pos(-70)}%;transform:translateX(-100%)">húmedo / nubes</span></div><div class="rl-words rl-static">Humedad en los niveles medios de la atmósfera, aunque no haya nubes. Lo oscuro es aire seco; sirve para ver frentes, ondas y la corriente en chorro.</div>`
-      : `<div class="rl-words rl-static">Cuanto más frío, más alto el tope de la nube.</div>`;
-    return `<div class="rl-sat"><div class="rl-title"><span class="rl-t">${title} <span class="muted">(${src}${when ? ` · ${when}` : ''})</span></span></div><div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div><div class="rl-ticks">${ticks
+      ? `<div class="rl-words"><span style="left:${pos(-14)}%">seco</span><span style="left:${pos(-72)}%;transform:translateX(-100%)">húmedo / nubes</span></div><div class="rl-words rl-static">Humedad en los niveles medios de la atmósfera, aunque no haya nubes. Sirve para ver frentes, ondas y la corriente en chorro.</div>`
+      : `<div class="rl-words"><span style="left:${pos(4)}%">bajas</span><span style="left:${pos(-86)}%;transform:translateX(-100%)">muy altas, de tormenta</span></div>${style === 'combo' && !vis ? '<div class="rl-words rl-static">Sin foto a esta hora: se ve solo el infrarrojo.</div>' : ''}`;
+    return `<div class="rl-sat"><div class="rl-title"><span class="rl-t">${title} <span class="muted">(${src}${when ? ` · ${when}` : ''})</span></span></div><div class="rl-bar" style="background-image:${paletteGradient(pal, 64)}"></div><div class="rl-ticks">${ticks
       .map((c) => `<span style="left:${pos(c).toFixed(1)}%">${c}</span>`)
       .join('')}</div>${words}</div>`;
   }

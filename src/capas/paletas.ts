@@ -1,7 +1,8 @@
 /**
- * Paletas de colores de la lluvia estimada. Formato de archivo: el ".pal" de GR2Analyst, con estas líneas:
- *   Product: RR | ACC …          qué variable (RR = lluvia en mm/h; ACC/OHA/STP = lluvia acumulada en mm)
- *   Units: MM/H | MM | IN
+ * Paletas de colores de la lluvia estimada y del satélite (las del satélite están en paletas-sat.ts). Formato de archivo: el ".pal" de GR2Analyst, con estas líneas:
+ *   Product: RR | ACC | IR | WV  qué variable (RR = lluvia en mm/h; ACC/OHA/STP = lluvia acumulada en mm; IR = temperatura
+ *                                del tope y WV = vapor de agua, en °C)
+ *   Units: MM/H | MM | IN | C
  *   Scale: 0.03937               valor_paleta = valor_dato × Scale (si falta, sale de Units: pulgadas)
  *   Color:  v r g b [r2 g2 b2]   degradé desde v hasta el siguiente valor (al color 2, o al del siguiente)
  *   Color4: v r g b a [r2 g2 b2 a2]   igual, con transparencia (0–255)
@@ -9,8 +10,10 @@
  * Se ignoran Step, Decimals y comentarios (; o #).
  * Por debajo del primer valor no se pinta; por encima del último se usa el último color.
  */
-/** rr: lluvia por hora (mm/h) · acc: lluvia acumulada (mm). */
-export type Family = 'rr' | 'acc';
+/** rr: lluvia por hora (mm/h) · acc: lluvia acumulada (mm) · ir: temperatura del tope (°C) · wv: vapor de agua (°C). */
+export type Family = 'rr' | 'acc' | 'ir' | 'wv';
+export const FAMILIAS: readonly Family[] = ['rr', 'acc', 'ir', 'wv'];
+export const esSat = (f: Family) => f === 'ir' || f === 'wv';
 export type RGBA = [number, number, number, number];
 
 export interface Stop {
@@ -44,10 +47,11 @@ const FAMILY_BY_PRODUCT: Record<string, Family> = {
   RR: 'rr', PRECIP: 'rr', DPR: 'rr',
   // Acumulados: OHA (1 h), THP/STP/DSP (de la tormenta), DAA/DTA.
   ACC: 'acc', OHA: 'acc', THP: 'acc', STP: 'acc', DSP: 'acc', DAA: 'acc', DTA: 'acc',
+  IR: 'ir', C13: 'ir', C14: 'ir', WV: 'wv', C09: 'wv', C08: 'wv', C10: 'wv',
 };
 // IN: en pulgadas (las paletas de EE. UU.): mm → in.
 const SCALE_BY_UNITS: Record<string, number> = { IN: 1 / 25.4, INCHES: 1 / 25.4, 'IN/H': 1 / 25.4, 'IN/HR': 1 / 25.4 };
-const UNIT_BY_FAMILY: Record<Family, string> = { rr: 'mm/h', acc: 'mm' };
+const UNIT_BY_FAMILY: Record<Family, string> = { rr: 'mm/h', acc: 'mm', ir: '°C', wv: '°C' };
 
 const nums = (s: string) => s.trim().split(/[\s,]+/).filter(Boolean).map(Number);
 const clamp255 = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
@@ -67,7 +71,7 @@ export function parsePal(text: string, meta: { id: string; name?: string; source
     const val = m[2].trim();
     if (key === 'product') {
       const f = FAMILY_BY_PRODUCT[val.toUpperCase()];
-      if (!f) throw new PalError(`Producto "${val}" no soportado: Nubento usa paletas de lluvia (RR) y de lluvia acumulada (ACC u OHA).`);
+      if (!f) throw new PalError(`Producto "${val}" no soportado: Nubento usa paletas de lluvia (RR), lluvia acumulada (ACC u OHA), temperatura de las nubes (IR) y vapor de agua (WV).`);
       family = f;
     } else if (key === 'units') units = val.toUpperCase();
     else if (key === 'scale') scale = Number(val);
@@ -86,6 +90,7 @@ export function parsePal(text: string, meta: { id: string; name?: string; source
   }
   family ??= meta.family;
   if (!family) throw new PalError('Falta "Product:" (RR o ACC) y no se eligió para qué es la paleta.');
+  if (esSat(family) && /^(K|KELVIN|F)$/.test(units)) throw new PalError('Las paletas del satélite tienen que estar en °C (Units: C).');
   if (stops.length < 2) throw new PalError('La paleta necesita al menos dos colores.');
   stops.sort((a, b) => a.v - b.v);
   if (scale === null || !Number.isFinite(scale) || scale <= 0) scale = SCALE_BY_UNITS[units] ?? 1;
@@ -95,7 +100,7 @@ export function parsePal(text: string, meta: { id: string; name?: string; source
     family,
     source: meta.source ?? '',
     scale,
-    units: units ? units.toLowerCase() : UNIT_BY_FAMILY[family],
+    units: units && !esSat(family) ? units.toLowerCase() : UNIT_BY_FAMILY[family],
     stops,
     text,
   };
@@ -150,11 +155,11 @@ export function hexRgb(h: string): [number, number, number] {
 
 export const rgbHex = (c: RGBA | [number, number, number]) => '#' + [c[0], c[1], c[2]].map((x) => x.toString(16).padStart(2, '0')).join('');
 
-const PRODUCT_CODE: Record<Family, string> = { rr: 'RR', acc: 'ACC' };
+const PRODUCT_CODE: Record<Family, string> = { rr: 'RR', acc: 'ACC', ir: 'IR', wv: 'WV' };
 
 /** Escribe una paleta como .pal (para exportar y compartir). */
 export function toPal(p: Palette): string {
-  const unit = p.scale === 1 ? (p.family === 'rr' ? 'MM/H' : 'MM') : p.units.toUpperCase();
+  const unit = p.scale === 1 ? { rr: 'MM/H', acc: 'MM', ir: 'C', wv: 'C' }[p.family] : p.units.toUpperCase();
   const lines = [`; ${p.name}${p.source ? ` — ${p.source}` : ''}`, '; Exportada desde Nubento', `Product: ${PRODUCT_CODE[p.family]}`, `Units: ${unit}`];
   if (p.scale !== 1) lines.push(`Scale: ${p.scale}`);
   lines.push('');
@@ -235,5 +240,29 @@ export const NUBENTO_PALETTES: Palette[] = [
   ),
 ];
 
-/** Familia de cada producto de lluvia: la del momento o la acumulada. */
-export const familyOf = (product: string): Family => (product === 'lluvia' ? 'rr' : 'acc');
+/** Otras escalas de lluvia, para elegir. */
+const RR_L = [0.1, 0.5, 1, 2.5, 5, 10, 20, 35, 50, 100], ACC_L = [0.5, 1, 2.5, 5, 10, 20, 35, 50, 100, 200];
+const MAS: [string, string, string[]][] = [
+  ['arcoiris', 'Arcoíris', ['#4662d7', '#36aaf9', '#1ae4b6', '#72fe5e', '#c7ef34', '#faba39', '#f66b19', '#ca2a04', '#9b1003', '#f0abfc']],
+  ['azules', 'Azules', ['#dbeafe', '#bfdbfe', '#93c5fd', '#60a5fa', '#3b82f6', '#2563eb', '#1d4ed8', '#4338ca', '#6d28d9', '#c026d3']],
+  ['neon', 'Neón', ['#3a4dff', '#00a2ff', '#00f0ff', '#00ff9d', '#39ff14', '#f7ff00', '#ff9d00', '#ff1f4b', '#ff2bd6', '#ffffff']],
+  ['fuego', 'Fuego', ['#4a0c6b', '#781c6d', '#a52c60', '#cf4446', '#ed6925', '#fb9b06', '#f9c81f', '#f9e35a', '#fcf6a4', '#ffffff']],
+];
+export const MAS_LLUVIA: Palette[] = MAS.flatMap(([id, n, c]) => [generated(`nb-${id}-rr`, n, 'rr', at(RR_L, c), 'Nubento'), generated(`nb-${id}-acc`, n, 'acc', at(ACC_L, c), 'Nubento')]);
+
+/** Familia de lo que se ve: lluvia del momento o acumulada, temperatura (sola o con la foto) o vapor. */
+export const familyOf = (vista: string): Family => (vista === 'lluvia' ? 'rr' : vista === 'color' || vista === 'combo' || vista === 'foto' ? 'ir' : vista === 'vapor' ? 'wv' : 'acc');
+
+/** Escala de cada familia: extremos (en el satélite, de cálido a frío) y marcas. */
+export const ESCALA: Record<Family, { range: [number, number]; ticks: number[]; unit: string; nombre: string }> = {
+  rr: { range: [0.1, 150], ticks: [0.5, 2, 10, 50], unit: 'mm/h', nombre: 'lluvia' },
+  acc: { range: [0.5, 200], ticks: [1, 5, 20, 100], unit: 'mm', nombre: 'lluvia acumulada' },
+  ir: { range: [14, -92], ticks: [0, -30, -50, -70, -90], unit: '°C', nombre: 'temperatura de las nubes' },
+  wv: { range: [-8, -84], ticks: [-20, -40, -60, -80], unit: '°C', nombre: 'vapor de agua' },
+};
+/** Valor en la posición `t` (0–1) de la escala: la lluvia, logarítmica; el satélite, pareja. */
+export const enEscala = (f: Family, [lo, hi]: readonly [number, number], t: number) => (esSat(f) ? lo + (hi - lo) * t : lo * Math.pow(hi / lo, t));
+/** Posición (0–1) de un valor en la escala. */
+export const posEscala = (f: Family, [lo, hi]: readonly [number, number], v: number) => (esSat(f) ? (v - lo) / (hi - lo) : Math.log(v / lo) / Math.log(hi / lo));
+/** Color de la paleta para un dato. En el satélite, lo más frío que el primer valor toma su color. */
+export const colorDe = (p: Palette, v: number) => colorAt(p.stops, esSat(p.family) ? Math.max(p.stops[0].v, v * p.scale) : v * p.scale);

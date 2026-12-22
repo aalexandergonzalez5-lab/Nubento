@@ -3,7 +3,8 @@
  * nubes). Cuanto más fría, más alta la nube; las tormentas fuertes tienen topes de −60 °C o menos.
  *
  * El servidor guarda cada imagen como una grilla de Argentina en grados (SAT_REGION, paso SAT_STEP) con la
- * temperatura en un byte (satCode / satTemp) y la pinta con la paleta de abajo.
+ * temperatura en un byte (satCode / satTemp). Las teselas llevan ese código y el navegador les pone el color de la paleta
+ * elegida (src/capas/paletas-sat.ts).
  */
 import type { SourceStatus } from './warnings.ts';
 
@@ -92,62 +93,32 @@ export function irColor(c: number): [number, number, number, number] {
   return [p[0], p[1], p[2], Math.round(a * 255)];
 }
 
+/** Teselas de temperatura: 256 px más un borde (para suavizar sin que se noten las uniones). Más zoom no agrega detalle. */
+export const SAT_BORDE = 2;
+export const SAT_ZMAX = 6;
+/** Teselas con la foto visible (~1 km). */
+export const FOTO_ZMAX = 7;
+/** Opacidad de una nube visible según su brillo (0–1, raíz de la reflectancia): el suelo (~0,3) transparente. */
+export const visAlpha = (b: number) => Math.max(0, Math.min(1, (b - 0.36) / 0.42));
+
 /**
- * Temperatura del tope en colores: lo más cálido que −30 °C en grises como el infrarrojo común, y de −30 °C para
- * abajo una escala continua de colores, para ver de un vistazo dónde están las nubes más altas. Es solo una paleta
- * (los datos son los mismos del canal 13).
+ * Paleta de la temperatura del tope con la que arranca Nubento: [°C, color, opacidad 0–255], de lo más frío a lo más
+ * cálido. Hasta −31 °C en grises (nubes bajas y medias); de ahí para abajo celeste, azul, verde, amarillo, naranja y rojo, y
+ * lo excepcional (−80 °C o menos) en bordó y blanco. El suelo queda transparente.
  */
-export const IR_ENH_STOPS: [number, string][] = [
-  [-30, '#38bdf8'],
-  [-40, '#22c55e'],
-  [-50, '#facc15'],
-  [-60, '#f97316'],
-  [-70, '#dc2626'],
-  [-80, '#a21caf'],
-  [-90, '#f5d0fe'],
+export const IR_NUBENTO: [number, string, number][] = [
+  [-110, '#f5c2ff', 255], [-94, '#f5c2ff', 255], [-87, '#ffffff', 255], [-81, '#4a0418', 255], [-76, '#a80d20', 255],
+  [-71, '#ea2a1c', 255], [-65, '#ff8a14', 255], [-59, '#ffe11f', 255], [-53, '#86d62a', 255], [-47, '#12a45c', 255],
+  [-42, '#176fd4', 255], [-36, '#55c6f5', 250], [-31, '#dcebf5', 238], [-20, '#c3cbd4', 184], [-8, '#a3adb8', 120], [4, '#8d98a4', 56], [14, '#8d98a4', 0],
 ];
 
-/** Interpola un color entre escalones [°C, color] (de más cálido a más frío). */
-function ramp(s: [number, string][], c: number, alpha: number): [number, number, number, number] {
-  if (c >= s[0][0]) {
-    const p = hex(s[0][1]);
-    return [p[0], p[1], p[2], alpha];
-  }
-  for (let i = 1; i < s.length; i++) {
-    if (c >= s[i][0]) {
-      const f = (s[i - 1][0] - c) / (s[i - 1][0] - s[i][0]);
-      const p = hex(s[i - 1][1]), q = hex(s[i][1]);
-      return [Math.round(p[0] + (q[0] - p[0]) * f), Math.round(p[1] + (q[1] - p[1]) * f), Math.round(p[2] + (q[2] - p[2]) * f), alpha];
-    }
-  }
-  const p = hex(s[s.length - 1][1]);
-  return [p[0], p[1], p[2], alpha];
-}
-
-/** Color RGBA de la temperatura del tope (°C): grises arriba de −30 °C y colores continuos debajo. */
+/** Color RGBA de la temperatura del tope (°C) con la paleta de arriba (para lo que se dibuja en el servidor). */
 export function irEnhanced(c: number): [number, number, number, number] {
-  if (!(c <= IR_ENH_STOPS[0][0])) return irColor(c);
-  return ramp(IR_ENH_STOPS, c, 235);
-}
-
-/**
- * Vapor de agua (canal 9, 6,9 µm, niveles medios): el satélite ve la temperatura de la capa húmeda más alta. Cálido
- * (marrón, naranja) = aire seco en niveles medios y altos; frío (blanco, celeste, azul) = húmedo en altura o nubes
- * altas. Sirve para ver las ondas, el chorro y la entrada de aire seco aunque no haya nubes.
- */
-export const WV_STOPS: [number, string][] = [
-  [-10, '#451a03'],
-  [-20, '#b45309'],
-  [-28, '#57534e'],
-  [-38, '#a8a29e'],
-  [-48, '#f5f5f4'],
-  [-58, '#7dd3fc'],
-  [-68, '#2563eb'],
-  [-78, '#a21caf'],
-];
-
-export function wvColor(c: number): [number, number, number, number] {
-  return ramp(WV_STOPS, c, 215);
+  const s = IR_NUBENTO;
+  if (!(c < s[s.length - 1][0])) return [0, 0, 0, 0];
+  const i = Math.max(1, s.findIndex(([v]) => v > c));
+  const [v0, c0, a0] = s[i - 1], [v1, c1, a1] = s[i], f = Math.max(0, (c - v0) / (v1 - v0)), p = hex(c0), q = hex(c1);
+  return [0, 1, 2].map((k) => Math.round(p[k] + (q[k] - p[k]) * f)).concat(Math.round(a0 + (a1 - a0) * f)) as [number, number, number, number];
 }
 
 /** Palabras para el vapor de agua (°C del canal 9). */
