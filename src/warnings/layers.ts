@@ -48,7 +48,7 @@ const sortKey: ExpressionSpecification = [
 export const WARNING_FILL_LAYERS = ['nb-alert-hit', 'nb-acp-fill'];
 
 /** Agrega fuente y capas. Se llama de nuevo tras cada cambio de estilo (tema). */
-export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme: Theme, acpRelleno = false) {
+export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme: Theme, acpRelleno = false, simbolos = false) {
   const dark = theme === 'oscuro';
   map.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.5 });
   map.addSource(SRC_FILL, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, tolerance: 0.5 });
@@ -163,6 +163,7 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
     type: 'symbol',
     source: SRC_ICO,
     layout: {
+      visibility: simbolos ? 'visible' : 'none',
       'icon-image': ['get', 'img'],
       'icon-offset': ['get', 'off'],
       'icon-size': ['interpolate', ['linear'], ['zoom'], 3, 0.62, 5, 0.82, 7, 1],
@@ -240,6 +241,11 @@ function ponerIconos(map: MlMap, fs: WarningFeature[], viejos: Set<string>) {
       return { type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: i.en }, properties: { img, orden: -i.orden, off: [0, i.fila * 34] } };
     }),
   });
+}
+
+/** Prende o apaga los símbolos sobre las zonas con aviso. */
+export function setSimbolos(map: MlMap, on: boolean) {
+  if (map.getLayer('nb-alert-ico')) map.setLayoutProperty('nb-alert-ico', 'visibility', on ? 'visible' : 'none');
 }
 
 /** Prende o apaga el relleno de los ACP sin rehacer las capas. */

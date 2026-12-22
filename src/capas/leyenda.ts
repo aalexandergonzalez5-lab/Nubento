@@ -11,6 +11,7 @@ import { LIMITES, logPos, PRODUCTOS } from './productos.ts';
 import { ageClassesFor, boltSvg, DENS_CLASSES, fmt, type LightningStats } from './rayos.ts';
 import { satLegendHtml, type SatStyle } from './satelite-layer.ts';
 import { otLegendHtml, type SatTopsLayer } from './topes-sat-layer.ts';
+import { peligroLegendHtml } from './peligro-layer.ts';
 import { satStormsKeyHtml, satStormsLegendHtml, type SatStormsLayer } from './tormentas-sat-layer.ts';
 
 /** Lo que está prendido (null: capa apagada). */
@@ -23,6 +24,8 @@ export interface Referencias {
   ot: { r: ReturnType<SatTopsLayer['current']>; when: string } | null;
   largos: LongFlashLayer | null;
   tsat: SatStormsLayer | null;
+  /** Los modelos (fondo de «Severo») no se pudieron cargar. */
+  sinModelos: boolean;
   /** Hacia dónde van: de qué imagen es y cuántas hay en pantalla. */
   camino: { time: number | null; count: number; error: string | null } | null;
   cape: { info: DsiInfo | null; when: string; error: string | null } | null;
@@ -55,7 +58,7 @@ export class Leyenda {
       o.lluvia ? lluviaHtml(o, r.pal) : '',
       o.rayos ? rayosHtml(o, r.rayos) : '',
       r.camino ? caminoHtml(r.camino, o) : '',
-      r.tsat ? satStormsKeyHtml() : '',
+      r.tsat ? (o.peligro === 'no' ? satStormsKeyHtml() : peligroLegendHtml(o.peligro, r.sinModelos)) : '',
       r.cape ? capeLegendHtml(r.cape.info, r.cape.when, r.cape.error) : '',
       nubesAparte ? nubes : '',
       resto ? `<details class="rl-mas"${this.mas ? ' open' : ''}><summary>${r.tsat ? 'Lista de tormentas y más' : 'Más referencias'}</summary>${resto}</details>` : '',

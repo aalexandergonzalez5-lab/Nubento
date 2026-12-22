@@ -1,5 +1,6 @@
 /** Opciones del mapa de satélite y lluvia. Se guardan solo en este navegador. */
 import { RR_HISTORY } from '../../shared/lluvia.ts';
+import { PELIGROS, type PeligroId } from '../../shared/peligros.ts';
 import type { Family } from './paletas.ts';
 import { VISTAS, type Horas, type LluviaId, type NubesId, type VistaId } from './productos.ts';
 
@@ -16,6 +17,8 @@ export interface Opciones {
   satEstilo: NubesId;
   /** Tormentas por satélite: nubes de tormenta con rayos y topes que sobresalen (Bedka y otros 2010). */
   tormentasSat: boolean;
+  /** Severo: qué se marca de cada tormenta (granizo, ráfagas, supercelda o altura del tope). */
+  peligro: PeligroId | 'no';
   /** Megarrayos: recorrido de los rayos de 100 km o más (GLM). */
   megarrayos: boolean;
   /** Inestabilidad del satélite (CAPE del GOES-19, cielo despejado). */
@@ -59,6 +62,7 @@ export const DEFAULT_OPTIONS: Opciones = {
   satelite: true,
   satEstilo: 'foto',
   tormentasSat: true,
+  peligro: 'no',
   megarrayos: false,
   capeSat: false,
   split: 1,
@@ -92,6 +96,7 @@ const VIEJA = 'nb.radar';
 const LISTAS: { [K in keyof Opciones]?: readonly Opciones[K][] } = {
   producto: ['lluvia', 'acumulado'],
   acumHoras: [1, 3, 24],
+  peligro: ['no', ...PELIGROS],
   satEstilo: ['foto', 'color', 'vapor'],
   split: [1, 2, 4],
   minutes: RR_HISTORY,

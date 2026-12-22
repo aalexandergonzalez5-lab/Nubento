@@ -407,8 +407,8 @@ a { color: var(--accent); }
 .rmini { flex: none; min-width: 42px; height: 32px; padding: 0 7px; border: 0; border-radius: 10px; background: var(--bg-2); font-size: 12px !important; font-weight: 650 !important; }
 .rmini[hidden] { display: none; }
 /* Categorías: siempre a la vista; cada una despliega sus fotos arriba. */
-.rtabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
-.rtabs button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 0; height: 44px; padding: 3px 0 0; border: 0; border-radius: 11px; background: none; font-size: 11.5px; font-weight: 550; color: var(--muted); }
+.rtabs { display: grid; grid-template-columns: repeat(6, auto); justify-content: space-between; gap: 0; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+.rtabs button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 44px; height: 44px; padding: 3px 5px 0; border: 0; border-radius: 11px; background: none; font-size: 11.5px; font-weight: 550; color: var(--muted); }
 .rtabs button.hay { color: var(--fg); }
 .rtabs button.hay::after { content: ''; position: absolute; top: 4px; left: calc(50% + 10px); width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
 .rtabs button[aria-expanded='true'] { background: var(--bg-2); color: var(--fg); font-weight: 700; }
@@ -1168,3 +1168,13 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .sk-v2 i { grid-column: 1 / -1; font-style: normal; font-size: 12px; color: var(--muted); }
 /* Pantalla dividida: cada panel tiene su escala chica; la tarjeta de referencias taparía medio mapa. */
 :root[data-split='2'] .legends, :root[data-split='4'] .legends { display: none; }
+/* Ficha de una tormenta: qué puede traer. */
+.tr-l { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 7px; }
+.tr-l li { display: grid; grid-template-columns: 82px 62px 1fr; gap: 1px 8px; align-items: center; }
+.tr-l em { font-style: normal; font-weight: 700; }
+.tr-l small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.tr-b { display: flex; gap: 3px; }
+.tr-b i { height: 8px; width: 18px; border-radius: 4px; background: var(--border); }
+.tr-p { margin: 4px 0 8px; font-size: 12.5px; }
+.tr-p summary { cursor: pointer; padding: 8px 0; font-weight: 600; color: var(--accent); }
+.tr-p p { margin: 0 0 6px; line-height: 1.4; }

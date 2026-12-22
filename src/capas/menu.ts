@@ -1,13 +1,14 @@
 /** Textos del menú del mapa: categorías, y qué es cada cosa en una frase que entienda cualquiera. */
 import type { Opciones } from './options.ts';
 
-export type Categoria = 'satelite' | 'lluvia' | 'rayos' | 'tormentas' | 'mas';
+export type Categoria = 'satelite' | 'lluvia' | 'rayos' | 'tormentas' | 'severo' | 'mas';
 
 export const CATEGORIAS: { id: Categoria; nombre: string; titulo: string; bajada: string }[] = [
   { id: 'satelite', nombre: 'Satélite', titulo: 'Satélite', bajada: 'Las nubes desde el espacio, cada 10 minutos.' },
   { id: 'lluvia', nombre: 'Lluvia', titulo: 'Lluvia', bajada: 'Cuánto llueve y cuánto llovió, estimado con satélites por NOAA. Se ve una a la vez.' },
   { id: 'rayos', nombre: 'Rayos', titulo: 'Rayos', bajada: 'Los detecta el satélite, casi en vivo.' },
   { id: 'tormentas', nombre: 'Tormentas', titulo: 'Seguir las tormentas', bajada: 'Dónde están, hacia dónde van y qué avisó el SMN. Se pueden sumar.' },
+  { id: 'severo', nombre: 'Severo', titulo: 'Tiempo severo', bajada: 'Qué puede traer cada tormenta, juntando el satélite con los modelos. Es una estimación: el satélite no ve el granizo ni el viento.' },
   { id: 'mas', nombre: 'Más', titulo: 'Pantalla', bajada: 'Comparar dos o cuatro mapas lado a lado.' },
 ];
 
@@ -44,6 +45,12 @@ export const CAPAS: Record<Categoria, Boton[]> = {
     { q: 'tormentasSat', esc: 'tormentasSat', nombre: 'En vivo', frase: 'Cada tormenta con rayos, y qué tan fuerte parece. Tocá su círculo para ver la ficha.' },
     { q: 'nowcast', esc: 'nowcast', nombre: 'Hacia dónde va', frase: 'Por dónde pasaría en la próxima hora si sigue igual.', calc: true },
     { q: 'alertas', esc: 'alertas', nombre: 'Alertas', frase: 'Las zonas con alerta oficial.' },
+  ],
+  severo: [
+    { q: 'peligro:granizo', esc: 'granizo', nombre: 'Granizo', frase: 'Dónde es más probable y de qué tamaño podría ser.', calc: true },
+    { q: 'peligro:rafagas', esc: 'rafagas', nombre: 'Ráfagas', frase: 'Qué tormentas podrían dar viento fuerte, y hasta cuánto.', calc: true },
+    { q: 'peligro:supercelda', esc: 'supercelda', nombre: 'Supercelda', frase: 'Las que podrían rotar, por su ambiente y sus señales.', calc: true },
+    { q: 'peligro:altura', esc: 'altura', nombre: 'Altura', frase: 'Hasta cuántos kilómetros llega el tope de cada una.', calc: true },
   ],
   mas: [
     { q: 'split:2', esc: 'split2', nombre: 'Dividir en 2', frase: 'Dos vistas de la misma tormenta, sincronizadas.' },

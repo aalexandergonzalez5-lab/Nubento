@@ -12,6 +12,8 @@ import type { SourceStatus } from '../../shared/warnings.ts';
 import { infoBtn, infoText, installInfo, optCol, optRow } from '../ui/info.ts';
 import { esc } from '../ui/panel.ts';
 import { CapeLayer } from './cape-layer.ts';
+import { PeligroLayer } from './peligro-layer.ts';
+import { PEL_NOMBRE } from '../../shared/peligros.ts';
 import { canMakeVideo, copyLink, saveAnimation, saveImage, shareLink, type CaptureInfo, type CaptureSource } from './captura.ts';
 import { escenaImg, pintarEscenas } from './escena.ts';
 import { LongFlashLayer, longFlashText } from './largos-layer.ts';
@@ -56,6 +58,7 @@ const ICO: Record<Categoria | 'guardar' | 'opciones', string> = {
   satelite: svg('<path d="M7 17.5h9.5a3.8 3.8 0 0 0 .3-7.6 5.6 5.6 0 0 0-10.7 1.3A3.2 3.2 0 0 0 7 17.5z"/>'),
   rayos: svg('<path d="M13 2.5 5.5 13.5H11l-1 8 7.5-11H12z"/>'),
   tormentas: svg('<path d="M4 5h16M6.5 9.5h12M9.5 14h7M12 18.5h3"/>'),
+  severo: svg('<path d="M12 3.5 21.5 20h-19ZM12 10v4.5M12 17.3v.2"/>'),
   mas: svg('<rect x="3.5" y="4" width="17" height="16" rx="2.5"/><path d="M12 4v16M3.5 12h17"/>'),
   guardar: svg('<path d="M12 15V4M8 7.8 12 4l4 3.8M5 13v5.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V13"/>'),
   opciones: svg('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
@@ -109,6 +112,7 @@ export class CapasController {
   private largos: LongFlashLayer | null = null;
   private tsat: SatStormsLayer | null = null;
   private cape: CapeLayer | null = null;
+  private peligro: PeligroLayer | null = null;
   /** Seguimiento: de qué imagen es y cuántas tormentas hay en pantalla (null: apagado). */
   private camino: { time: number | null; count: number; error: string | null } | null = null;
   private legendKey = '';
@@ -148,6 +152,7 @@ export class CapasController {
     this.rayos = new Lightning(this.map, () => this.opts, llego);
     this.satOt = new SatTopsLayer(this.map, llego);
     this.largos = new LongFlashLayer(this.map, llego);
+    this.peligro = new PeligroLayer(this.map, llego);
     this.tsat = new SatStormsLayer(this.map, llego);
     this.attach();
     this.apply();
@@ -163,7 +168,7 @@ export class CapasController {
   }
 
   private attach() {
-    for (const c of [this.sat, this.cape, this.lluvia, this.trayectorias, this.rayos, this.satOt, this.largos, this.tsat]) c?.attach(this.getBeforeId());
+    for (const c of [this.sat, this.cape, this.lluvia, this.trayectorias, this.rayos, this.satOt, this.largos, this.peligro, this.tsat]) c?.attach(this.getBeforeId());
   }
 
   /** Tras un cambio de estilo del mapa (tema claro/oscuro) las capas se pierden: se vuelven a poner. */
@@ -269,9 +274,13 @@ export class CapasController {
     const o = this.opts, t = this.hora;
     this.sat?.show(o.satelite, t, this.slots[0]?.time ?? null, o.satEstilo);
     this.cape?.show(o.capeSat);
-    this.satOt?.show(o.tormentasSat, t);
+    const pel = o.peligro === 'no' ? null : o.peligro;
+    // Con «Severo» el círculo de cada tormenta se pinta según el peligro; los triángulos de los topes sobran.
+    this.satOt?.show(o.tormentasSat && !pel, t);
     this.largos?.show(o.megarrayos, t);
-    this.tsat?.show(o.tormentasSat, t);
+    this.tsat?.setPeligro(pel);
+    this.tsat?.show(o.tormentasSat || !!pel, t);
+    this.peligro?.show(pel, this.tsat?.current() ?? null);
     this.rayos?.setActive(o.rayos);
     this.rayos?.setMapTime(t);
   }
@@ -340,7 +349,7 @@ export class CapasController {
   /** Toque en el mapa: un megarrayo o una tormenta abren su cartel y nada más; si no, se cierra el que hubiera. */
   tap(lng: number, lat: number, px: { x: number; y: number }): boolean {
     if (this.opts.megarrayos && this.largos?.tap(lng, lat)) return true;
-    if ((this.opts.tormentasSat || this.trackOn) && this.tsat?.tap(px)) return true;
+    if ((this.opts.tormentasSat || this.opts.peligro !== 'no' || this.trackOn) && this.tsat?.tap(px)) return true;
     closePanel();
     return false;
   }
@@ -350,6 +359,7 @@ export class CapasController {
     // Sin lluvia, la barra de tiempo se arma con las nubes.
     if (!this.slots.length && !this.loading && this.lastFetch && !this.acumulado && this.sat?.times().length) return this.rebuild([]);
     this.applyTracks();
+    this.peligro?.show(this.opts.peligro === 'no' ? null : this.opts.peligro, this.tsat?.current() ?? null);
     this.renderLegend();
     this.render();
     if (!this.dialog.hidden && this.tab === 'rayos' && this.view === 'main') this.renderDialog();
@@ -365,9 +375,10 @@ export class CapasController {
       pal: this.palette,
       rayos: o.rayos ? (this.rayos?.stats() ?? null) : null,
       sat: o.satelite && (sat || this.hora === null) ? { when: h(sat?.time), vis: Boolean(sat?.vis), style: o.satEstilo } : null,
-      ot: o.tormentasSat && this.satOt ? { r: this.satOt.current(), when: h(ot) } : null,
+      ot: o.tormentasSat && o.peligro === 'no' && this.satOt ? { r: this.satOt.current(), when: h(ot) } : null,
       largos: o.megarrayos ? this.largos : null,
-      tsat: o.tormentasSat ? this.tsat : null,
+      tsat: o.tormentasSat || o.peligro !== 'no' ? this.tsat : null,
+      sinModelos: this.peligro?.sinModelos ?? false,
       camino: this.camino,
       cape: o.capeSat && this.cape ? { info: this.cape.info, when: h(cape), error: this.cape.error } : null,
     });
@@ -490,7 +501,7 @@ export class CapasController {
     const infoOf = (v: VistaId | null, time: number | null, pal: Palette | null): CaptureInfo => {
       const p = v && esLluvia(v) ? PRODUCTOS[v] : null;
       return {
-        title: v === 'acumulado' ? `Lluvia en ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : v ? nombreDe(v).name : 'Mapa',
+        title: this.opts.peligro !== 'no' && v === this.vista ? `${PEL_NOMBRE[this.opts.peligro]} (estimado)` : v === 'acumulado' ? `Lluvia en ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : v ? nombreDe(v).name : 'Mapa',
         time,
         linea: p ? 'Lluvia estimada por satélite' : 'Satélite GOES-19',
         unit: p?.unit ?? '',
@@ -683,9 +694,13 @@ export class CapasController {
       if (q.startsWith('lluvia:')) return this.setOption('lluvia', false);
       if (q.startsWith('estilo:')) return this.setOption('satelite', false);
       if (q.startsWith('split:')) return this.setOption('split', 1);
+      // Al apagarlo vuelve la lluvia.
+      if (q.startsWith('peligro:')) return this.cambiar({ peligro: 'no', lluvia: true });
     }
-    if (q === 'lluvia:ahora') return this.cambiar({ lluvia: true, producto: 'lluvia' });
-    if (q.startsWith('lluvia:')) return this.cambiar({ lluvia: true, producto: 'acumulado', acumHoras: Number(q.slice(7)) as Opciones['acumHoras'] });
+    // La lluvia taparía las manchas y los colores: se ve una cosa o la otra.
+    if (q.startsWith('peligro:')) return this.cambiar({ peligro: q.slice(8) as Opciones['peligro'], lluvia: false });
+    if (q === 'lluvia:ahora') return this.cambiar({ peligro: 'no', lluvia: true, producto: 'lluvia' });
+    if (q.startsWith('lluvia:')) return this.cambiar({ peligro: 'no', lluvia: true, producto: 'acumulado', acumHoras: Number(q.slice(7)) as Opciones['acumHoras'] });
     if (q.startsWith('split:')) return this.setOption('split', Number(q.slice(6)) as Opciones['split']);
     if (q.startsWith('estilo:')) return this.cambiar({ satelite: true, satEstilo: q.slice(7) as Opciones['satEstilo'] });
     if (q === 'alertas') return void document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
@@ -702,6 +717,7 @@ export class CapasController {
     if (q.startsWith('lluvia:')) return o.lluvia && (o.producto === 'lluvia' ? q === 'lluvia:ahora' : q === `lluvia:${o.acumHoras}`);
     if (q.startsWith('estilo:')) return o.satelite && o.satEstilo === q.slice(7);
     if (q.startsWith('split:')) return o.split === Number(q.slice(6));
+    if (q.startsWith('peligro:')) return o.peligro === q.slice(8);
     if (q === 'alertas') return this.alertsShown;
     if (q === 'rayos') return o.rayos && !o.rayosDensidad;
     if (q === 'rayosDensidad') return o.rayos && o.rayosDensidad;
@@ -970,6 +986,7 @@ export class CapasController {
   /** La foto de ejemplo de lo que se está viendo. */
   private escActual(): string | null {
     const v = this.vista;
+    if (this.opts.peligro !== 'no') return this.opts.peligro;
     return v === 'acumulado' ? `acum${this.opts.acumHoras}` : v;
   }
 
@@ -1021,7 +1038,8 @@ export class CapasController {
     }
     const rtext = this.bar.querySelector('.rtext')!;
     rtext.innerHTML = text;
-    const nombre = !this.vista ? 'Mapa' : this.acumulado ? `Lluvia · ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : this.opts.lluvia ? 'Lluvia ahora' : NUBES[this.opts.satEstilo].name;
+    const pel = this.opts.peligro;
+    const nombre = pel !== 'no' ? PEL_NOMBRE[pel] : !this.vista ? 'Mapa' : this.acumulado ? `Lluvia · ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : this.opts.lluvia ? 'Lluvia ahora' : NUBES[this.opts.satEstilo].name;
     const nm = this.bar.querySelector('.rb-name')!;
     if (nm.textContent !== nombre) nm.textContent = nombre;
     this.renderQuick();

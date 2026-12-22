@@ -1,5 +1,7 @@
 /** Tormentas vistas por satélite (server/providers/goes/tormentas.ts). Tipos compartidos entre servidor y web. */
 
+import type { Peligros } from './peligros.ts';
+
 /** Señales de tormenta severa con método publicado: tope que sobresale, U/V fría, salto de rayos. */
 export type SatSignal = 'ot' | 'uv' | 'salto';
 
@@ -41,6 +43,10 @@ export interface SatStorm {
   signals: SatSignal[];
   /** Del tamaño de un complejo convectivo (Maddox 1980): es un sistema de muchas tormentas, no una sola. */
   big: boolean;
+  /** Topes que sobresalen de esta tormenta: [lon, lat, °C más fríos que el yunque]. */
+  topes?: [number, number, number][];
+  /** Qué puede traer (shared/peligros.ts). */
+  pel?: Peligros | null;
 }
 
 export interface SatStormsResponse {

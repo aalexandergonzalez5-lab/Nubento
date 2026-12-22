@@ -6,7 +6,7 @@
 import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
 import { cellOf, N } from './region.ts';
 import type { ModelSource, StepFields } from './fuentes.ts';
-import { SUP_CAPE, WET_CAPE, WET_MM } from '../../../shared/modelos.ts';
+import { consensus, KT_MS, SUP_CAPE, WET_CAPE, WET_MM } from '../../../shared/modelos.ts';
 import type { SavedRun } from './guardado.ts';
 
 const AR_OFFSET_MS = -3 * 3600_000;
@@ -258,6 +258,31 @@ export class ModelStore {
     } finally {
       this.busy.delete(src.id);
     }
+  }
+
+  /** Qué corridas hay (para saber si cambió algo). */
+  version(now = Date.now()): string {
+    return `${localDate(now + 60_000)}|${this.sources.map((s) => this.data.get(s.id)?.run.toISOString() ?? '').join('|')}`;
+  }
+
+  /**
+   * Ambiente de hoy para un peligro, casilla por casilla: el acuerdo entre los modelos que lo dan, solo donde al menos uno
+   * da lluvia con inestabilidad. NaN: nada. null: todavía no hay modelos.
+   */
+  ambiente(q: 'granizo' | 'rafagas' | 'supercelda', now = Date.now()): Float32Array | null {
+    const hoy = localDate(now + 60_000);
+    const ds = this.sources.flatMap((s) => this.data.get(s.id)?.days.filter((d) => d.date === hoy) ?? []);
+    if (!ds.length) return null;
+    const de = ds.flatMap((d) => (q === 'granizo' ? d.ship : q === 'rafagas' ? d.windex : d.shearStorm) ?? []);
+    const k = q === 'rafagas' ? KT_MS * 3.6 : 1;
+    const out = new Float32Array(N).fill(NaN);
+    for (let i = 0; i < N; i++) {
+      if (!ds.some((d) => d.cape[i] >= WET_CAPE && d.accEnd[i] - d.accStart[i] >= WET_MM)) continue;
+      // Sin paso con tormenta, WINDEX y cortante de tormenta valen 0 (igual que en consensusDay).
+      const v = consensus(de.map((a) => (Number.isFinite(a[i]) ? a[i] : q === 'granizo' ? null : 0)));
+      if (v !== null) out[i] = v * k;
+    }
+    return out;
   }
 
   /** `max`: cuántos días. Los primeros 3 tienen todo; de ahí en adelante, solo lo básico. */
