@@ -62,7 +62,7 @@ test('estación del lugar: la más cercana con datos completos y recientes', () 
 });
 
 const storm = (x: Partial<SatStorm>): SatStorm => ({ id: 1, lon: -59.4, lat: -34.6, cx: -59.4, cy: -34.6, areaKm2: 900, minC: -60, flashes10: 30, perMin: 3, rates: null, jump: null, jumpOk: true, ot: null, uv: null, mega: null, cool: null, motion: { kmh: 40, heading: 90 }, ageMin: 30, cape: null, place: null, hull: [[-59.6, -34.4], [-59.2, -34.4], [-59.2, -34.8], [-59.6, -34.8]], signals: [], big: false, ...x });
-const base = (x: Partial<InicioResponse> = {}): InicioResponse => ({ generado: '', estacion: null, vecinas: [], tormentas: { hora: '', lista: [] }, rayos: { latest: '', complete: true, nearest: null, within: null }, puntos: [], rayosN: 0, total: { tormentas: 0, rayos: 0, estaciones: 0, riosAltos: 0 }, ...x });
+const base = (x: Partial<InicioResponse> = {}): InicioResponse => ({ ia: false, generado: '', estacion: null, vecinas: [], tormentas: { hora: '', lista: [] }, rayos: { latest: '', complete: true, nearest: null, within: null }, puntos: [], rayosN: 0, total: { tormentas: 0, rayos: 0, estaciones: 0, riosAltos: 0 }, ...x });
 const ver = (inicio: InicioResponse | null, avisos: never[] | null = []) => veredicto({ now: NOW, p: P, inicio, avisos, modelos: null });
 
 test('tormentas alrededor: la que viene tiene hora, la que se va no; sin rayos no cuenta', () => {

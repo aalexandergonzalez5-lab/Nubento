@@ -190,4 +190,23 @@ export function responder(id: PreguntaId, e: Entrada): Respuesta {
   }
 }
 
+/** Lo escrito a mano que ya sabe contestar un botón: es más rápido y no gasta el cupo de la IA. */
+export function reconocer(texto: string): PreguntaId | 'ruta' | null {
+  const s = texto.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\b(trafico|transito|cortes? de rutas?|rutas? cortadas?|estado de (la|las) rutas?)\b/.test(s)) return 'ruta';
+  if (/^(cual|que) tormenta (sigo|persigo|tiene mas potencial)( o tiene mas potencial)?$/.test(s)) return 'potencial';
+  const q = s.replace(/ (hoy|ahora)$/, '');
+  if (/^(cuelgo|tiendo|puedo colgar|puedo tender) la ropa$/.test(q)) return 'ropa';
+  if (/^que (ropa )?me pongo$/.test(q)) return 'ponerme';
+  if (/^(va a llover|llueve|llovera)$/.test(q)) return 'lluvia';
+  if (/^(viene|vienen|hay) (una |alguna )?tormentas?$/.test(q)) return 'tormenta';
+  if (/^que parametros severos (hay|estan favorecidos)( en mi zona)?$/.test(q)) return 'severo';
+  return null;
+}
+export const RUTA: Respuesta = {
+  titulo: 'Todavía no tengo datos de tránsito',
+  texto: 'No sé de tráfico, cortes ni rutas inundadas, y no puedo decirte si un camino es seguro. Antes de salir, consultá a Vialidad y mirá los avisos y el radar de todo el recorrido.',
+  fuente: 'Nubento no tiene una fuente oficial de rutas.',
+};
+
 export const animoDe = (tono: Tono | null, dia: boolean) => (tono === null || tono === 'info' ? 'pensar' : tono === 'rojo' || tono === 'naranja' ? 'alerta' : dia || tono === 'amarillo' ? 'hola' : 'noche');

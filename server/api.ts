@@ -54,6 +54,9 @@ import { addHail } from './estimar-granizo.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
 import { createEditor, storeFromEnv, type EditorStore } from './editor.ts';
 import { createComentarios } from './comentarios.ts';
+import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asistente.ts';
+import { cosZenith } from '../shared/sol.ts';
+import type { NubiPedido } from '../shared/nubi.ts';
 import { textFileFromEnv, type TextFile as TF } from './github-file.ts';
 import { Respaldo } from './providers/smn/respaldo.ts';
 import type { TextFile } from './github-file.ts';
@@ -76,6 +79,8 @@ export interface ApiOptions {
   editor?: { clave?: string; store?: EditorStore };
   /** Dónde se guardan los comentarios (por defecto, comentarios/lista.json en datos-priv o en data/). */
   comentarios?: TF;
+  /** Preguntas libres a Nubi; por defecto, variables de entorno. null: apagadas. */
+  ia?: { cfg: IaConfig; fetch?: typeof fetch } | null;
   /** Avisos oficiales de los países vecinos (con sondeo continuo). Sin esto, apagados. */
   vecinos?: Fetcher | null;
   /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
@@ -141,6 +146,7 @@ export function createApi(opts: ApiOptions): Api {
     file: opts.comentarios ?? textFileFromEnv('comentarios/lista.txt'),
     secret: process.env.NUBENTO_PUSH_SECRETO || process.env.NUBENTO_PRIV_CLAVE || process.env.NUBENTO_GH_TOKEN || 'nubento-local',
   });
+  const nubi = opts.ia === undefined ? createAsistente(iaDelEntorno()) : createAsistente(opts.ia?.cfg ?? null, { fetch: opts.ia?.fetch });
   const editor = createEditor({
     // NUBENTO_EDITOR_CLAVE: el nombre que tuvo un rato (17/12/2026).
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
@@ -239,7 +245,10 @@ export function createApi(opts: ApiOptions): Api {
     const n = (k: string) => (url.searchParams.get(k) ? Math.round(Number(url.searchParams.get(k)) * 100) / 100 : NaN);
     const [lat, lon] = [n('lat'), n('lon')];
     if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return json({ error: 'lat/lon inválidos' }, 400);
-    const now = Date.now();
+    return json(await inicioDe(lat, lon, Date.now()), 200, { 'cache-control': 'public, max-age=45' });
+  }
+
+  async function inicioDe(lat: number, lon: number, now: number): Promise<InicioResponse> {
     const espera = <T>(p: Promise<T>, ms: number) => Promise.race([p.catch(() => null), new Promise<null>((r) => setTimeout(() => r(null), ms))]);
     await espera(Promise.all([sat.refresh(), gfs.get(), glm.refresh(now, 30)]), Math.min(waitBudgetMs, 4000));
     const st = satStorms.get(null);
@@ -249,7 +258,8 @@ export function createApi(opts: ApiOptions): Api {
     const fl = hasta ? glm.flashesBetween(hasta - 30 * 60_000, hasta) : null;
     const ray = rayosDe(fl ?? [], lon, lat, hasta);
     const oficiales = estaciones?.oficiales(now) ?? [];
-    const body: InicioResponse = {
+    return {
+      ia: nubi.activo(),
       generado: new Date(now).toISOString(),
       ...estacionesDe(oficiales, lon, lat, now),
       tormentas: st.time ? { hora: st.time, lista: tormentasDe(st.storms, lon, lat, cores ?? []) } : null,
@@ -263,7 +273,21 @@ export function createApi(opts: ApiOptions): Api {
         riosAltos: (rios?.estaciones() ?? []).filter((e) => enAlerta(e) && esActual(e, now)).length,
       },
     };
-    return json(body, 200, { 'cache-control': 'public, max-age=45' });
+  }
+
+  /** Pregunta libre a Nubi. La ubicación se redondea a ~1 km y no sale de este servidor. */
+  async function nubiRoute(req: Request): Promise<Response> {
+    const b = (await req.json().catch(() => null)) as Partial<NubiPedido> | null;
+    const r2 = (x: unknown) => (typeof x === 'number' ? Math.round(x * 100) / 100 : NaN);
+    const [lat, lon] = [r2(b?.lat), r2(b?.lon)];
+    if (!(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) return json({ error: 'lat/lon inválidos' }, 400);
+    const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'x';
+    const r = await nubi.preguntar(b?.pregunta, `${lat},${lon}`, ip, async () => {
+      const now = Date.now();
+      const inicio = await inicioDe(lat, lon, now);
+      return datosPara({ now, p: { lon, lat }, inicio, avisos: snap ? lastFeatures : null, modelos: modelos ? modelos.point(lon, lat) : null, tormentas: satStorms.get(null), dia: cosZenith(lat, lon, now) > 0 });
+    });
+    return json(r.body, r.status, { 'cache-control': 'no-store' });
   }
 
   const push = opts.push
@@ -564,6 +588,7 @@ export function createApi(opts: ApiOptions): Api {
         const r = await comentarios.publicar(body, ip);
         return json(r.body, r.status, { 'cache-control': 'no-store' });
       }
+      if (path === '/api/nubi' && req.method === 'POST') return nubiRoute(req);
       if (path.startsWith('/api/push/')) return pushRoute(req, path);
       if (path === '/api/modelos/punto') {
         if (!modelos) return json({ error: 'Los modelos no están disponibles en este servidor' }, 503);
