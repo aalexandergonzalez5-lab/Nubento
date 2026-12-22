@@ -68,9 +68,9 @@ export interface CieloOpts {
 
 export function cieloSvg(o: CieloOpts): string {
   const { w, h, astro: a } = o;
-  const piso = h - 34;
+  const piso = h - 12;
   const cx = w / 2;
-  const R = Math.min(w / 2 - 26, 430), Ry = piso - 78;
+  const R = Math.min(w / 2 - 26, 430), Ry = piso - 84;
   const xy = (p: Pos): [number, number] => [cx + R * Math.cos(p.alt * RAD) * Math.sin(p.az * RAD), piso - Ry * Math.sin(p.alt * RAD)];
   const camino = (ps: Pos[]) => ps.map((p, i) => { const [x, y] = xy({ alt: Math.max(0, p.alt), az: p.az }); return `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`; }).join('');
   const c = colores(o.alt, o.nubes, o.tormenta);
@@ -88,28 +88,27 @@ export function cieloSvg(o: CieloOpts): string {
       for (const p of a.planetas) {
         if (p.alt < 3) continue;
         const [x, y] = xy(p);
-        s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" class="ci-pl"/><text x="${(x + 7).toFixed(1)}" y="${(y + 4).toFixed(1)}" class="ci-t">${p.nombre}</text>`;
+        s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3.4" class="ci-pl"/>`;
       }
     if (a.luna.alt > 0) {
       const [x, y] = xy(a.luna);
-      s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" opacity="${(0.55 + 0.45 * tapado).toFixed(2)}" class="${o.alt > 0 ? 'lu-dia' : ''}">${lunaSvg(a.luna, 14, 'ci-l')}<text x="21" y="4" class="ci-t">Luna</text></g>`;
+      s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" opacity="${(0.55 + 0.45 * tapado).toFixed(2)}" class="${o.alt > 0 ? 'lu-dia' : ''}">${lunaSvg(a.luna, 14, 'ci-l')}</g>`;
     }
     if (a.sol.alt > -0.8) {
       const [x, y] = xy(a.sol);
-      s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" opacity="${(0.4 + 0.6 * tapado).toFixed(2)}"><circle r="62" fill="url(#ci-s)"/><circle r="15" fill="#ffc83d"/><text x="23" y="4" class="ci-t">${Math.round(a.sol.alt)}°</text></g>`;
+      s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" opacity="${(0.4 + 0.6 * tapado).toFixed(2)}"><circle r="62" fill="url(#ci-s)"/><circle r="15" fill="#ffc83d"/></g>`;
     }
   }
   const nn = o.tormenta ? 1 : o.nubes;
   if (nn > 0.1) {
     const cant = nn > 0.9 ? 6 : nn > 0.6 ? 4 : 2;
-    s += `<g class="ci-nubes${o.tormenta ? ' ci-tor' : ''}" style="--l:${c.luz.toFixed(2)}">${Array.from({ length: cant }, (_, i) => nubeSvg(((i * 0.37 + 0.12) % 1) * w, 84 + ((i * 53) % 90), (0.8 + ((i * 7) % 5) * 0.13) * (w > 700 ? 1.4 : 1), 0.62, i)).join('')}</g>`;
+    s += `<g class="ci-nubes${o.tormenta ? ' ci-tor' : ''}" style="--l:${c.luz.toFixed(2)}">${Array.from({ length: cant }, (_, i) => nubeSvg(((i * 0.37 + 0.12) % 1) * w, 76 + ((i * 53) % Math.max(30, piso - 110)), (0.8 + ((i * 7) % 5) * 0.13) * (w > 700 ? 1.4 : 1), 0.62, i)).join('')}</g>`;
   }
   // Horizonte: pampa, una arboleda y el molino, que gira según el viento medido.
   const mx = w * 0.32;
   const giro = o.viento === null || o.viento < 2 ? 0 : Math.max(0.8, 60 / o.viento);
   s += `<path class="ci-piso" d="M0 ${piso}Q${w * 0.25} ${piso - 5} ${w * 0.5} ${piso - 1}T${w} ${piso - 3}V${h}H0z"/>
     <g class="ci-sil"><path d="M${w * 0.64} ${piso}c-3-9 3-13 8-12 1-9 12-11 17-4 7-4 14 1 13 7 6 0 9 5 7 9z"/><path d="M${mx - 9} ${piso + 1}L${mx - 1.3} ${piso - 42}h2.6L${mx + 9} ${piso + 1}h-2l-2.4-13h-9.2l-2.4 13z"/></g>
-    <g transform="translate(${mx} ${piso - 45})"><g class="ci-molino${giro ? '' : ' quieto'}" style="--v:${giro.toFixed(1)}s">${Array.from({ length: 10 }, (_, i) => `<path transform="rotate(${i * 36})" d="M-1-3 -3-14h6L1-3z"/>`).join('')}</g></g>` +
-    `<g class="ci-card"><text x="${cx - R}" y="${h - 12}" text-anchor="middle">Oeste</text><text x="${cx}" y="${h - 12}" text-anchor="middle">Norte</text><text x="${cx + R}" y="${h - 12}" text-anchor="middle">Este</text></g>`;
+    <g transform="translate(${mx} ${piso - 45})"><g class="ci-molino${giro ? '' : ' quieto'}" style="--v:${giro.toFixed(1)}s">${Array.from({ length: 10 }, (_, i) => `<path transform="rotate(${i * 36})" d="M-1-3 -3-14h6L1-3z"/>`).join('')}</g></g>`;
   return s;
 }

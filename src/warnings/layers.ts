@@ -3,10 +3,14 @@ import type { WarningFeature } from '../../shared/warnings.ts';
 import type { Theme } from '../map/basemaps.ts';
 import { dissolveByLevel, type LevelFill } from './disolver.ts';
 import { LEVEL_ORDER, acpType } from './logic.ts';
+import { CHICOS, ICONOS, type Icono } from './iconos.ts';
+import { insignias, type Insignia } from './insignias.ts';
 
 const SRC = 'nb-warnings';
 /** Relleno de las alertas fundido por nivel (sin superposiciones): ver dissolveByLevel. */
 const SRC_FILL = 'nb-warnings-fill';
+/** Ícono de cada alerta: el fenómeno y, más chico, qué más puede traer. */
+const SRC_ICO = 'nb-warnings-ico';
 
 export const LEVEL_COLORS = {
   amarillo: { fill: '#facc15', line: '#a16207' },
@@ -93,6 +97,7 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
   // ACP: solo borde (el relleno es opcional), fino pero marcado: línea de color intenso con un contorno de contraste
   // (oscuro en el tema claro, claro en el oscuro) que la despega del radar y de las alertas.
   // Un ACP reemplazado por otro más nuevo va punteado y más fino.
+  map.addSource(SRC_ICO, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   const older: ExpressionSpecification = ['==', ['get', 'older'], true];
   map.addLayer(
     {
@@ -152,6 +157,89 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
     },
     beforeId,
   );
+  // Arriba de todo. Si dos se pisan, queda el nivel más alto; al acercar el mapa aparecen los demás.
+  map.addLayer({
+    id: 'nb-alert-ico',
+    type: 'symbol',
+    source: SRC_ICO,
+    layout: {
+      'icon-image': ['get', 'img'],
+      'icon-offset': ['get', 'off'],
+      'icon-size': ['interpolate', ['linear'], ['zoom'], 3, 0.62, 5, 0.82, 7, 1],
+      'icon-padding': 5,
+      'symbol-sort-key': ['get', 'orden'],
+    },
+  });
+}
+
+const TINTA = '#101a33';
+/** Color de cada ícono chico, sobre blanco. */
+const CHICO: Partial<Record<Icono, string>> = { lluvia: '#1657c4', granizo: '#0e7490', viento: '#4b5a7a', nieve: '#0284c7', tormenta: '#6d28d9' };
+const FONDO = (c: Insignia['color']) => (c === 'acp-severas' ? ACP_COLORS.severas : c === 'acp-fuertes' ? ACP_COLORS.fuertes : LEVEL_COLORS[c].fill);
+
+/** Dibuja el ícono a 3x: un círculo del color del nivel y, a la derecha, una tira blanca con lo que puede traer. */
+function dibujar(i: Pick<Insignia, 'icono' | 'trae' | 'color'>): ImageData {
+  const D = 30, CH = 17, B = 2;
+  const w = D + B * 2 + (i.trae.length ? i.trae.length * CH + 6 : 0), h = D + B * 2;
+  const c = document.createElement('canvas');
+  c.width = Math.ceil(w * 3);
+  c.height = h * 3;
+  const g = c.getContext('2d')!;
+  g.scale(3, 3);
+  g.lineCap = g.lineJoin = 'round';
+  const pinta = (ico: Icono, x: number, y: number, l: number, tinta: string, fondo: string, chico = false) => {
+    g.save();
+    g.translate(x, y);
+    g.scale(l / 24, l / 24);
+    g.strokeStyle = g.fillStyle = tinta;
+    for (const [m, d] of (chico && CHICOS[ico]) || ICONOS[ico]) {
+      const p = new Path2D(d);
+      if (m === 'h') {
+        g.strokeStyle = fondo;
+        g.lineWidth = 3.4;
+        g.stroke(p);
+        g.strokeStyle = tinta;
+      }
+      g.lineWidth = 2.3;
+      if (m === 's') g.stroke(p);
+      else g.fill(p);
+    }
+    g.restore();
+  };
+  const m = h / 2;
+  if (i.trae.length) {
+    g.beginPath();
+    g.roundRect(m, m - 11, w - m - 1, 22, 11);
+    g.fillStyle = '#fff';
+    g.fill();
+    g.lineWidth = 1;
+    g.strokeStyle = 'rgb(16 26 51 / .35)';
+    g.stroke();
+    i.trae.forEach((x, n) => pinta(x, D + B * 2 + n * CH, m - 7.5, 15, CHICO[x] ?? TINTA, '#fff', true));
+  }
+  g.beginPath();
+  g.arc(m, m, D / 2, 0, Math.PI * 2);
+  g.fillStyle = FONDO(i.color);
+  g.fill();
+  g.lineWidth = B;
+  g.strokeStyle = '#fff';
+  g.stroke();
+  pinta(i.icono, m - 10.5, m - 10.5, 21, i.color === 'rojo' || i.color.startsWith('acp') ? '#fff' : TINTA, FONDO(i.color));
+  return g.getImageData(0, 0, c.width, c.height);
+}
+
+function ponerIconos(map: MlMap, fs: WarningFeature[], viejos: Set<string>) {
+  const src = map.getSource(SRC_ICO) as GeoJSONSource | undefined;
+  if (!src) return;
+  src.setData({
+    type: 'FeatureCollection',
+    features: insignias(fs, viejos).map((i) => {
+      const img = `nb-al-${i.icono}-${i.color}-${i.trae.join('.')}`;
+      // Al cambiar el mapa base se pierden las imágenes: se reponen acá.
+      if (!map.hasImage(img)) map.addImage(img, dibujar(i), { pixelRatio: 3 });
+      return { type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: i.en }, properties: { img, orden: -i.orden, off: [0, i.fila * 34] } };
+    }),
+  });
 }
 
 /** Prende o apaga el relleno de los ACP sin rehacer las capas. */
@@ -194,6 +282,8 @@ export function setWarningData(map: MlMap, features: WarningFeature[], selectedK
   // cambió qué alertas se ven (no al seleccionar una).
   const alerts = features.filter((f) => f.properties.kind !== 'acp' && f.geometry);
   const key = alerts.map((f) => f.properties.id).join('|');
+  // Los avisos van siempre: los ACP y el elegido cambian aunque las alertas sean las mismas.
+  ponerAvisos(map, src, features, selectedKeys, olderAcp);
   const put = () => (map.getSource(SRC_FILL) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: fillData as never });
   if (key === fillKey) return void put();
   fillKey = key;
@@ -203,6 +293,10 @@ export function setWarningData(map: MlMap, features: WarningFeature[], selectedK
     fillData = out;
     put();
   });
+}
+
+function ponerAvisos(map: MlMap, src: GeoJSONSource, features: WarningFeature[], selectedKeys: Set<string>, olderAcp: Set<string>) {
+  ponerIconos(map, features, olderAcp);
   src.setData({
     type: 'FeatureCollection',
     features: features

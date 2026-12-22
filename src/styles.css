@@ -1099,3 +1099,20 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .tchip .n.nl-amarillo { background: var(--amarillo); color: #1c1917; }
 .tchip .n.nl-naranja { background: var(--naranja); color: #1c1917; }
 .tchip .n.nl-rojo { background: var(--rojo); color: #fff; }
+
+/* Íconos del tiempo (src/warnings/iconos.ts) */
+.tt { flex: none; width: 17px; height: 17px; }
+.tt-h { stroke: var(--tt-bg, var(--bg)); stroke-width: 3; paint-order: stroke; }
+.tchip .tt { margin-left: -3px; }
+.tchip { --tt-bg: var(--bg-2); }
+.tchip[aria-pressed='true'] { --tt-bg: var(--fg); }
+.tag .tt { width: 15px; height: 15px; margin: -2px 4px -3px -1px; }
+.tag-amarillo { --tt-bg: var(--amarillo); } .tag-naranja { --tt-bg: var(--naranja); } .tag-rojo { --tt-bg: var(--rojo); }
+.trae { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; margin-top: 3px; font-size: 13px; }
+.trae > span:not(.muted) { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.trae .tt { width: 16px; height: 16px; }
+.lg-row .tt { width: 14px; height: 14px; margin-right: 3px; vertical-align: -3px; }
+.tt-lluvia { color: #1657c4; } .tt-granizo { color: #0e7490; }
+:root[data-theme='oscuro'] :is(.tt-lluvia) { color: #7cbaff; } :root[data-theme='oscuro'] .tt-granizo { color: #67d3e8; }
+:is(.tchip, .tag) .tt { color: inherit; }
+.nubi-ctrl .nu { display: block; width: 28px; height: 22px; margin: auto; }

@@ -3,16 +3,13 @@
 .ini[hidden] { display: none; }
 .en-inicio :is(.topbar, .rbar, .panel, .est-card, .near-ray) { visibility: hidden; }
 
-.ini-cielo { position: relative; height: clamp(250px, 41svh, 400px); }
+.ini-cielo { position: relative; height: clamp(170px, 24svh, 260px); }
 .ci { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ci text { font-size: 12px; font-weight: 600; fill: #fff; }
-.ci-t { paint-order: stroke; stroke: rgb(5 15 45 / .55); stroke-width: 3px; }
 .ci-arco { fill: none; stroke-width: 1.5; stroke-dasharray: 1 6; stroke-linecap: round; }
 .ci-arco.sol { stroke: #ffe08a; }
 .ci-arco.luna { stroke: #dbe6ff; opacity: .6; }
 .ci-pl { fill: #ffe9b8; }
 .ci-piso { fill: var(--suelo); }
-.ci-card text { fill: var(--muted); font-size: 12px; font-weight: 500; }
 .ci-sil, .ci-molino { fill: var(--silueta); }
 .ci-molino:not(.quieto) { animation: molino var(--v) linear infinite; }
 @keyframes molino { to { transform: rotate(360deg); } }
@@ -78,14 +75,26 @@ button.ini-ver { cursor: pointer; }
 .ini-pri { border: 0; background: var(--accent); color: var(--on-accent); }
 .ini-sg { border: 1px solid var(--border); background: none; color: var(--fg); }
 
-.ini-sec { margin-top: 38px; }
+.ini-tabs { display: grid; grid-template-columns: .8fr 1.25fr 1fr; gap: 4px; margin-top: 18px; padding: 4px; border-radius: 14px; background: var(--bg-2); }
+.ini-tabs[hidden], .ini-cols[hidden] { display: none !important; }
+.ini-tabs button { min-height: 44px; padding: 0 6px; border: 0; border-radius: 11px; background: none; font-size: 15px; font-weight: 600; cursor: pointer; }
+.ini-tabs [aria-selected='true'] { background: var(--bg); box-shadow: 0 1px 3px rgb(10 24 56 / .18); color: var(--accent); }
+.tr { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; margin-top: 14px; padding: 14px 0; border: 0; border-radius: 18px; background: var(--bg); cursor: pointer; --tt-bg: var(--bg); }
+.tr-d { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 0; }
+.tr-d + .tr-d { border-left: 1px solid var(--border); }
+.tr-d > b { font-size: 15px; }
+.tr-d .tt { width: 38px; height: 38px; }
+.tr-t { color: var(--muted); font-size: 16px; font-variant-numeric: tabular-nums; }
+.tr-t b { color: var(--fg); font-size: 19px; }
+.tr-d i { max-width: 8em; line-height: 1.25; font-style: normal; font-size: 13.5px; color: var(--muted); }
+.tt-sol { color: #e8920c; } .tr .tt-tormenta.l1 { color: #b8860b; } .tr .tt-tormenta.l2 { color: #e06a10; } .tr .tt-tormenta.l3 { color: #cf2136; }
+.ini-med.tres { grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); margin-top: 6px; }
+.pd li .pd-x { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; }
+.pd li .pd-x li { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; font-size: 15px; --tt-bg: var(--suelo); }
+
+.ini-sec { margin-top: 26px; }
+[data-s='sol'] + .ini-sec { margin-top: 38px; }
 .ini-sec:empty { display: none; }
-/* En el celu, una sola columna: primero lo del tiempo, después el cielo. */
-@media (max-width: 859px) {
-  .ini-cols { display: flex; flex-direction: column; }
-  .ini-cols > div { display: contents; }
-  [data-s='dias'] { order: 1; } [data-s='dia'] { order: 2; } [data-s='sol'] { order: 3; } [data-s='luna'] { order: 4; } [data-s='noche'] { order: 5; } [data-s='pais'] { order: 6; }
-}
 .al-b { display: block; width: 100%; max-width: 480px; margin: 8px auto 0; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .al-svg { display: block; width: 100%; }
 .al-f { fill: var(--bg); stroke: var(--border); }
@@ -111,10 +120,6 @@ button.ini-ver { cursor: pointer; }
 .al-l b { display: block; font-size: 16px; }
 .al-l span { display: block; margin-top: 1px; color: var(--muted); font-size: 14.5px; line-height: 1.45; }
 .al-l + h2 { margin-top: 38px; }
-
-.pa button { display: grid; grid-template-columns: 5.2em 1fr; align-items: baseline; width: 100%; min-height: 46px; padding: 9px 0; border: 0; border-top: 1px solid var(--border); background: none; color: var(--fg); text-align: left; cursor: pointer; }
-.pa b { font-size: 20px; font-weight: 680; font-stretch: 108%; font-variant-numeric: tabular-nums; }
-.pa span { font-size: 15px; color: var(--muted); }
 
 .di-svg { display: block; width: 100%; margin-top: 8px; touch-action: pan-y; cursor: crosshair; }
 .di-svg text { font-size: 11px; fill: var(--muted); }
@@ -167,37 +172,29 @@ button.ini-ver { cursor: pointer; }
 .ini-dock .hay::after { content: ''; position: absolute; top: 5px; left: calc(50% + 9px); width: 9px; height: 9px; border-radius: 50%; background: #dc2626; box-shadow: 0 0 0 2px var(--bg); }
 
 @media (hover: hover) {
-  .ini-dock button:not([data-ir='radar']):hover, .pa button:hover { background: var(--bg-2); }
+  .ini-dock button:not([data-ir='radar']):hover { background: var(--bg-2); }
 }
 @media (min-width: 860px) {
   .ini-suelo { padding: 0 28px 120px; }
   .ini-top { padding-inline: 28px; }
   .ini-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 64px; }
-  [data-s='medido'] .ini-med { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .ini-tabs { max-width: 480px; }
   .ini-ver { padding: 20px 24px; }
   .ini-dock { left: 50%; right: auto; bottom: 16px; width: 620px; margin-left: -310px; border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); }
 }
 
 :root[data-theme='oscuro'] { --silueta: #050b1f; }
 
-/* Nubi: el personaje y sus preguntas. */
-.nb-as { margin-top: 22px; padding: 16px 18px; border-radius: 16px; background: var(--bg); }
-.nb-as-c { display: flex; align-items: center; gap: 14px; }
-.nb-as-c p, .nb-as-t { color: var(--muted); font-size: 14.5px; line-height: 1.4; }
-.nb-as-t { margin: 14px 0 7px !important; }
-.nb-as-q { display: flex; flex-wrap: wrap; gap: 8px; }
-.nb-as-c + .nb-as-q { margin-top: 12px; }
-.nb-as-q button { min-height: 44px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--suelo); color: var(--fg); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
-.nb-as-q button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-.nb-as[hidden], .nb-as-f[hidden], .nb-as-f small[hidden] { display: none; }
-.nb-as-f small { flex-basis: 100%; color: var(--muted); font-size: 13px; }
-.nb-as-f { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.nb-as-f input { flex: 1; min-width: 0; min-height: 46px; padding: 8px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--suelo); color: var(--fg); font: inherit; font-size: 16px; }
-.nb-as-f button { min-height: 46px; padding: 8px 16px; border: 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 15px; font-weight: 600; cursor: pointer; }
-.nb-as-r { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 15.5px; line-height: 1.45; }
-.nb-as-r h3 { margin: 0 0 4px; font-size: 18px; line-height: 1.25; }
-.nb-as-r ul { margin: 6px 0; padding-left: 18px; }
-.nb-as-r li { margin: 5px 0; }
+/* Nubi: la puerta al chat. */
+.nb-in { margin-top: 14px; padding: 12px 14px; border-radius: 18px; background: var(--bg); }
+.nb-in:empty { display: none; }
+.nb-in-a { display: flex; align-items: center; gap: 12px; width: 100%; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.nb-in-a .nu { width: 74px; height: 58px; }
+.nb-in-a span { flex: 1; min-width: 0; }
+.nb-in-a b { display: block; font-size: 17px; font-stretch: 105%; }
+.nb-in-a i { display: block; margin-top: 5px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 21px; background: var(--suelo); color: var(--muted); font-style: normal; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nb-in-q { display: flex; gap: 8px; margin: 10px -14px 0; padding: 0 14px; overflow-x: auto; scrollbar-width: none; }
+.nb-in-q button { flex: none; min-height: 42px; padding: 0 14px; border: 1.5px solid var(--accent); border-radius: 21px; background: none; color: var(--accent); font-size: 14.5px; font-weight: 600; cursor: pointer; }
 .nu { flex: none; width: 92px; height: auto; overflow: visible; }
 .nu-cuerpo { animation: nu-flota 3.6s ease-in-out infinite; }
 .nu-ojo { animation: nu-ojo 4.2s infinite; transform-box: fill-box; transform-origin: center; }
