@@ -1610,6 +1610,12 @@ export class RadarController {
     return x ? selectedPalette(x, this.opts.palettes[familyOf(x.id)]) : null;
   };
 
+  /** Cierra la bandeja para dejar ver el mapa, sin cambiar lo que la persona eligió. */
+  plegar() {
+    this.tray = null;
+    this.renderQuick();
+  }
+
   /** Bandeja y pestañas: se rearman solo si cambió algo (render() corre en cada paso de la animación). */
   private renderQuick() {
     const host = this.bar.querySelector<HTMLElement>('.rb-tray');

@@ -42,6 +42,19 @@ const BIG = new Set(GRANDES.map(norm));
 
 export const esGrande = (nombre: string) => BIG.has(norm(nombre));
 
+/** La localidad más cercana a un punto (a `max` km o menos). */
+export function masCercana(lon: number, lat: number, max = 60): { l: Lugar; km: number } | null {
+  const k = Math.cos((lat * Math.PI) / 180) * 111.32;
+  let b: Lugar | null = null, d = max * max;
+  for (const { l } of LIST) {
+    const y = (l.lat - lat) * 110.57;
+    if (y * y > d) continue;
+    const q = y * y + ((l.lon - lon) * k) ** 2;
+    if (q <= d) [b, d] = [l, q];
+  }
+  return b ? { l: b, km: Math.sqrt(d) } : null;
+}
+
 /** Hasta `max` localidades que coinciden con lo escrito (primero las que empiezan igual). */
 export function buscar(q: string, max = 8): Lugar[] {
   const nq = norm(q);

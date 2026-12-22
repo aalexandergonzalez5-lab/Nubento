@@ -48,7 +48,7 @@ const SEMANA = ['domingo', 'lunes', 'martes', 'miercoles', 'jueves', 'viernes', 
 
 /** En este orden se muestran; los primeros mandan. */
 const TEMAS: [Tema, RegExp][] = [
-  ['ruta', /\b(trafico|transito|rutas?|autopistas?|cortes? de ruta)\b/g],
+  ['ruta', /\b(trafico|transito|rutas?|autopistas?|cortes? de ruta|viaj(?:o|e|ar|amos|es)|manejar)\b/g],
   ['ropa', /\b(colg\w*|cuelg\w*|tend\w*|tiend\w*|sec\w*|lav\w*)\b.*\bropa\b|\bropa\b.*\b(sec\w*|colg\w*|tend\w*)\b/g],
   ['ponerme', /\b(me pongo|ponerme|abrig\w*|camper\w*|buzo|que ropa|llevo ropa)\b/g],
   ['potencial', /\b(mas potencial|(sigo|seguir|persigo|perseguir|cazar|cazo)( una| la| cual)? tormentas?|(cual|que) tormentas? (sigo|persigo|conviene))\b/g],

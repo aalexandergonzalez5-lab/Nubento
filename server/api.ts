@@ -24,7 +24,10 @@
  *  - a pedido: sin procesos de fondo (funciones serverless); cada pedido actualiza
  *    los feeds vencidos, con un tope de espera para no pasarse del tiempo de la función.
  */
-import { buscar } from './geo/buscar.ts';
+import { buscar, masCercana } from './geo/buscar.ts';
+import { ErrorRuta, Rutas } from './viaje/rutas.ts';
+import { analizar, faltantes, type DatosViaje } from './viaje/analizar.ts';
+import { SALIDA_MAX_H, type ViajePedido, type ViajeResponse } from '../shared/viaje.ts';
 import { createHash } from 'node:crypto';
 import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { PushService } from './push/index.ts';
@@ -89,6 +92,8 @@ export interface ApiOptions {
   ia?: { cfg: IaConfig; fetch?: typeof fetch } | null;
   /** Con qué se busca en Wikipedia; sin esto, la búsqueda está apagada. */
   enciclopedia?: typeof fetch;
+  /** Para pedir recorridos al servicio de rutas; sin esto, los viajes están apagados. */
+  rutas?: typeof fetch;
   /** Avisos oficiales de los países vecinos (con sondeo continuo). Sin esto, apagados. */
   vecinos?: Fetcher | null;
   /** Altura de los ríos (INA, DMH, SGB), con sondeo continuo. Sin esto, apagada. */
@@ -156,6 +161,7 @@ export function createApi(opts: ApiOptions): Api {
   });
   const nubi = opts.ia === undefined ? createAsistente(iaDelEntorno()) : createAsistente(opts.ia?.cfg ?? null, { fetch: opts.ia?.fetch });
   const enciclopedia = createEnciclopedia(opts.enciclopedia ?? null);
+  const rutas = opts.rutas ? new Rutas(opts.rutas) : null;
   const editor = createEditor({
     // NUBENTO_EDITOR_CLAVE: el nombre que tuvo un rato (17/12/2026).
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
@@ -362,6 +368,48 @@ export function createApi(opts: ApiOptions): Api {
       puntos: ['Probá con: «¿Llueve el sábado en Rosario?»', '«¿Qué día viene tormenta?»', '«¿Hay riesgo de granizo mañana?»', '«¿Qué es el CAPE?»'],
       fuente: 'Contesto sobre el tiempo, los ríos, las alertas y palabras de meteorología.',
     });
+  }
+
+  /** El tiempo en el camino. Afuera sale solo la localidad más cercana a cada punta, no la ubicación de la persona. */
+  async function viajeRoute(req: Request): Promise<Response> {
+    if (!rutas) return json({ error: 'Los viajes no están disponibles en este servidor' }, 404);
+    const b = (await req.json().catch(() => null)) as Partial<ViajePedido> | null;
+    const bien = (p: unknown): p is { lat: number; lon: number } => { const x = p as { lat?: unknown; lon?: unknown } | null; return typeof x?.lat === 'number' && typeof x.lon === 'number' && Math.abs(x.lat) <= 90 && Math.abs(x.lon) <= 180; };
+    if (!b || !bien(b.de) || !bien(b.a)) return json({ error: 'Faltan la salida o la llegada' }, 400);
+    const now = Date.now();
+    const s = b.salida === undefined ? now : Date.parse(b.salida);
+    if (!(s >= now - 10 * 60_000 && s <= now + SALIDA_MAX_H * 3600_000)) return json({ error: `La salida tiene que ser de ahora a ${SALIDA_MAX_H} horas` }, 400);
+    const salida = Math.max(now, s);
+    const [de, a] = [b.de, b.a].map((p) => masCercana(p.lon, p.lat)?.l);
+    if (!de || !a) return json({ error: 'Por ahora los viajes son solo dentro de la Argentina' }, 400);
+    if (de === a) return json({ error: 'La salida y la llegada son el mismo lugar' }, 400);
+    let rs;
+    try {
+      rs = await rutas.entre(de, a);
+    } catch (e) {
+      if (e instanceof ErrorRuta) return json({ error: e.message }, 502, { 'cache-control': 'no-store' });
+      throw e;
+    }
+    // Lo nuevo se pide, pero no se espera más que un rato: si falta, se dice.
+    if (now - glm.latest() > 150_000 || !satStorms.get(null).time) await Promise.race([Promise.all([sat.refresh(), gfs.get(), glm.refresh(now, 30)]).catch(() => null), new Promise((r) => setTimeout(r, Math.min(waitBudgetMs, 4000)))]);
+    const st = satStorms.get(null), hasta = glm.latest();
+    const viejo = (t: number, min: number) => now - t > min * 60_000;
+    const datos: DatosViaje = {
+      now, avisos: snap ? lastFeatures : null,
+      tormentas: st.time && !viejo(Date.parse(st.time), 40) ? { hora: Date.parse(st.time), lista: st.storms } : null,
+      rayos: hasta && !viejo(hasta, 10) && glm.near(de.lon, de.lat).complete ? glm.flashesBetween(hasta - 15 * 60_000, hasta) : null,
+      rios: rios?.response() ? rios.estaciones() : null,
+      estaciones: estaciones?.oficiales(now) ?? [],
+      modelos: modelos && modelos.point(de.lon, de.lat, now, 3).models.some((m) => m.days.length) ? (lon, lat) => modelos.point(lon, lat, now, 3) : null,
+      lugar: (lon, lat) => masCercana(lon, lat, 30)?.l.nombre ?? null,
+    };
+    const punta = (l: typeof de) => ({ nombre: `${l.nombre}, ${l.provincia}`, lat: l.lat, lon: l.lon });
+    const r: ViajeResponse = {
+      salida: new Date(salida).toISOString(), de: punta(de), a: punta(a),
+      rutas: rs.map((x) => analizar(x, salida, datos)),
+      faltan: faltantes(datos, salida + Math.max(...rs.map((x) => x.s)) * 1000),
+    };
+    return json(r, 200, { 'cache-control': 'no-store' });
   }
 
   const push = opts.push
@@ -663,6 +711,7 @@ export function createApi(opts: ApiOptions): Api {
         return json(r.body, r.status, { 'cache-control': 'no-store' });
       }
       if (path === '/api/nubi' && req.method === 'POST') return nubiRoute(req);
+      if (path === '/api/viaje' && req.method === 'POST') return viajeRoute(req);
       if (path.startsWith('/api/push/')) return pushRoute(req, path);
       if (path === '/api/modelos/punto') {
         if (!modelos) return json({ error: 'Los modelos no están disponibles en este servidor' }, 503);
