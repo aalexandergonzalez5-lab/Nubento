@@ -3,11 +3,14 @@
 **Hecho (22/12/2026), etapa 1:** `src/asistente/`. Preguntas con botón, respondidas con reglas y los datos de Nubento.
 No usa IA: no tiene cupo, no cuesta y no inventa. Cada respuesta dice de dónde sale y si es medido o pronóstico.
 
-**Etapa 2, preguntas libres con un modelo de IA (sin empezar).**
-- El modelo solo redacta: los datos se los da nuestro servidor. Si falta un dato, lo dice.
-- La clave va en `/etc/nubento.env`, nunca en el navegador ni acá. Tope de gasto diario y freno por persona.
-- Al proveedor no se le manda la ubicación exacta. Avisar que es una IA. Si se corta, quedan los botones.
-- Antes de elegir: leer sus condiciones sobre menores de 18, porque Nubento es una web abierta.
+**Etapa 2, preguntas libres (22/12/2026):** `server/asistente.ts`. Apagadas hasta cargar una clave con `deploy/ia.sh`.
+- Pensado para Cloudflare Workers AI, plan gratis: según su web, 10.000 «neurons» por día y no entrena con lo que se le manda.
+  Cuántas preguntas son depende del modelo: falta medirlo con la clave puesta. Sirve cualquier API como la de OpenAI.
+- Gemini gratis no: sus condiciones prohíben usarlo en webs a las que probablemente entren menores de 18.
+- El modelo solo redacta: los datos van en el pedido (los mismos que usan los botones), sin coordenadas ni IP. Nada se guarda.
+- Frenos: 200 por día entre todos (`NUBENTO_IA_TOPE`), 15 por persona por día y 4 cada 10 minutos.
+- Si la respuesta dice que algo es «seguro» o manda hacia una tormenta, se cambia por un texto fijo. Si trae valores que
+  no están en los datos, se avisa. Si se corta el servicio, quedan los botones.
 
 **Etapa 3, sondeos.** Primero hace falta la fuente (radiosondeos medidos o perfil de los modelos) y dibujarlo.
 

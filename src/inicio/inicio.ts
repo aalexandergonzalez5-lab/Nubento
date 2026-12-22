@@ -18,7 +18,8 @@ import { esc } from '../ui/panel.ts';
 import { markSvg } from '../ui/marca.ts';
 import { hace } from '../estaciones/ficha.ts';
 import { nubiSvg } from '../asistente/personaje.ts';
-import { PREGUNTAS, animoDe, responder, type PreguntaId } from '../asistente/respuestas.ts';
+import { PREGUNTAS, RUTA, animoDe, reconocer, responder, type PreguntaId, type Respuesta } from '../asistente/respuestas.ts';
+import { PREGUNTA_MAX, type NubiRespuesta } from '../../shared/nubi.ts';
 import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
@@ -89,6 +90,8 @@ export class Inicio {
   private intentos = 0;
   /** Pregunta abierta y tormentas de todo el mapa (se piden solo para «más potencial»). */
   private pregunta: PreguntaId | null = null;
+  /** Pregunta escrita: su respuesta (null mientras la piensa). */
+  private libre: { k: string; q: string; r: Respuesta | null } | null = null;
   private torm: { at: number; d: SatStormsResponse } | null = null;
   private en: { lon: number; lat: number } | undefined;
 
@@ -107,7 +110,9 @@ export class Inicio {
         <div data-s="ahora" class="ini-ahora"></div>
         <div data-s="veredicto"></div>
         <div data-s="rio"></div>
-        <section data-s="nubi" aria-label="Preguntale a Nubi"></section>
+        <section class="nb-as" aria-label="Preguntale a Nubi"><div data-s="nubi"></div>
+          <form class="nb-as-f" hidden><input name="q" maxlength="${PREGUNTA_MAX}" placeholder="O escribile tu pregunta" aria-label="Tu pregunta para Nubi" autocomplete="off" enterkeyhint="send"><button type="submit">Preguntar</button><small>Lo que escribas lo contesta una IA externa: no pongas datos personales.</small></form>
+          <div data-s="nubi-r" aria-live="polite"></div></section>
         <div data-s="medido"></div>
         <div class="ini-cols"><div>
           <section data-s="alrededor" class="ini-sec"></section>
@@ -123,6 +128,10 @@ export class Inicio {
       </main>
       <nav class="ini-dock" aria-label="Ir al mapa">${DOCK.map(([d, t]) => `<button type="button" data-ir="${d}">${ICO[d as keyof typeof ICO]}<span>${t}</span></button>`).join('')}</nav>`;
     host.addEventListener('click', (e) => this.click(e));
+    host.querySelector('.nb-as-f')!.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void this.escribir(String(new FormData(e.target as HTMLFormElement).get('q') ?? '').trim());
+    });
     for (const ev of ['pointerdown', 'pointermove'] as const)
       host.addEventListener(ev, (e) => {
         const svg = (e.target as Element).closest<SVGSVGElement>('.di-svg');
@@ -243,7 +252,8 @@ export class Inicio {
     const v = p ? veredicto({ now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos }) : null;
     this.poner('veredicto', v ? this.veredictoHtml(v) : '');
     this.poner('rio', p ? this.c.rio(p) : '');
-    this.poner('nubi', p ? this.nubiHtml(p, d, modelos, v, now) : '');
+    this.host.querySelector<HTMLElement>('.nb-as')!.hidden = !p;
+    if (p) this.pintarNubi(p, d, modelos, v, now);
     this.poner('alrededor', p && d ? this.alrededorHtml(d, p, now) : '');
     this.poner('pais', this.paisHtml(d, now));
     this.poner('dia', d?.estacion ? this.diaHtml(q) : '');
@@ -300,20 +310,52 @@ export class Inicio {
         <div><p class="ini-cie">${esc(e.cielo ? e.cielo.charAt(0).toUpperCase() + e.cielo.slice(1).toLowerCase() : st || 'Temperatura medida')}</p>${e.cielo && st ? `<p>${st}</p>` : ''}${ay ? `<p>${ay}</p>` : ''}</div></div>`;
   }
 
-  private nubiHtml(p: Lugar, d: InicioResponse | null, modelos: ModelsPointResponse | null, v: Veredicto | null, now: number) {
+  private pintarNubi(p: Lugar, d: InicioResponse | null, modelos: ModelsPointResponse | null, v: Veredicto | null, now: number) {
     const dia = cosZenith(p.lat, p.lon, now) > 0;
     const q = this.pregunta;
     const r = q ? responder(q, { now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos, tormentas: this.torm?.d ?? null, dia }) : null;
     this.en = r?.en;
-    const esperando = !!r && !r.fuente;
+    const l = !q && this.libre?.k === clave(p) ? this.libre : null;
+    const esperando = l ? !l.r : !!r && !r.fuente;
     const chips = (g: 'dia' | 'obs') => PREGUNTAS.filter((x) => x.grupo === g).map((x) => `<button type="button" data-q="${x.id}" aria-pressed="${x.id === q}">${x.texto}</button>`).join('');
-    return `<div class="nb-as"><div class="nb-as-c">${nubiSvg(esperando ? 'pensar' : animoDe(v?.tono ?? null, dia))}<div><h2>Preguntale a Nubi</h2><p>Contesta con lo que mide y pronostica Nubento para este lugar.</p></div></div>
-      <div class="nb-as-q">${chips('dia')}</div><p class="nb-as-t">Para observadores de tormentas</p><div class="nb-as-q">${chips('obs')}</div>
-      <div aria-live="polite">${r ? `<div class="nb-as-r"><h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.ir ? `<button type="button" class="ini-link" data-nubi-ir="${r.ir}">Ver en el mapa</button>` : ''}${r.fuente ? `<p class="ini-fte">${esc(r.fuente)}</p>` : ''}</div>` : ''}</div></div>`;
+    this.host.querySelector<HTMLElement>('.nb-as-f')!.hidden = !d?.ia;
+    this.poner('nubi', `<div class="nb-as-c">${nubiSvg(esperando ? 'pensar' : animoDe(v?.tono ?? null, dia))}<div><h2>Preguntale a Nubi</h2><p>Contesta con lo que mide y pronostica Nubento para este lugar.</p></div></div>
+      <div class="nb-as-q">${chips('dia')}</div><p class="nb-as-t">Para observadores de tormentas</p><div class="nb-as-q">${chips('obs')}</div>`);
+    this.poner('nubi-r', l && !l.r ? '<div class="nb-as-r"><h3>Pensando…</h3></div>' : this.respuestaHtml(l ? l.r : r, l?.q));
+  }
+
+  private respuestaHtml(r: Respuesta | null, q?: string) {
+    return r ? `<div class="nb-as-r">${q ? `<p class="nb-as-t">${esc(q)}</p>` : ''}<h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.ir ? `<button type="button" class="ini-link" data-nubi-ir="${r.ir}">Ver en el mapa</button>` : ''}${r.fuente ? `<p class="ini-fte">${esc(r.fuente)}</p>` : ''}</div>` : '';
+  }
+
+  /** Pregunta escrita. Si la sabe un botón, contesta el botón; si no, la IA del servidor. */
+  private async escribir(q: string) {
+    const p = this.lugar;
+    if (!p || q.length < 3) return;
+    const id = reconocer(q);
+    if (id && id !== 'ruta') {
+      this.pregunta = null;
+      return this.preguntar(id);
+    }
+    this.pregunta = null;
+    const l = (this.libre = { k: clave(p), q, r: id ? RUTA : (null as Respuesta | null) });
+    this.pintar();
+    if (l.r) return;
+    try {
+      const x = await fetch('/api/nubi', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pregunta: q, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2) }), signal: AbortSignal.timeout(75_000) });
+      const j = (await x.json()) as NubiRespuesta & { error?: string };
+      l.r = x.ok
+        ? { titulo: 'Nubi dice', texto: j.texto, fuente: `Redactado por una IA con los datos de Nubento: puede equivocarse. Ante una alerta, valen los avisos oficiales.${j.ajenos ? ' Ojo: hay valores que no salen de nuestros datos; tomalos como información general.' : ''}` }
+        : { titulo: 'No pude contestar', texto: j.error ?? 'Probá de nuevo en un rato.', fuente: '' };
+    } catch {
+      l.r = { titulo: 'No pude contestar', texto: 'No me pude conectar. Probá de nuevo en un rato.', fuente: '' };
+    }
+    if (this.libre === l) this.pintar();
   }
 
   /** Abre o cierra una pregunta de Nubi. */
   private preguntar(q: PreguntaId) {
+    this.libre = null;
     this.pregunta = this.pregunta === q ? null : q;
     if (this.pregunta === 'potencial' && (!this.torm || Date.now() - this.torm.at > CADA_MS)) {
       this.torm = null;

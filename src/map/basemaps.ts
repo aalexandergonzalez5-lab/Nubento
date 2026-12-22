@@ -7,8 +7,8 @@ import type { StyleSpecification, LayerSpecification } from 'maplibre-gl';
 
 export type Theme = 'claro' | 'oscuro';
 
-/** Mapas de fondo (todos de OpenFreeMap, datos de OpenStreetMap). 'auto' sigue al tema claro u oscuro. */
-export type BaseId = 'auto' | 'positron' | 'dark' | 'liberty' | 'bright' | 'fiord';
+/** Mapas de fondo (calles de OpenFreeMap, con datos de OpenStreetMap). 'auto' sigue al tema claro u oscuro. */
+export type BaseId = 'auto' | 'positron' | 'dark' | 'liberty' | 'bright' | 'fiord' | 'topo' | 'relieve' | 'relieveNoche';
 
 /** Cuántas localidades se nombran: pocas (solo ciudades), normal (también pueblos) o muchas (también parajes chicos). */
 export type Pueblos = 'pocos' | 'normal' | 'muchos';
@@ -27,6 +27,8 @@ interface Basemap {
   tone: Theme;
   /** Muestra para el selector (fondo, agua, ruta). */
   swatch: [string, string, string];
+  /** Altura del terreno: 'sombra' (solo las montañas) o 'topo' (además colores por altura y curvas de nivel). */
+  terreno?: 'sombra' | 'topo';
 }
 
 export const BASEMAPS: Record<Exclude<BaseId, 'auto'>, Basemap> = {
@@ -35,6 +37,9 @@ export const BASEMAPS: Record<Exclude<BaseId, 'auto'>, Basemap> = {
   liberty: { name: 'Calles', help: 'Rutas, ciudades, parques y relieve suave, a color. Para ubicarse en el terreno.', styleUrl: 'https://tiles.openfreemap.org/styles/liberty', tone: 'claro', swatch: ['#f8f4f0', '#a0c8f0', '#fcd34d'] },
   bright: { name: 'Vivo', help: 'Como Calles pero con colores más fuertes y más nombres.', styleUrl: 'https://tiles.openfreemap.org/styles/bright', tone: 'claro', swatch: ['#f8f4f0', '#7fb2e6', '#f59e0b'] },
   fiord: { name: 'Azul noche', help: 'Azul oscuro con rutas marcadas: de noche se ubica mejor que el Oscuro.', styleUrl: 'https://tiles.openfreemap.org/styles/fiord', tone: 'oscuro', swatch: ['#3a4a5c', '#2b3a4a', '#5f7a93'] },
+  topo: { name: 'Topográfico', help: 'Colores según la altura, sierras y montañas con sombra y curvas de nivel en metros al acercarse. Verde: bajo; marrón: alto.', styleUrl: 'https://tiles.openfreemap.org/styles/liberty', tone: 'claro', swatch: ['#a9c98f', '#d9b98a', '#a77b57'], terreno: 'topo' },
+  relieve: { name: 'Relieve', help: 'El mapa claro con la sombra de sierras y montañas: se ve el terreno sin tapar los colores del radar.', styleUrl: 'https://tiles.openfreemap.org/styles/positron', tone: 'claro', swatch: ['#f2f3f0', '#b9bdc4', '#8c929c'], terreno: 'sombra' },
+  relieveNoche: { name: 'Relieve noche', help: 'Lo mismo sobre el mapa oscuro.', styleUrl: 'https://tiles.openfreemap.org/styles/dark', tone: 'oscuro', swatch: ['#1f2227', '#4a515c', '#0b0d10'], terreno: 'sombra' },
 };
 
 /** Qué mapa usar: el elegido, o el claro/oscuro según el tema. */
@@ -67,6 +72,7 @@ export async function loadBasemap(theme: Theme, enhanced = true, base: BaseId = 
   style.layers = style.layers.map(spanishLabels);
   // Los límites (provincias/países) y todas las etiquetas quedan arriba de los avisos.
   const before = style.layers.find((l) => l.id.startsWith('boundary') || l.type === 'symbol');
+  if (bm.terreno) await (await import('./terreno.ts')).ponerTerreno(style, bm.terreno, bm.tone);
   if (enhanced) enhance(style, bm.tone, pueblos);
   return { style, beforeId: before?.id };
 }

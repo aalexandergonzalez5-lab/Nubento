@@ -92,7 +92,7 @@ export function ajustesView(p: Prefs, theme: Theme): string {
   const bases = [card('auto', 'Según el tema', autoSw), ...Object.entries(BASEMAPS).map(([id, b]) => card(id as BaseId, b.name, b.swatch))].join('');
   const baseHelp = `<p><strong>Según el tema:</strong> Claro u Oscuro, el mismo que la app.</p>${Object.values(BASEMAPS)
     .map((b) => `<p><strong>${esc(b.name)}:</strong> ${esc(b.help)}</p>`)
-    .join('')}<p class="muted">Todos son de OpenFreeMap, con datos de OpenStreetMap.</p>`;
+    .join('')}<p class="muted">Calles y nombres: OpenFreeMap, con datos de OpenStreetMap. Altura del terreno: Terrain Tiles (USGS y NOAA).</p>`;
   return `
     <div class="sheet" role="document">
       <div class="sheet-head"><h2>Ajustes</h2><button type="button" class="link" data-aj="close">Cerrar</button></div>

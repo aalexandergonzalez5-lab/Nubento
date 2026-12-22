@@ -33,6 +33,8 @@ export interface TormentaCerca {
 
 export interface InicioResponse {
   generado: string;
+  /** Se le pueden hacer preguntas libres a Nubi. */
+  ia: boolean;
   estacion: EstacionCerca | null;
   /** Otras oficiales alrededor, repartidas para que no se amontonen en el dibujo. */
   vecinas: EstacionCerca[];
