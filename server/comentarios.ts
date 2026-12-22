@@ -1,5 +1,5 @@
 /**
- * Caja de comentarios (beta): la gente manda errores e ideas desde la app y el administrador los lee en PRIV.
+ * Caja de comentarios: la gente manda errores e ideas desde la app y el administrador los lee en PRIV.
  *
  *   POST   /api/comentarios            { tipo, texto, contacto? } → { ok }   (público, con freno por IP)
  *   GET    /api/priv/comentarios       → { comentarios }                   (con la sesión de PRIV)

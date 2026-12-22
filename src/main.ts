@@ -12,7 +12,7 @@ import { infoBtn, infoText, installInfo } from './ui/info.ts';
 import { loadBasemap, type BaseId, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
-import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
+import { addWarningLayers, setWarningData, setAcpRelleno, setSimbolos, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
 import { PAISES, type Pais, acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, maxLevel, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { nubiSvg } from './asistente/personaje.ts';
 import { NOMBRE, iconoSvg } from './warnings/iconos.ts';
@@ -207,7 +207,7 @@ async function initMap() {
     placeProbe();
     // En pantallas chicas la atribución arranca plegada en el botón (i) para no tapar el mapa.
     if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-    addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno);
+    addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno, prefs.avisoSimbolos);
     refreshMapData();
     capas = new CapasController(map, () => beforeId, render, legends.capasHost);
     capas.setAlertsShown(prefs.mostrarAlertas);
@@ -270,7 +270,7 @@ async function reloadStyle() {
   beforeId = prepared.beforeId;
   map.setStyle(prepared.style, { diff: false });
   map.once('style.load', () => {
-    addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno);
+    addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno, prefs.avisoSimbolos);
     refreshMapData();
     capas?.reattach();
   });
@@ -644,7 +644,7 @@ class LegendControl implements IControl {
         ${infoText('l-al', 'Pronóstico del SMN por zonas. Amarilla: puede causar daños o molestias. Naranja: puede ser peligroso. Roja: excepcional, muy peligroso. El ícono grande dice el fenómeno; los chicos, qué más puede traer según el texto del aviso.')}
         <div class="lg-row" data-k="acp"><span class="lg-k">ACP</span>
           <span><i class="acp" style="--c:${ACP_COLORS.fuertes}"></i>Fuerte</span><span><i class="acp" style="--c:${ACP_COLORS.severas}"></i>Severo</span>${infoBtn('l-acp', 'los ACP')}</div>
-        ${infoText('l-acp', 'Avisos a Corto Plazo: tormentas que el SMN ya ve en el radar, con la zona por donde pueden pasar en la próxima hora o dos. Se dibujan con borde (el relleno se prende en Ajustes).')}
+        ${infoText('l-acp', 'Avisos a Corto Plazo: tormentas que el SMN ya detectó, con la zona por donde pueden pasar en la próxima hora o dos. Se dibujan con borde (el relleno se prende en Ajustes).')}
         <div class="lg-row lg-rios" hidden><span class="lg-k">Ríos</span>
           ${([['normal', 'Normal'], ['alerta', 'Alerta'], ['evacuacion', 'Evacuación'], ['sin', 'Sin nivel']] as const).map(([k, l]) => `<span><i class="rio" style="background:${RIO_COLORES[k]}"></i>${l}</span>`).join('')}</div>
         <div class="lg-row lg-est" hidden><span class="lg-k">Estaciones</span><span class="lg-est-t"></span>${infoBtn('l-est', 'las estaciones')}</div>
@@ -689,6 +689,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   applyPrefs(prefs);
   if (k === 'mapaResaltado' || k === 'mapaBase' || k === 'mapaPueblos') void reloadStyle();
   if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
+  if (k === 'avisoSimbolos' && map) setSimbolos(map, prefs.avisoSimbolos);
   if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas' || k === 'mostrarRios' || k === 'mostrarEstaciones' || k === 'estVer') legends.sync();
   if (k === 'mostrarEstaciones' || k === 'estVer' || k === 'estCorte') {
     if (!v && k !== 'estCorte') cerrarEstacion();
@@ -809,7 +810,7 @@ ajustesDlg.addEventListener('click', (e) => {
 });
 ajustesDlg.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;
-  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin' | 'acpRelleno';
+  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin' | 'acpRelleno' | 'avisoSimbolos';
   if (el.type === 'checkbox' && k) setPref(k, el.checked);
 });
 document.addEventListener('keydown', (e) => {

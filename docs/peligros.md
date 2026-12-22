@@ -1,0 +1,27 @@
+# Tiempo severo: qué puede traer cada tormenta
+
+Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda y altura del tope. Código: `shared/peligros.ts` (el cálculo), `server/peligros.ts` y `src/capas/peligro-layer.ts`.
+
+**Es un criterio propio de Nubento y todavía no está comparado con granizo ni viento denunciados.** El satélite no ve el granizo, la rotación ni el viento en el suelo. Por eso se dice en palabras (muy baja, baja, media, alta), nunca con porcentaje.
+
+## Qué junta
+
+| De la tormenta (GOES-19, observado) | De los modelos (ECMWF, GFS e ICON, pronóstico de hoy ahí) |
+|---|---|
+| Topes que sobresalen (Bedka 2010) y cuánto | SHIP, índice de granizo del SPC |
+| U/V fría | CAPE y cortante 0–6 km |
+| Salto de rayos (Schultz 2009) | WINDEX, ráfaga de tormenta |
+| Si el tope se enfría o se calienta, y la velocidad | Altura de la isoterma de 0 °C |
+
+- Se suman puntos de cada columna. **Sin ninguna señal en la tormenta no pasa de «baja»**, aunque el ambiente sea muy bueno.
+- **Tamaño del granizo:** «5 cm o más» con SHIP de 1 o más y al menos dos puntos de la tormenta; «2 a 5 cm» con SHIP desde 0,5 o cortante de supercelda y alguna señal; si no, «menos de 2 cm».
+- **Supercelda:** hace falta el ambiente (cortante de 20 m/s con energía). Un sistema enorme no pasa de «baja».
+- **Altura del tope:** temperatura del tope más frío contra la isoterma de −20 °C y la tropopausa del GFS; por encima de la tropopausa, 1 km más cada 8 °C.
+- **Mancha de fondo:** dónde los modelos dan hoy ese ambiente, solo donde alguno da lluvia con energía.
+- **Lila:** topes que sobresalen de las 2 horas anteriores: por dónde pasó lo más fuerte. No es granizo medido.
+
+En las notificaciones, «posible granizo» sale desde «media», y el tamaño va en palabras (grande, muy grande).
+
+## Falta
+
+Comparar con denuncias de granizo (reportes de vecinos, SMN) y ajustar los puntos.

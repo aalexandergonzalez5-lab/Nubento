@@ -1,4 +1,4 @@
-/** Caja de comentarios (beta): errores e ideas que llegan al administrador (los lee en PRIV). */
+/** Caja de comentarios: errores e ideas que llegan al administrador (los lee en PRIV). */
 import { esc } from './panel.ts';
 
 export function showComentarios(donde: string) {
@@ -20,7 +20,7 @@ export function showComentarios(donde: string) {
       ? `<div class="welcome-in wb"><h2>¡Gracias! 💙</h2><p class="wsub">Tu mensaje llegó. Lo vamos a leer y, si es un error, a arreglarlo.</p><button type="button" class="wbtn" data-c="close">Cerrar</button></div>`
       : `<div class="welcome-in wb cbox">
       <h2>💬 Comentarios</h2>
-      <p class="wsub">Nubento está en beta: contanos qué anda mal o qué te gustaría que tenga.</p>
+      <p class="wsub">Contanos qué anda mal o qué te gustaría que tenga.</p>
       <div class="cchips">${chip('error', '🐞 Error')}${chip('idea', '💡 Idea')}${chip('otro', '💬 Otro')}</div>
       <textarea class="ctext" maxlength="2000" rows="6" placeholder="${tipo === 'error' ? 'Qué pasó, dónde y qué estabas mirando (por ejemplo: «la lluvia no carga en el celu»)' : 'Escribí acá'}">${esc(texto)}</textarea>
       <input class="ccontact" type="text" maxlength="120" placeholder="Tu contacto, si querés respuesta (opcional)" value="${esc(contacto)}">

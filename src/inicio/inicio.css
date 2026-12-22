@@ -163,6 +163,8 @@ button.ini-ver { cursor: pointer; }
 .ini-pie { margin-top: 40px; }
 .ini-pie .ini-sg { width: 100%; max-width: 440px; }
 .ini-pie p { margin-top: 14px; font-size: 12.5px; line-height: 1.5; color: var(--muted); max-width: 60em; }
+.ini-pie .ini-autor { font-size: 14px; color: var(--fg); }
+.ini-autor a { display: inline-block; padding: 6px 0; color: var(--accent); }
 
 /* Barra para ir al mapa: siempre a mano. */
 .ini-dock { position: fixed; z-index: 7; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1.25fr repeat(6, 1fr); gap: 2px; padding: 7px 8px calc(7px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }

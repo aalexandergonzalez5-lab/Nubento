@@ -33,13 +33,15 @@ export interface Prefs {
   estCorte: string;
   /** ACP con relleno de color (apagado: solo el borde, para ver la lluvia debajo). */
   acpRelleno: boolean;
+  /** Símbolos (tormenta, lluvia, viento…) sobre las zonas con aviso. */
+  avisoSimbolos: boolean;
 }
 
 const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', acpRelleno: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: false, mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', acpRelleno: false, avisoSimbolos: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -57,6 +59,7 @@ export function loadPrefs(): Prefs {
       estVer: typeof v.estVer === 'string' ? v.estVer : 'temp',
       estCorte: typeof v.estCorte === 'string' ? v.estCorte : '',
       acpRelleno: v.acpRelleno === true,
+      avisoSimbolos: v.avisoSimbolos === true,
     };
   } catch {
     return d;
@@ -106,6 +109,7 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       ${sw('mapaResaltado', 'Resaltar límites y ciudades', 'Límites de provincias y departamentos más marcados, ciudades en negrita y pueblos con su punto. Apagado: el mapa de fondo original.')}
       ${p.mapaResaltado ? optCol('a-pueblos', 'Localidades', 'Pocas: solo ciudades (y pueblos de muy cerca). Normal: también los pueblos. Muchas: hasta los parajes chicos, al acercarse.', seg('mapaPueblos', [['pocos', 'Pocas'], ['normal', 'Normal'], ['muchos', 'Muchas']], p.mapaPueblos)) : ''}
       <h3 class="sec">Avisos del SMN</h3>
+      ${sw('avisoSimbolos', 'Símbolos en las alertas', 'Dibuja sobre cada zona con aviso un círculo con lo que se espera: tormenta, lluvia, granizo, viento… Apagado: solo el borde y el color.')}
       ${sw('acpRelleno', 'Relleno en los ACP', 'Pinta el interior de los avisos a muy corto plazo. Apagado: solo el borde, para ver la lluvia debajo.')}
       <h3 class="sec">Más</h3>
       <div class="aj-btns">

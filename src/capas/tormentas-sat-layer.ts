@@ -8,6 +8,9 @@ import type { Map as MlMap } from 'maplibre-gl';
 import type { SatFrame, SatFramesResponse } from '../../shared/satelite.ts';
 import type { SatSignal, SatStorm, SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { hhmm } from './logic.ts';
+import { etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
+import { CHANCE_TEXT, type Chance } from '../../shared/modelos.ts';
+import { colorAltura } from './peligro-layer.ts';
 
 const SRC = 'nb-tsat';
 const L_FILL = 'nb-tsat-fill';
@@ -47,6 +50,8 @@ export class SatStormsLayer {
   private frames: SatFrame[] = [];
   private byFrame = new Map<string, SatStormsResponse>();
   private visible = false;
+  /** Con «Severo»: el círculo y el texto dicen esto en vez de las señales. */
+  private peligro: PeligroId | null = null;
   /** El seguimiento (trayectorias-layer.ts) usa estas tormentas aunque la capa esté apagada. */
   private tracking = false;
   /** Ids de las tormentas que dibuja el seguimiento. */
@@ -79,7 +84,7 @@ export class SatStormsLayer {
     if (!this.map.getSource(SRC)) this.map.addSource(SRC, { type: 'geojson', data: this.geojson() as never, attribution: 'Tormentas: NOAA GOES-19 (ABI, GLM) y GFS' });
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.removeLayer(id);
     const k = (v: string) => ['==', ['get', 'k'], v] as never;
-    const col = ['match', ['get', 'ns'], 0, SIG_COLORS[0], 1, SIG_COLORS[1], 2, SIG_COLORS[2], SIG_COLORS[3]] as never;
+    const col = ['get', 'c'] as never;
     this.map.addLayer({ id: L_CONE, type: 'fill', source: SRC, filter: k('cone'), layout: { visibility: 'none' }, paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.16, 'fill-outline-color': '#ffffff' } }, beforeId);
     this.map.addLayer({ id: L_FILL, type: 'fill', source: SRC, filter: k('hull'), layout: { visibility: 'none' }, paint: { 'fill-color': col, 'fill-opacity': 0.12 } }, beforeId);
     this.map.addLayer({ id: L_EDGE, type: 'line', source: SRC, filter: k('hull'), layout: { visibility: 'none' }, paint: { 'line-color': col, 'line-width': 2, 'line-dasharray': [2, 1] } }, beforeId);
@@ -152,6 +157,10 @@ export class SatStormsLayer {
     if (!on) this.tracked.clear();
     if (on) void this.load(false);
     this.sync();
+  }
+
+  setPeligro(q: PeligroId | null) {
+    this.peligro = q;
   }
 
   setTracked(ids: number[]) {
@@ -246,9 +255,13 @@ export class SatStormsLayer {
     const r = this.visible ? this.current() : null;
     const f0 = this.visible ? this.frame() : null;
     for (const s of r?.storms ?? []) {
-      const ns = s.signals.length;
+      const q = this.peligro, p = s.pel;
+      // `ns`: qué tan grande y qué tan arriba va el círculo (señales, o la probabilidad de lo elegido).
+      const ns = !q ? s.signals.length : q === 'altura' ? Math.max(0, Math.min(3, Math.floor(((p?.altura ?? 0) - 10) / 2))) : (p?.[q].c ?? 0);
+      const c = !q ? SIG_COLORS[Math.min(3, ns)] : q === 'altura' ? (p?.altura ? colorAltura(p.altura) : PEL_COLORS[0]) : PEL_COLORS[ns];
+      const label = q ? etiqueta(p, q) : `${n1(s.perMin)} rayos/min${ns ? ` · ${ns} señal${ns > 1 ? 'es' : ''}` : ''}`;
       const sel = s.id === this.sel ? 1 : 0;
-      if (sel && s.hull.length > 2) out.push({ type: 'Feature', properties: { k: 'hull', ns }, geometry: { type: 'Polygon', coordinates: [[...s.hull, s.hull[0]]] } });
+      if (sel && s.hull.length > 2) out.push({ type: 'Feature', properties: { k: 'hull', c }, geometry: { type: 'Polygon', coordinates: [[...s.hull, s.hull[0]]] } });
       // Seguimiento: camino a 60 min con marcas cada 15 y cono de desvío posible (±15°).
       if (!this.tracking && s.motion && s.motion.kmh >= 10) {
         const cos = Math.cos((s.lat * Math.PI) / 180);
@@ -258,20 +271,20 @@ export class SatStormsLayer {
           const d = km + extraKm;
           return [s.lon + (d * Math.sin(a)) / (111.32 * cos), s.lat + (d * Math.cos(a)) / 111.32];
         };
-        out.push({ type: 'Feature', properties: { k: 'arrow', ns }, geometry: { type: 'LineString', coordinates: [[s.lon, s.lat], at(TRACK_MIN)] } });
+        out.push({ type: 'Feature', properties: { k: 'arrow', c }, geometry: { type: 'LineString', coordinates: [[s.lon, s.lat], at(TRACK_MIN)] } });
         const left: number[][] = [], right: number[][] = [];
         for (let m = 0; m <= TRACK_MIN; m += 10) {
           left.push(at(m, -CONE_DEG));
           right.push(at(m, CONE_DEG));
         }
-        out.push({ type: 'Feature', properties: { k: 'cone', ns }, geometry: { type: 'Polygon', coordinates: [[[s.lon, s.lat], ...left, ...right.reverse(), [s.lon, s.lat]]] } });
+        out.push({ type: 'Feature', properties: { k: 'cone', c }, geometry: { type: 'Polygon', coordinates: [[[s.lon, s.lat], ...left, ...right.reverse(), [s.lon, s.lat]]] } });
         const t0 = Date.parse(f0?.time ?? '');
         for (let m = TICK_MIN; m <= TRACK_MIN; m += TICK_MIN) {
           const hh = Number.isFinite(t0) ? hhmm(t0 + m * 60_000) : `+${m} min`;
-          out.push({ type: 'Feature', properties: { k: 'tick', ns, label: hh }, geometry: { type: 'Point', coordinates: at(m) } });
+          out.push({ type: 'Feature', properties: { k: 'tick', c, label: hh }, geometry: { type: 'Point', coordinates: at(m) } });
         }
       }
-      out.push({ type: 'Feature', properties: { k: 'dot', ns, sel, label: `${n1(s.perMin)} rayos/min${ns ? ` · ${ns} señal${ns > 1 ? 'es' : ''}` : ''}` }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } });
+      out.push({ type: 'Feature', properties: { k: 'dot', ns, c, sel, label }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } });
     }
     return { type: 'FeatureCollection' as const, features: out };
   }
@@ -393,6 +406,17 @@ function spark(rates: number[], jumpAt: number | null, end: number): string {
   }</svg>`;
 }
 
+/** «Qué puede traer»: granizo con su tamaño, ráfagas, supercelda y altura, con barritas y el porqué. */
+function traeHtml(s: SatStorm): string {
+  const p = s.pel;
+  if (!p) return '';
+  const fila = (n: string, c: Chance, t: string) => `<li><b>${n}</b><span class="tr-b" aria-hidden="true">${[1, 2, 3].map((i) => `<i${i <= c ? ` style="background:${PEL_COLORS[c]}"` : ''}></i>`).join('')}</span><em>${CHANCE_TEXT[c]}</em><small>${t}</small></li>`;
+  const g = TAMANO[p.granizo.tam];
+  return `<ul class="tr-l" aria-label="Qué puede traer">${fila('Granizo', p.granizo.c, p.granizo.c ? `si cae, podría ser ${g.corto}: ${g.cm}, ${g.como}` : 'sin señales de granizo')}${fila('Ráfagas', p.rafagas.c, p.rafagas.kmh ? `hasta ~${p.rafagas.kmh} km/h según los modelos` : 'los modelos no dan un valor para hoy')}${fila('Supercelda', p.supercelda.c, p.supercelda.c ? 'por el ambiente y las señales; el satélite no ve la rotación' : 'sin ambiente para superceldas')}${
+    p.altura !== null ? `<li><b>Tope</b><span class="tr-b"><i style="width:100%;background:${colorAltura(p.altura)}"></i></span><em>~${n1(p.altura)} km</em><small>altura estimada con la temperatura y el modelo GFS</small></li>` : ''
+  }</ul><details class="tr-p"><summary>¿Por qué?</summary><p><b>Lo que se ve:</b> ${p.ve.length ? p.ve.join('; ') : 'ninguna señal de tormenta fuerte por ahora'}.</p><p><b>Lo que dan los modelos hoy ahí:</b> ${p.modelos.length ? p.modelos.join('; ') : 'sin datos'}.</p><p>Es un cálculo propio de Nubento, todavía sin comparar con granizo denunciado. No reemplaza los avisos del SMN.</p></details>`;
+}
+
 /** Ficha de una tormenta: señales (sí/no), rayos, tope, movimiento y entorno. */
 export function stormCardHtml(s: SatStorm, r: SatStormsResponse): string {
   const ns = s.signals.length;
@@ -427,6 +451,7 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse): string {
   const stat = (k: string, v: string, sub = '') => `<div class="ts-st"><span>${k}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   return `<div class="lf-h"><b><i class="ts-dot" style="background:${SIG_COLORS[Math.min(3, ns)]}"></i>${s.big ? 'Sistema de tormentas' : SIG_WORDS[Math.min(3, ns)].split(' con')[0]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
 <div class="lf-s">${ns ? `<b>${ns} de 3</b> señales de tormenta severa` : 'Sin señales de tormenta severa'} · satélite GOES-19, ${r.time ? hhmm(Date.parse(r.time)) : ''}${s.big ? ' · del tamaño de un complejo convectivo (Maddox 1980)' : ''}</div>
+${traeHtml(s)}
 <ul class="ts-sig">${chips}</ul>
 <div class="ts-ray"><div>${stat('Rayos', `${n1(s.perMin)}/min`, `${s.flashes10} en 10 min`)}${s.mega ? stat('Megarrayos', `${s.mega.n}`, `el más largo ${s.mega.maxKm} km`) : ''}</div>${s.rates ? spark(s.rates, s.jump ? Date.parse(s.jump.at) : null, end) : ''}</div>
 <div class="ts-grid">${stat('Tope más frío', `${s.minC} °C`, cool)}${stat('Se mueve', dir, s.motion && s.motion.kmh ? `seguimiento: dónde estaría cada ${TICK_MIN} min si sigue igual (el cono es el desvío posible)` : '')}${stat('Nube fría', `${Math.round(s.areaKm2).toLocaleString('es-AR')} km²`, `a −38 °C o menos · vista hace ${age}`)}${

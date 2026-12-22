@@ -16,12 +16,13 @@
  *   Adler y Fenn 1979 lo relacionaron con corrientes ascendentes más fuertes, citado por Cintineo y otros 2013),
  *   rayos por minuto, megarrayos (largos.ts), y la inestabilidad (CAPE) medida en el cielo despejado más cercano.
  *
- * No hay porcentajes ni "probabilidad de severo": se dice qué señales hay y cuáles no.
+ * Qué puede traer (granizo, ráfagas, supercelda) se calcula aparte, con los modelos: shared/peligros.ts.
  */
 import { SAT_GRID, satTemp } from '../../../shared/satelite.ts';
 import { BIN_MIN, BINS, lightningJump } from '../../../shared/salto-rayos.ts';
 import type { OtResponse } from '../../../shared/topes.ts';
 import type { LongFlashesResponse } from '../../../shared/rayos.ts';
+import type { Peligros } from '../../../shared/peligros.ts';
 import type { SatStorm, SatStormsResponse } from '../../../shared/tormentas-sat.ts';
 import type { Flash } from '../glm/parse.ts';
 import { placeAt } from '../../geo/zonas.ts';
@@ -51,6 +52,8 @@ export interface StormsDeps {
   flashesBetween(from: number, to: number): Flash[] | null;
   longFlashes(): LongFlashesResponse | null;
   dsi(lon: number, lat: number): { cape: number; li: number; time: string } | null;
+  /** Qué puede traer, juntando la tormenta con los modelos. `topK`: su tope más frío (K). */
+  peligros?(s: SatStorm, topK: number): Peligros;
 }
 
 interface Comp {
@@ -184,7 +187,13 @@ export class SatStorms {
     const keep = new Set(frames.slice(Math.max(0, idx - 1), idx + 1).map((x) => x.id));
     for (const [k, v] of this.labeled) if (!keep.has(k)) v.lab = new Int32Array(0);
     while (this.labeled.size > 14) this.labeled.delete(this.labeled.keys().next().value!);
-    return this.labeled.get(id) ?? null;
+    const L = this.labeled.get(id) ?? null;
+    // Se liberó al mirar otra imagen: se vuelve a calcular (da lo mismo). Sin esto, esa imagen quedaba sin tormentas.
+    if (L && !L.lab.length) {
+      const fr = this.sat.irFrame(id);
+      if (fr) L.lab = label(fr.ir).lab;
+    }
+    return L;
   }
 
   get(id: string | null): SatStormsResponse {
@@ -308,7 +317,7 @@ export class SatStorms {
       if (uv) signals.push('uv');
       if (recentJump) signals.push('salto');
       const place = placeAt(lon, lat);
-      storms.push({
+      const st: SatStorm = {
         id: L.track[c],
         lon: round3(lon),
         lat: round3(lat),
@@ -332,7 +341,10 @@ export class SatStorms {
         hull: hull(comp.cells),
         signals,
         big: areaKm2 >= MCC_KM2,
-      });
+        topes: o.slice().sort((a, b) => b.anvilK - b.btK - (a.anvilK - a.btK)).slice(0, 10).map((t) => [round3(t.lon), round3(t.lat), Math.round(t.anvilK - t.btK)]),
+      };
+      st.pel = this.deps.peligros?.(st, comp.minK) ?? null;
+      storms.push(st);
     }
     storms.sort((a, b) => b.signals.length - a.signals.length || b.flashes10 - a.flashes10);
     const body = { ...base, storms: storms.slice(0, MAX_STORMS) };

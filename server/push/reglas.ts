@@ -28,6 +28,7 @@ import { fenomenoDe } from '../../src/warnings/fenomeno.ts';
 import { medidoNuevo, type MemoriaMedido } from './medido.ts';
 import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import { LLEGA_KM, seguir, type Amenaza, type MemoriaTormenta } from './seguimiento.ts';
+import { TAMANO } from '../../shared/peligros.ts';
 import { CHANCE_TEXT, dayLevel, dayProbs, KT_MS, LEVEL_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
 
 export const STORM_ETA_MIN = 90;
@@ -219,17 +220,19 @@ export function amenazaRapida(q: LluviaFuerte, x: { lon: number; lat: number }):
 /**
  * Lo que puede traer una tormenta, con lo que se observa de ella por satélite (rayos y tope, GOES-19) y la lluvia que
  * estima NOAA (`mmh`: la más fuerte adentro de la nube). El satélite no ve el granizo: si el tope sobresale del yunque
- * (corriente ascendente muy intensa) se dice «posible», sin tamaño. Lo más peligroso primero.
+ * (corriente ascendente muy intensa) o los peligros calculados con los modelos (shared/peligros.ts) dan media o alta, se
+ * dice «posible» y el tamaño en palabras, sin números. Lo más peligroso primero.
  */
 export function amenazaDe(h: StormHit, mmh: number | null = null): Amenaza {
   const { s } = h;
   const fuerte = s.signals.length >= 2;
-  const granizo = s.signals.includes('ot'), llueve = mmh !== null && mmh >= FUERTE_MMH;
+  const g = s.pel?.granizo, r = s.pel?.rafagas;
+  const granizo = g ? g.c >= 2 : s.signals.includes('ot'), llueve = mmh !== null && mmh >= FUERTE_MMH;
   const risks: string[] = [];
-  if (granizo) risks.push('🧊 posible granizo');
+  if (granizo) risks.push(`🧊 posible granizo${g && g.tam > 1 ? ` ${TAMANO[g.tam].corto}` : ''}`);
   risks.push(s.signals.includes('salto') ? '⚡ rayos en aumento' : s.perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
   if (llueve) risks.push('🌧️ lluvia fuerte');
-  if (fuerte) risks.push('💨 ráfagas');
+  if (r ? r.c >= 2 : fuerte) risks.push(`💨 ráfagas${r?.c === 3 ? ' fuertes' : ''}`);
   const kind: TipKind[] = fuerte && granizo ? ['granizo', 'rayos'] : llueve ? ['rayos', 'lluvia'] : ['rayos'];
   return { id: s.id, km: h.km, eta: h.eta, fuerte, que: fuerte ? 'tormenta fuerte' : 'tormenta', donde: `A ${Math.round(h.km)} km al ${rumbo(h.from)}`, riesgos: risks.join(' · '), consejo: tipFor(kind, s.id) };
 }

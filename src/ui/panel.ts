@@ -325,7 +325,7 @@ function pointCard(m: PanelModel) {
       }
     </div>
     ${m.tab === 'rios' || m.tab === 'sondeos' ? '' : head}
-    ${onlyAcp && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya se ve en el radar.</p>` : ''}
+    ${onlyAcp && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya está activa.</p>` : ''}
     ${m.tab === 'inicio' || m.tab === 'rios' || m.tab === 'sondeos' ? '' : (m.puntoHtml ?? '')}
     ${nowGroups.length > 1 && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<ul class="mini">${list(p.now)}</ul>` : ''}
     ${p.later.length && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
@@ -360,11 +360,11 @@ function acpTab(m: PanelModel) {
   return `
   ${secRow(
     'Avisos a corto plazo',
-    '<p><strong>ACP:</strong> tormentas que el SMN ya ve en el radar, con la zona por donde pueden pasar. Duran 1 a 2 horas.</p><p><strong>Fuertes</strong> (rojo) y <strong>severas</strong> (violeta): las severas pueden traer granizo grande, ráfagas muy fuertes o mucha lluvia en poco tiempo.</p>',
+    '<p><strong>ACP:</strong> tormentas que el SMN ya detectó, con la zona por donde pueden pasar. Duran 1 a 2 horas.</p><p><strong>Fuertes</strong> (rojo) y <strong>severas</strong> (violeta): las severas pueden traer granizo grande, ráfagas muy fuertes o mucha lluvia en poco tiempo.</p>',
     'mostrarAcp',
     m.showAcp,
   )}
-  ${acp.length ? acp.map((g) => acpCard(g, m)).join('') : `<p class="empty-msg muted">${esc(src?.note ?? 'No hay ACP vigentes. Cuando el SMN vea en el radar una tormenta fuerte o severa, aparece acá.')}</p>`}`;
+  ${acp.length ? acp.map((g) => acpCard(g, m)).join('') : `<p class="empty-msg muted">${esc(src?.note ?? 'No hay ACP vigentes. Cuando el SMN detecte una tormenta fuerte o severa, aparece acá.')}</p>`}`;
 }
 
 function alertTab(m: PanelModel) {

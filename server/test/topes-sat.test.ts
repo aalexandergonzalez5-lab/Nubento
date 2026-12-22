@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { SAT_GRID, satCode, type GridSpec } from '../../shared/satelite.ts';
 import { findColdUV, findOvershootingTops, otHeightKm } from '../../shared/topes.ts';
 import { countNear, SatTops } from '../providers/goes/topes.ts';
+import { SatStorms } from '../providers/goes/tormentas.ts';
 
 // Grilla chica: 2° × 2° alrededor de (-63, -33), celdas de 0,025°.
 const G0: GridSpec = { w: -64, s: -34, e: -62, n: -32, step: 0.025, W: 80, H: 80 };
@@ -112,4 +113,21 @@ test('U/V fría: una zona cálida en el borde del yunque no cuenta', () => {
   const top = { lon: -63, lat: -33, btK: 198 };
   const ir = uvScene(206, 214, 34);
   assert.equal(findColdUV(top, ir, G0, { u: 30, v: 0 }), null);
+});
+
+test('tormentas: mirar una imagen vieja no deja sin tormentas a la más nueva', (t) => {
+  const t0 = Date.parse('2026-12-22T17:00:00Z');
+  const ir = scene(206, [[-63, -33, 198]], SAT_GRID);
+  const rayos = Array.from({ length: 40 }, (_, i) => ({ lon: -63, lat: -33, t: t0 + i * 60_000, energyFj: 1 }));
+  const fr = ['1', '2', '3', '4'].map((id, i) => ({ id, time: new Date(t0 + i * 600_000).toISOString(), vis: false, wv: false }));
+  const sat = { frames: () => ({ generatedAt: '', frames: fr }), irFrame: (id: string) => ({ time: t0 + (Number(id) - 1) * 600_000, ir }) } as never;
+  const s = new SatStorms(sat, { tops: () => ({ tops: [] }), flashesBetween: (a: number, b: number) => rayos.filter((r) => r.t >= a && r.t <= b), longFlashes: () => null, dsi: () => null } as never);
+  t.mock.timers.enable({ apis: ['Date'], now: t0 + 40 * 60_000 });
+  const n = s.get(null).storms.length;
+  assert.ok(n > 0);
+  s.get('1');
+  t.mock.timers.tick(61_000); // la respuesta guardada dura 1 minuto
+  const r = s.get(null);
+  assert.equal(r.reason, null);
+  assert.equal(r.storms.length, n);
 });

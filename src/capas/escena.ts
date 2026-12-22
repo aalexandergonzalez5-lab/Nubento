@@ -11,7 +11,7 @@ import { LARGO_COLORS } from './largos-layer.ts';
 import { colorAt, type Palette } from './paletas.ts';
 import { AGE_CLASSES, DENS_CLASSES } from './rayos.ts';
 
-export type Capa = 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas';
+export type Capa = 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas' | 'granizo' | 'rafagas' | 'supercelda' | 'altura';
 type Tema = 'claro' | 'oscuro';
 
 const W = 798, H = 498;
@@ -269,6 +269,44 @@ async function capa(g: CanvasRenderingContext2D, id: Capa, pal: Palette | null):
         g.strokeStyle = '#fff';
         g.stroke();
         bolt(g, 172, 190, '#fff', 1.5);
+      };
+    case 'altura':
+      await pintar(g, 'ir', irEnhanced, 0.8);
+      return () => texto(g, '15 km', 190, 205, 64);
+    case 'granizo':
+    case 'rafagas':
+    case 'supercelda':
+      // El centro de la tormenta, de baja a alta.
+      await foto(g, 0.75);
+      await pintar(g, 'lluvia', (z) => (z < 38 ? null : z < 47 ? [250, 204, 21, 150] : z < 54 ? [249, 115, 22, 190] : [220, 38, 38, 220]));
+      return () => {
+        g.lineCap = g.lineJoin = 'round';
+        if (id === 'granizo') {
+          for (const [x, y, r] of [[135, 185, 26], [205, 150, 20], [225, 225, 32], [150, 255, 17], [285, 180, 16]]) {
+            g.beginPath();
+            g.arc(x, y, r, 0, 7);
+            g.fillStyle = '#e0f2fe';
+            g.fill();
+            g.lineWidth = 6;
+            g.strokeStyle = '#0b1220';
+            g.stroke();
+          }
+          return;
+        }
+        for (const [w, c] of [[24, '#0b1220'], [13, '#fff']] as const) {
+          g.lineWidth = w;
+          g.strokeStyle = c;
+          if (id === 'rafagas') for (const y of [150, 205, 260]) (curva(g, [[90, y], [330, y]]), g.stroke(), curva(g, [[290, y - 24], [330, y], [290, y + 24]]), g.stroke());
+          else {
+            // Horario: así giran en el hemisferio sur.
+            g.beginPath();
+            g.arc(200, 205, 74, -2.4, 2.2);
+            g.stroke();
+            const x = 200 + 74 * Math.cos(2.2), y = 205 + 74 * Math.sin(2.2);
+            curva(g, [[x + 42, y - 12], [x, y], [x + 8, y + 42]]);
+            g.stroke();
+          }
+        }
       };
     case 'nowcast':
       await pintar(g, 'ir', irColor, 0.9);

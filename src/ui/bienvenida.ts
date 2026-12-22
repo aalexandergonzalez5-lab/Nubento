@@ -209,12 +209,6 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
 export const LS_AVISO = 'nb.aviso2';
 
 const AVISO_PAGES = [
-  `<h2>🧪 Nubento está en beta</h2>
-   <p class="wsub">Esta es una versión <b>muy temprana</b>: la estamos armando y mejorando todos los días. Puede haber errores, cosas que tarden en cargar o datos que falten.</p>
-   <ul class="wlist">
-     <li><b>Si algo anda mal, contanos.</b> Abajo de todo en la <b>pantalla de inicio</b> (y en Ajustes) está la <b>caja de comentarios 💬</b> para reportar errores y mandar ideas: cada mensaje se lee.</li>
-     <li>Cada vez que entres puede haber algo nuevo. Si algo se ve raro, cerrá y volvé a abrir la página.</li>
-   </ul>`,
   `<h2>⚠️ Aviso importante</h2>
    <ul class="wlist">
      <li>Nubento es una plataforma de <b>información y seguimiento meteorológico</b>. Los datos y estimaciones pueden tener incertidumbres, retrasos o imprecisiones, por ejemplo si falta información de las fuentes.</li>
@@ -230,7 +224,7 @@ const AVISO_PAGES = [
    </ul>`,
 ];
 
-/** Cartel de la primera entrada (una vez por dispositivo): beta, aviso legal y lo que se viene, en 3 partes. */
+/** Cartel de la primera entrada (una vez por dispositivo): aviso legal y lo que se viene. */
 export function showAviso(onDone: () => void) {
   if (localStorage.getItem(LS_AVISO)) return onDone();
   let page = 0;

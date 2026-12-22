@@ -46,6 +46,7 @@ import { GlmFeed, httpGlm, type GlmUpstream } from './providers/glm/index.ts';
 import { countNear, SatTops } from './providers/goes/topes.ts';
 import { abiProcess, GoesSat } from './providers/goes/index.ts';
 import { SatDsi } from './providers/goes/dsi.ts';
+import { crearPeligros, esAmbiente } from './peligros.ts';
 import { SatStorms } from './providers/goes/tormentas.ts';
 import { idTime, SatRainNoaa } from './providers/lluvia/index.ts';
 import { isRain, RR_HISTORY } from '../shared/lluvia.ts';
@@ -159,7 +160,9 @@ export function createApi(opts: ApiOptions): Api {
   const satTops = new SatTops(sat, () => gfs.current(), glm);
   // Inestabilidad (CAPE, LI) del GOES-19: se baja solo mientras alguien la mira.
   const satDsi = opts.dsi ?? new SatDsi(opts.glmUpstream ?? httpGlm(), abiProcess().dsi);
+  const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames });
   const satStorms = new SatStorms(sat, {
+    peligros: (s, k) => peligros.de(s, k),
     tops: (id) => satTops.get(id),
     flashesBetween: (a, b) => glm.flashesBetween(a, b),
     longFlashes: () => (glm.latest() ? glm.longFlashes(30) : null),
@@ -595,6 +598,11 @@ export function createApi(opts: ApiOptions): Api {
       await wait(Promise.all([sat.refresh(), gfs.get(), glm.refresh(Date.now(), 30), satDsi.refresh(Date.now())]), Math.max(waitBudgetMs, 12_000));
       return json(satStorms.get(id && /^\d{11}$/.test(id) ? id : null), 200, { 'cache-control': 'public, max-age=60' });
     }
+    if (path === '/api/satelite/traza') {
+      // Por dónde pasaron los topes que sobresalen en las últimas 2 h.
+      const id = url.searchParams.get('id');
+      return json(peligros.traza(id && /^\d{11}$/.test(id) ? id : null), 200, { 'cache-control': 'public, max-age=60' });
+    }
     if (path === '/api/satelite/topes') {
       const id = url.searchParams.get('id');
       const wait = (p: Promise<unknown>, ms: number) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
@@ -665,6 +673,12 @@ export function createApi(opts: ApiOptions): Api {
       }
       if (path === '/api/nubi' && req.method === 'POST') return nubiRoute(req);
       if (path.startsWith('/api/push/')) return pushRoute(req, path);
+      const amb = /^\/api\/modelos\/ambiente\/([a-z]+)\.png$/.exec(path)?.[1];
+      if (amb) {
+        const r = esAmbiente(amb) ? peligros.ambiente(amb) : null;
+        if (!r) return json({ error: 'Todavía sin modelos' }, 404, { 'cache-control': 'no-store' });
+        return new Response(new Uint8Array(r.body), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=600' } });
+      }
       if (path === '/api/modelos/punto') {
         if (!modelos) return json({ error: 'Los modelos no están disponibles en este servidor' }, 503);
         const lon = Math.round(Number(url.searchParams.get('lon')) * 100) / 100, lat = Math.round(Number(url.searchParams.get('lat')) * 100) / 100;

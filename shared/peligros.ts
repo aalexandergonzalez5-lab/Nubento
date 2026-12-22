@@ -1,0 +1,146 @@
+/**
+ * Qué puede traer cada tormenta: granizo (y de qué tamaño), ráfagas, supercelda y altura del tope. Junta lo que se VE
+ * de la tormenta por satélite (topes que sobresalen, U/V fría, salto de rayos, si crece) con lo que dan los MODELOS para
+ * ese lugar y ese día (SHIP, WINDEX, CAPE y cortante, el acuerdo entre ECMWF, GFS e ICON).
+ *
+ * Es un CRITERIO DE NUBENTO, no un producto oficial, y no está comparado todavía con granizo denunciado: el satélite no
+ * ve el granizo, ni la rotación, ni el viento en el suelo. Se dice en palabras, nunca un porcentaje. Los umbrales de los
+ * índices sí son publicados (shared/modelos.ts: SHIP y supercelda del SPC, ráfaga severa del NWS).
+ */
+import { CHANCE_TEXT, KT_MS, SUP_SHEAR_MS, SUPERCELL_SHEAR_MS, WET_CAPE, type Chance, type ModelDay } from './modelos.ts';
+import type { SatStorm } from './tormentas-sat.ts';
+
+export type PeligroId = 'granizo' | 'rafagas' | 'supercelda' | 'altura';
+export const PELIGROS: PeligroId[] = ['granizo', 'rafagas', 'supercelda', 'altura'];
+
+/** Tamaño posible del granizo: 1 chico, 2 grande, 3 muy grande. */
+export type Tamano = 1 | 2 | 3;
+export const TAMANO: Record<Tamano, { cm: string; como: string; corto: string }> = {
+  1: { cm: 'menos de 2 cm', como: 'como una arveja o una aceituna', corto: 'chico' },
+  2: { cm: '2 a 5 cm', como: 'entre una nuez y una pelota de golf', corto: 'grande' },
+  3: { cm: '5 cm o más', como: 'como un huevo o más grande', corto: 'muy grande' },
+};
+
+export interface Peligros {
+  granizo: { c: Chance; tam: Tamano };
+  /** kmh: la ráfaga más fuerte que podría dar una tormenta hoy ahí, según los modelos (WINDEX). null: no lo dan. */
+  rafagas: { c: Chance; kmh: number | null };
+  supercelda: { c: Chance };
+  /** Altura estimada del tope sobre el nivel del mar (km). null: falta el perfil del modelo. */
+  altura: number | null;
+  /** Lo que se tuvo en cuenta, en frases cortas. */
+  ve: string[];
+  modelos: string[];
+}
+
+/** Junta lo que muestra la tormenta (s) con el ambiente (e). Sin señales en la tormenta no pasa de «baja». */
+export function nivel(s: number, e: number): Chance {
+  if (s <= 0) return e >= 2 ? 1 : 0;
+  const t = s + e;
+  return t >= 5 && s >= 2 ? 3 : t >= 3 ? 2 : t >= 1 ? 1 : 0;
+}
+
+/** SHIP desde el que se empieza a sumar para granizo (la mitad del umbral del SPC para 5 cm). */
+export const SHIP_ALGO = 0.5;
+/** Ráfagas (km/h): empieza a sumar, severa (58 mph) y muy severa (75 mph). */
+export const RAFAGA_KMH = [70, 93, 121] as const;
+/** Isoterma de 0 °C muy alta (m sobre el suelo): el granizo chico se derrite antes de llegar. */
+const FZL_ALTA = 4500;
+
+const n1 = (x: number) => x.toLocaleString('es-AR', { maximumFractionDigits: 1 });
+
+/** `d`: el día de acuerdo entre modelos en ese lugar (consensusDay), o null. `alturaKm`: del tope más frío. */
+export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | null = null): Peligros {
+  const ve: string[] = [], modelos: string[] = [];
+  const crece = !!s.cool && !s.cool.merged && s.cool.dC <= -5;
+  const cae = !!s.cool && !s.cool.merged && s.cool.dC >= 5;
+  if (s.ot) ve.push(`tope que sobresale ${n1(Math.round(s.ot.maxDiffK))} °C sobre el yunque: corriente ascendente muy fuerte`);
+  if (s.uv) ve.push('U/V fría junto al tope');
+  if (s.signals.includes('salto')) ve.push('salto de rayos: se intensificó de golpe');
+  if (crece) ve.push('el tope se enfría rápido: está creciendo');
+  if (cae && s.ot) ve.push('el tope se calienta rápido: puede estar largando el aire frío');
+
+  const cape = d?.cape ?? null, ship = d?.ship ?? null, shear = d?.shear ?? null;
+  const sup = (d?.shearStorm ?? 0) >= SUP_SHEAR_MS;
+  const casi = !sup && (shear ?? 0) >= SUPERCELL_SHEAR_MS && (cape ?? 0) >= 1000;
+  const kmh = d?.windex ? Math.round((d.windex * KT_MS * 3.6) / 5) * 5 : null;
+  if (ship !== null) modelos.push(`SHIP ${n1(ship)} (granizo muy grande: desde 1)`);
+  if (cape !== null) modelos.push(`CAPE ${Math.round(cape)} J/kg`);
+  if (shear !== null) modelos.push(`cortante 0–6 km de ${Math.round(shear / KT_MS)} nudos`);
+  if (kmh) modelos.push(`ráfagas de tormenta de hasta ~${kmh} km/h (WINDEX)`);
+
+  const señales = (s.ot ? 1 : 0) + (s.uv ? 1 : 0) + (s.signals.includes('salto') ? 1 : 0);
+  // Granizo: necesita una corriente ascendente que sostenga las piedras.
+  const sg = señales + ((s.ot?.maxDiffK ?? 0) >= 10 ? 1 : 0) + (crece ? 1 : 0);
+  let eg = (ship ?? 0) >= 1 ? 2 : (ship ?? 0) >= SHIP_ALGO ? 1 : 0;
+  if (sup || casi) eg++;
+  if (cape !== null && cape < WET_CAPE && (s.cape?.cape ?? 0) < WET_CAPE) eg--;
+  if ((d?.fzl ?? 0) > FZL_ALTA) eg--;
+  const tam: Tamano = (ship ?? 0) >= 1 && sg >= 2 ? 3 : ((ship ?? 0) >= SHIP_ALGO || sup) && sg >= 1 ? 2 : 1;
+  // Ráfagas: tormenta intensa, rápida o que se desarma, con aire que favorece descensos fuertes.
+  const sr = señales + ((s.motion?.kmh ?? 0) >= 50 ? 1 : 0) + (cae && s.ot ? 1 : 0);
+  const er = (kmh ?? 0) >= RAFAGA_KMH[1] ? 2 : (kmh ?? 0) >= RAFAGA_KMH[0] ? 1 : kmh !== null && kmh < 50 ? -1 : 0;
+  // Supercelda: el satélite no ve la rotación; sin el ambiente de los modelos no se dice nada. Un sistema enorme no es una.
+  const es = sup ? 2 : casi ? 1 : 0;
+  const c = es ? nivel(señales, es) : 0;
+  return {
+    granizo: { c: nivel(sg, eg), tam },
+    rafagas: { c: nivel(sr, er), kmh },
+    supercelda: { c: s.big && c > 1 ? 1 : c },
+    altura: alturaKm === null ? null : Math.round(alturaKm * 10) / 10,
+    ve,
+    modelos,
+  };
+}
+
+/** Enfriamiento de un tope que pasa la tropopausa (K/km): el medio de los 7–9 que usan los métodos de topes. */
+const LAPSE_OT = 8;
+/**
+ * Altura (km sobre el mar) de un tope a `k` kelvin, con la tropopausa y la isoterma de −20 °C del modelo: entre las dos,
+ * proporcional; más frío que la tropopausa, un km más cada 8 K.
+ */
+export function alturaTope(k: number, hTrop: number, tTrop: number, h20: number): number | null {
+  if (![k, hTrop, tTrop, h20].every(Number.isFinite) || hTrop <= h20 || tTrop >= 253.15) return null;
+  if (k <= tTrop) return (hTrop + ((tTrop - k) / LAPSE_OT) * 1000) / 1000;
+  return (h20 + (Math.max(0, 253.15 - k) / (253.15 - tTrop)) * (hTrop - h20)) / 1000;
+}
+
+/** Colores: muy baja, baja, media, alta. */
+export const PEL_COLORS = ['#94a3b8', '#facc15', '#f97316', '#dc2626'] as const;
+/** Altura del tope: [km, color]. */
+export const ALT_STOPS: [number, string][] = [[8, '#38bdf8'], [10, '#22c55e'], [12, '#facc15'], [14, '#f97316'], [16, '#dc2626'], [18, '#a21caf']];
+
+export const PEL_NOMBRE: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas fuertes', supercelda: 'Supercelda', altura: 'Altura del tope' };
+
+/** Lo que se escribe junto al círculo de la tormenta. '' si no hay nada que decir. */
+export function etiqueta(p: Peligros | null | undefined, q: PeligroId): string {
+  if (!p) return '';
+  if (q === 'altura') return p.altura === null ? '' : `${n1(p.altura)} km`;
+  const c = p[q].c;
+  if (!c) return '';
+  const w = CHANCE_TEXT[c].toLowerCase();
+  if (q === 'granizo') return `Granizo: ${w}\n${TAMANO[p.granizo.tam].cm}`;
+  if (q === 'rafagas') return `Ráfagas: ${w}${p.rafagas.kmh ? `\nhasta ~${p.rafagas.kmh} km/h` : ''}`;
+  return `Supercelda: ${w}`;
+}
+
+/** Un tope que sobresale de las últimas 2 h: por ahí pasó lo más fuerte de una tormenta. */
+export interface TrazaTope {
+  lon: number;
+  lat: number;
+  /** Minutos antes de la imagen pedida. */
+  min: number;
+}
+export interface TrazaResponse {
+  frame: string | null;
+  topes: TrazaTope[];
+}
+/** Radio de la zona alrededor de un tope (km): la mitad de la distancia mínima entre dos, para que no se pisen. */
+export const ZONA_KM = 7.5;
+
+/** Ambiente del día según los modelos: qué campo se pinta y desde qué valores (baja, media, alta). */
+export const AMBIENTE: Record<Exclude<PeligroId, 'altura'>, { pasos: [number, number, number]; titulo: string }> = {
+  granizo: { pasos: [SHIP_ALGO, 1, 2], titulo: 'índice SHIP' },
+  rafagas: { pasos: [70, 93, 121], titulo: 'WINDEX' },
+  supercelda: { pasos: [15, 20, 25], titulo: 'viento en altura' },
+};

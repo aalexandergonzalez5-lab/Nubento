@@ -285,7 +285,7 @@ function suelta(id: string, x: Entendido, e: EntradaExperto, vs: DiaV[], ya: str
       for (const d of todos.slice(0, 2)) for (const k of [0, 1, 2, 3]) {
         if (d.f === hoy && (k + 1) * 6 <= h) continue;
         const p = enParte(d, k);
-        if (p?.seco) return d.f === hoy && k === Math.floor(h / 6) ? { titulo: 'Tendría que parar en un rato', texto: `Los modelos no dan más lluvia ${PARTES[k]}.`, ...f, ir: 'lluvia' } : { titulo: `Pararía ${nombreDia(d.f, e.now)} ${PARTES[k]}`, texto: 'Es el primer rato sin lluvia que muestran los modelos. Antes puede parar de a ratos.', puntos: ['La hora justa no se puede saber: mirá el radar.'], ...f, ir: 'lluvia' };
+        if (p?.seco) return d.f === hoy && k === Math.floor(h / 6) ? { titulo: 'Tendría que parar en un rato', texto: `Los modelos no dan más lluvia ${PARTES[k]}.`, ...f, ir: 'lluvia' } : { titulo: `Pararía ${nombreDia(d.f, e.now)} ${PARTES[k]}`, texto: 'Es el primer rato sin lluvia que muestran los modelos. Antes puede parar de a ratos.', puntos: ['La hora justa no se puede saber: mirá el satélite.'], ...f, ir: 'lluvia' };
       }
       const s = todos.find((d) => d.f > hoy && dayProbs(d.ds).rain.c === 0);
       return { titulo: s ? `El primer día sin lluvia sería ${nombreDia(s.f, e.now)}`.replace(/sería (?!mañana|hoy)/, 'sería el ') : 'No veo días secos cerca', texto: 'Hasta entonces puede parar y volver de a ratos.', ...f, ir: 'lluvia' };

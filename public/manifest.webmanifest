@@ -1,7 +1,7 @@
 {
   "name": "Nubento",
   "short_name": "Nubento",
-  "description": "Satélite, lluvia, rayos y avisos del SMN sobre un mapa simple y rápido.",
+  "description": "Satélite, lluvia, rayos, granizo posible, ríos y avisos oficiales de tu zona, en un mapa simple. Mirá si viene una tormenta y en cuánto llega.",
   "lang": "es-AR",
   "start_url": "/",
   "display": "standalone",
