@@ -14,7 +14,11 @@ No usa IA: no tiene cupo, no cuesta y no inventa. Cada respuesta dice de dónde 
 
 **Motor propio (22/12/2026).** Lo escrito pasa primero por reglas nuestras, sin IA y sin gastar cupo:
 - `entender.ts`: qué, cuándo y dónde. Si no conoce el lugar lo dice, no adivina. La respuesta muestra lo que entendió.
-- `experto.ts`: contesta con los datos de Nubento. Es por día entero, no por hora.
+- `experto.ts`: contesta con los datos de Nubento. Hoy y mañana, por parte del día (lluvia y temperatura, de
+  ECMWF y GFS, que vienen cada 3 h hasta 66 h); más allá, por día entero. Nunca a una hora justa.
+- Sigue la charla («¿y mañana?»): la página manda lo que se entendió de la anterior; el servidor no guarda nada.
+- Tipeo: corrige solo palabras del tiempo que no entendió. Una ciudad mal escrita se propone, no se da por hecha.
+- Velocidad: lo de mañana en adelante no espera el satélite; lo de hoy solo si los rayos tienen más de 2,5 minutos.
 - `glosario.ts`: palabras de meteorología, escritas a mano.
 - Días lejanos: los modelos se bajan completos hasta 84 h; de ahí a 7 días (ICON, 5), solo lluvia, temperatura, ráfaga y
   CAPE. Sin los niveles de altura no se calcula granizo ni superceldas: dice que es pronto para saberlo.

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { entender } from './entender.ts';
-import { contestar, type EntradaExperto } from './experto.ts';
+import { cerca, continuar, entender } from './entender.ts';
+import { comparar, contestar, usaAhora, type EntradaExperto } from './experto.ts';
 import { GLOSARIO, definiciones, explicar } from './glosario.ts';
-import { lugarDe } from '../../server/geo/lugar.ts';
+import { lugarDe, parecida } from '../../server/geo/lugar.ts';
 import type { ModelDay, ModelsPointResponse } from '../../shared/modelos.ts';
 
 // Martes 22/12/2026, 12 h.
@@ -20,7 +20,7 @@ test('entiende el día', () => {
   assert.deepEqual(f('¿llueve hoy o mañana?'), [22, 23]);
   assert.deepEqual(f('¿va a llover?'), []);
   const m = E('¿llueve mañana a la mañana?');
-  assert.deepEqual([m.fechas, m.parte], [['2026-12-23'], 'manana']);
+  assert.deepEqual([m.fechas, m.parte], [['2026-12-23'], 1]);
   assert.equal(E('¿qué día llueve?').cual, true);
   assert.equal(E('¿llovió mucho ayer?').pasado, true);
   // A la noche en Argentina ya es otro día en UTC.
@@ -66,7 +66,7 @@ test('contesta el día que le piden y muestra qué entendió', () => {
   assert.equal(r.titulo, 'Mañana: probabilidad alta de lluvia, unos 14 mm');
   assert.equal(r.entendi, 'Lluvia · mañana · Rosario');
   assert.match(R('¿cuándo llueve?').titulo, /Lo más probable: mañana/);
-  assert.match(R('¿llueve mañana a la noche?').puntos!.join(' '), /día entero/);
+  assert.match(R('¿llueve mañana a la noche?').puntos!.join(' '), /día entero/, 'sin datos por parte, lo dice');
   assert.match(R('¿va a llover el 30?').titulo, /no llego/);
   assert.match(R('¿cuándo va a hacer calor?', { modelos: modelos(dia('2026-12-22'), dia('2026-12-23', { tmax: 36 }), dia('2026-12-24')) }).titulo, /^Mañana: entre 17° y 36°/);
   const rayo = { rayos: { complete: true, within: { km: 1, minAgo: 2 }, nearest: { km: 1, minAgo: 2 } }, tormentas: { hora: '', lista: [] }, estacion: null } as never;
@@ -95,4 +95,49 @@ test('glosario: alias únicos, largo parejo y lo más largo gana', () => {
   assert.deepEqual(definiciones('¿qué diferencia hay entre ACP y alerta?').map((t) => t.t), ['ACP', 'Alerta amarilla, naranja y roja']);
   assert.deepEqual(definiciones('¿qué es una tormenta severa?').map((t) => t.t), ['Tormenta severa']);
   assert.match(explicar(definiciones('qué es el cape'), [dia('2026-12-22', { cape: 1200 })]).puntos.join(' '), /1\.200 J\/kg/);
+});
+
+const partes = (...mm: number[]) => ({ partes: mm.map((x, i) => ({ mm: x, t: 15 + i * 3 })) });
+
+test('por parte del día', () => {
+  const m = modelos(dia('2026-12-22', { precip: 8, ...partes(0, 0, 1, 7) }), dia('2026-12-23', { precip: 9, ...partes(8, 1, 0, 0) }));
+  assert.match(R('¿llueve mañana a la madrugada?', { modelos: m }).titulo, /^Mañana a la madrugada: probabilidad alta de lluvia, unos 8 mm/);
+  assert.match(R('¿llueve esta noche?', { modelos: m }).titulo, /^Hoy a la noche: probabilidad alta/);
+  assert.match(R('¿llueve hoy a la mañana?', { modelos: m }).titulo, /ya pasó/);
+  assert.match(R('¿a qué hora llueve mañana?', { modelos: m }).puntos!.join(' '), /A la madrugada.*A la tarde.*hora justa/);
+  assert.match(R('¿llueve mañana?', { modelos: m }).puntos!.join(' '), /sobre todo a la madrugada/);
+  assert.equal(R('¿cuelgo la ropa mañana?', { modelos: m }).titulo, 'Mañana: mejor a la tarde');
+  assert.equal(E('¿a las 20 llueve?').parte, 3);
+  assert.equal(E('llueve a las 8').parte, 'hora');
+  assert.deepEqual([E('¿llueve a la madrugada?').parte, E('¿llueve a la madrugada?').fechas], [0, ['2026-12-23']]);
+});
+
+test('errores de tipeo: corrige lo conocido y no toca lo demás', () => {
+  const x = E('va a yover mañna en rosario');
+  assert.deepEqual([x.temas, x.fechas, x.lugar?.nombre], [['lluvia'], ['2026-12-23'], 'Rosario']);
+  assert.deepEqual(E('tormneta el sabdo').temas, ['tormenta']);
+  assert.deepEqual(E('¿llueve para cosechar manzanas?').fechas, []);
+  assert.ok(cerca('lluvia', 'llubia') && cerca('viento', 'vietno') && !cerca('viento', 'cuento'));
+  assert.equal(parecida('Rosarrio'), 'Rosario');
+  assert.equal(parecida('Springfield'), null);
+});
+
+test('sigue la charla y toma de antes solo lo que falta', () => {
+  const uno = R('¿llueve mañana en Rosario?').ctx!;
+  const s = (q: string) => { const x = continuar(E(q), uno); return [x.temas[0], x.fechas[0], x.lugar?.nombre]; };
+  assert.deepEqual(s('¿y el domingo?'), ['lluvia', '2026-12-27', 'Rosario']);
+  assert.deepEqual(s('¿y en Salta?'), ['lluvia', '2026-12-23', 'Salta']);
+  assert.deepEqual(s('¿y el viento?'), ['viento', '2026-12-23', 'Rosario']);
+  assert.deepEqual(s('¿va a llover?'), ['lluvia', undefined, undefined], 'una pregunta nueva empieza de cero');
+  assert.deepEqual(continuar(E('¿y mañana?'), undefined).temas, ['tiempo']);
+  assert.deepEqual(continuar(E('qué dan mañana en la tele'), undefined).temas, []);
+});
+
+test('dos lugares, y cuándo hace falta mirar el satélite', () => {
+  const x = E('¿llueve en Rosario o en Salta mañana?');
+  assert.deepEqual([x.lugar?.nombre, x.lugar2?.nombre], ['Rosario', 'Salta']);
+  const r = comparar(x, base, { ...base, modelos: modelos(dia('2026-12-23')) });
+  assert.deepEqual(r.puntos, ['Rosario: probabilidad alta de lluvia, unos 14 mm.', 'Salta: probabilidad muy baja de lluvia.']);
+  assert.equal(usaAhora(x, now), false);
+  for (const q of ['¿llueve?', '¿hay rayos cerca?', '¿cuándo llueve?', '¿llueve hoy o mañana?']) assert.equal(usaAhora(E(q), now), true, q);
 });

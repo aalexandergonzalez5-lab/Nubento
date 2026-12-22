@@ -31,15 +31,14 @@ const LIST = (data.localidades as [string, string, string, number, number][]).ma
 /** Nombres comunes que no están en la lista tal cual. */
 const ALIAS: Record<string, string> = { caba: 'ciudad autonoma de buenos aires', 'capital federal': 'ciudad autonoma de buenos aires' };
 /** Solo para ordenar: las ciudades grandes primero (Mar del Plata antes que Mar del Sur). */
-const BIG = new Set(
-  [
-    'Ciudad Autónoma de Buenos Aires', 'Córdoba', 'Rosario', 'Mendoza', 'San Miguel de Tucumán', 'La Plata', 'Mar del Plata', 'Salta', 'Santa Fe',
-    'San Juan', 'Resistencia', 'Neuquén', 'Santiago del Estero', 'Corrientes', 'Posadas', 'Bahía Blanca', 'Paraná', 'San Salvador de Jujuy',
-    'Formosa', 'San Luis', 'La Rioja', 'Río Cuarto', 'Comodoro Rivadavia', 'San Fernando del Valle de Catamarca', 'Concordia',
-    'San Nicolás de los Arroyos', 'Tandil', 'Villa María', 'San Rafael', 'Santa Rosa', 'Trelew', 'Rawson', 'Viedma', 'Río Gallegos',
-    'Ushuaia', 'San Carlos de Bariloche', 'Rafaela', 'Junín', 'Pergamino', 'Olavarría', 'Venado Tuerto', 'Gualeguaychú', 'San Francisco',
-  ].map(norm),
-);
+export const GRANDES = [
+  'Ciudad Autónoma de Buenos Aires', 'Córdoba', 'Rosario', 'Mendoza', 'San Miguel de Tucumán', 'La Plata', 'Mar del Plata', 'Salta', 'Santa Fe',
+  'San Juan', 'Resistencia', 'Neuquén', 'Santiago del Estero', 'Corrientes', 'Posadas', 'Bahía Blanca', 'Paraná', 'San Salvador de Jujuy',
+  'Formosa', 'San Luis', 'La Rioja', 'Río Cuarto', 'Comodoro Rivadavia', 'San Fernando del Valle de Catamarca', 'Concordia',
+  'San Nicolás de los Arroyos', 'Tandil', 'Villa María', 'San Rafael', 'Santa Rosa', 'Trelew', 'Rawson', 'Viedma', 'Río Gallegos',
+  'Ushuaia', 'San Carlos de Bariloche', 'Rafaela', 'Junín', 'Pergamino', 'Olavarría', 'Venado Tuerto', 'Gualeguaychú', 'San Francisco',
+];
+const BIG = new Set(GRANDES.map(norm));
 
 export const esGrande = (nombre: string) => BIG.has(norm(nombre));
 

@@ -19,7 +19,7 @@ import { markSvg } from '../ui/marca.ts';
 import { hace } from '../estaciones/ficha.ts';
 import { nubiSvg } from '../asistente/personaje.ts';
 import { PREGUNTAS, RUTA, animoDe, reconocer, responder, type PreguntaId, type Respuesta } from '../asistente/respuestas.ts';
-import { PREGUNTA_MAX } from '../../shared/nubi.ts';
+import { PREGUNTA_MAX, type Contexto } from '../../shared/nubi.ts';
 import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
@@ -91,6 +91,8 @@ export class Inicio {
   /** Pregunta abierta y tormentas de todo el mapa (se piden solo para «más potencial»). */
   private pregunta: PreguntaId | null = null;
   /** Pregunta escrita: su respuesta (null mientras la piensa). */
+  /** Lo último que entendió Nubi, para «¿y mañana?». */
+  private ctx: { k: string; c: Contexto } | null = null;
   private libre: { k: string; q: string; r: Respuesta | null } | null = null;
   private torm: { at: number; d: SatStormsResponse } | null = null;
   private en: { lon: number; lat: number } | undefined;
@@ -326,7 +328,7 @@ export class Inicio {
   }
 
   private respuestaHtml(r: Respuesta | null, q?: string) {
-    return r ? `<div class="nb-as-r">${q ? `<p class="nb-as-t">${esc(r.entendi ? `Entendí: ${r.entendi}` : q)}</p>` : ''}<h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.links?.length ? `<p>${r.links.map((k) => `<a class="ini-link" href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.texto)}</a>`).join(' ')}</p>` : ''}${r.ir ? `<button type="button" class="ini-link" data-nubi-ir="${r.ir}">Ver en el mapa</button>` : ''}${r.fuente ? `<p class="ini-fte">${esc(r.fuente)}</p>` : ''}</div>` : '';
+    return r ? `<div class="nb-as-r">${q ? `<p class="nb-as-t">${esc(r.entendi ? `Entendí: ${r.entendi}` : q)}</p>` : ''}<h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.links?.length ? `<p>${r.links.map((k) => `<a class="ini-link" href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.texto)}</a>`).join(' ')}</p>` : ''}${r.ir ? `<button type="button" class="ini-link" data-nubi-ir="${r.ir}">Ver en el mapa</button>` : ''}${r.seguir?.length ? `<div class="nb-as-q">${r.seguir.map((x) => `<button type="button" data-nubi-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}${r.fuente ? `<p class="ini-fte">${esc(r.fuente)}</p>` : ''}</div>` : '';
   }
 
   /** Pregunta escrita. Si la sabe un botón, contesta el botón; si no, la IA del servidor. */
@@ -343,8 +345,9 @@ export class Inicio {
     this.pintar();
     if (l.r) return;
     try {
-      const x = await fetch('/api/nubi', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pregunta: q, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2) }), signal: AbortSignal.timeout(75_000) });
+      const x = await fetch('/api/nubi', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pregunta: q, antes: this.ctx?.k === l.k ? this.ctx.c : undefined, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2) }), signal: AbortSignal.timeout(75_000) });
       const j = (await x.json()) as Respuesta & { error?: string };
+      if (x.ok && j.ctx) this.ctx = { k: l.k, c: j.ctx };
       l.r = x.ok ? j : { titulo: 'No pude contestar', texto: j.error ?? 'Probá de nuevo en un rato.', fuente: '' };
     } catch {
       l.r = { titulo: 'No pude contestar', texto: 'No me pude conectar. Probá de nuevo en un rato.', fuente: '' };
@@ -579,6 +582,8 @@ export class Inicio {
     if (ir) return this.c.abrir(ir);
     const q = t.closest<HTMLElement>('[data-q]')?.dataset.q as PreguntaId | undefined;
     if (q) return this.preguntar(q);
+    const sig = t.closest<HTMLElement>('[data-nubi-s]')?.dataset.nubiS;
+    if (sig) return void this.escribir(sig);
     const nir = t.closest<HTMLElement>('[data-nubi-ir]')?.dataset.nubiIr as Destino | undefined;
     if (nir) return this.c.abrir(nir, this.en);
     const l = t.closest<HTMLElement>('[data-l]')?.dataset.l;

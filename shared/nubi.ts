@@ -4,6 +4,13 @@ export interface NubiPedido {
   pregunta: string;
   lat: number;
   lon: number;
+  /** Lo que se entendió de la pregunta anterior, para seguir la charla («¿y mañana?»). */
+  antes?: Contexto;
+}
+export interface Contexto {
+  temas: string[];
+  fechas: string[];
+  lugar: { nombre: string; lat: number; lon: number } | null;
 }
 export interface Respuesta {
   titulo: string;
@@ -16,5 +23,9 @@ export interface Respuesta {
   en?: { lon: number; lat: number };
   /** Lo que se entendió de la pregunta: «Lluvia · sábado 26 · Rosario». */
   entendi?: string;
+  /** Para mandar con la próxima pregunta. */
+  ctx?: Contexto;
+  /** Preguntas que siguen, para tocar. */
+  seguir?: string[];
   links?: { texto: string; url: string }[];
 }

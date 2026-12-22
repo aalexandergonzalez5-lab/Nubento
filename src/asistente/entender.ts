@@ -2,6 +2,8 @@
  * Entiende una pregunta escrita: qué (tema), cuándo (días) y dónde (lugar). Son reglas de Nubento, no una IA.
  * Sin DOM ni red: el buscador de lugares se recibe de afuera.
  */
+import type { Contexto } from '../../shared/nubi.ts';
+
 export type Tema =
   | 'ropa' | 'ponerme' | 'lluvia' | 'tormenta' | 'granizo' | 'viento' | 'temp' | 'medido' | 'rayos' | 'rio' | 'aviso'
   | 'severo' | 'tornado' | 'potencial' | 'sol' | 'luna' | 'plan' | 'nieve' | 'tiempo' | 'ruta' | 'saludo';
@@ -18,10 +20,12 @@ export interface Entendido {
   ahora: boolean;
   /** Pregunta en qué día va a pasar algo. */
   cual: boolean;
-  /** Pidió una parte del día o una hora. */
-  parte: string | null;
+  /** Pidió una parte del día (0 madrugada, 1 mañana, 2 tarde, 3 noche) o una hora sin decir cuál. */
+  parte: 0 | 1 | 2 | 3 | 'hora' | null;
   pasado: boolean;
   lugar: LugarHallado | null;
+  /** Un segundo lugar para comparar. */
+  lugar2: LugarHallado | null;
   /** Nombró un lugar que no está en la lista. */
   sinLugar: string | null;
   /** «¿Qué es…?», «¿cómo se forma…?». */
@@ -30,6 +34,8 @@ export interface Entendido {
   dudosa: boolean;
   /** Suena a tiempo y no lo es («tormenta solar», «¿quién ganó?»). */
   ajena: boolean;
+  /** Se entendieron todas las palabras. */
+  limpia: boolean;
   /** La pregunta sin acentos ni signos. */
   n: string;
 }
@@ -62,22 +68,23 @@ const TEMAS: [Tema, RegExp][] = [
   ['sol', /\b(amanece\w*|atardece\w*|anochece\w*|sale el sol|se (pone|va) el sol|puesta( de| del)? sol|salida( de| del)? sol)\b/g],
   ['plan', /\b(asado|pileta|playa|cancha|partido|futbol|salir|salgo|correr|bici\w*|caminar|picnic|evento|fiesta|casamiento|cumple\w*|pintar|pinto|camping|acampar|pescar|pesca|plaza|viajar|viaje|navegar|fumigar|cosechar|sembrar|al aire libre|afuera)\b/g],
   ['tiempo', /\b(clima|tiempo|pronostico|va a estar|va a hacer|viene (el|la|hoy|manana)|como (esta|estara|viene|pinta|sigue)|que onda)\b/g],
-  ['saludo', /^(hola|buen dia|buenas|buenas tardes|buenas noches|gracias|muchas gracias|chau|quien sos|que sos|que sabes( hacer)?|ayuda)\b.*$/g],
+  ['saludo', /^(?:(?:y|che|hola|vos) )*(hola|buen dia|buenas|buenas tardes|buenas noches|gracias|muchas gracias|chau|quien sos|que sos|que sabes( hacer)?|ayuda)\b.*$/g],
 ];
 const CONCEPTO = /^(y )?(que (es|son|significan?|quiere decir)|como (se )?(forman?|miden?|producen?|funcionan?|nacen?|lee|leo|interpreta)|por ?que (hay|se|cae|caen|truena|llueve|graniza|es|son|suena)|explica\w*|definicion|(cual es la )?diferencias?( hay)? entre|para que sirven?|contame (que es|sobre)|que diferencia)\b/;
 const VACIAS = new Set(
-  'a al algo alguna alguno algun alla aca aqui alto ante asi aun aunque bien bueno buena cae caer cada casa casi che como con conviene cosa creo cual cuando cuanta cuanto cuantos da dale dame dar de debo decime del desde despues dia dias dice dicen donde dos e el ella en entonces entre era es esa ese eso esta estan estar estara este esto estos estoy fuerte fuertes ganas grande grandes ha haber habra hacer hace haces hacia hago hay hasta haya hora horas igual ir jaja jajaja la las le les linda lindo llega llegan llegar lo los malo mas me mi mis mucha mucho muchas muchos muy nada necesito ni no nos nubi o oficial oficiales otra otro para pasa pasar pasara peor pero poco podes podria por porfa porque posible posibilidad posibilidades probabilidad probabilidades puede pueden puedo que queda quiero saber sabes se segun ser sera si sin sobre solo son su sus suele tal tan te tenes tener tengo ti tiene tipo toca todo toda todos traer trae tu u un una unas uno unos va vamos van vas ver veo verdad vez vienen viene venir vos voy y ya yo zona barrio ciudad pueblo provincia lugar momento chance chances favorecidos favorables favorable cerca cercano ultimo ultimos parte llevar llevo hacen ojo miedo auto peligro peligroso'.split(' '),
+  'a al algo alguna alguno algun alla aca aqui alto ante asi aun aunque bien bueno buena cae caer cada casa casi che como con conviene cosa creo cual cuando cuanta cuanto cuantos da dale dame dar de debo decime del desde despues dia dias dice dicen donde dos e el ella en entonces entre era es esa ese eso esta estan estar estara este esto estos estoy fuerte fuertes ganas grande grandes ha haber habra hacer hace haces hacia hago hay hasta haya hora horas igual ir jaja jajaja la las le les linda lindo llega llegan llegar lo los malo mas me mi mis mucha mucho muchas muchos muy nada necesito ni no nos nubi o oficial oficiales otra otro para pasa pasar pasara peor pero poco podes podria por porfa porque posible posibilidad posibilidades probabilidad probabilidades puede pueden puedo que queda quiero saber sabes se segun ser sera si sin sobre solo son su sus suele tal tan te tenes tener tengo ti tiene tipo toca todo toda todos traer trae tu u un una unas uno unos va vamos van vas ver veo verdad vez vienen viene venir vos voy y ya yo zona barrio ciudad pueblo provincia lugar momento chance chances favorecidos favorables favorable cerca cercano ultimo ultimos parte tambien mejor llevar llevo hacen ojo miedo auto peligro peligroso'.split(' '),
 );
 /** Después de «en» o «para», pero no son lugares. */
 const NO_LUGAR = /^(mi|casa|la zona|la ciudad|el barrio|esta|este|un|una|general|todo|toda|el pais|argentina|la calle|el cielo|altura|la noche|la tarde|algun|que|cuanto|cuantos|total|vivo|bici|auto|moto|el sur|el norte|el campo)\b/;
 
 const MARCA = ' | ';
+const PARTE: Record<string, 0 | 1 | 2 | 3> = { madrugada: 0, manana: 1, mediodia: 2, tarde: 2, siesta: 2, tardecita: 3, noche: 3 };
 
 /** Días que nombra, y el texto sin esas palabras. */
 function cuando(s: string, now: number) {
   const hoy = new Date(now - AR).getUTCDay();
   const f = new Set<number>();
-  let ahora = false, parte: string | null = null, pasado = false;
+  let ahora = false, parte: Entendido['parte'] = null, pasado = false;
   const quitar = (re: RegExp, g: (m: RegExpMatchArray) => void) => {
     s = s.replace(re, (...a) => {
       g(a as unknown as RegExpMatchArray);
@@ -85,10 +92,14 @@ function cuando(s: string, now: number) {
     });
   };
   quitar(/\b(ayer|anteayer|anoche|la semana pasada|el mes pasado|el ano pasado)\b/g, () => (pasado = true));
-  quitar(/\b(a|en|por|de|para) la (manana|tarde|noche|madrugada|tardecita|siesta)\b|\bal mediodia\b|\bde (tarde|noche|madrugada)\b/g, (m) => (parte = m[0].split(' ').pop()!));
-  quitar(/\ba (que hora|las? \d{1,2}( \d\d)?)\b/g, () => (parte = 'hora'));
+  quitar(/\b(a|en|por|de|para) la (manana|tarde|noche|madrugada|tardecita|siesta)\b|\bal mediodia\b|\bde (tarde|noche|madrugada)\b/g, (m) => (parte = PARTE[m[0].split(' ').pop()!]));
+  quitar(/\ba (que hora|las? (\d{1,2})( \d\d)?)\b/g, (m) => {
+    // «A las 17» es la tarde; «a las 8» puede ser de la mañana o de la noche.
+    const h = Number(m[2]);
+    parte ??= h >= 13 && h < 24 ? (Math.floor(h / 6) as 2 | 3) : 'hora';
+  });
   quitar(/\besta (tarde|noche|madrugada|tardecita)\b/g, (m) => {
-    parte = m[1];
+    parte = PARTE[m[1]];
     f.add(0);
   });
   quitar(/\bpasado( manana)?\b/g, () => f.add(2));
@@ -115,6 +126,11 @@ function cuando(s: string, now: number) {
     // El próximo día con ese número.
     for (let i = 0; i < 32; i++) if (new Date(now - AR + i * DIA).getUTCDate() === Number(m[2])) return void f.add(i);
   });
+  // De noche, «a la madrugada» es la que viene.
+  if (parte === 0 && [...f].every((x) => x === 0) && new Date(now - AR).getUTCHours() >= 6) {
+    f.clear();
+    f.add(1);
+  }
   return { s, ahora, parte, pasado, fechas: [...f].sort((a, b) => a - b).map((i) => fechaLocal(now + i * DIA)) };
 }
 
@@ -152,11 +168,65 @@ function donde(s: string, cruda: string, buscar: (q: string, seguro: boolean) =>
 
 /** `buscar(q, seguro)`: con `seguro` acepta cualquier localidad con ese nombre exacto; si no, solo ciudades conocidas. */
 export function entender(cruda: string, now: number, buscar: (q: string, seguro: boolean) => LugarHallado | null = () => null): Entendido {
-  const n = norm(cruda);
+  const { sueltas, ...x } = leer(norm(cruda), cruda, now, buscar);
+  // Errores de tipeo: solo se corrigen palabras que no se entendieron, contra las que Nubi conoce.
+  let hubo = false;
+  const n = x.n.split(' ').map((w) => {
+    const c = sueltas.includes(w) ? corregir(w) : null;
+    hubo ||= !!c;
+    return c ?? w;
+  }).join(' ');
+  if (!hubo) return x;
+  const { sueltas: _, ...y } = leer(n, cruda, now, buscar);
+  return y;
+}
+
+const CONOCIDAS = 'llueve llover lluvia tormenta tormentas granizo viento rafagas temperatura manana pasado sabado domingo lunes martes miercoles jueves viernes alerta alertas pronostico tornado sudestada humedad presion nieve helada calor noche tarde madrugada semana relampagos'.split(' ');
+const MAL: Record<string, string> = { yueve: 'llueve', yover: 'llover', yovera: 'llover', yuvia: 'lluvia', llober: 'llover', yoviendo: 'lloviendo', graniso: 'granizo', biento: 'viento', mna: 'manana', mnn: 'manana', tmb: 'tambien', oi: 'hoy' };
+const OTRA_COSA = new Set(['manzana', 'manzanas', 'banana', 'tarjeta', 'coche', 'color', 'valor', 'viene']);
+/** Una letra de más, de menos, cambiada, o dos dadas vuelta. */
+export function cerca(a: string, b: string): boolean {
+  if (a === b || Math.abs(a.length - b.length) > 1) return a === b;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const A = a.slice(i), B = b.slice(i);
+  return A.slice(1) === B.slice(1) || A.slice(1) === B || A === B.slice(1) || (A[0] === B[1] && A[1] === B[0] && A.slice(2) === B.slice(2));
+}
+function corregir(w: string): string | null {
+  if (Object.hasOwn(MAL, w)) return MAL[w];
+  if (w.length < 5 || OTRA_COSA.has(w)) return null;
+  return CONOCIDAS.find((k) => k.length >= 5 && cerca(w, k)) ?? null;
+}
+
+/** Sigue la charla: «¿y mañana?», «¿y en Córdoba?», «¿y el viento?» toman de la anterior lo que no dicen. */
+export function continuar(x: Entendido, antes: Contexto | undefined): Entendido {
+  if (x.concepto || x.ajena || x.sinLugar) return x;
+  // «Rosario mañana» o «¿y mañana?» sin nada antes: el tiempo.
+  if (!antes) return !x.temas.length && x.limpia && (x.fechas.length || x.lugar || x.parte !== null) ? { ...x, temas: ['tiempo'] } : x;
+  const sigue = /^(y|pero|tambien|e)\b/.test(x.n) || (!x.temas.length && (x.fechas.length > 0 || !!x.lugar || x.parte !== null));
+  if (!sigue || (!x.temas.length && !antes.temas.length)) return x;
+  return { ...x, temas: x.temas.length ? x.temas : (antes.temas as Tema[]), lugar: x.lugar ?? antes.lugar, fechas: x.fechas.length || x.cual || x.ahora ? x.fechas : antes.fechas, dudosa: false };
+}
+export const TEMA_OK = new Set<string>(TEMAS.map(([t]) => t));
+
+function leer(n: string, cruda: string, now: number, buscar: (q: string, seguro: boolean) => LugarHallado | null): Entendido & { sueltas: string[] } {
   const concepto = CONCEPTO.test(n) && !/^que es lo que|^como se viene/.test(n);
   const c = cuando(n, now);
   // En «¿qué es una sudestada?» no hay lugar que buscar.
   const d = concepto ? { s: c.s, lugar: null, sinLugar: null } : donde(c.s, cruda, buscar);
+  // «En Rosario y en Salta», «en Rosario o Salta».
+  let lugar2: LugarHallado | null = null;
+  if (d.lugar) {
+    const m = d.s.match(/\|\s*(?:y|o|que)(?: en)? ([a-z0-9 ]+)/);
+    const ws = m?.[1].trim().split(' ').slice(0, 4) ?? [];
+    for (let k = ws.length; k > 0 && !lugar2; k--) {
+      const q = ws.slice(0, k).join(' ');
+      if (VACIAS.has(q) || q.length < 4) continue;
+      lugar2 = buscar(q, true);
+      if (lugar2) d.s = d.s.replace(q, MARCA);
+    }
+    if (lugar2?.nombre === d.lugar.nombre) lugar2 = null;
+  }
   let resto = d.s;
   // Cosas que suenan parecido y no son el tiempo.
   const ajena = /\b(tormentas? (solar|geomagnetica)(es|s)?|auroras?|(quien|como) (gano|salio)|resultado)\b/.test(n);
@@ -174,6 +244,6 @@ export function entender(cruda: string, now: number, buscar: (q: string, seguro:
   const sueltas = resto.split(' ').filter((w) => w.length > 2 && w !== '|' && !VACIAS.has(w) && !/^\d+$/.test(w));
   return {
     temas: quedan.slice(0, 3), fechas: c.fechas, ahora: c.ahora, parte: c.parte, pasado: c.pasado || /\b(llovio|ha llovido|nevo|helo|hubo|cayeron)\b/.test(n),
-    cual: /^(y )?(cuando|que dias?|en que dia)\b/.test(n), lugar: d.lugar, sinLugar: d.sinLugar, concepto, dudosa: sueltas.length >= 3, ajena, n,
+    cual: /^(y )?(cuando|que dias?|en que dia)\b/.test(n), lugar: d.lugar, lugar2, sinLugar: d.sinLugar, concepto, dudosa: sueltas.length >= 3, ajena, limpia: !sueltas.length, n, sueltas,
   };
 }

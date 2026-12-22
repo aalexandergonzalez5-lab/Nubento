@@ -11,11 +11,11 @@ import type { TextFile } from '../../github-file.ts';
 import { N } from './region.ts';
 import type { DayGrid } from './index.ts';
 
-type FieldKey = Exclude<keyof DayGrid, 'date' | 'steps'>;
+type FieldKey = Exclude<keyof DayGrid, 'date' | 'steps' | 'cubre'>;
 /** Campo → cuántas unidades por entero (valor guardado = round(valor × escala)). */
 const SCALE: Record<FieldKey, number> = {
   cape: 1, ship: 100, shear: 10, gust: 10, fzl: 0.1, lr75: 100, shear01: 10, pwat: 10, shearStorm: 10, windex: 10,
-  tmax: 10, tmin: 10, peak: 1, accStart: 10, accEnd: 10,
+  tmax: 10, tmin: 10, peak: 1, accStart: 10, accEnd: 10, mm0: 10, mm1: 10, mm2: 10, mm3: 10, te0: 10, te1: 10, te2: 10, te3: 10,
 };
 const KEYS = Object.keys(SCALE) as FieldKey[];
 const NONE = -32768;
