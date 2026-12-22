@@ -69,3 +69,6 @@ bash /opt/nubento/deploy/actualizar.sh
 - Ver qué pasa: `journalctl -u nubento -n 50`
 - Reiniciar: `systemctl restart nubento`
 - Cambiar una clave: `nano /etc/nubento.env` y después `systemctl restart nubento`
+
+## Cambiar la contraseña de PRIV
+`bash /opt/nubento/deploy/clave-priv.sh`: la pide dos veces, la guarda en `/etc/nubento.env` y reinicia. No hace falta la anterior.
