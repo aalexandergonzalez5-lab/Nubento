@@ -8,6 +8,7 @@ import { cellOf, N } from './region.ts';
 import type { ModelSource, StepFields } from './fuentes.ts';
 import { consensus, KT_MS, SUP_CAPE, WET_CAPE, WET_MM } from '../../../shared/modelos.ts';
 import { availableParallelism } from 'node:os';
+import { motivo } from '../../github-file.ts';
 import type { SavedRun } from './guardado.ts';
 
 const AR_OFFSET_MS = -3 * 3600_000;
@@ -250,7 +251,7 @@ export class ModelStore {
             this.log(`modelos: ${s.name} ${r.run.toISOString()} leído de lo guardado`);
           }
         } catch (e) {
-          this.log(`modelos: no se pudo leer lo guardado de ${s.name} (${(e as Error).message})`);
+          this.log(`modelos: no se pudo leer lo guardado de ${s.name} (${motivo(e)})`);
         }
       }),
     );
@@ -292,11 +293,11 @@ export class ModelStore {
       if (this.storage)
         void this.storage(src.id)
           .save({ run, days }, `modelos: ${src.name} ${run.toISOString()}`)
-          .catch((e) => this.log(`modelos: no se pudo guardar ${src.name} (${(e as Error).message})`));
+          .catch((e) => this.log(`modelos: no se pudo guardar ${src.name} (${motivo(e)})`));
       this.log(`modelos: ${src.name} ${run.toISOString()} listo en ${Math.round((Date.now() - t0) / 1000)} s`);
     } catch (e) {
       this.errors.set(src.id, (e as Error).message);
-      this.log(`modelos: ${src.name} falló (${(e as Error).message})`);
+      this.log(`modelos: ${src.name} falló (${motivo(e)})`);
     } finally {
       this.busy.delete(src.id);
     }

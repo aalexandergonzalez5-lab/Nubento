@@ -10,7 +10,7 @@
  * pública y un comentario puede traer un contacto.
  */
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
-import type { TextFile } from './github-file.ts';
+import { motivo, traerViejo, type TextFile } from './github-file.ts';
 
 export const TIPOS = ['error', 'idea', 'otro'] as const;
 export type Tipo = (typeof TIPOS)[number];
@@ -62,7 +62,7 @@ export function createComentarios(opts: { file: TextFile; secret: string; now?: 
     .then((t) => {
       if (t) lista = (JSON.parse(open(t.trim())) as { comentarios: Comentario[] }).comentarios ?? [];
     })
-    .catch((e) => console.log(`comentarios: no se pudieron leer (${(e as Error).message})`));
+    .catch((e) => console.log(`comentarios: no se pudieron leer (${motivo(e)})`));
   const intentos = new Map<string, number[]>();
   let saving: Promise<void> = Promise.resolve();
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -72,9 +72,18 @@ export function createComentarios(opts: { file: TextFile; secret: string; now?: 
       timer = null;
       saving = saving
         .then(() => opts.file.write(seal(JSON.stringify({ comentarios: lista })), `comentarios: ${lista.length}`))
-        .catch((e) => console.log(`comentarios: no se pudieron guardar (${(e as Error).message})`));
+        .catch((e) => console.log(`comentarios: no se pudieron guardar (${motivo(e)})`));
     }, 2000);
   };
+
+  // Lo que se borre mientras falta traer lo viejo no tiene que volver.
+  const borrados = new Set<string>();
+  void ready.then(() => traerViejo(opts.file, async (t) => {
+    const antes = (JSON.parse(open(t.trim())) as { comentarios: Comentario[] }).comentarios ?? [];
+    const hay = new Set(lista.map((c) => c.id));
+    lista = [...lista, ...antes.filter((c) => !hay.has(c.id) && !borrados.has(c.id))].sort((a, b) => b.t.localeCompare(a.t)).slice(0, MAX_GUARDADOS);
+    await opts.file.write(seal(JSON.stringify({ comentarios: lista })), `comentarios: ${lista.length}`);
+  }, console.log, 'comentarios'));
 
   return {
     ready,
@@ -100,6 +109,7 @@ export function createComentarios(opts: { file: TextFile; secret: string; now?: 
     async borrar(id: string) {
       await ready;
       const n = lista.length;
+      borrados.add(id);
       lista = lista.filter((c) => c.id !== id);
       if (lista.length !== n) save();
       return lista.length !== n;

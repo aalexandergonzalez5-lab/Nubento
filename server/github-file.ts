@@ -16,6 +16,39 @@ export interface TextFile {
   /** Lo mismo, en bytes (archivos binarios). */
   readBytes(): Promise<Buffer | null>;
   writeBytes(b: Buffer, mensaje: string): Promise<void>;
+  /** Lo guardado con el sistema anterior, si todavía no se trajo. Falla si ahora no se puede leer: se prueba más tarde. */
+  viejo?(): Promise<string | null>;
+  /** Ya se trajo lo viejo: no se vuelve a pedir. */
+  viejoListo?(): Promise<void>;
+}
+
+/** El motivo de verdad: «fetch failed» solo no dice si fue el DNS, la conexión o el certificado. */
+export function motivo(e: unknown): string {
+  const x = e as Error & { cause?: { code?: string; message?: string } };
+  const c = x?.cause?.code ?? x?.cause?.message;
+  return c ? `${x.message}: ${c}` : (x?.message ?? String(e));
+}
+
+/**
+ * Trae lo guardado con el sistema anterior y lo suma a lo de ahora. Si no se puede leer, insiste cada 5 min sin frenar
+ * nada; mientras tanto lo viejo queda intacto donde estaba.
+ */
+export async function traerViejo(file: TextFile, unir: (texto: string) => void | Promise<void>, log: (m: string) => void, nombre: string, cadaMs = 5 * 60_000): Promise<void> {
+  if (!file.viejo) return;
+  let t: string | null;
+  try {
+    t = await file.viejo();
+  } catch (e) {
+    log(`${nombre}: todavía no se pudo traer lo guardado antes (${motivo(e)})`);
+    setTimeout(() => void traerViejo(file, unir, () => {}, nombre, cadaMs), cadaMs).unref?.();
+    return;
+  }
+  try {
+    if (t) await unir(t);
+    await file.viejoListo?.();
+  } catch (e) {
+    log(`${nombre}: lo guardado antes no se pudo sumar (${motivo(e)})`);
+  }
 }
 
 export interface GithubOpts {
@@ -133,17 +166,52 @@ export function localFile(path: string): TextFile {
  */
 export function discoFile(path: string, antes: TextFile | null = null): TextFile {
   const f = localFile(path);
+  // En fila: dos guardados a la vez usarían el mismo archivo temporal.
+  let fila: Promise<unknown> = Promise.resolve();
+  const writeBytes = (b: Buffer) => {
+    const p = fila.then(async () => {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(`${path}.nuevo`, b);
+      await rename(`${path}.nuevo`, path);
+    });
+    fila = p.catch(() => {});
+    return p;
+  };
   return {
     ...f,
     persistente: true,
     donde: 'disco del servidor',
     readBytes: async () => (await f.readBytes()) ?? (await antes?.readBytes()) ?? null,
-    async writeBytes(b) {
-      await mkdir(dirname(path), { recursive: true });
-      await writeFile(`${path}.nuevo`, b);
-      await rename(`${path}.nuevo`, path);
-    },
+    write: (t) => writeBytes(Buffer.from(t)),
+    writeBytes,
   };
+}
+
+/**
+ * Como discoFile, para listas que no se pueden perder (suscripciones, comentarios): lo viejo no reemplaza ni se saltea,
+ * se suma aparte (ver traerViejo). `<archivo>.traido` marca que ya se hizo.
+ */
+export function discoConViejo(path: string, antes: TextFile): TextFile {
+  const marca = `${path}.traido`;
+  return {
+    ...discoFile(path),
+    viejo: async () => ((await localFile(marca).readBytes()) ? null : antes.read()),
+    viejoListo: () => discoFile(marca).write('si', ''),
+  };
+}
+
+/** Carpeta de lo que guarda el servidor (fuera de git; actualizar no la toca). */
+const carpeta = (env: Record<string, string | undefined>) => env.NUBENTO_DATOS || join(import.meta.dirname, '../datos');
+
+/**
+ * Dónde guarda el servidor propio (VPS): en su disco, sin depender de GitHub. En Render (sin disco) y al probar, como antes.
+ * `lista`: lo viejo se suma a lo nuevo en vez de usarse solo cuando no hay nada.
+ */
+export function archivoDatos(path: string, lista = false, env: Record<string, string | undefined> = process.env): TextFile {
+  const antes = textFileFromEnv(path, env);
+  if (env.NODE_ENV !== 'production' || env.RENDER_EXTERNAL_URL) return antes;
+  const local = join(carpeta(env), path);
+  return lista ? discoConViejo(local, antes) : discoFile(local, antes);
 }
 
 /** GitHub si hay NUBENTO_GH_TOKEN; si no, un archivo temporal con el mismo nombre. */

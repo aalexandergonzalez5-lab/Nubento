@@ -23,7 +23,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { WarningFeature, WarningLevel, ZoneRef } from '../shared/warnings.ts';
 import { deptoPorId, listaDeptos, type Depto } from './geo/zonas.ts';
-import { githubFile, localFile, textFileFromEnv, type GithubOpts, type TextFile } from './github-file.ts';
+import { archivoDatos, githubFile, localFile, type GithubOpts, type TextFile } from './github-file.ts';
 
 export type NivelManual = Exclude<WarningLevel, 'desconocido'>;
 
@@ -171,7 +171,7 @@ export function storeOn(file: TextFile): EditorStore {
 
 export const fileStore = (path = join(tmpdir(), 'nubento-editor-alertas.json')) => storeOn(localFile(path));
 export const githubStore = (opts: Omit<GithubOpts, 'path'> & { path?: string }) => storeOn(githubFile({ ...opts, path: opts.path ?? 'editor/alertas-manuales.json' }));
-export const storeFromEnv = (env: Record<string, string | undefined> = process.env): EditorStore => storeOn(textFileFromEnv('editor/alertas-manuales.json', env));
+export const storeFromEnv = (env: Record<string, string | undefined> = process.env): EditorStore => storeOn(archivoDatos('editor/alertas-manuales.json', false, env));
 
 // ---------- acceso ----------
 

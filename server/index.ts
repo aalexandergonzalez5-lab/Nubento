@@ -16,7 +16,7 @@ import { fixtureFetcher } from './test/fixture-fetcher.ts';
 import { riosFetcher } from './providers/rios/index.ts';
 import { bajarHttp } from './providers/estaciones/comun.ts';
 import { createApi } from './api.ts';
-import { discoFile, textFileFromEnv } from './github-file.ts';
+import { archivoDatos, discoFile, textFileFromEnv } from './github-file.ts';
 import { ModelStore } from './providers/modelos/index.ts';
 import { runInChild } from './providers/modelos/correr.ts';
 import { runFile } from './providers/modelos/guardado.ts';
@@ -30,7 +30,7 @@ const DIST = resolve(import.meta.dirname, '../dist');
 const fixtures = process.env.NUBENTO_FIXTURES;
 const fetcher: Fetcher = fixtures ? fixtureFetcher(fixtures, httpFetcher) : httpFetcher;
 
-// Respaldo de grupos del SMN publicados con error: en GitHub si hay NUBENTO_GH_TOKEN (sobrevive a que Render duerma).
+// Respaldo de grupos del SMN publicados con error: en el disco del servidor (en Render, en GitHub).
 const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: fixtures ? null : riosFetcher,
   estaciones: fixtures ? null : { bajar: bajarHttp,
     // Historial de las estaciones (no va a git).
@@ -40,14 +40,14 @@ const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: f
   enciclopedia: process.env.NUBENTO_WIKIPEDIA === 'si' ? fetch : undefined,
   // Historia de la lluvia estimada (24 h, ~20 MB; no va a git).
   lluvia: { dir: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones'), 'lluvia') },
-  polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),
+  polling: true, respaldo: fixtures ? null : archivoDatos('smn/respaldo.json'),
   // Pronóstico de tormentas de los modelos (en segundo plano). Sin datos de prueba: se apaga con fixtures.
   modelos: fixtures
     ? null
     : new ModelStore([ecmwf(httpNet()), gfs(httpNet()), icon(httpNet())], (m) => console.log(m), runInChild, (id) => runFile(process.env.RENDER_EXTERNAL_URL ? textFileFromEnv(`modelos/${id}.bin`) : discoFile(resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos'), 'modelos', `${id}.bin`), textFileFromEnv(`modelos/${id}.bin`)))),
   // Notificaciones al celu. El secreto: NUBENTO_PUSH_SECRETO o, si no está, uno de los que ya tiene el servidor.
   push: {
-    file: textFileFromEnv('avisos/suscripciones.bin'),
+    file: archivoDatos('avisos/suscripciones.bin', true),
     secret: process.env.NUBENTO_PUSH_SECRETO || process.env.NUBENTO_GH_TOKEN || process.env.NUBENTO_PRIV_CLAVE,
     // Dirección pública de la página (NUBENTO_URL en el VPS; Render la pone sola).
     url: process.env.NUBENTO_URL || process.env.RENDER_EXTERNAL_URL || 'https://nubento.onrender.com',

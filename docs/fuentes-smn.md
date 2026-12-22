@@ -159,8 +159,7 @@ conserven la emisión anterior. Nubento ahora hace eso de forma explícita (`ser
 recuerda la última versión buena de cada grupo y, si un grupo llega como copia de otro, usa sus zonas de la emisión
 anterior que no vencieron, marcadas con `respaldo` (↺ en la interfaz; se apaga en Ajustes). Para decidir cuál de
 los dos grupos idénticos es el roto, compara cada uno con su propia versión anterior (el roto ya no se parece). Sin
-versión anterior no inventa nada. Se guarda en GitHub (`smn/respaldo.json`, rama `datos-priv`, con
-NUBENTO_GH_TOKEN), junto con un historial de emisiones que se ve en PRIV.
+versión anterior no inventa nada. Se guarda en el disco del servidor (`datos/smn/respaldo.json`), junto con un historial de emisiones que se ve en PRIV.
 
 ### Corrección: el grupo Patagonia vino mal en las tres emisiones vistas
 
