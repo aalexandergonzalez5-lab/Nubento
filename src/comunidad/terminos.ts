@@ -8,6 +8,7 @@ export const TERMINOS: [string, string[]][] = [
   ]],
   ['El chat', [
     'Está prohibido: acosar, amenazar, discriminar, mandar contenido sexual, publicar datos de otras personas, vender, estafar, hacer spam y difundir alertas falsas.',
+    'Un filtro automático frena insultos, contenido sexual, amenazas, teléfonos, direcciones, correos, redes y links, también en los privados. No guarda lo que frena. No es perfecto: si algo se escapa, denuncialo.',
     'Podemos borrar mensajes y suspender cuentas que no cumplan. Podés bloquear y denunciar a cualquiera desde su perfil. Cada persona es responsable de lo que escribe.',
     'Lo que se dice acá no es un aviso oficial ni un consejo de seguridad. No te acerques a una tormenta por algo que leíste. En una emergencia, llamá al número de emergencias de tu país.',
     'Tené cuidado al juntarte con gente que no conocés y nunca pases claves, códigos ni datos de pago.',
