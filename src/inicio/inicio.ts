@@ -58,6 +58,7 @@ export interface InicioCtx {
   campanaPrendida(): boolean;
   ajustes(): void;
   comentar(): void;
+  comunidad(): void;
 }
 
 const CADA_MS = 2 * 60_000;
@@ -75,6 +76,7 @@ const ICO = {
   rios: ico('<path d="M3 8c3-2.6 6-2.6 9 0s6 2.6 9 0M3 13c3-2.6 6-2.6 9 0s6 2.6 9 0M3 18c3-2.6 6-2.6 9 0s6 2.6 9 0"/>'),
   estaciones: ico('<path d="M9.2 13.6V5.2a2.8 2.8 0 0 1 5.6 0v8.4a5 5 0 1 1-5.6 0Z"/><path d="M12 9v8"/>'),
   sondeos: ico('<path d="M12 2.8a5.4 5.4 0 0 1 5.4 5.6c0 3.2-2.6 5.4-4.3 7h-2.2c-1.7-1.6-4.3-3.8-4.3-7A5.4 5.4 0 0 1 12 2.8z"/><path d="M12 15.4v3M10 18.4h4v3h-4z"/>'),
+  gente: ico('<circle cx="9" cy="8.5" r="3.4"/><path d="M2.8 19.5c.4-3.6 3-5.600 6.200-5.600s5.800 2 6.200 5.600M15.600 5.400a3.200 3.200 0 0 1 0 6.200M18 14.400c1.900.8 3 2.600 3.200 5.100"/>'),
   pin: ico('<path d="M12 21s6.6-6 6.6-11.4a6.6 6.6 0 0 0-13.2 0C5.4 15 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/>'),
   campana: ico('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4zM10 20.6a2.2 2.2 0 0 0 4 0"/>'),
   ajustes: ico('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
@@ -123,6 +125,7 @@ export class Inicio {
         <div data-s="tira"></div>
         <div data-s="rio"></div>
         <section class="nb-in" data-s="nubi" aria-label="Preguntale a Nubi"></section>
+        <button type="button" class="ini-com" data-i="comu" hidden></button>
         <div class="ini-tabs" role="tablist" aria-label="Qué ver">${VISTAS.map(([v, t]) => `<button type="button" role="tab" data-v="${v}">${t}</button>`).join('')}</div>
         <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="medido" class="ini-sec"></section></div><section data-s="alrededor" class="ini-sec"></section></div>
         <div class="ini-cols sv-orden" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section><section data-s="sevcomo" class="ini-sec">${comoHtml()}</section></div></div>
@@ -603,6 +606,13 @@ export class Inicio {
     localStorage.setItem(LS_RECIENTES, JSON.stringify(x));
   }
 
+  /** Botón de la comunidad: aparece solo si el servidor la tiene prendida. null: sin cuenta. */
+  comunidad(yo: { nombre: string; sinLeer: number; enVivo: boolean } | null) {
+    const b = this.host.querySelector<HTMLElement>('.ini-com')!;
+    b.hidden = false;
+    b.innerHTML = `${ICO.gente}<span><b>Comunidad</b><small>${yo ? (yo.enVivo ? 'Te están viendo en el mapa' : 'Tu grupo, tus privados y quién está en el mapa') : 'Chateá con gente de tu región y aparecé en el mapa'}</small></span>${yo?.sinLeer ? `<i>${yo.sinLeer}</i>` : ''}`;
+  }
+
   private click(e: Event) {
     const t = e.target as HTMLElement;
     if (this.c.modelos.click(t)) return;
@@ -627,6 +637,7 @@ export class Inicio {
       case 'campana': return this.c.campana();
       case 'ajustes': return this.c.ajustes();
       case 'comentar': return this.c.comentar();
+      case 'comu': return this.c.comunidad();
       case 'estacion': return void (this.dato?.estacion && this.c.abrirEstacion(this.dato.estacion));
       case 'ubicar': {
         b.textContent = 'Buscando…';

@@ -205,6 +205,7 @@ async function initMap() {
     mapReady = true;
     if (state.user) ponerUsuario(state.user, false);
     placeProbe();
+    comunidad?.enMapa(map, ml);
     // En pantallas chicas la atribución arranca plegada en el botón (i) para no tapar el mapa.
     if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno, prefs.avisoSimbolos);
@@ -1292,7 +1293,23 @@ inicio = new Inicio($('inicio'), {
   campanaPrendida: () => avisos.prendidos,
   ajustes: () => openAjustes(true),
   comentar: () => showComentarios('pantalla de inicio'),
+  comunidad: () => comunidad?.abrir(),
 });
+
+// ---------- comunidad ----------
+/** Cuentas, gente en el mapa y chat: se baja recién cuando el servidor dice que está prendida. */
+let comunidad: import('./comunidad/comunidad.ts').Comunidad | null = null;
+void fetch('/api/comunidad/estado')
+  .then(async (r) => {
+    const e = (await r.json()) as import('../shared/comunidad.ts').EstadoComunidad;
+    if (!r.ok || !e.prendida) return;
+    const { Comunidad } = await import('./comunidad/comunidad.ts');
+    const pintar = () => comunidad && inicio?.comunidad(comunidad.yo ? { nombre: comunidad.yo.nombre, sinLeer: comunidad.sinLeer, enVivo: comunidad.enVivo } : null);
+    comunidad = new Comunidad({ user: () => state.user, verEn: (p) => irAlMapa(() => map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 11), duration: 600 })), cambio: pintar }, e);
+    pintar();
+    if (mapReady) comunidad.enMapa(map, ml);
+  })
+  .catch(() => {});
 
 // ---------- arranque ----------
 renderThemeBtn();

@@ -3,6 +3,8 @@
  *   /api/*  → ver server/api.ts (JSON comprimido con brotli/gzip si el navegador acepta)
  *   resto   → dist/ (solo si existe; en dev lo sirve Vite)
  */
+import { once } from 'node:events';
+import { correoDelEntorno } from './comunidad/correo.ts';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { brotliCompress, brotliCompressSync, gzip, gzipSync, constants as zc } from 'node:zlib';
@@ -36,6 +38,8 @@ const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: f
     // Historial de las estaciones (no va a git).
     dir: process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones') },
   sondeos: fixtures ? null : { archivo: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones'), 'sondeos.json') },
+  // Cuentas, gente en el mapa y chat (server/comunidad). En el disco del servidor, nunca en GitHub. Se prende con deploy/correo.sh.
+  comunidad: fixtures ? null : { dir: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos'), 'comunidad'), correo: correoDelEntorno(), segura: (process.env.NUBENTO_URL ?? '').startsWith('https:') },
   // Nubi consulta a NASA y AEMET (server/fuentes.ts). NUBENTO_FUENTES=no lo apaga.
   fuentes: fixtures || process.env.NUBENTO_FUENTES === 'no' ? undefined : fetch,
   // Búsqueda de Nubi en Wikipedia: apagada salvo que se prenda con deploy/wikipedia.sh.
@@ -90,6 +94,19 @@ async function sendApi(req: IncomingMessage, res: ServerResponse) {
   r.headers.forEach((v, k) => {
     if (!k.startsWith('netlify-')) out[k] = v;
   });
+  // En vivo (comunidad): se va mandando a medida que llega, sin juntar ni comprimir.
+  if (r.body && out['content-type']?.startsWith('text/event-stream')) {
+    res.writeHead(r.status, out);
+    const l = r.body.getReader();
+    res.on('close', () => void l.cancel().catch(() => {}));
+    for (;;) {
+      const { done, value } = await l.read().catch(() => ({ done: true as const, value: undefined }));
+      if (done || res.destroyed) break;
+      if (!res.write(value)) await Promise.race([once(res, 'drain'), once(res, 'close')]).catch(() => {});
+    }
+    res.end();
+    return true;
+  }
   const body = r.body ? new Uint8Array(await r.arrayBuffer()) : null;
   const ae = String(req.headers['accept-encoding'] ?? '');
   const enc = ae.includes('br') ? 'br' : ae.includes('gzip') ? 'gzip' : null;

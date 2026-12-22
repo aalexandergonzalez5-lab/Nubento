@@ -14,6 +14,7 @@
 import type { Map as MlMap, MapMouseEvent } from 'maplibre-gl';
 import type { WarningLevel } from '../../shared/warnings.ts';
 import { esc } from './panel.ts';
+import type { Denuncia } from '../../shared/comunidad.ts';
 import { LEVEL_COLORS } from '../warnings/layers.ts';
 
 type Nivel = Exclude<WarningLevel, 'desconocido'>;
@@ -80,7 +81,8 @@ let ctx: EditorCtx;
 let dlg: HTMLElement;
 let bar: HTMLElement;
 let token: string | null = sessionStorage.getItem(TOKEN_KEY);
-let vista: 'entrar' | 'inicio' | 'lista' | 'editar' | 'historial' | 'comentarios' = 'entrar';
+let vista: 'entrar' | 'inicio' | 'lista' | 'editar' | 'historial' | 'comentarios' | 'comunidad' = 'entrar';
+let comu: { prendida: boolean; cuentas: number; conectados: number; denuncias: Denuncia[] } | null = null;
 let coms: { id: string; t: string; tipo: string; texto: string; contacto: string | null; donde: string | null }[] | null = null;
 
 interface HistGrupo { nombre: string; emision: string; avisos: number; provincias: string[]; copiaDe?: string; respaldoDe?: string }
@@ -183,6 +185,10 @@ function vistaInicio() {
         <strong>💬 Comentarios de la gente</strong>
         <span class="muted">Errores e ideas que mandan desde la app (caja de comentarios).</span>
       </button>
+      <button type="button" class="priv-tool" data-ed="ir-comunidad">
+        <strong>🛡️ Comunidad: denuncias</strong>
+        <span class="muted">Mensajes y cuentas que denunció la gente: borrar, sacar la foto o suspender.</span>
+      </button>
     </div>
     <button type="button" class="link" data-ed="salir">Salir de PRIV</button>`;
 }
@@ -197,6 +203,19 @@ function vistaComentarios() {
         (c) => `<li><div class="pc-h"><b>${TIPO_TXT[c.tipo] ?? esc(c.tipo)}</b><span class="muted small">${esc(fmt(c.t))}${c.donde ? ` · ${esc(c.donde)}` : ''}</span></div>
         <p>${esc(c.texto)}</p>${c.contacto ? `<p class="muted small">Contacto: ${esc(c.contacto)}</p>` : ''}
         <button type="button" class="link" data-ed="borrar-com" data-id="${esc(c.id)}">Borrar</button></li>`,
+      )
+      .join('')}</ul>`;
+}
+
+function vistaComunidad() {
+  if (!comu) return '<p class="muted">Cargando…</p>';
+  const b = (a: string, t: string, id: number) => `<button type="button" class="link" data-ed="comu" data-a="${a}" data-id="${id}">${t}</button>`;
+  return `<p class="muted small">${comu.prendida ? `${comu.cuentas} cuenta${comu.cuentas === 1 ? '' : 's'}, ${comu.conectados} conectada${comu.conectados === 1 ? '' : 's'} ahora.` : 'La comunidad está apagada: se prende en el servidor con deploy/correo.sh.'}</p>
+    ${comu.denuncias.length ? '' : '<p class="muted">No hay denuncias.</p>'}<ul class="priv-coms">${comu.denuncias
+      .map(
+        (d) => `<li><div class="pc-h">${d.img ? `<img src="${esc(d.img)}" alt="Foto de la cuenta" width="48" height="48" style="border-radius:50%">` : ''}<b>${esc(d.contra.nombre)}</b><span class="muted small">${esc(d.motivo)} · ${esc(fmt(new Date(d.t).toISOString()))} · la denunciaron ${d.total} persona${d.total === 1 ? '' : 's'}${d.contra.suspendido ? ' · SUSPENDIDA' : ''}${d.contra.existe ? '' : ' · borró su cuenta'}</span></div>
+        ${d.txt ? `<p>${esc(d.txt)}</p>` : '<p class="muted small">Denunció el perfil, no un mensaje.</p>'}
+        ${d.mid && d.contra.existe ? b('mensaje', 'Borrar mensaje', d.id) : ''} ${d.img ? b('foto', 'Sacar foto', d.id) : ''} ${d.contra.suspendido ? b('perdonar', 'Levantar suspensión', d.id) : b('suspender', 'Suspender cuenta', d.id)} ${b('cerrar', 'Descartar denuncia', d.id)}</li>`,
       )
       .join('')}</ul>`;
 }
@@ -321,9 +340,9 @@ function vistaEditar() {
 function render() {
   if (!dlg) return;
   const titulo =
-    vista === 'editar' ? (editIdx === null ? 'Nueva alerta a mano' : 'Editar alerta') : vista === 'lista' ? 'Alertas a mano' : vista === 'historial' ? 'Historial de emisiones' : vista === 'comentarios' ? 'Comentarios' : 'PRIV';
+    vista === 'editar' ? (editIdx === null ? 'Nueva alerta a mano' : 'Editar alerta') : vista === 'lista' ? 'Alertas a mano' : vista === 'historial' ? 'Historial de emisiones' : vista === 'comentarios' ? 'Comentarios' : vista === 'comunidad' ? 'Comunidad' : 'PRIV';
   const body =
-    vista === 'entrar' ? vistaEntrar() : vista === 'inicio' ? vistaInicio() : vista === 'lista' ? vistaLista() : vista === 'historial' ? vistaHistorial() : vista === 'comentarios' ? vistaComentarios() : vistaEditar();
+    vista === 'entrar' ? vistaEntrar() : vista === 'inicio' ? vistaInicio() : vista === 'lista' ? vistaLista() : vista === 'historial' ? vistaHistorial() : vista === 'comentarios' ? vistaComentarios() : vista === 'comunidad' ? vistaComunidad() : vistaEditar();
   const scroll = dlg.querySelector('.sheet')?.scrollTop ?? 0;
   dlg.innerHTML = `
     <div class="sheet ed-sheet" role="document">
@@ -457,6 +476,21 @@ function onClick(e: Event) {
       .then((j) => (coms = j.comentarios))
       .catch((err) => {
         coms = [];
+        if ((err as Error).message !== 'sesión') msg = (err as Error).message;
+      })
+      .finally(render);
+    return;
+  }
+  if (a === 'ir-comunidad' || a === 'comu') {
+    if (b.dataset.a === 'suspender' && !confirm('¿Suspender esta cuenta? No va a poder volver a entrar con ese correo y se borran sus mensajes del grupo.')) return;
+    if (a === 'ir-comunidad') comu = null;
+    vista = 'comunidad';
+    msg = '';
+    render();
+    void api('comunidad', a === 'comu' ? { method: 'POST', body: JSON.stringify({ accion: b.dataset.a, id: Number(b.dataset.id) }) } : undefined)
+      .then((j) => (comu = j))
+      .catch((err) => {
+        comu ??= { prendida: false, cuentas: 0, conectados: 0, denuncias: [] };
         if ((err as Error).message !== 'sesión') msg = (err as Error).message;
       })
       .finally(render);
