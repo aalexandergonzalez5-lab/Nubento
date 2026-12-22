@@ -17,6 +17,9 @@ import type { ModelsCard } from '../ui/modelos.ts';
 import { esc } from '../ui/panel.ts';
 import { markSvg } from '../ui/marca.ts';
 import { hace } from '../estaciones/ficha.ts';
+import { nubiSvg } from '../asistente/personaje.ts';
+import { PREGUNTAS, animoDe, responder, type PreguntaId } from '../asistente/respuestas.ts';
+import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
 import { aire, cambioLuz, contraAyer, duracion, fecha, hora, lecturaEn, n0, n1, nubes, veredicto, type Veredicto } from './texto.ts';
@@ -37,7 +40,8 @@ export interface InicioCtx {
   modelos: ModelsCard;
   /** Botón de río crecido cerca, si hay. */
   rio(p: { lon: number; lat: number }): string;
-  abrir(d: Destino): void;
+  /** `en`: centrar ahí en vez de en tu lugar. */
+  abrir(d: Destino, en?: { lon: number; lat: number }): void;
   abrirEstacion(e: EstacionMeteo): void;
   abrirRio(id: string): void;
   ubicar(): Promise<unknown>;
@@ -83,6 +87,10 @@ export class Inicio {
   private timer: number | undefined;
   private pidiendo = '';
   private intentos = 0;
+  /** Pregunta abierta y tormentas de todo el mapa (se piden solo para «más potencial»). */
+  private pregunta: PreguntaId | null = null;
+  private torm: { at: number; d: SatStormsResponse } | null = null;
+  private en: { lon: number; lat: number } | undefined;
 
   constructor(host: HTMLElement, c: InicioCtx) {
     this.host = host;
@@ -99,6 +107,7 @@ export class Inicio {
         <div data-s="ahora" class="ini-ahora"></div>
         <div data-s="veredicto"></div>
         <div data-s="rio"></div>
+        <section data-s="nubi" aria-label="Preguntale a Nubi"></section>
         <div data-s="medido"></div>
         <div class="ini-cols"><div>
           <section data-s="alrededor" class="ini-sec"></section>
@@ -234,6 +243,7 @@ export class Inicio {
     const v = p ? veredicto({ now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos }) : null;
     this.poner('veredicto', v ? this.veredictoHtml(v) : '');
     this.poner('rio', p ? this.c.rio(p) : '');
+    this.poner('nubi', p ? this.nubiHtml(p, d, modelos, v, now) : '');
     this.poner('alrededor', p && d ? this.alrededorHtml(d, p, now) : '');
     this.poner('pais', this.paisHtml(d, now));
     this.poner('dia', d?.estacion ? this.diaHtml(q) : '');
@@ -288,6 +298,37 @@ export class Inicio {
     const st = e.st !== null && Math.abs(e.st - e.temp!) >= 1 ? `Se sienten ${n0(e.st)}°` : '';
     return `<div class="ini-temp"><p class="ini-num">${n0(e.temp!)}<sup>°</sup></p>
         <div><p class="ini-cie">${esc(e.cielo ? e.cielo.charAt(0).toUpperCase() + e.cielo.slice(1).toLowerCase() : st || 'Temperatura medida')}</p>${e.cielo && st ? `<p>${st}</p>` : ''}${ay ? `<p>${ay}</p>` : ''}</div></div>`;
+  }
+
+  private nubiHtml(p: Lugar, d: InicioResponse | null, modelos: ModelsPointResponse | null, v: Veredicto | null, now: number) {
+    const dia = cosZenith(p.lat, p.lon, now) > 0;
+    const q = this.pregunta;
+    const r = q ? responder(q, { now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos, tormentas: this.torm?.d ?? null, dia }) : null;
+    this.en = r?.en;
+    const esperando = !!r && !r.fuente;
+    const chips = (g: 'dia' | 'obs') => PREGUNTAS.filter((x) => x.grupo === g).map((x) => `<button type="button" data-q="${x.id}" aria-pressed="${x.id === q}">${x.texto}</button>`).join('');
+    return `<div class="nb-as"><div class="nb-as-c">${nubiSvg(esperando ? 'pensar' : animoDe(v?.tono ?? null, dia))}<div><h2>Preguntale a Nubi</h2><p>Contesta con lo que mide y pronostica Nubento para este lugar.</p></div></div>
+      <div class="nb-as-q">${chips('dia')}</div><p class="nb-as-t">Para observadores de tormentas</p><div class="nb-as-q">${chips('obs')}</div>
+      <div aria-live="polite">${r ? `<div class="nb-as-r"><h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.ir ? `<button type="button" class="ini-link" data-nubi-ir="${r.ir}">Ver en el mapa</button>` : ''}${r.fuente ? `<p class="ini-fte">${esc(r.fuente)}</p>` : ''}</div>` : ''}</div></div>`;
+  }
+
+  /** Abre o cierra una pregunta de Nubi. */
+  private preguntar(q: PreguntaId) {
+    this.pregunta = this.pregunta === q ? null : q;
+    if (this.pregunta === 'potencial' && (!this.torm || Date.now() - this.torm.at > CADA_MS)) {
+      this.torm = null;
+      const listo = (d: SatStormsResponse) => {
+        // Si no había imagen, la próxima vez que se toque se vuelve a pedir.
+        this.torm = { at: d.time ? Date.now() : 0, d };
+        this.pintar();
+      };
+      fetch('/api/satelite/tormentas')
+        .then(async (x) => (x.ok ? ((await x.json()) as SatStormsResponse) : Promise.reject(new Error(String(x.status)))))
+        .then(listo)
+        .catch(() => listo({ generatedAt: '', frame: null, time: null, flashesFrom: null, storms: [], reason: 'No pude conectarme. Probá de nuevo en unos minutos.' }));
+    }
+    this.pintar();
+    this.host.querySelector<HTMLElement>(`[data-q="${q}"]`)?.focus({ preventScroll: true });
   }
 
   private medidoHtml(e: NonNullable<InicioResponse['estacion']>, now: number) {
@@ -495,6 +536,10 @@ export class Inicio {
     if (rio) return this.c.abrirRio(rio);
     const ir = t.closest<HTMLElement>('[data-ir]')?.dataset.ir as Destino | undefined;
     if (ir) return this.c.abrir(ir);
+    const q = t.closest<HTMLElement>('[data-q]')?.dataset.q as PreguntaId | undefined;
+    if (q) return this.preguntar(q);
+    const nir = t.closest<HTMLElement>('[data-nubi-ir]')?.dataset.nubiIr as Destino | undefined;
+    if (nir) return this.c.abrir(nir, this.en);
     const l = t.closest<HTMLElement>('[data-l]')?.dataset.l;
     if (l !== undefined) return this.c.mirar(l === '-1' ? null : (this.recientes()[Number(l)] ?? null));
     const b = t.closest<HTMLElement>('[data-i]');
