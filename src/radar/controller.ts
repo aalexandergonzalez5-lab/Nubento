@@ -262,9 +262,36 @@ export class RadarController {
   /** Se está grabando un video: no cambiar la lista de cuadros. */
   private capturing = false;
 
+  private infoAt = Date.now();
+
+  /** La fuente del radar no contestó al entrar: se vuelve a preguntar cada 5 minutos, sin recargar la página. */
+  private async reintentarInfo() {
+    if (Date.now() - this.infoAt > 5 * 60_000) {
+      this.infoAt = Date.now();
+      try {
+        const r = await fetch('/api/radar', { cache: 'no-cache' });
+        if (r.ok) Object.assign(this.info!, await r.json());
+      } catch {
+        /* sin internet: queda el aviso */
+      }
+    }
+    this.status = this.info!.status;
+    if (this.info!.radars.length) {
+      // El alcance se había dibujado sin radares: que se rehaga.
+      this.layers?.setCoverage(false, -1);
+      return true;
+    }
+    this.error = 'WebMet no da datos';
+    this.loading = false;
+    this.rebuild();
+    this.onChange();
+    return false;
+  }
+
   async refresh(force = false) {
     const p = this.product;
     if (!this.info || !p || this.capturing) return;
+    if (!this.info.radars.length && !(await this.reintentarInfo())) return;
     const long = this.opts.range === 'largo' && p.longRange;
     // Con largo alcance cada radar llega más lejos: más radares tocan la vista.
     const sites = long ? this.info.radars.map((r) => ({ ...r, extent: around(r.lat, r.lon, p.longRangeKm ?? 446) })) : this.info.radars;
@@ -276,6 +303,8 @@ export class RadarController {
     this.codes = codes;
     if (!codes) {
       this.frames = [];
+      this.error = null;
+      this.loading = false;
       this.rebuild();
       return;
     }

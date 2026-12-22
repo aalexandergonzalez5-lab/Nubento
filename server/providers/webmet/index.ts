@@ -88,10 +88,24 @@ export class UpstreamError extends Error {
   }
 }
 
-export function httpUpstream(base = WEBMET_API): Upstream {
+/** Si WebMet contesta 403, no se le insiste con cada visita: se espera 5 minutos, y hasta 30 si sigue igual. */
+const PAUSA_403 = 5 * 60_000, PAUSA_403_MAX = 30 * 60_000;
+
+export function httpUpstream(base = WEBMET_API, pedir: typeof fetch = fetch, now: () => number = Date.now): Upstream {
+  let hasta = 0, pausa = 0;
+  const rechazo = () => new UpstreamError('WebMet rechazó el pedido (403): puede estar bloqueando esta conexión', 403);
   const get = async (url: string, accept: string) => {
-    const r = await fetch(url, { headers: { 'user-agent': UA, accept }, signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (r.status === 403) throw new UpstreamError('WebMet rechazó el pedido (403): puede estar bloqueando esta conexión', 403);
+    if (now() < hasta) throw rechazo();
+    const r = await pedir(url, { headers: { 'user-agent': UA, accept }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    if (r.status === 403) {
+      // Los pedidos que ya estaban en camino no alargan la pausa.
+      if (now() >= hasta) {
+        pausa = Math.min(PAUSA_403_MAX, pausa * 2 || PAUSA_403);
+        hasta = now() + pausa;
+      }
+      throw rechazo();
+    }
+    pausa = 0;
     return r;
   };
   return {

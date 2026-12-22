@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAX_COVERAGE_M, parseCogs, parseColormap, parseRadars } from '../providers/webmet/parse.ts';
-import { UpstreamError, WebMet, type Upstream } from '../providers/webmet/index.ts';
+import { httpUpstream, UpstreamError, WebMet, type Upstream } from '../providers/webmet/index.ts';
 import { PRODUCTS, productById, scansFor, webmetKey } from '../providers/webmet/productos.ts';
 import { simulatedDbz, simulatedUpstream, simulatedValue } from '../providers/webmet/simulacion.ts';
 
@@ -258,4 +258,24 @@ test('núcleos y topes del OHMC: cada núcleo con su tope y su máximo (respuest
   // Los 7 topes se reparten uno por núcleo.
   assert.equal(cores.filter((c) => c.topM !== null).length, 7);
   assert.ok(cores.every((c) => c.topM === null || (c.topM > 1000 && c.topM < 20000)));
+});
+
+test('después de un 403 no se le insiste a WebMet: pausa de 5 minutos, más larga si sigue', async () => {
+  let t = 0, pedidos = 0, codigo = 403;
+  const u = httpUpstream('https://x', (async () => (pedidos++, new Response('{}', { status: codigo }))) as typeof fetch, () => t);
+  await assert.rejects(u.json('/radars'), /403/);
+  await assert.rejects(u.json('/radars'), /403/);
+  await assert.rejects(u.tile(1, 1, 1, 1, { colormap: 'a', vmin: 0, vmax: 1 }), /403/);
+  assert.equal(pedidos, 1);
+  t = 5 * 60_000;
+  await assert.rejects(u.json('/radars'), /403/);
+  assert.equal(pedidos, 2);
+  t = 14 * 60_000;
+  await assert.rejects(u.json('/radars'), /403/);
+  assert.equal(pedidos, 2);
+  t = 15 * 60_000;
+  codigo = 200;
+  await u.json('/radars');
+  await u.json('/radars');
+  assert.equal(pedidos, 4);
 });
