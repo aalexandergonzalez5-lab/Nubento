@@ -543,6 +543,47 @@ function ponerUsuario(p: { lon: number; lat: number }, fly: boolean) {
   if (fly) map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
 }
 
+/** Con permiso y la web a la vista, tu punto se mueve con vos (por si vas en la ruta), y los avisos también. Sin GPS si elegiste un lugar. */
+let gpsVivo: number | null = null;
+function seguirme() {
+  const va = !document.hidden && localStorage.getItem(LS_LUGAR) === null;
+  if (!va) {
+    if (gpsVivo !== null) navigator.geolocation.clearWatch(gpsVivo);
+    gpsVivo = null;
+    return;
+  }
+  gpsVivo ??= navigator.geolocation.watchPosition(
+    ({ coords: c }) => {
+      if (localStorage.getItem(LS_LUGAR) !== null) return seguirme();
+      const u = state.user, p = { lon: c.longitude, lat: c.latitude };
+      const m = u ? Math.hypot((p.lon - u.lon) * Math.cos((p.lat * Math.PI) / 180), p.lat - u.lat) * 111_200 : Infinity;
+      // Quieto, el GPS baila unos metros: no se redibuja por eso.
+      if (m > Math.max(30, Math.min(c.accuracy, 500))) {
+        state.user = p;
+        if (mapReady) ponerUsuario(p, false);
+        if (!u || p.lon.toFixed(2) !== u.lon.toFixed(2) || p.lat.toFixed(2) !== u.lat.toFixed(2)) {
+          localStorage.setItem(LS.loc, JSON.stringify({ lon: +p.lon.toFixed(2), lat: +p.lat.toFixed(2) }));
+          render();
+          inicio?.actualizar();
+        }
+      }
+      void avisos.mover(p);
+    },
+    (e) => {
+      // Sin señal un rato (un túnel) sigue intentando; sin permiso, se deja.
+      if (e.code === e.PERMISSION_DENIED && gpsVivo !== null) {
+        navigator.geolocation.clearWatch(gpsVivo);
+        gpsVivo = null;
+      }
+    },
+    { enableHighAccuracy: true, maximumAge: 10_000 },
+  );
+}
+let conGps = false;
+document.addEventListener('visibilitychange', () => {
+  if (conGps) seguirme();
+});
+
 function locate() {
   if (!('geolocation' in navigator)) {
     state.error = 'Este navegador no permite obtener la ubicación.';
@@ -559,6 +600,8 @@ function locate() {
       localStorage.removeItem(LS_LUGAR);
       applyUser({ lon: pos.coords.longitude, lat: pos.coords.latitude });
       locateDone(state.user);
+      conGps = true;
+      seguirme();
     },
     (err) => {
       state.locating = false;
@@ -779,6 +822,7 @@ ajustesBtn.addEventListener('click', () => openAjustes(true));
 const avisos = new AvisosCelu(
   {
     loc: () => state.user,
+    elegido: () => localStorage.getItem(LS_LUGAR) !== null,
     locate: locateAsync,
     placeName: async (p) => {
       const r = await fetch(`/api/lugar?lat=${p.lat.toFixed(2)}&lon=${p.lon.toFixed(2)}`);

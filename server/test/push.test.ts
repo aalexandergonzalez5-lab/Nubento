@@ -250,6 +250,28 @@ test('silenciar: no manda nada por 6 h, pero sigue la cuenta', async () => {
   assert.equal(n, 1);
 });
 
+test('en la ruta: moverse un poco no repite los avisos, y un corte de red se reintenta', async () => {
+  const file: TextFile = { persistente: false, donde: 'mem', read: async () => null, write: async () => {}, readBytes: async () => null, writeBytes: async () => {} };
+  let n = 0, corte = true;
+  const s = new PushService({ file, secret: 'x', url: 'https://x', features: () => [], storms: async () => [], near: async () => cerca, send: async () => {
+    if (corte) {
+      corte = false;
+      throw new Error('se cortó');
+    }
+    return n++, { statusCode: 201 };
+  } });
+  const alta = (lon: number) => s.subscribe({ sub: { endpoint: 'https://fcm.googleapis.com/fcm/send/ruta', keys: { p256dh: 'k', auth: 'a' } }, lon, lat: -34 });
+  await alta(-60);
+  await s.tick(T0);
+  assert.equal(n, 1);
+  await alta(-60.05);
+  await s.tick(T0 + 2 * MIN);
+  assert.equal(n, 1);
+  await alta(-62);
+  await s.tick(T0 + 4 * MIN);
+  assert.equal(n, 2);
+});
+
 test('la foto del satélite: PNG de 720×360, con el punto de la persona, y solo en los avisos de tormentas', () => {
   const ir = new Uint8Array(SAT_GRID.W * SAT_GRID.H).fill(satCode(290));
   const png = fotoAviso(ir, -60, -34, { lon: -60.6, lat: -34, motion: { kmh: 50, heading: 90 } } as never);
