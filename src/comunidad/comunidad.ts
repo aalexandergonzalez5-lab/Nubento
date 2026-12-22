@@ -490,7 +490,7 @@ export class Comunidad {
     let dia = '', de = '';
     host.innerHTML = !this.ms
       ? '<p class="com-nota">Cargando…</p>'
-      : `${this.hayMas ? '<button type="button" class="com-link" data-c="mas">Ver mensajes anteriores</button>' : `<p class="com-nota">${this.sala.con ? 'Nunca pases claves, códigos ni datos de pago.' : 'Los mensajes se borran a los 7 días. Lo que se dice acá no es un aviso oficial.'}</p>`}${this.ms
+      : `${this.hayMas ? '<button type="button" class="com-link" data-c="mas">Ver mensajes anteriores</button>' : `<p class="com-nota">${this.sala.con ? 'No se pueden pasar teléfonos, direcciones, redes ni links. Nunca des claves ni códigos.' : 'No se pueden pasar teléfonos, direcciones, redes ni links. Los mensajes se borran a los 7 días y no son avisos oficiales.'}</p>`}${this.ms
           .map((m) => {
             const d = DIA.format(m.t), nuevo = d !== dia, mio = m.de.id === this.yo!.id, sigue = !nuevo && de === m.de.id;
             dia = d;

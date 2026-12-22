@@ -15,6 +15,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { MOTIVOS, NOMBRE_MAX, NOMBRE_MIN, TERMINOS_VERSION, TEXTO_MAX, regionDe, regionOk, type Charla, type Denuncia, type EnMapa, type EstadoComunidad, type Mensaje, type Persona, type Yo } from '../../shared/comunidad.ts';
 import { placeAt } from '../geo/zonas.ts';
 import type { Correo } from './correo.ts';
+import { DICHO, revisar } from './filtro.ts';
 
 const DIA = 86_400_000, MIN = 60_000;
 const SESION_DIAS = 60;
@@ -217,10 +218,19 @@ export function createComunidad(o: OpcionesComunidad) {
     }
     return [...r, ...ps.sort((a, b) => (b.ultimo?.t ?? 0) - (a.ultimo?.t ?? 0))];
   }
+  /** Hasta cuándo no puede escribir quien insistió con mensajes frenados. */
+  const silencio = new Map<string, number>();
   function mandar(u: Fila, b: Record<string, unknown>): Response {
     const txt = textoOk(b.txt);
     if (!txt) return mal('Escribí algo.');
     if (txt.length > TEXTO_MAX) return mal(`Máximo ${TEXTO_MAX} letras.`);
+    if ((silencio.get(u.id) ?? 0) > now()) return mal('Varios mensajes tuyos no cumplían las reglas. Podés volver a escribir en unos minutos.', 429);
+    const f = revisar(txt);
+    if (f) {
+      // Insistir hace esperar. Lo que no salió no se guarda.
+      if (!deja(`filtro ${u.id}`, 5, 10 * MIN)) silencio.set(u.id, now() + 10 * MIN);
+      return mal(DICHO[f], 422);
+    }
     if (!deja(`msg ${u.id}`, 8, 20_000)) return mal('Vas muy rápido: esperá unos segundos.', 429);
     let sala: string, para: string[] | null = null;
     if (typeof b.con === 'string') {
@@ -323,6 +333,7 @@ export function createComunidad(o: OpcionesComunidad) {
     hacer('DELETE FROM sesiones WHERE vence<?', t);
     // Quien nunca puso nombre no terminó de registrarse.
     hacer('DELETE FROM usuarios WHERE nombre IS NULL AND creado<?', t - 7 * DIA);
+    for (const [k, v] of silencio) if (v < t) silencio.delete(k);
     for (const [k, v] of codigos) if (v.vence < t) codigos.delete(k);
     for (const [k, l] of frenos) if (!l.length || t - l[l.length - 1] > DIA) frenos.delete(k);
   }
@@ -381,6 +392,7 @@ export function createComunidad(o: OpcionesComunidad) {
       const nombre = nombreOk(b.nombre);
       if (!nombre) return mal(`El nombre va de ${NOMBRE_MIN} a ${NOMBRE_MAX} letras, sin símbolos raros.`);
       const clave = plano(nombre);
+      if (revisar(nombre)) return mal('Ese nombre no va en esta comunidad: elegí otro, sin datos de contacto.');
       if (RESERVADOS.test(clave)) return mal('Ese nombre está reservado: elegí otro.');
       if (!regionOk(b.region)) return mal('Elegí tu región.');
       if (uno('SELECT 1 FROM usuarios WHERE clave=? AND id<>?', clave, u.id)) return mal('Ese nombre ya lo usa otra persona.', 409);
