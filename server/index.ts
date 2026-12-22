@@ -16,7 +16,7 @@ import { fixtureFetcher } from './test/fixture-fetcher.ts';
 import { riosFetcher } from './providers/rios/index.ts';
 import { bajarHttp } from './providers/estaciones/comun.ts';
 import { createApi } from './api.ts';
-import { textFileFromEnv } from './github-file.ts';
+import { discoFile, textFileFromEnv } from './github-file.ts';
 import { ModelStore } from './providers/modelos/index.ts';
 import { runInChild } from './providers/modelos/correr.ts';
 import { runFile } from './providers/modelos/guardado.ts';
@@ -44,7 +44,7 @@ const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: f
   // Pronóstico de tormentas de los modelos (en segundo plano). Sin datos de prueba: se apaga con fixtures.
   modelos: fixtures
     ? null
-    : new ModelStore([ecmwf(httpNet()), gfs(httpNet()), icon(httpNet())], (m) => console.log(m), runInChild, (id) => runFile(textFileFromEnv(`modelos/${id}.bin`))),
+    : new ModelStore([ecmwf(httpNet()), gfs(httpNet()), icon(httpNet())], (m) => console.log(m), runInChild, (id) => runFile(process.env.RENDER_EXTERNAL_URL ? textFileFromEnv(`modelos/${id}.bin`) : discoFile(resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos'), 'modelos', `${id}.bin`), textFileFromEnv(`modelos/${id}.bin`)))),
   // Notificaciones al celu. El secreto: NUBENTO_PUSH_SECRETO o, si no está, uno de los que ya tiene el servidor.
   push: {
     file: textFileFromEnv('avisos/suscripciones.bin'),

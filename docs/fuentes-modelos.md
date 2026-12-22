@@ -108,19 +108,18 @@ potencial de tormentas, sin cambiar tu ubicación ni tus avisos.
 
 ## Carga en el servidor
 
-Pensado para el servidor gratis (0,1 CPU, 512 MB):
-
-- Se usan solo las corridas de 00 y 12 UTC de cada modelo (dos por día).
-- La cuenta corre en un proceso aparte con prioridad mínima (`correr.ts` y `proc.ts`), que se abre cuando hay una
-  corrida nueva, devuelve el resumen por día y se cierra (libera toda la memoria). Mientras tanto la página se
-  atiende primero. Arranca 90 s después de que se prende el servidor.
-- Cada corrida calculada se guarda (rama `datos-priv` de GitHub, `modelos/<id>.bin`; sin token, en `data/`) y se lee
-  al arrancar. Así, cuando el servidor gratis se duerme o se publica una versión nueva, el pronóstico está al toque
-  en vez de recalcularse 15-20 min. Formato propio (`guardado.ts`): cada campo en enteros de 16 bits con una escala
-  fija (por ejemplo CAPE en J/kg enteros, SHIP en centésimos), diferencia con la celda anterior y brotli; unos
-  0,8-0,9 MB por modelo. Mientras no hay nada, la página dice «Calculando el pronóstico» y vuelve a preguntar al minuto.
+- Se usan las corridas de 00 y 12 UTC de cada modelo (dos por día). La de 12 UTC se publica a la tarde (hora argentina)
+  y ya trae entero el día siguiente: a las 0 h el pronóstico del día nuevo está listo.
+- Cada 10 min se mira si hay una corrida nueva. Se baja sola, sin que nadie entre a la página, en un proceso aparte con
+  prioridad mínima (`correr.ts` y `proc.ts`); los tres modelos a la vez si hay procesadores de sobra. Mientras tanto se
+  sigue mostrando la anterior.
+- Una corrida son más de mil pedidos: el que falla se repite hasta 4 veces, sin perder el resto.
+- Cada corrida se guarda en el disco del servidor (`datos/modelos/<id>.bin`) y se lee al arrancar: actualizar o reiniciar
+  no la hace bajar de nuevo. Si no está, se lee la copia vieja de GitHub (`datos-priv`). Formato propio (`guardado.ts`).
+- El mapa de riesgo se arma apenas entra una corrida. La página guarda en el dispositivo lo último de cada lugar y lo
+  muestra al instante mientras pide lo nuevo.
 - El decodificador CCSDS lee de a 32 bits y en las grillas regulares (ECMWF) para en la última fila que hace falta.
 
-Medido en este entorno (con red): ECMWF unos 27 s por corrida, GFS unos 16 s e ICON unos 67 s, casi todo bajando
+Medido en este entorno, los tres a la vez: ECMWF 37 s, GFS 16 s e ICON 28 s por corrida, casi todo bajando
 archivos. El ICON pesa unos 2,4 MB por campo porque es global: por corrida se bajan unos 12 campos por paso × 12
 pasos, más la grilla.
