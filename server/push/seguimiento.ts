@@ -35,7 +35,7 @@ export interface Hilo {
   /** Desde cuándo se la sigue y cuándo salió el último aviso. */
   t0: number;
   ta: number;
-  /** Tormenta del satélite que se está siguiendo (null: vista solo por radar y rayos). */
+  /** Tormenta del satélite que se está siguiendo (null: vista solo por la lluvia estimada y los rayos). */
   id: number | null;
   /** Ya se avisó como fuerte. */
   f: boolean;

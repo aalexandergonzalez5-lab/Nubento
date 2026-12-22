@@ -13,7 +13,6 @@ const gzipAsync = promisify(gzip);
 import { extname, join, normalize, resolve } from 'node:path';
 import { httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { fixtureFetcher } from './test/fixture-fetcher.ts';
-import { httpUpstream } from './providers/webmet/index.ts';
 import { riosFetcher } from './providers/rios/index.ts';
 import { bajarHttp } from './providers/estaciones/comun.ts';
 import { createApi } from './api.ts';
@@ -31,11 +30,6 @@ const DIST = resolve(import.meta.dirname, '../dist');
 const fixtures = process.env.NUBENTO_FIXTURES;
 const fetcher: Fetcher = fixtures ? fixtureFetcher(fixtures, httpFetcher) : httpFetcher;
 
-// Radar simulado (solo desarrollo): `node server/index.ts --radar-simulado` o NUBENTO_RADAR=simulacion.
-// Tormentas inventadas, marcadas como SIMULACIÓN en la interfaz. Nunca activarlo en producción.
-const radarSim = process.argv.includes('--radar-simulado') || process.env.NUBENTO_RADAR === 'simulacion';
-const radarUpstream = radarSim ? (await import('./providers/webmet/simulacion.ts')).simulatedUpstream() : httpUpstream();
-
 // Respaldo de grupos del SMN publicados con error: en GitHub si hay NUBENTO_GH_TOKEN (sobrevive a que Render duerma).
 const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: fixtures ? null : riosFetcher,
   estaciones: fixtures ? null : { bajar: bajarHttp,
@@ -44,7 +38,9 @@ const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: f
   sondeos: fixtures ? null : { archivo: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones'), 'sondeos.json') },
   // Búsqueda de Nubi en Wikipedia: apagada salvo que se prenda con deploy/wikipedia.sh.
   enciclopedia: process.env.NUBENTO_WIKIPEDIA === 'si' ? fetch : undefined,
-  radarUpstream, polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),
+  // Historia de la lluvia estimada (24 h, ~20 MB; no va a git).
+  lluvia: { dir: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones'), 'lluvia') },
+  polling: true, respaldo: fixtures ? null : textFileFromEnv('smn/respaldo.json'),
   // Pronóstico de tormentas de los modelos (en segundo plano). Sin datos de prueba: se apaga con fixtures.
   modelos: fixtures
     ? null
@@ -223,6 +219,6 @@ createServer((req, res) => {
   void sendStatic(req, res);
 }).listen(PORT, () => {
   void warmStatic();
-  const modos = [fixtures && `FIXTURES: ${fixtures}`, radarSim && 'RADAR SIMULADO'].filter(Boolean).join(' · ');
+  const modos = [fixtures && `FIXTURES: ${fixtures}`].filter(Boolean).join(' · ');
   console.log(`Nubento API en http://localhost:${PORT}${modos ? `  [${modos}]` : ''}`);
 });

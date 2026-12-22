@@ -1,5 +1,5 @@
 /**
- * Ajustes generales (no del radar): cómo se arma la pantalla (celular o computadora), tema, animaciones y
+ * Ajustes generales (no de las capas): cómo se arma la pantalla (celular o computadora), tema, animaciones y
  * resaltado del mapa. Se guardan solo en este navegador. Celular o computadora se detecta solo y se
  * cambia acá.
  */
@@ -31,7 +31,7 @@ export interface Prefs {
   /** Qué valor muestran (id de src/estaciones/ver.ts) y el filtro ('>=60', '<=0' o '' = todas). */
   estVer: string;
   estCorte: string;
-  /** ACP con relleno de color (apagado: solo el borde, para ver el radar debajo). */
+  /** ACP con relleno de color (apagado: solo el borde, para ver la lluvia debajo). */
   acpRelleno: boolean;
 }
 
@@ -100,13 +100,13 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       ${optCol('a-modo', 'Diseño', 'Celular: mapa completo y panel deslizable. Computadora: panel al costado.', seg('modo', [['celu', 'Celular'], ['compu', 'Computadora']], modo))}
       ${optCol('a-tema', 'Tema', '', seg('tema', [['claro', 'Claro'], ['oscuro', 'Oscuro']], theme))}
       ${sw('animaciones', 'Animaciones', 'Logo animado, transiciones y el destello de los rayos nuevos. Apagalo si tu celular va lento o te molesta el movimiento.')}
-      ${sw('refMin', 'Referencias chicas', 'Muestra solo la barra de colores del radar; tocándola se despliega.')}
+      ${sw('refMin', 'Referencias chicas', 'Muestra solo la barra de colores de la lluvia; tocándola se despliega.')}
       <h3 class="sec">Mapa</h3>
       ${optCol('a-base', 'Fondo', baseHelp, `<div class="bmaps" role="group" aria-label="Mapa de fondo">${bases}</div><span class="muted small">Se ve: ${esc(BASEMAPS[shown].name)}</span>`)}
       ${sw('mapaResaltado', 'Resaltar límites y ciudades', 'Límites de provincias y departamentos más marcados, ciudades en negrita y pueblos con su punto. Apagado: el mapa de fondo original.')}
       ${p.mapaResaltado ? optCol('a-pueblos', 'Localidades', 'Pocas: solo ciudades (y pueblos de muy cerca). Normal: también los pueblos. Muchas: hasta los parajes chicos, al acercarse.', seg('mapaPueblos', [['pocos', 'Pocas'], ['normal', 'Normal'], ['muchos', 'Muchas']], p.mapaPueblos)) : ''}
       <h3 class="sec">Avisos del SMN</h3>
-      ${sw('acpRelleno', 'Relleno en los ACP', 'Pinta el interior de los avisos a muy corto plazo. Apagado: solo el borde, para ver el radar debajo.')}
+      ${sw('acpRelleno', 'Relleno en los ACP', 'Pinta el interior de los avisos a muy corto plazo. Apagado: solo el borde, para ver la lluvia debajo.')}
       <h3 class="sec">Más</h3>
       <div class="aj-btns">
         <button type="button" class="chipbtn" data-aj="bienvenida">Pantalla de bienvenida</button>

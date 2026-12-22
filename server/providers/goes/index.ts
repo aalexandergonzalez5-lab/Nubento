@@ -11,7 +11,7 @@
 import { SAT_GRID, VIS_GRID, irColor, irEnhanced, satTemp, visBright, wvColor, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
 import { cosZenith } from '../../../shared/sol.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
-import { encodePngIndexed } from '../webmet/png.ts';
+import { encodePngIndexed } from '../../png.ts';
 import { errorText, fileTimes, httpGlm, listKeys, type GlmUpstream } from '../glm/index.ts';
 import { fork, type ChildProcess } from 'node:child_process';
 import { setPriority } from 'node:os';
@@ -33,17 +33,17 @@ const MAX_TILE_BYTES = 10 * 1024 * 1024;
 export type AbiReader = (url: string, t: number) => Promise<Uint8Array>;
 
 /**
- * Lectores que corren en un proceso aparte con prioridad baja (ver abi-proc.ts): el radar no se traba y la memoria
+ * Lectores que corren en un proceso aparte con prioridad baja (ver abi-proc.ts): el resto no se traba y la memoria
  * se libera cuando el proceso termina (se cierra solo a los 60 s sin trabajo y se vuelve a abrir al necesitarlo).
  */
-type AbiReaders = { ir: AbiReader; vis: AbiReader; wv: AbiReader; dsi: AbiReader };
+type AbiReaders = { ir: AbiReader; vis: AbiReader; wv: AbiReader; dsi: AbiReader; rr: AbiReader };
 let sharedReaders: AbiReaders | null = null;
 /** Un solo proceso lector para todo (nubes, vapor, estabilidad): se pide de a un archivo. */
 export function abiProcess(): AbiReaders {
   return (sharedReaders ??= startAbiProcess());
 }
 function startAbiProcess(): AbiReaders {
-  type Job = { id: number; band: 'C01' | 'C09' | 'C13' | 'DSI'; url: string; t: number; ok: (d: Uint8Array) => void; fail: (e: Error) => void };
+  type Job = { id: number; band: 'C01' | 'C09' | 'C13' | 'DSI' | 'RR'; url: string; t: number; ok: (d: Uint8Array) => void; fail: (e: Error) => void };
   let child: ChildProcess | null = null;
   let seq = 0;
   /** Se manda un archivo por vez: el lector puede cerrarse después de cualquiera (ver abi-proc.ts) sin perder otros. */
@@ -98,7 +98,7 @@ function startAbiProcess(): AbiReaders {
       queue.push({ id: ++seq, band, url, t, ok, fail });
       pump();
     });
-  return { ir: run('C13'), vis: run('C01'), wv: run('C09'), dsi: run('DSI') };
+  return { ir: run('C13'), vis: run('C01'), wv: run('C09'), dsi: run('DSI'), rr: run('RR') };
 }
 
 export type SatTheme = 'claro' | 'oscuro';

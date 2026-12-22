@@ -25,7 +25,7 @@ import { cieloSvg, lunaSvg } from './cielo.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
 import { aire, cambioLuz, contraAyer, duracion, fecha, hora, lecturaEn, n0, n1, nubes, veredicto, type Veredicto } from './texto.ts';
 
-export type Destino = 'radar' | 'satelite' | 'rayos' | 'tormentas' | 'alertas' | 'acp' | 'rios' | 'estaciones' | 'sondeos';
+export type Destino = 'satelite' | 'lluvia' | 'rayos' | 'tormentas' | 'alertas' | 'acp' | 'rios' | 'estaciones' | 'sondeos';
 export interface Lugar {
   lon: number;
   lat: number;
@@ -62,7 +62,7 @@ const CAPITAL = { lon: -58.38, lat: -34.6 };
 
 const ico = (d: string) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const ICO = {
-  radar: ico('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><path d="M12 12 18 5.5"/>'),
+  lluvia: ico('<path d="M12 3.5c3.2 4 5.5 7 5.5 10a5.5 5.5 0 0 1-11 0c0-3 2.3-6 5.5-10z"/>'),
   satelite: ico('<path d="M7 17.5h9.5a3.8 3.8 0 0 0 .3-7.6 5.6 5.6 0 0 0-10.7 1.3A3.2 3.2 0 0 0 7 17.5z"/>'),
   rayos: ico('<path d="M13 2.5 5.5 13.5H11l-1 8 7.5-11H12z"/>'),
   alertas: ico('<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17v.1"/>'),
@@ -77,7 +77,7 @@ type Vista = 'ahora' | 'dias' | 'cielo';
 const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['dias', 'Próximos días'], ['cielo', 'Sol y Luna']];
 const LEVEL_CORTO = ['', 'Tormentas posibles', 'Pueden ser fuertes', 'Pueden ser severas'];
 const nombreDia = (f: string, i: number) => (i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : new Date(`${f}T12:00:00-03:00`).toLocaleDateString('es-AR', { weekday: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).replace(/^./, (x) => x.toUpperCase()));
-const DOCK: [Destino, string][] = [['radar', 'Radar'], ['satelite', 'Satélite'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['rios', 'Ríos'], ['estaciones', 'Estaciones'], ['sondeos', 'Sondeos']];
+const DOCK: [Destino, string][] = [['satelite', 'Satélite'], ['lluvia', 'Lluvia'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['rios', 'Ríos'], ['estaciones', 'Estaciones'], ['sondeos', 'Sondeos']];
 
 const clave = (p: { lon: number; lat: number }) => `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`;
 
@@ -544,7 +544,7 @@ export class Inicio {
 
   private pieHtml() {
     return `<button type="button" class="ini-sg" data-i="comentar">¿Algo anda mal o tenés una idea? Contanos</button>
-      <p>Datos: SMN, INA, INUMET, DMH, aeropuertos (METAR), GOES-19 (NOAA), OHMC, ECMWF, GFS e ICON. Horas de Argentina. Nubento no reemplaza los avisos oficiales.</p>`;
+      <p>Datos: SMN, INA, INUMET, DMH, aeropuertos (METAR), GOES-19 y lluvia estimada (NOAA), ECMWF, GFS e ICON. Horas de Argentina. Nubento no reemplaza los avisos oficiales.</p>`;
   }
 
   // ---------- lugares recientes ----------

@@ -71,7 +71,7 @@ function lluvia(e: Entrada): Respuesta {
   if (!hoy && !ya) return ESPERA;
   const c = hoy ? dayProbs(delDia(e.modelos, diaDe(e.now))).rain.c : 0;
   const titulo = ya ?? (c === 3 ? 'Sí, es muy posible hoy' : c === 2 ? 'Puede ser: los modelos no se ponen de acuerdo' : c === 1 ? 'Es poco probable hoy' : 'No parece que llueva hoy');
-  return { titulo, puntos: [hoy, man, ya ? null : falta(e)].filter((x): x is string => !!x), fuente: `${ya ? 'Ahora: estación, satélite y rayos. ' : ''}${MODELOS}`, ir: 'radar' };
+  return { titulo, puntos: [hoy, man, ya ? null : falta(e)].filter((x): x is string => !!x), fuente: `${ya ? 'Ahora: estación, satélite y rayos. ' : ''}${MODELOS}`, ir: 'lluvia' };
 }
 
 function ropa(e: Entrada): Respuesta {
@@ -196,7 +196,7 @@ export function reconocer(texto: string): PreguntaId | 'ruta' | null {
 }
 export const RUTA: Respuesta = {
   titulo: 'Todavía no tengo datos de tránsito',
-  texto: 'No sé de tráfico, cortes ni rutas inundadas, y no puedo decirte si un camino es seguro. Antes de salir, consultá a Vialidad y mirá los avisos y el radar de todo el recorrido.',
+  texto: 'No sé de tráfico, cortes ni rutas inundadas, y no puedo decirte si un camino es seguro. Antes de salir, consultá a Vialidad y mirá los avisos y la lluvia de todo el recorrido.',
   fuente: 'Nubento no tiene una fuente oficial de rutas.',
 };
 

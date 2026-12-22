@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApi } from '../api.ts';
-import { simulatedUpstream } from '../providers/webmet/simulacion.ts';
+import { SatRainNoaa } from '../providers/lluvia/index.ts';
+import { RR_GRID } from '../../shared/lluvia.ts';
 import type { Fetcher } from '../providers/smn/index.ts';
 
 const FX = join(import.meta.dirname, 'fixtures');
@@ -26,7 +27,7 @@ const get = (path: string, headers: Record<string, string> = {}) => new Request(
 
 test('API a pedido (Netlify): actualiza los avisos al primer pedido, responde ETag/304 y no repite antes del intervalo', async () => {
   const smn = fakeSmn();
-  const api = createApi({ fetcher: smn.fetcher, radarUpstream: simulatedUpstream(), polling: false });
+  const api = createApi({ fetcher: smn.fetcher, polling: false });
   const r1 = (await api.handle(get('/api/warnings')))!;
   assert.equal(r1.status, 200);
   const body = await r1.json();
@@ -42,7 +43,7 @@ test('API a pedido (Netlify): actualiza los avisos al primer pedido, responde ET
 
 test('API a pedido: si el SMN tarda más que el tope, responde 503 "cargando" y termina después', async () => {
   const smn = fakeSmn(80);
-  const api = createApi({ fetcher: smn.fetcher, radarUpstream: simulatedUpstream(), polling: false, waitBudgetMs: 20 });
+  const api = createApi({ fetcher: smn.fetcher, polling: false, waitBudgetMs: 20 });
   const r1 = (await api.handle(get('/api/warnings')))!;
   assert.equal(r1.status, 503);
   assert.equal(r1.headers.get('retry-after'), '3');
@@ -51,23 +52,25 @@ test('API a pedido: si el SMN tarda más que el tope, responde 503 "cargando" y 
   assert.equal(r2.status, 200);
 });
 
-test('API: lugar, radar y rutas desconocidas', async () => {
-  const api = createApi({ fetcher: fakeSmn().fetcher, radarUpstream: simulatedUpstream(), polling: false });
+test('API: lugar, lluvia y rutas desconocidas', async () => {
+  const id = new Date(Math.floor(Date.now() / 600_000) * 600_000).toISOString().replace(/\D/g, '').slice(0, 12);
+  const rain = new SatRainNoaa({
+    up: { text: async () => `<Key>BLEND/RRQPE_v1_blend_s${id}000_e${id}599_c${id}599.nc</Key>`, bytes: async () => new Uint8Array() },
+    read: async () => new Uint8Array(RR_GRID.W * RR_GRID.H).fill(150),
+    hours: 1,
+  });
+  const api = createApi({ fetcher: fakeSmn().fetcher, polling: false, lluvia: { rain } });
   const lugar = await (await api.handle(get('/api/lugar?lat=-31.42&lon=-64.18')))!.json();
   assert.deepEqual(lugar.lugar, { nombre: 'Capital', provincia: 'Córdoba' });
   assert.equal((await api.handle(get('/api/lugar?lat=x')))!.status, 400);
 
-  const info = await (await api.handle(get('/api/radar')))!.json();
-  assert.equal(info.simulation, true);
-  const cuadros = await (await api.handle(get('/api/radar/cuadros?radares=RMA1,../x')))!.json();
-  assert.ok(cuadros.frames.every((f: { radar: string }) => f.radar === 'RMA1'));
-  const tile = (await api.handle(get(`/api/radar/teselas/colmax/${cuadros.frames[0].id}/7/42/76.png`)))!;
+  const c = await (await api.handle(get('/api/lluvia/cuadros?producto=lluvia&min=60')))!.json();
+  assert.equal(c.frames.length, 1);
+  const tile = (await api.handle(get(`/api/lluvia/teselas/lluvia/${c.frames[0].id}/7/42/76.png`)))!;
   assert.equal(tile.headers.get('content-type'), 'image/png');
-  assert.equal((await api.handle(get(`/api/radar/teselas/inventado/${cuadros.frames[0].id}/7/42/76.png`)))!.status, 404);
-  const vrad = await (await api.handle(get('/api/radar/cuadros?radares=RMA1&producto=vrad&filtro=1')))!.json();
-  assert.deepEqual([vrad.product, vrad.filtered], ['vrad', false], 'VRAD no tiene versión filtrada');
-  const crudo = await (await api.handle(get('/api/radar/cuadros?radares=RMA1&producto=zdr&filtro=0')))!.json();
-  assert.deepEqual([crudo.product, crudo.filtered], ['zdr', false]);
+  assert.equal((await api.handle(get(`/api/lluvia/teselas/inventado/${c.frames[0].id}/7/42/76.png`)))!.status, 404);
+  assert.equal((await api.handle(get('/api/lluvia/cuadros?producto=dbzh')))!.status, 400);
+  assert.equal((await api.handle(get('/api/radar')))!.status, 404, 'el radar ya no está');
 
   assert.equal((await api.handle(get('/api/nada')))!.status, 404);
   assert.equal(await api.handle(get('/index.html')), null, 'lo que no es /api/ no lo atiende');

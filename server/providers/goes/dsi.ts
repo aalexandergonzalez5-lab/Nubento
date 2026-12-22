@@ -6,7 +6,7 @@ import { CAPE_STOPS, capeColor, type DsiInfo } from '../../../shared/inestabilid
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { DSI_GRID } from './abi.ts';
 import { ABI_BUCKET, frameId, type AbiReader } from './index.ts';
-import { encodePngIndexed } from '../webmet/png.ts';
+import { encodePngIndexed } from '../../png.ts';
 import { errorText, fileTimes, listKeys, type GlmUpstream } from '../glm/index.ts';
 
 const PRODUCT = 'ABI-L2-DSIF';

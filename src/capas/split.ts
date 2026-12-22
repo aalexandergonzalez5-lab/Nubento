@@ -1,0 +1,327 @@
+/**
+ * Pantalla dividida: hasta 4 paneles con distintas vistas de la misma tormenta. El panel 1 es el mapa principal (con
+ * todo: avisos, seguimiento, rayos, leyenda); los paneles 2 a 4 son mapas livianos que solo muestran lo suyo (lluvia,
+ * acumulado, nubes, temperatura o vapor).
+ *
+ * Todo va sincronizado: mover o hacer zoom en cualquiera mueve a todos, la hora es la del cuadro del principal y el
+ * punto tocado se marca en todos con una cruz.
+ */
+import type { Map as MlMap, Marker, StyleSpecification } from 'maplibre-gl';
+import type { RainFrame, RainFramesResponse } from '../../shared/lluvia.ts';
+import { LluviaLayer } from './lluvia-layer.ts';
+import { cercano, cuadrosDe, hhmm, ventana, type Cuadro } from './logic.ts';
+import type { Opciones } from './options.ts';
+import { paletteGradient } from './paleta-ui.ts';
+import { familyOf, type Palette } from './paletas.ts';
+import { selectedPalette } from './paletas-store.ts';
+import { esLluvia, fmtMm, nombreDe, PRODUCTOS, rainId, VISTAS, type VistaId } from './productos.ts';
+import { SatLayer } from './satelite-layer.ts';
+
+export type SplitCount = 1 | 2 | 4;
+
+export interface SplitHost {
+  opts(): Opciones;
+  /** Deja lista la paleta de ese producto y devuelve su variante (para las teselas). */
+  variante(p: 'lluvia' | 'acumulado'): string;
+  basemap(): Promise<{ style: StyleSpecification; beforeId?: string }>;
+  /** Se tocó un punto en un panel: lo mismo que tocar el mapa principal. */
+  pick(lng: number, lat: number): void;
+  /** Qué muestra el mapa principal y a qué hora (para su etiqueta). */
+  main(): { vista: VistaId; time: number | null };
+}
+
+/** A más de esto, la imagen de un panel no es "de la misma hora" que la principal. */
+const MATCH_MS = 15 * 60_000;
+const REFRESH_MS = 120_000;
+const MAX_LAYERS = 24;
+
+class Pane {
+  el = document.createElement('div');
+  map: MlMap | null = null;
+  lluvia: LluviaLayer | null = null;
+  sat: SatLayer | null = null;
+  cross: Marker | null = null;
+  vista: VistaId;
+  cuadros: Cuadro[] = [];
+  key = '';
+  fetchedAt = 0;
+  cur: Cuadro | null = null;
+  ready = false;
+  status = '';
+
+  constructor(vista: VistaId) {
+    this.vista = vista;
+  }
+}
+
+export class SplitView {
+  private main: MlMap;
+  private host: SplitHost;
+  private ml: typeof import('maplibre-gl') | null = null;
+  private panes: Pane[] = [];
+  private count: SplitCount = 1;
+  private syncing = false;
+  private time: number | null = null;
+  private since: number | null = null;
+  private keepAll = false;
+  private probe: [number, number] | null = null;
+  /** Etiqueta del panel 1 (el mapa principal). */
+  private mainChip = document.createElement('div');
+
+  constructor(main: MlMap, host: SplitHost) {
+    this.main = main;
+    this.host = host;
+    main.on('move', () => this.follow(main));
+    this.mainChip.className = 'rpane-chip main';
+    this.mainChip.dataset.n = '1';
+    document.body.append(this.mainChip);
+  }
+
+  get active() {
+    return this.count > 1;
+  }
+
+  /** Cantidad de paneles y qué muestran los paneles 2 a 4. */
+  async setLayout(n: SplitCount, vistas: VistaId[]) {
+    const want = n === 1 ? 0 : n - 1;
+    if (n !== this.count) {
+      this.count = n;
+      document.documentElement.dataset.split = String(n);
+      while (this.panes.length > want) this.destroy(this.panes.pop()!);
+      // El mapa principal cambia de tamaño con el CSS: hay que avisarle.
+      requestAnimationFrame(() => {
+        this.main.resize();
+        // Las fuentes quedan en el botón (i): desplegadas no dejan ver el panel.
+        if (n > 1) setTimeout(() => this.main.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), 300);
+      });
+    }
+    for (let i = 0; i < want; i++) {
+      const pane = this.panes[i];
+      if (!pane) {
+        const nuevo = new Pane(vistas[i]);
+        this.panes.push(nuevo);
+        await this.create(nuevo, i + 2);
+      } else if (pane.vista !== vistas[i]) {
+        pane.vista = vistas[i];
+        pane.cuadros = [];
+        pane.key = pane.status = '';
+        pane.fetchedAt = 0;
+        this.showPane(pane);
+      }
+    }
+    void this.refresh();
+  }
+
+  private async create(pane: Pane, n: number) {
+    const ml = (this.ml ??= await import('maplibre-gl'));
+    pane.el.className = 'rpane';
+    pane.el.dataset.n = String(n);
+    pane.el.innerHTML = `<div class="rpane-map"></div><div class="rpane-chip"></div>`;
+    document.body.append(pane.el);
+    const { style, beforeId } = await this.host.basemap();
+    const map = new ml.Map({
+      container: pane.el.querySelector<HTMLElement>('.rpane-map')!,
+      style,
+      center: this.main.getCenter(),
+      zoom: this.main.getZoom(),
+      minZoom: 2,
+      maxZoom: 16,
+      dragRotate: false,
+      pitchWithRotate: false,
+      touchPitch: false,
+      // Paneles chicos: menos densidad de píxeles, menos trabajo para el celular.
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+      fadeDuration: 0,
+      attributionControl: false,
+    });
+    map.touchZoomRotate.disableRotation();
+    pane.map = map;
+    map.on('move', (e) => {
+      // Solo lo que mueve el usuario en este panel arrastra a los demás.
+      if ((e as { originalEvent?: unknown }).originalEvent) this.follow(map);
+    });
+    map.on('click', (e) => this.host.pick(e.lngLat.lng, e.lngLat.lat));
+    map.on('load', () => {
+      pane.sat = new SatLayer(map, () => this.showPane(pane));
+      pane.sat.attach(beforeId);
+      pane.lluvia = new LluviaLayer(map);
+      pane.lluvia.attach(beforeId);
+      pane.ready = true;
+      this.placeCross(pane);
+      this.showPane(pane);
+    });
+    this.renderChip(pane);
+  }
+
+  private destroy(pane: Pane) {
+    pane.sat?.show(false, null);
+    pane.map?.remove();
+    pane.map = null;
+    pane.ready = false;
+    pane.el.remove();
+  }
+
+  /** Un mapa se movió: los demás van al mismo lugar. */
+  private follow(src: MlMap) {
+    if (this.syncing || !this.active) return;
+    this.syncing = true;
+    const cam = { center: src.getCenter(), zoom: src.getZoom() };
+    for (const m of [this.main, ...this.panes.map((p) => p.map)]) if (m && m !== src) m.jumpTo(cam);
+    this.syncing = false;
+  }
+
+  /** Pide las imágenes de lluvia de cada panel (las nubes se piden solas). */
+  async refresh(force = false) {
+    if (!this.active) return;
+    const o = this.host.opts();
+    await Promise.all(
+      this.panes.map(async (pane) => {
+        const v = pane.vista;
+        if (!esLluvia(v)) return;
+        const key = `${rainId(v, o.acumHoras)}|${o.minutes}`;
+        if (!force && key === pane.key && Date.now() - pane.fetchedAt < REFRESH_MS) return;
+        pane.key = key;
+        try {
+          const r = await fetch(`/api/lluvia/cuadros?producto=${rainId(v, o.acumHoras)}&min=${o.minutes}`);
+          if (!r.ok) throw new Error(String(r.status));
+          const j = (await r.json()) as RainFramesResponse;
+          if (key !== pane.key || v !== pane.vista) return;
+          pane.fetchedAt = Date.now();
+          pane.status = j.frames.length ? '' : 'sin datos';
+          pane.cuadros = cuadrosDe(j.frames, o.minutes);
+        } catch {
+          pane.status = 'no se pudo cargar';
+        }
+        this.showPane(pane);
+      }),
+    );
+  }
+
+  /** Hora del cuadro del principal (null: lo último), desde cuándo muestra la barra y si se está animando. */
+  setTime(t: number | null, since: number | null, keepAll: boolean) {
+    this.time = t;
+    this.since = since;
+    this.keepAll = keepAll;
+    this.renderMainChip();
+    for (const pane of this.panes) this.showPane(pane);
+  }
+
+  private showPane(pane: Pane) {
+    if (!pane.ready || !pane.lluvia || !pane.sat) return;
+    const o = this.host.opts(), v = pane.vista;
+    if (esLluvia(v)) {
+      pane.sat.show(false, null);
+      const l = pane.cuadros, last = l.at(-1);
+      // Un acumulado es una sola imagen: se ve siempre.
+      pane.cur = l.length < 2 || this.time === null ? (last ?? null) : cercano(l, this.time, MATCH_MS);
+      const keep = this.keepAll && l.length > 1 ? ventana(l, pane.cur ? l.indexOf(pane.cur) : l.length - 1, MAX_LAYERS, true) : pane.cur ? [pane.cur] : [];
+      pane.lluvia.sync(keep.map((c) => c.f!), pane.cur?.f ?? null, o, rainId(v, o.acumHoras), this.host.variante(v));
+    } else {
+      pane.lluvia.clear();
+      pane.sat.show(true, this.time, this.keepAll ? this.since : (this.time ?? Date.now()), v);
+      const f = pane.sat.current();
+      pane.cur = f ? { time: Date.parse(f.time), f: null } : null;
+      pane.status = pane.sat.error ? 'sin datos' : '';
+    }
+    this.renderChip(pane);
+  }
+
+  /** Etiqueta del panel: selector, hora de la imagen y escala mínima. */
+  private renderChip(pane: Pane) {
+    const chip = pane.el.querySelector<HTMLElement>('.rpane-chip');
+    if (!chip) return;
+    const when = pane.cur ? hhmm(pane.cur.time) : pane.status || (pane.cuadros.length ? 'sin dato a esta hora' : 'cargando…');
+    this.fillChip(chip, Number(pane.el.dataset.n), pane.vista, when);
+  }
+
+  private renderMainChip() {
+    if (!this.active) return;
+    const m = this.host.main();
+    this.fillChip(this.mainChip, 1, m.vista, m.time === null ? '' : hhmm(m.time));
+  }
+
+  private paleta(v: VistaId): Palette | null {
+    return esLluvia(v) ? selectedPalette(familyOf(v), this.host.opts().palettes[familyOf(v)]) : null;
+  }
+
+  private fillChip(chip: HTMLElement, n: number, vista: VistaId, when: string) {
+    const h = this.host.opts().acumHoras, pal = this.paleta(vista);
+    // Durante la animación solo cambia la hora: no se rearma el selector (perdería el foco).
+    const key = `${vista}|${pal?.id}|${h}`;
+    if (chip.dataset.key === key) {
+      const t = chip.querySelector('.rpane-t');
+      if (t && t.textContent !== when) t.textContent = when;
+      return;
+    }
+    chip.dataset.key = key;
+    chip.innerHTML = `<label class="rpane-sel"><span class="sr-only">Qué muestra el panel ${n}</span><select>${VISTAS.map((x) => `<option value="${x}"${x === vista ? ' selected' : ''}>${nombreDe(x).short}</option>`).join('')}</select></label><span class="rpane-t">${when}</span>${pal && esLluvia(vista) ? miniScale(vista, pal, h) : ''}`;
+    chip.querySelector('select')!.onchange = (e) =>
+      document.dispatchEvent(new CustomEvent('nb-split-vista', { detail: { pane: n - 2, vista: (e.target as HTMLSelectElement).value as VistaId } }));
+  }
+
+  /** Para guardar imagen/animación: el mapa de cada panel (2 a 4), qué muestra, su paleta y la hora. */
+  captureList(): { map: MlMap; vista: VistaId; pal: Palette | null; time: number | null }[] {
+    return this.panes.flatMap((p) => (p.map ? [{ map: p.map, vista: p.vista, pal: this.paleta(p.vista), time: p.cur?.time ?? null }] : []));
+  }
+
+  /** ¿Todos los paneles de lluvia tienen imagen de esa hora? Los acumulados son una sola: no tienen historia para animar. */
+  hasAll(t: number): boolean {
+    return this.panes.every((p) => p.cuadros.length < 2 || cercano(p.cuadros, t, MATCH_MS) !== null);
+  }
+
+  /** Espera (con tope) a que los paneles estén armados y con su lista de imágenes. */
+  async prepared(maxMs = 8000) {
+    const t0 = Date.now();
+    while (Date.now() - t0 < maxMs && this.panes.some((p) => !p.ready || (!p.cur && !p.status))) await new Promise((r) => setTimeout(r, 150));
+  }
+
+  /** ¿Cada panel tiene cargado lo que muestra? */
+  loaded(): boolean {
+    return this.panes.every((p) => !p.cur || (p.cur.f ? (p.lluvia?.isLoaded(p.cur.f as RainFrame) ?? true) : (p.map?.areTilesLoaded() ?? true)));
+  }
+
+  /** Cruz en el punto tocado, en todos los paneles. */
+  setProbe(pt: [number, number] | null) {
+    this.probe = pt;
+    for (const pane of this.panes) this.placeCross(pane);
+  }
+
+  private placeCross(pane: Pane) {
+    if (!pane.map || !this.ml) return;
+    if (!this.probe) {
+      pane.cross?.remove();
+      pane.cross = null;
+      return;
+    }
+    if (!pane.cross) {
+      const el = document.createElement('div');
+      el.className = 'rpane-cross';
+      pane.cross = new this.ml.Marker({ element: el });
+    }
+    pane.cross.setLngLat(this.probe).addTo(pane.map);
+  }
+
+  /** Cambio de tema o de mapa base: los paneles cambian de estilo y vuelven a poner sus capas. */
+  async restyle() {
+    if (!this.panes.length) return;
+    const { style, beforeId } = await this.host.basemap();
+    for (const pane of this.panes) {
+      const map = pane.map;
+      if (!map) continue;
+      pane.ready = false;
+      map.setStyle(style, { diff: false });
+      map.once('style.load', () => {
+        pane.sat?.attach(beforeId);
+        pane.lluvia?.attach(beforeId);
+        pane.ready = true;
+        this.showPane(pane);
+      });
+    }
+  }
+}
+
+/** Escala chiquita del panel: el degradé de la paleta con los extremos. */
+function miniScale(v: 'lluvia' | 'acumulado', pal: Palette, hours: number): string {
+  const p = PRODUCTOS[v], [lo, hi] = p.range;
+  return `<span class="rpane-scale"><i style="background:${paletteGradient(pal, lo, hi, 24)}"></i><span>${fmtMm(lo)}</span><span>${fmtMm(hi)} ${p.unit}${v === 'acumulado' ? ` · ${hours} h` : ''}</span></span>`;
+}

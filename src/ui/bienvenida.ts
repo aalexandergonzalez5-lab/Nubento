@@ -57,7 +57,7 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
       return `
       <div class="wlogo">${markSvg('intro')}</div>
       <h1>Nubento</h1>
-      <p class="wlead">Tormentas, radar, rayos y alertas del SMN de tu zona, en vivo.</p>
+      <p class="wlead">Tormentas, satélite, lluvia, rayos y alertas del SMN de tu zona, en vivo.</p>
       <p class="wsub">Y te avisa al celu cuando se acerca una tormenta, caen rayos cerca o hay alerta donde estás.</p>
       <button type="button" class="wbtn" data-w="next">Empezar</button>
       ${dots()}`;
@@ -66,7 +66,7 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
       <h2>${ver ? 'Ver otro lugar' : solo ? 'Cambiar ubicación' : '¿Dónde estás?'}</h2>
       <p class="wsub">${
         ver
-          ? 'Buscá cualquier localidad para ver su radar, alertas y potencial de tormentas. Tu ubicación y tus avisos no cambian.'
+          ? 'Buscá cualquier localidad para ver su lluvia, alertas y potencial de tormentas. Tu ubicación y tus avisos no cambian.'
           : solo
             ? 'Elegí tu localidad o usá la ubicación del celu. Para un lugar exacto, tocá el mapa y «Usar como mi ubicación».'
             : 'Para mostrarte lo de tu zona y saber qué avisarte.'
@@ -218,15 +218,14 @@ const AVISO_PAGES = [
   `<h2>⚠️ Aviso importante</h2>
    <ul class="wlist">
      <li>Nubento es una plataforma de <b>información y seguimiento meteorológico</b>. Los datos y estimaciones pueden tener incertidumbres, retrasos o imprecisiones, por ejemplo si falta información de las fuentes.</li>
-     <li>Los pronósticos <b>no son certezas</b>, y las estimaciones del radar o de los modelos no reemplazan mediciones directas. La meteorología es <b>probabilística</b>.</li>
+     <li>Los pronósticos <b>no son certezas</b>, y las estimaciones del satélite o de los modelos no reemplazan mediciones directas. La meteorología es <b>probabilística</b>.</li>
      <li>Nubento <b>no reemplaza las alertas ni los comunicados oficiales del SMN</b>. Para decisiones de seguridad, consultá siempre las fuentes oficiales.</li>
    </ul>`,
   `<h2>🚀 Lo que se viene</h2>
    <ul class="wlist wsmallist">
      <li><b>Alertas más confiables</b>: que lleguen bien y a tiempo. Es lo más importante.</li>
      <li><b>Mini outlooks</b>: el riesgo de tormentas severas de un vistazo.</li>
-     <li><b>Seguimiento por satélite mucho mejor</b>, para las zonas sin radar.</li>
-     <li><b>Cazador de tormentas + Nubento IA</b>: rutas para posicionarte e interceptar la tormenta, y una IA a la que le preguntás de todo («¿qué ropa me pongo?», «¿qué parámetros severos hay en mi zona?»).</li>
+     <li><b>Nubi con IA</b>: una IA a la que le preguntás de todo («¿qué ropa me pongo?», «¿qué parámetros severos hay en mi zona?»).</li>
      <li><b>Tormentas en 3D</b>, para ver su estructura y altura.</li>
    </ul>`,
 ];

@@ -1,6 +1,6 @@
 /**
- * Marca de Nubento (nube, rayo y ondas de radar) en SVG, dibujada a partir del logo del proyecto para poder
- * animar cada parte: las ondas "emiten" como un radar y el rayo destella. Las animaciones están en styles.css
+ * Marca de Nubento (nube, rayo y ondas) en SVG, dibujada a partir del logo del proyecto para poder
+ * animar cada parte: las ondas "emiten" y el rayo destella. Las animaciones están en styles.css
  * y se apagan con la opción "Animaciones" o con la preferencia del sistema de reducir movimiento.
  */
 let n = 0;

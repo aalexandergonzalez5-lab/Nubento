@@ -255,14 +255,14 @@ function responderA(x: Entendido, e: EntradaExperto): Respuesta {
     const rayo = L.level && (k0 === 'tormenta' || k0 === 'tiempo' || k0 === 'plan' || k0 === 'lluvia') ? [`Ese día: ${LEVEL_TEXT[L.level].toLowerCase()}${consensusDay(d.ds).peakHour !== null ? `; lo más inestable, cerca de las ${consensusDay(d.ds).peakHour} h` : ''}.`] : [];
     if (typeof x.parte === 'number' && d.f === hoy && (x.parte + 1) * 6 <= h) return { ...base, titulo: 'Esa parte del día ya pasó', texto: 'Preguntame por lo que viene, o tocá una estación en el mapa para ver su historial.', fuente: '' };
     if (pide) return { ...base, titulo: `${may(nombreDia(d.f, e.now))} ${PARTES[pide.k]}: ${lineaParte(k0, pide.q)}`, puntos: [...ya, ...rayo], fuente: FUENTE_PARTE };
-    if (x.parte === 'hora' && ps.length) return { ...base, titulo: `${may(nombreDia(d.f, e.now))}, por parte del día`, puntos: [...ya, ...ps.map((y) => `${may(PARTES[y.k])}: ${lineaParte(k0, y.q)}.`), ...rayo, 'La hora justa no la puedo saber: si ya viene algo, miralo en el radar.'], fuente: FUENTE_PARTE, ir: 'radar' };
+    if (x.parte === 'hora' && ps.length) return { ...base, titulo: `${may(nombreDia(d.f, e.now))}, por parte del día`, puntos: [...ya, ...ps.map((y) => `${may(PARTES[y.k])}: ${lineaParte(k0, y.q)}.`), ...rayo, 'La hora justa no la puedo saber: si ya viene algo, miralo en el satélite.'], fuente: FUENTE_PARTE, ir: 'lluvia' };
     if (x.parte === null && ps.length > 1 && (k0 === 'lluvia' || k0 === 'plan' || k0 === 'ropa')) {
       const tot = ps.reduce((a, y) => a + y.q.mm, 0), m = ps.reduce((a, b) => (b.q.mm > a.q.mm ? b : a));
       const seco = ps.filter((y) => (y.k === 1 || y.k === 2) && y.q.seco);
       if (k0 !== 'lluvia' && tot >= 0.5 && seco.length) {
         // Llueve ese día, pero no a toda hora.
         const cual = seco.map((y) => PARTES[y.k]).join(' y ');
-        return { ...base, titulo: `${may(nombreDia(d.f, e.now))}: mejor ${cual}`, texto: `Ahí los modelos no dan lluvia. En el resto del día sí puede llover${m.k !== 1 && m.k !== 2 ? `, sobre todo ${PARTES[m.k]}` : ''}.`, puntos: [...ya, ...seco.map((y) => `${may(PARTES[y.k])}: unos ${n0(y.q.t)}°.`), ...(L.level ? [`Ojo, ese día: ${LEVEL_TEXT[L.level].toLowerCase()}. Mirá el radar antes de salir.`] : [])], fuente: FUENTE_PARTE };
+        return { ...base, titulo: `${may(nombreDia(d.f, e.now))}: mejor ${cual}`, texto: `Ahí los modelos no dan lluvia. En el resto del día sí puede llover${m.k !== 1 && m.k !== 2 ? `, sobre todo ${PARTES[m.k]}` : ''}.`, puntos: [...ya, ...seco.map((y) => `${may(PARTES[y.k])}: unos ${n0(y.q.t)}°.`), ...(L.level ? [`Ojo, ese día: ${LEVEL_TEXT[L.level].toLowerCase()}. Mirá el satélite antes de salir.`] : [])], fuente: FUENTE_PARTE };
       }
       if (tot >= 1 && m.q.mm >= tot * 0.6) notas.push(`Caería sobre todo ${PARTES[m.k]}.`);
     }

@@ -22,7 +22,7 @@ export function showComentarios(donde: string) {
       <h2>💬 Comentarios</h2>
       <p class="wsub">Nubento está en beta: contanos qué anda mal o qué te gustaría que tenga.</p>
       <div class="cchips">${chip('error', '🐞 Error')}${chip('idea', '💡 Idea')}${chip('otro', '💬 Otro')}</div>
-      <textarea class="ctext" maxlength="2000" rows="6" placeholder="${tipo === 'error' ? 'Qué pasó, dónde y qué estabas mirando (por ejemplo: «el radar de Córdoba no carga en el celu»)' : 'Escribí acá'}">${esc(texto)}</textarea>
+      <textarea class="ctext" maxlength="2000" rows="6" placeholder="${tipo === 'error' ? 'Qué pasó, dónde y qué estabas mirando (por ejemplo: «la lluvia no carga en el celu»)' : 'Escribí acá'}">${esc(texto)}</textarea>
       <input class="ccontact" type="text" maxlength="120" placeholder="Tu contacto, si querés respuesta (opcional)" value="${esc(contacto)}">
       ${msg ? `<p class="wmsg">${esc(msg)}</p>` : ''}
       <button type="button" class="wbtn" data-c="send" ${busy ? 'disabled' : ''}>${busy ? 'Enviando…' : 'Enviar'}</button>

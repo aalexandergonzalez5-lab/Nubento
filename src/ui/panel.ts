@@ -30,8 +30,8 @@ export interface PanelModel {
   selectedKey: string | null;
   locating: boolean;
   now: number;
-  /** Lo que mide el radar en el punto (HTML armado por el controlador del radar), o vacío. */
-  radarHtml?: string;
+  /** Lo que dicen el satélite y los rayos en el punto (HTML armado en capas/controller.ts), o vacío. */
+  puntoHtml?: string;
   /** Resumen de los próximos días (pestaña Inicio), o vacío. */
   inicioHtml?: string;
   /** Pestaña Ríos ya armada (src/rios/panel.ts), el botón de Inicio y cuántas estaciones están en alerta o más. */
@@ -63,7 +63,7 @@ export interface PanelModel {
   /** Tipo de alerta elegido (null = todos) y los que hay en ese momento y país. */
   fenomeno: Fenomeno | null;
   fenomenos: { total: number; kinds: { id: Fenomeno; count: number; level: WarningLevel | null }[] };
-  /** Otras fuentes (radar) para la lista de fuentes. */
+  /** Otras fuentes (lluvia, rayos) para la lista de fuentes. */
   extraSources?: SourceStatus[];
 }
 
@@ -326,7 +326,7 @@ function pointCard(m: PanelModel) {
     </div>
     ${m.tab === 'rios' || m.tab === 'sondeos' ? '' : head}
     ${onlyAcp && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya se ve en el radar.</p>` : ''}
-    ${m.tab === 'inicio' || m.tab === 'rios' || m.tab === 'sondeos' ? '' : (m.radarHtml ?? '')}
+    ${m.tab === 'inicio' || m.tab === 'rios' || m.tab === 'sondeos' ? '' : (m.puntoHtml ?? '')}
     ${nowGroups.length > 1 && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<ul class="mini">${list(p.now)}</ul>` : ''}
     ${p.later.length && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
   </section>`;
@@ -335,14 +335,14 @@ function pointCard(m: PanelModel) {
 function sourceLine(s: SourceStatus, now: number) {
   const state = s.ok ? 'ok' : 'err';
   const what =
-    s.id === 'webmet-radar'
-      ? `${s.items} ${s.items === 1 ? 'radar' : 'radares'}`
+    s.id === 'noaa-lluvia'
+      ? `${s.items} imágenes (una cada 10 min)`
       : s.id === 'goes-glm'
         ? `${s.items} archivos del satélite (uno cada 20 s)`
         : s.id === 'ina' || s.id === 'dmh' || s.id === 'sgb'
           ? `${s.items} estaciones`
           : `${s.items} ${s.items === 1 ? 'aviso publicado' : 'avisos publicados'}`;
-  const note = s.id === 'webmet-radar' && s.note ? `<br><span class="muted">${esc(s.note)}</span>` : '';
+  const note = s.id === 'noaa-lluvia' && s.note ? `<br><span class="muted">${esc(s.note)}</span>` : '';
   const detail = s.ok
     ? `actualizado ${relativeAgo(s.lastSuccess, now)} · ${what}${note}`
     : `error: ${esc(s.error ?? 'desconocido')}${s.lastSuccess ? ` · último dato ${relativeAgo(s.lastSuccess, now)}` : ''}`;
@@ -446,7 +446,7 @@ function inicioTab(m: PanelModel) {
   if (!m.point) return `<p class="empty-msg muted">Elegí tu ubicación (o tocá el mapa) para ver el pronóstico de tormentas y la temperatura de los próximos días.</p>${COMENTAR}`;
   const acp = groupWarnings(m.acpNow).length;
   const hint = acp ? `<button type="button" class="mh-acp" data-tab="acp">Hay ${acp} ${acp === 1 ? 'ACP vigente' : 'ACP vigentes'} en el país: ver</button>` : '';
-  return `${hint}${m.riosInicio ?? ''}${m.inicioHtml ?? ''}${m.radarHtml ?? ''}${COMENTAR}`;
+  return `${hint}${m.riosInicio ?? ''}${m.inicioHtml ?? ''}${m.puntoHtml ?? ''}${COMENTAR}`;
 }
 
 export function renderPanel(m: PanelModel): string {
@@ -464,7 +464,7 @@ export function renderPanel(m: PanelModel): string {
     <p class="muted small">Avisos de Argentina: Servicio Meteorológico Nacional (SMN), licencia CC BY 4.0. Los de otros países son del organismo oficial que figura en cada uno. Nubento muestra la información oficial sin modificarla y no la reemplaza: ante una emergencia, seguí las indicaciones de las autoridades.</p>
     ${m.riosHtml ? '<p class="muted small">Ríos: Instituto Nacional del Agua (INA, Argentina) con las escalas de Prefectura Naval, Dirección de Meteorología e Hidrología (Paraguay) y Serviço Geológico do Brasil. Son datos sin validar, tal como los publica cada organismo.</p>' : ''}
     ${m.extraSources?.some((s) => s.id === 'goes-glm') ? '<p class="muted small">Rayos: GOES-19 GLM, NOAA (datos abiertos, dominio público), leídos con h5wasm (NIST). El satélite detecta el destello de todos los rayos, entre nubes y a tierra; no mide su polaridad.</p>' : ''}
-    ${m.extraSources?.some((s) => s.id === 'webmet-radar') ? '<p class="muted small">Radar: imágenes de WebMet (Observatorio Hidro-Meteorológico de Córdoba) a partir de los radares del SINARAME. Muestran reflectividad observada, no lluvia medida ni pronóstico. Para el granizo por tormenta se usan además las isotermas del modelo GFS de NOAA (datos abiertos, dominio público).</p>' : ''}
+    <p class="muted small">Nubes, rayos y lluvia por satélite: datos abiertos de NOAA (GOES-19 y Enterprise Rain Rate). La lluvia es una estimación a partir de las nubes, no lluvia medida ni pronóstico.</p>
   </details>
   ${m.error ? `<p class="warn small">Última actualización falló: ${esc(m.error)}. Se muestran los datos anteriores.</p>` : ''}`;
 }

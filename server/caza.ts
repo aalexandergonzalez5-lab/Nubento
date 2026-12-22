@@ -9,7 +9,7 @@ import type { WarningFeature } from '../shared/warnings.ts';
 import type { SatSignal, SatStorm } from '../shared/tormentas-sat.ts';
 import { KT_MS, LEVEL_TEXT, SUPERCELL_SHEAR_MS, consensusDay, dayLevel, type ModelsPointResponse } from '../shared/modelos.ts';
 import { activeAt, notExpired, warningsAtPoint } from '../src/warnings/logic.ts';
-import { bearing, coresIn, distKm, distToHull, hailSize, rumbo, type NearCore } from './push/reglas.ts';
+import { bearing, distKm, distToHull, rumbo } from './push/reglas.ts';
 import { VEL_MAX, type CeldaRayos } from './celdas-rayos.ts';
 
 export interface Pueblo {
@@ -29,8 +29,8 @@ export interface DatosCaza {
   rayos: { lon: number; lat: number }[] | null;
   /** Celdas armadas con esos rayos, a la hora `hora` (ms). */
   celdas: { hora: number; lista: CeldaRayos[] };
-  /** Núcleos del radar cerca de las candidatas, si hay. */
-  nucleos?: NearCore[];
+  /** Lluvia más fuerte que estima el satélite adentro de una nube (mm/h). */
+  lluviaEn?: (hull: [number, number][], cx: number, cy: number) => number | null;
   avisos: WarningFeature[] | null;
   modelos: ((lon: number, lat: number) => ModelsPointResponse) | null;
   /** Localidades a `km` o menos de un punto. */
@@ -154,14 +154,10 @@ export function ordenar(d: DatosCaza): Elegida[] {
       n += 2;
       porque.push(`el pronóstico de la zona da ambiente para superceldas (CAPE ${n0(c!.cape!)} J/kg y cortante de ${n0(c!.shear! / KT_MS)} nudos)`);
     }
-    const ns = s.nube || d.nucleos ? coresIn({ s: s as unknown as SatStorm, km: 0, eta: null, from: 0 }, d.nucleos, d.now).map((x) => x.core) : [];
-    const mesh = Math.max(0, ...ns.filter((x) => (x.hail?.poh ?? 0) >= 0.4).map((x) => x.hail!.mesh)), dbz = Math.max(0, ...ns.map((x) => x.maxDbz ?? x.dbz));
-    if (mesh >= 5) {
-      n += 2;
-      porque.push(`por radar puede tener granizo ${hailSize(mesh)}`);
-    } else if (dbz >= 50) {
+    const mmh = d.lluviaEn?.(s.hull, s.cx, s.cy) ?? null;
+    if (mmh !== null && mmh >= 15) {
       n += 1;
-      porque.push(`núcleo fuerte en el radar (${n0(dbz)} dBZ)`);
+      porque.push(`lluvia fuerte estimada por satélite (~${n0(mmh)} mm/h)`);
     }
     // Un sistema grande suele estar tapado por la lluvia, y a una muy rápida no hay cómo seguirla.
     if (s.adentro) n -= 2;
@@ -178,11 +174,11 @@ export function mirador(d: DatosCaza, e: Elegida): Mirador {
   if (!d.rayos || !d.avisos) return no(`Ahora me faltan ${d.rayos ? 'los avisos oficiales' : 'los rayos'}, así que no te recomiendo ningún lugar.`);
   if (!lejosDeTodo(d, d.p, 0, 0, 16)) return no('Donde estás ya hay una tormenta encima o muy cerca: no salgas a buscarla. Quedate bajo techo.');
   if (conAviso(d, d.p, 0)) return no('Donde estás hay un aviso oficial grave (naranja, rojo o a corto plazo): no salgas a buscarla.');
-  if (e.s.adentro) return no('Está metida en un sistema grande: la lluvia la tapa y hay otras celdas alrededor. No es para ir; mirala por el radar.');
+  if (e.s.adentro) return no('Está metida en un sistema grande: la lluvia la tapa y hay otras celdas alrededor. No es para ir; mirala por satélite.');
   if (!e.s.motion) return no('Todavía no se sabe para dónde va, así que no te puedo decir desde dónde mirarla.');
-  if (!d.dia(d.p.lon, d.p.lat, d.now + 60 * MIN)) return no('De noche no salgas a buscarla: no se ve venir el granizo ni el viento. Seguila por el radar.');
+  if (!d.dia(d.p.lon, d.p.lat, d.now + 60 * MIN)) return no('De noche no salgas a buscarla: no se ve venir el granizo ni el viento. Seguila por satélite.');
   if (e.km <= VER_KM && lejosDeTodo(d, d.p, 0, QUEDARSE_MIN, LEJOS_KM) && !conAviso(d, d.p, QUEDARSE_MIN)) return { tipo: 'aca', km: e.km };
-  if (e.km > VER_KM + MOVERSE_KM) return no('Te queda lejos: cuando llegues ya va a haber cambiado. Mirala por el radar.');
+  if (e.km > VER_KM + MOVERSE_KM) return no('Te queda lejos: cuando llegues ya va a haber cambiado. Mirala por satélite.');
   const lleva = Math.max(0, (d.now - e.s.hora) / MIN);
   const xs = d.pueblos(d.p.lon, d.p.lat, MOVERSE_KM)
     .map((l) => {
@@ -202,7 +198,7 @@ export function mirador(d: DatosCaza, e: Elegida): Mirador {
     });
     if (pasos) return { tipo: 'ir', l: x.l, km: x.km, aNube: x.aNube, min: x.min };
   }
-  return no('No encuentro cerca un lugar que quede lejos de los rayos, de los avisos y de su camino. Esta mirala por el radar.');
+  return no('No encuentro cerca un lugar que quede lejos de los rayos, de los avisos y de su camino. Esta mirala por satélite.');
 }
 
 const CUIDADO = 'No te acerques más que eso: el granizo, las ráfagas y los rayos llegan lejos de la lluvia. Si escuchás truenos, metete en el auto o en un edificio.';

@@ -13,7 +13,7 @@ interface Step {
 const STEPS: Step[] = [
   { sel: '#ir-inicio', title: 'Volver al inicio', text: 'El logo te lleva a la pantalla de inicio, con lo de tu zona, el Sol y la Luna.' },
   { sel: '#status', title: 'Avisos del SMN', text: 'Acá ves si hay ACP o alertas vigentes. Tocalo para ir directo a verlas.' },
-  { sel: '#buscar-btn', title: 'Ver otro lugar', text: 'Buscá cualquier localidad para chusmear su radar, alertas y tormentas, sin cambiar tu ubicación. También podés tocar el mapa.' },
+  { sel: '#buscar-btn', title: 'Ver otro lugar', text: 'Buscá cualquier localidad para chusmear su lluvia, alertas y tormentas, sin cambiar tu ubicación. También podés tocar el mapa.' },
   { sel: '.iconbtn.bell', title: 'Avisos al celu', text: 'Te avisa si se acerca una tormenta, caen rayos cerca o hay alerta en tu zona.' },
   { sel: '#ajustes-btn', title: 'Ajustes', text: 'Tema claro u oscuro, estilo del mapa y más.' },
   { sel: '.rb-prod', title: 'Qué estás viendo', text: 'El nombre y la hora de lo que hay en el mapa. Tocalo y elegís con fotos: intensidad, viento, granizo, satélite, rayos…' },

@@ -30,7 +30,7 @@ const byLevel = (k: 'fill' | 'line'): ExpressionSpecification => [
 
 /**
  * ACP: colores propios, intensos y fuera de los de las alertas (amarillo/naranja/rojo apagado), para no confundirse
- * con ellas ni con el radar. Severas: violeta intenso. El resto (tormentas fuertes, lluvias…): rojo intenso.
+ * con ellas ni con la lluvia. Severas: violeta intenso. El resto (tormentas fuertes, lluvias…): rojo intenso.
  */
 export const ACP_COLORS = { severas: '#a21cff', fuertes: '#ff1f3d' } as const;
 
@@ -95,7 +95,7 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
     beforeId,
   );
   // ACP: solo borde (el relleno es opcional), fino pero marcado: línea de color intenso con un contorno de contraste
-  // (oscuro en el tema claro, claro en el oscuro) que la despega del radar y de las alertas.
+  // (oscuro en el tema claro, claro en el oscuro) que la despega de la lluvia y de las alertas.
   // Un ACP reemplazado por otro más nuevo va punteado y más fino.
   map.addSource(SRC_ICO, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   const older: ExpressionSpecification = ['==', ['get', 'older'], true];

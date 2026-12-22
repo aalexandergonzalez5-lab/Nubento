@@ -20,7 +20,7 @@ import { FENOMENOS, fenomenoDe, type Fenomeno } from './warnings/fenomeno.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { ModelsCard } from './ui/modelos.ts';
-import { RadarController } from './radar/controller.ts';
+import { CapasController, type CapaInicio } from './capas/controller.ts';
 import { ajustesView, applyPrefs, loadPrefs, savePrefs, type Prefs } from './ui/ajustes.ts';
 import { LS_BIENVENIDA, showAviso, showBienvenida } from './ui/bienvenida.ts';
 import { showTour } from './ui/tour.ts';
@@ -40,7 +40,7 @@ import type { EstacionMeteo, HistorialEstacion, Periodo } from '../shared/estaci
 import { historialHtml, leer as leerEstacion, type Medida } from './estaciones/historial.ts';
 import { corteDe, dichoCorte, filtrar, verHtml, vistaDe, VISTAS, type Grupo } from './estaciones/ver.ts';
 import { fichaEstacion } from './estaciones/ficha.ts';
-import { parseLink } from './radar/captura.ts';
+import { parseLink } from './capas/captura.ts';
 import { Inicio, type Destino, type Lugar } from './inicio/inicio.ts';
 
 // ---------- estado ----------
@@ -161,7 +161,7 @@ let beforeId: string | undefined;
 let ml: typeof import('maplibre-gl');
 let userMarker: Marker | null = null;
 let probeMarker: Marker | null = null;
-let radar: RadarController | null = null;
+let capas: CapasController | null = null;
 /** Mientras el editor de alertas elige departamentos, los toques en el mapa son suyos. */
 let clickHook: ((e: MapMouseEvent) => boolean) | null = null;
 
@@ -209,21 +209,21 @@ async function initMap() {
     if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno);
     refreshMapData();
-    radar = new RadarController(map, () => beforeId, render, legends.radarHost);
-    radar.setAlertsShown(prefs.mostrarAlertas);
-    radar.setSplitHooks({
+    capas = new CapasController(map, () => beforeId, render, legends.capasHost);
+    capas.setAlertsShown(prefs.mostrarAlertas);
+    capas.setSplitHooks({
       basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos),
       pick: (lng, lat) => pickAt(new ml.LngLat(lng, lat)),
     });
-    // Link compartido (#r=lat,lng,zoom,producto): abrir en ese lugar y con ese producto.
+    // Link compartido (#r=lat,lng,zoom,vista): abrir en ese lugar y con lo mismo.
     const shared = parseLink(location.hash);
     if (shared) map.jumpTo({ center: [shared.lng, shared.lat], zoom: shared.zoom });
-    void radar.init().then(() => {
+    void capas.init().then(() => {
       if (shared) {
-        radar?.openShared(shared.product);
+        capas?.openShared(shared.product);
         history.replaceState(null, '', location.pathname + location.search);
       }
-      radarListo = true;
+      capasListas = true;
       if (pendiente) {
         const f = pendiente;
         pendiente = null;
@@ -242,7 +242,7 @@ async function initMap() {
     const est = prefs.mostrarEstaciones ? estaciones.una(estacionEn(map, e.point)) : null;
     if (est) return abrirEstacion(est);
     cerrarEstacion();
-    if (radar?.tap(e.lngLat.lng, e.lngLat.lat, e.point)) return;
+    if (capas?.tap(e.lngLat.lng, e.lngLat.lat, e.point)) return;
     pickAt(e.lngLat);
   });
   map.on('moveend', mirarEstaciones);
@@ -272,7 +272,7 @@ async function reloadStyle() {
   map.once('style.load', () => {
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno);
     refreshMapData();
-    radar?.reattach();
+    capas?.reattach();
   });
 }
 
@@ -482,7 +482,7 @@ function pickAt(ll: LngLat) {
 
 function placeProbe() {
   if (!mapReady) return;
-  radar?.setProbe(state.probe ? [state.probe.lon, state.probe.lat] : null);
+  capas?.setProbe(state.probe ? [state.probe.lon, state.probe.lat] : null);
   if (!state.probe) {
     probeMarker?.remove();
     probeMarker = null;
@@ -628,10 +628,10 @@ class NubiControl implements IControl {
   }
 }
 
-/** Una sola tarjeta de referencias: escala del radar arriba y niveles de aviso abajo. Se puede minimizar. */
+/** Una sola tarjeta de referencias: escala de la lluvia y capas arriba y niveles de aviso abajo. Se puede minimizar. */
 class LegendControl implements IControl {
   private el = document.createElement('div');
-  readonly radarHost = document.createElement('div');
+  readonly capasHost = document.createElement('div');
   constructor() {
     this.el.className = 'maplibregl-ctrl legends';
     const sw = (c: { fill: string; line: string }, extra = '') => `<i style="background:${c.fill};border-color:${c.line}"${extra}></i>`;
@@ -650,8 +650,8 @@ class LegendControl implements IControl {
         <div class="lg-row lg-est" hidden><span class="lg-k">Estaciones</span><span class="lg-est-t"></span>${infoBtn('l-est', 'las estaciones')}</div>
         ${infoText('l-est', 'El número es lo que midió cada estación. Para cambiar el dato (ráfaga máxima, lluvia…) usá el botón que está al lado del termómetro. La punta, cuando aparece, muestra hacia dónde va el viento. Tocá una para ver todos los datos. Son del SMN, la Red Hidrológica Nacional, INUMET, la DMH y aeropuertos. Las apagadas tienen más de 2 horas.')}
       </div>`;
-    this.radarHost.className = 'lg-radar';
-    this.el.prepend(this.radarHost);
+    this.capasHost.className = 'lg-capas';
+    this.el.prepend(this.capasHost);
     // Minimizada, tocar cualquier parte de la tarjeta la despliega.
     this.el.addEventListener('click', (e) => {
       if (prefs.refMin || (e.target as HTMLElement).closest('[data-lg="toggle"]')) setPref('refMin', !prefs.refMin);
@@ -697,7 +697,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
     estacionesBtn.sync();
     refreshMapData();
   }
-  if (k === 'mostrarAlertas') radar?.setAlertsShown(prefs.mostrarAlertas);
+  if (k === 'mostrarAlertas') capas?.setAlertsShown(prefs.mostrarAlertas);
   if (k === 'modo') {
     setExpanded(false, false);
     map?.resize();
@@ -706,7 +706,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   render();
 }
 
-// Botón «Alertas» de los accesos rápidos del radar.
+// Botón «Alertas» de los accesos rápidos del mapa.
 document.addEventListener('nb-alertas', (e) => setPref('mostrarAlertas', Boolean((e as CustomEvent<boolean>).detail)));
 
 function openAjustes(open: boolean) {
@@ -979,7 +979,7 @@ function render() {
     selectedKey: state.selectedKey,
     locating: state.locating,
     now: Date.now(),
-    extraSources: [radar?.status, radar?.lightningStatus, ...(tab === 'rios' || tab === 'sondeos' ? ((tab === 'rios' ? rios : sondeos).data?.fuentes ?? []).map((f) => ({ ...f, lastAttempt: f.lastSuccess }) as unknown as SourceStatus) : [])].filter((x): x is SourceStatus => !!x),
+    extraSources: [capas?.status, capas?.lightningStatus, ...(tab === 'rios' || tab === 'sondeos' ? ((tab === 'rios' ? rios : sondeos).data?.fuentes ?? []).map((f) => ({ ...f, lastAttempt: f.lastSuccess }) as unknown as SourceStatus) : [])].filter((x): x is SourceStatus => !!x),
     showAcp: prefs.mostrarAcp,
     showAlerts: prefs.mostrarAlertas,
     respaldoOn: true,
@@ -1018,9 +1018,9 @@ function render() {
       const p = state.probe ?? state.user;
       return p && tab === 'inicio' ? modelsCard.homeHtml(p.lon, p.lat) : '';
     })(),
-    radarHtml: (() => {
+    puntoHtml: (() => {
       const p = state.probe ?? state.user;
-      return p && radar ? radar.readingHtml(p.lon, p.lat) : '';
+      return p && capas ? capas.readingHtml(p.lon, p.lat) : '';
     })(),
   };
   legends.sync();
@@ -1028,9 +1028,9 @@ function render() {
   panelBody.innerHTML = renderPanel(model);
   for (const c of panelBody.querySelectorAll<HTMLElement>('[data-group]')) if (open.has(c.dataset.group)) c.querySelector('details')!.open = true;
   if (srcOpen) (panelBody.querySelector('#sources') as HTMLDetailsElement).open = true;
-  // El «Detalle y fuentes» de la lectura del radar sigue abierto si se lo abrió (la tarjeta se redibuja seguido).
+  // El «Detalle y fuentes» de la lectura del punto sigue abierto si se lo abrió (la tarjeta se redibuja seguido).
   const more = panelBody.querySelector<HTMLDetailsElement>('.rc-more');
-  if (more && radar) more.open = radar.moreOpen;
+  if (more && capas) more.open = capas.moreOpen;
   for (const n of panelBody.querySelectorAll('.times')) n.scrollLeft = prevChips.get(n.getAttribute('aria-label')) ?? 0;
   refreshMapData();
 }
@@ -1085,7 +1085,7 @@ panelBody.addEventListener(
   'toggle',
   (e) => {
     const d = e.target as HTMLElement;
-    if (radar && d.classList?.contains('rc-more')) radar.moreOpen = (d as HTMLDetailsElement).open;
+    if (capas && d.classList?.contains('rc-more')) capas.moreOpen = (d as HTMLDetailsElement).open;
   },
   true,
 );
@@ -1187,12 +1187,12 @@ setInterval(() => {
 
 // ---------- pantalla de inicio y paso al mapa ----------
 let mapaPedido = false;
-let radarListo = false;
+let capasListas = false;
 /** Lo que hay que hacer en el mapa apenas esté listo. */
 let pendiente: (() => void) | null = null;
 /** Capas que prendió un botón del inicio (y no la persona en el mapa): se apagan al entrar por otro botón. */
 const LS_CAPAS = 'nb.capasInicio';
-const CAPA: Partial<Record<Destino, 'satelite' | 'rayos' | 'tormentasSat'>> = { satelite: 'satelite', rayos: 'rayos', tormentas: 'tormentasSat' };
+const CAPA: Partial<Record<Destino, CapaInicio>> = { lluvia: 'lluvia', satelite: 'satelite', rayos: 'rayos', tormentas: 'tormentasSat' };
 
 function cargarMapa() {
   if (mapaPedido) return;
@@ -1213,7 +1213,7 @@ function irAlMapa(hacer?: () => void) {
   cargarMapa();
   map?.resize();
   render();
-  if (radarListo) hacer?.();
+  if (capasListas) hacer?.();
   else pendiente = hacer ?? null;
 }
 
@@ -1250,16 +1250,11 @@ function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
     const p = en ?? state.probe ?? state.user;
     if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' ? 5.5 : 7.2, padding: sheetPadding(), duration: 600 });
     const k = CAPA[d];
-    const antes = (localStorage.getItem(LS_CAPAS) ?? '').split(',').filter(Boolean) as NonNullable<typeof k>[];
-    for (const x of antes) if (x !== k && (x as string) !== 'sinRadar') radar?.capa(x, false);
-    const nuestras = k && (antes.includes(k) || !radar?.capaPrendida(k)) ? [k] : [];
-    if (k) radar?.capa(k, true);
-    if (d === 'radar') radar?.capa('enabled', true);
-    // Para ver el satélite solo se apaga el radar, y vuelve al entrar por otro botón.
-    const apagado = (antes as string[]).includes('sinRadar');
-    if (d === 'satelite') radar?.capa('enabled', false);
-    else if (apagado) radar?.capa('enabled', true);
-    localStorage.setItem(LS_CAPAS, [...nuestras, ...(d === 'satelite' ? ['sinRadar'] : [])].join(','));
+    const antes = (localStorage.getItem(LS_CAPAS) ?? '').split(',').filter(Boolean) as CapaInicio[];
+    for (const x of antes) if (x !== k && Object.values(CAPA).includes(x)) capas?.capa(x, false);
+    const nuestras = k && (antes.includes(k) || !capas?.capaPrendida(k)) ? [k] : [];
+    if (k) capas?.capa(k, true);
+    localStorage.setItem(LS_CAPAS, nuestras.join(','));
     if (d === 'alertas' && !prefs.mostrarAlertas) setPref('mostrarAlertas', true);
     if (d === 'estaciones' && !prefs.mostrarEstaciones) setPref('mostrarEstaciones', true);
   });

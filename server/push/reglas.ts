@@ -5,8 +5,8 @@
  * - Avisos del SMN y de los países vecinos que tocan su punto: uno por fenómeno. Se repite solo si sube de nivel, o si
  *   al día siguiente hay otro. Las actualizaciones del mismo aviso no suenan. Varias alertas juntas van en un aviso.
  * - Tormentas: un hilo por persona (seguimiento.ts): viene, ya llega, y cómo terminó. Solo si el camino de la tormenta
- *   pasa por su zona. Lo que puede traer sale de lo observado de ESA tormenta: rayos (GLM), tope (ABI) y, si un radar
- *   del OHMC la cubre, el núcleo más fuerte y el granizo que estima Nubento.
+ *   pasa por su zona. Lo que puede traer sale de lo observado de ESA tormenta: rayos (GLM), tope (ABI) y
+ *   la lluvia que estima NOAA adentro de la nube.
  * - Rayos a 16 km o menos (alcance del rayo según el Servicio Meteorológico de EE.UU.) solo si no hay ya un aviso de
  *   tormenta que lo diga, y el «ya pasó» a los 30 min sin rayos (regla del mismo servicio), sin sonido.
  * - Resumen de la mañana (de 8 a 12, hora argentina, una vez por día, sin sonido) del potencial de tormentas de hoy
@@ -20,7 +20,6 @@
  */
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
-import type { StormCore } from '../../shared/radar.ts';
 import { SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
 import { cambioTexto, esActual, esRioDeLaPlata, metros, rioTexto, type EstacionRio } from '../../shared/rios.ts';
 import type { PushPayload, PushPrefs } from '../../shared/avisos-push.ts';
@@ -181,112 +180,58 @@ export function stormsFor(storms: SatStorm[], lon: number, lat: number, only: Pu
   return out.sort((a, b) => (a.eta ?? 0) - (b.eta ?? 0) || b.s.signals.length - a.s.signals.length);
 }
 
-/** Un núcleo del radar (OHMC, /tops-cores) con la hora del volumen, para sumarlo al aviso de una tormenta. */
-export interface NearCore {
-  core: StormCore;
-  radar: string;
-  time: string;
+/** Lluvia más fuerte que estima el satélite en un lugar (NOAA). */
+export interface LluviaFuerte {
+  mmh: number;
+  /** La misma, ajustada con lo que midieron las estaciones de la zona: con esta se dice «lluvia fuerte». */
+  ajustada?: number;
+  lon: number;
+  lat: number;
+  km: number;
+}
+/** Desde acá se dice «lluvia fuerte» (mm/h). Más alto que el umbral usual (7,6) porque es una estimación. */
+export const FUERTE_MMH = 15;
+/** Lluvia estimada desde la que rayos cerca cuentan como una tormenta que recién nace. */
+export const QUICK_MMH = 10;
+
+/** Hay rayos de hace 15 min o menos pegados a la lluvia más fuerte de la zona (ver «aviso rápido» en check). */
+export function tormentaNaciente(x: Pick<CheckInput, 'near' | 'lluvia'>): LluviaFuerte | null {
+  const ray = x.near?.nearest, ll = x.lluvia;
+  if (!ray || ray.minAgo > 15 || !ll || ll.mmh < QUICK_MMH) return null;
+  // Los rayos tienen que ser de esa lluvia (no de otra tormenta).
+  return distKm(ll.lon, ll.lat, ray.lon, ray.lat) <= 25 ? ll : null;
 }
 
-/**
- * Núcleos del radar adentro de la nube fría (o a 10 km del borde), del último volumen de cada radar y de hace 40 min
- * o menos (los volúmenes 3D del OHMC llegan con unos 20-30 min de demora).
- */
-export const CORE_IN_KM = 10;
-const CORE_MAX_AGE_MS = 40 * 60_000;
-
-export function coresIn(h: StormHit, cores: NearCore[] | null | undefined, now: number): NearCore[] {
-  if (!cores) return [];
-  const last = new Map<string, string>();
-  for (const c of cores) if (c.time > (last.get(c.radar) ?? '')) last.set(c.radar, c.time);
-  return cores.filter(
-    (c) => c.time === last.get(c.radar) && now - Date.parse(c.time) <= CORE_MAX_AGE_MS && distToHull(c.core.lon, c.core.lat, h.s.hull, h.s.cx, h.s.cy) <= CORE_IN_KM,
-  );
-}
-
-export const QUICK_DBZ = 45;
-/** Rayos recientes a esta distancia para buscar un núcleo de radar que recién nace. */
-export const QUICK_KM = 40;
-
-/** El núcleo de radar más fuerte cerca, si hay rayos recientes cerca (ver «aviso rápido» en check). */
-export function quickRadarStorm(x: Pick<CheckInput, 'now' | 'lon' | 'lat' | 'near' | 'cores'>): { c: NearCore; km: number; dbz: number } | null {
-  const ray = x.near?.nearest;
-  if (!ray || ray.km > QUICK_KM || ray.minAgo > 15 || !x.cores) return null;
-  const last = new Map<string, string>();
-  for (const c of x.cores) if (c.time > (last.get(c.radar) ?? '')) last.set(c.radar, c.time);
-  let best: { c: NearCore; km: number; dbz: number } | null = null;
-  for (const c of x.cores) {
-    if (c.time !== last.get(c.radar) || x.now - Date.parse(c.time) > CORE_MAX_AGE_MS) continue;
-    const dbz = c.core.maxDbz ?? c.core.dbz;
-    if (dbz < QUICK_DBZ) continue;
-    const dy = (c.core.lat - x.lat) * 111.2;
-    const dx = (c.core.lon - x.lon) * 111.2 * Math.cos((x.lat * Math.PI) / 180);
-    const km = Math.hypot(dx, dy);
-    // Los rayos tienen que estar cerca de ese núcleo (no de otra tormenta).
-    const ry = (ray.lat - c.core.lat) * 111.2;
-    const rx = (ray.lon - c.core.lon) * 111.2 * Math.cos((x.lat * Math.PI) / 180);
-    if (km > QUICK_KM || Math.hypot(rx, ry) > 25) continue;
-    if (!best || dbz > best.dbz) best = { c, km, dbz };
-  }
-  return best;
-}
-
-/** Tormenta que recién nace, vista por radar y rayos: solo cuenta si ya está a 15 km (todavía no se sabe adónde va). */
-export function amenazaRapida(q: { c: NearCore; km: number; dbz: number }, x: { lon: number; lat: number }): Amenaza {
-  const fuerte = q.dbz >= 55;
+/** Tormenta que recién nace, vista por la lluvia estimada y los rayos: todavía no se sabe adónde va. */
+export function amenazaRapida(q: LluviaFuerte, x: { lon: number; lat: number }): Amenaza {
   return {
     id: null,
     km: q.km,
     eta: null,
-    fuerte,
-    que: fuerte ? 'tormenta fuerte' : 'tormenta',
-    donde: `A ${Math.round(q.km)} km al ${rumbo(bearing(x.lon, x.lat, q.c.core.lon, q.c.core.lat))}`,
-    riesgos: ['⚡ rayos', ...(q.dbz >= 50 ? ['🌧️ lluvia fuerte'] : []), ...(fuerte ? ['🧊 posible granizo'] : [])].join(' · '),
-    consejo: tipFor(fuerte ? ['granizo', 'rayos'] : ['rayos'], Math.round(q.km)),
+    fuerte: false,
+    que: 'tormenta',
+    donde: `A ${Math.round(q.km)} km al ${rumbo(bearing(x.lon, x.lat, q.lon, q.lat))}`,
+    riesgos: ['⚡ rayos', ...((q.ajustada ?? q.mmh) >= FUERTE_MMH ? ['🌧️ lluvia fuerte'] : [])].join(' · '),
+    consejo: tipFor(['rayos'], Math.round(q.km)),
   };
 }
 
 /**
- * Lo que puede traer una tormenta, con lo que se OBSERVA de ella: rayos y tope por satélite (GOES-19), núcleo por radar
- * (OHMC) y el granizo que estima Nubento con esos datos. Lo más peligroso primero, en palabras.
+ * Lo que puede traer una tormenta, con lo que se observa de ella por satélite (rayos y tope, GOES-19) y la lluvia que
+ * estima NOAA (`mmh`: la más fuerte adentro de la nube). El satélite no ve el granizo: si el tope sobresale del yunque
+ * (corriente ascendente muy intensa) se dice «posible», sin tamaño. Lo más peligroso primero.
  */
-export function amenazaDe(h: StormHit, cores: NearCore[] = []): Amenaza {
+export function amenazaDe(h: StormHit, mmh: number | null = null): Amenaza {
   const { s } = h;
-  const maxOf = (f: (c: StormCore) => number | null | undefined) => {
-    let best: number | null = null;
-    for (const { core } of cores) {
-      const v = f(core);
-      if (v !== null && v !== undefined && Number.isFinite(v) && (best === null || v > best)) best = v;
-    }
-    return best;
-  };
-  const dbz = maxOf((c) => c.maxDbz ?? c.dbz);
-  const poh = maxOf((c) => c.hail?.poh);
-  const mesh = maxOf((c) => c.hail?.mesh);
-  const hailC: Chance = poh === null ? 0 : poh >= 0.7 ? 3 : poh >= 0.4 ? 2 : poh >= 0.1 ? 1 : 0;
-  const fuerte = s.signals.length >= 2 || hailC >= 2;
+  const fuerte = s.signals.length >= 2;
+  const granizo = s.signals.includes('ot'), llueve = mmh !== null && mmh >= FUERTE_MMH;
   const risks: string[] = [];
-  if (hailC >= 1) risks.push(`🧊 granizo${mesh !== null && mesh >= 5 ? ` ${hailSize(mesh)}` : ''}, prob. ${CHANCE_TEXT[hailC].toLowerCase()}`);
-  else if (s.signals.includes('ot')) risks.push('🧊 posible granizo');
+  if (granizo) risks.push('🧊 posible granizo');
   risks.push(s.signals.includes('salto') ? '⚡ rayos en aumento' : s.perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
-  if (dbz !== null && dbz >= 50) risks.push('🌧️ lluvia fuerte');
+  if (llueve) risks.push('🌧️ lluvia fuerte');
   if (fuerte) risks.push('💨 ráfagas');
-  const kind: TipKind[] = hailC >= 2 ? ['granizo'] : hailC >= 1 ? ['granizo', 'rayos'] : dbz !== null && dbz >= 50 ? ['rayos', 'lluvia'] : ['rayos'];
+  const kind: TipKind[] = fuerte && granizo ? ['granizo', 'rayos'] : llueve ? ['rayos', 'lluvia'] : ['rayos'];
   return { id: s.id, km: h.km, eta: h.eta, fuerte, que: fuerte ? 'tormenta fuerte' : 'tormenta', donde: `A ${Math.round(h.km)} km al ${rumbo(h.from)}`, riesgos: risks.join(' · '), consejo: tipFor(kind, s.id) };
-}
-
-/**
- * Tamaño del granizo en palabras (sin números), con objetos de referencia como la tabla de tamaños del Servicio
- * Meteorológico de EE.UU. (NWS): 2,5 cm (moneda grande) ya es granizo severo; 4,4 cm, pelota de golf; 6,4 cm, de tenis.
- */
-export function hailSize(mm: number): string {
-  if (mm < 10) return 'chico (arveja)';
-  if (mm < 20) return '(garbanzo)';
-  if (mm < 30) return '(nuez)';
-  if (mm < 40) return 'grande (ping-pong)';
-  if (mm < 55) return 'grande (pelota de golf)';
-  if (mm < 80) return 'muy grande (pelota de tenis)';
-  return 'gigante (pomelo)';
 }
 
 export type TipKind = 'granizo' | 'rayos' | 'lluvia' | 'viento' | 'calor' | 'frio';
@@ -362,8 +307,10 @@ export interface CheckInput {
   features: WarningFeature[];
   storms: SatStorm[] | null;
   near: NearLightning | null;
-  /** Núcleos del radar cerca del punto (solo si hay una tormenta para avisar). */
-  cores?: NearCore[] | null;
+  /** Lluvia estimada más fuerte a LLEGA_KM o menos. */
+  lluvia?: LluviaFuerte | null;
+  /** Lluvia estimada más fuerte adentro de una tormenta (mm/h). */
+  lluviaEn?: (s: SatStorm) => number | null;
   /** Solo cuando toca el resumen de la mañana (ver wantsSummary). */
   modelos?: ModelsPointResponse | null;
   /** Estaciones meteorológicas oficiales. */
@@ -511,12 +458,12 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
     // «Solo fuertes» decide si empieza el seguimiento; una vez avisada, se la sigue aunque afloje.
     const avisada = (tor.hilo?.e ?? 0) > 0;
     const hits = x.storms ? stormsFor(x.storms, x.lon, x.lat, avisada ? 'todas' : x.prefs.tormentas) : [];
-    const am = hits.map((h) => amenazaDe(h, coresIn(h, x.cores, x.now)));
+    const am = hits.map((h) => amenazaDe(h, x.lluviaEn?.(h.s) ?? null));
     // La que llega primero; si hay una fuerte en camino, esa.
     let a = am.find((y) => y.fuerte) ?? am[0] ?? null;
     if (!a) {
-      const q = quickRadarStorm(x);
-      if (q && q.km <= LLEGA_KM && (avisada || x.prefs.tormentas === 'todas' || q.dbz >= 55)) a = amenazaRapida(q, x);
+      const q = tormentaNaciente(x);
+      if (q && q.km <= LLEGA_KM && (avisada || x.prefs.tormentas === 'todas')) a = amenazaRapida(q, x);
     }
     const p = seguir(tor, a, x);
     // Un ACP recién salido habla de lo mismo: va todo en ese aviso.

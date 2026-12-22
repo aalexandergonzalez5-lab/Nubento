@@ -34,13 +34,13 @@ interface Basemap {
 }
 
 export const BASEMAPS: Record<Exclude<BaseId, 'auto'>, Basemap> = {
-  positron: { name: 'Claro', help: 'Gris claro, casi sin color: el radar y las alertas resaltan.', styleUrl: 'https://tiles.openfreemap.org/styles/positron', tone: 'claro', swatch: ['#f2f3f0', '#c9d5e0', '#ffffff'] },
-  dark: { name: 'Oscuro', help: 'Gris oscuro: cansa menos de noche y los colores del radar brillan.', styleUrl: 'https://tiles.openfreemap.org/styles/dark', tone: 'oscuro', swatch: ['#1f2227', '#121417', '#3a3f47'] },
+  positron: { name: 'Claro', help: 'Gris claro, casi sin color: la lluvia y las alertas resaltan.', styleUrl: 'https://tiles.openfreemap.org/styles/positron', tone: 'claro', swatch: ['#f2f3f0', '#c9d5e0', '#ffffff'] },
+  dark: { name: 'Oscuro', help: 'Gris oscuro: cansa menos de noche y los colores de la lluvia brillan.', styleUrl: 'https://tiles.openfreemap.org/styles/dark', tone: 'oscuro', swatch: ['#1f2227', '#121417', '#3a3f47'] },
   liberty: { name: 'Calles', help: 'Rutas, ciudades, parques y relieve suave, a color. Para ubicarse en el terreno.', styleUrl: 'https://tiles.openfreemap.org/styles/liberty', tone: 'claro', swatch: ['#f8f4f0', '#a0c8f0', '#fcd34d'] },
   bright: { name: 'Vivo', help: 'Como Calles pero con colores más fuertes y más nombres.', styleUrl: 'https://tiles.openfreemap.org/styles/bright', tone: 'claro', swatch: ['#f8f4f0', '#7fb2e6', '#f59e0b'] },
   fiord: { name: 'Azul noche', help: 'Azul oscuro con rutas marcadas: de noche se ubica mejor que el Oscuro.', styleUrl: 'https://tiles.openfreemap.org/styles/fiord', tone: 'oscuro', swatch: ['#3a4a5c', '#2b3a4a', '#5f7a93'] },
   topo: { name: 'Topográfico', help: 'Colores según la altura, sierras y montañas con sombra y curvas de nivel en metros al acercarse. Verde: bajo; marrón: alto.', styleUrl: 'https://tiles.openfreemap.org/styles/liberty', tone: 'claro', swatch: ['#a9c98f', '#d9b98a', '#a77b57'], terreno: 'topo' },
-  relieve: { name: 'Relieve', help: 'El mapa claro con la sombra de sierras y montañas: se ve el terreno sin tapar los colores del radar.', styleUrl: 'https://tiles.openfreemap.org/styles/positron', tone: 'claro', swatch: ['#f2f3f0', '#b9bdc4', '#8c929c'], terreno: 'sombra' },
+  relieve: { name: 'Relieve', help: 'El mapa claro con la sombra de sierras y montañas: se ve el terreno sin tapar los colores de la lluvia.', styleUrl: 'https://tiles.openfreemap.org/styles/positron', tone: 'claro', swatch: ['#f2f3f0', '#b9bdc4', '#8c929c'], terreno: 'sombra' },
   relieveNoche: { name: 'Relieve noche', help: 'Lo mismo sobre el mapa oscuro.', styleUrl: 'https://tiles.openfreemap.org/styles/dark', tone: 'oscuro', swatch: ['#1f2227', '#4a515c', '#0b0d10'], terreno: 'sombra' },
   foto: { name: 'Foto satelital', help: 'Campos, sierras, ríos y ciudades vistos desde el satélite, con nombres encima. Son fotos sin nubes de 2016: no muestran el tiempo de ahora.', styleUrl: 'https://tiles.openfreemap.org/styles/dark', tone: 'oscuro', swatch: ['#4d5b38', '#1d3444', '#8a7a55'], foto: true },
 };
@@ -127,7 +127,7 @@ function enhance(style: StyleSpecification, theme: Theme, pueblos: Pueblos) {
       },
     },
     {
-      // Halo debajo de la línea de provincia: se distingue también encima del radar y de los avisos.
+      // Halo debajo de la línea de provincia: se distingue también encima de la lluvia y de los avisos.
       id: 'nb-prov-halo', type: 'line', source: SRC, 'source-layer': 'boundary',
       filter: ['all', ['==', ['get', 'admin_level'], 4], land] as never,
       layout: { 'line-join': 'round' },
@@ -146,7 +146,7 @@ function enhance(style: StyleSpecification, theme: Theme, pueblos: Pueblos) {
       paint: { 'line-color': c.country, 'line-width': ['interpolate', ['linear'], ['zoom'], 2, 1, 6, 1.8, 12, 3.2] as never },
     },
   ];
-  // Las líneas van justo después de los límites del mapa base: por encima de avisos y radar, debajo de los nombres.
+  // Las líneas van justo después de los límites del mapa base: por encima de avisos y lluvia, debajo de los nombres.
   const lastBoundary = style.layers.findLastIndex((l) => l.id.startsWith('boundary'));
   const at = lastBoundary >= 0 ? lastBoundary + 1 : style.layers.findIndex((l) => l.type === 'symbol');
   style.layers.splice(at < 0 ? style.layers.length : at, 0, ...lines);

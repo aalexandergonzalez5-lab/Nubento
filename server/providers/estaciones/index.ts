@@ -127,6 +127,11 @@ export class Estaciones {
     return this.smn365.m.get(id) ?? [];
   }
 
+  /** Lluvia medida en las últimas 24 h, de las estaciones oficiales que la publican. */
+  pluvios(now = Date.now()): { lon: number; lat: number; mm: number }[] {
+    return juntar(this.porFuente, now).flatMap((e) => (typeof e.lluvia24 === 'number' && now - Date.parse(e.t) < 4 * 3600_000 ? [{ lon: e.lon, lat: e.lat, mm: e.lluvia24 }] : []));
+  }
+
   /** El archivo horario de ayer del SMN completa lo que se haya perdido (una vez por día, desde la mañana). */
   private async horario() {
     const ar = new Date(Date.now() - 3 * 60 * MIN);
