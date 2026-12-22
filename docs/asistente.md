@@ -18,6 +18,7 @@ No usa IA: no tiene cupo, no cuesta y no inventa. Cada respuesta dice de dónde 
   ECMWF y GFS, que vienen cada 3 h hasta 66 h); más allá, por día entero. Nunca a una hora justa.
 - Sigue la charla («¿y mañana?»): la página manda lo que se entendió de la anterior; el servidor no guarda nada.
 - Tipeo: corrige solo palabras del tiempo que no entendió. Una ciudad mal escrita se propone, no se da por hecha.
+- Charla: `src/asistente/chat.ts` (globos, temas, botones). Se abre desde el inicio y el mapa; no se guarda en ningún lado.
 - Velocidad: lo de mañana en adelante no espera el satélite; lo de hoy solo si los rayos tienen más de 2,5 minutos.
 - `glosario.ts`: palabras de meteorología, escritas a mano.
 - Días lejanos: los modelos se bajan completos hasta 84 h; de ahí a 7 días (ICON, 5), solo lluvia, temperatura, ráfaga y

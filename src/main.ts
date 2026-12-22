@@ -14,6 +14,8 @@ import { loadBasemap, type BaseId, type Theme } from './map/basemaps.ts';
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, setAcpRelleno, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
 import { PAISES, type Pais, acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, maxLevel, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
+import { nubiSvg } from './asistente/personaje.ts';
+import { NOMBRE, iconoSvg } from './warnings/iconos.ts';
 import { FENOMENOS, fenomenoDe, type Fenomeno } from './warnings/fenomeno.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
@@ -188,6 +190,7 @@ async function initMap() {
   map.addControl(new ml.AttributionControl({ compact: true, customAttribution: SMN_ATTRIBUTION }), 'bottom-right');
   map.addControl(new LocateControl(), 'bottom-right');
   map.addControl(estacionesBtn, 'bottom-right');
+  map.addControl(new NubiControl(), 'bottom-right');
   map.addControl(new ml.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new ml.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
   map.addControl(legends, 'bottom-left');
@@ -579,6 +582,20 @@ class EstacionesControl implements IControl {
 }
 const estacionesBtn = new EstacionesControl();
 
+/** Nubi también está en el mapa. */
+class NubiControl implements IControl {
+  private el = document.createElement('div');
+  onAdd() {
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group nubi-ctrl';
+    this.el.innerHTML = `<button type="button" title="Preguntale a Nubi" aria-label="Preguntale a Nubi">${nubiSvg('hola', 'nu-gm')}</button>`;
+    this.el.querySelector('button')!.addEventListener('click', () => void inicio?.charlar());
+    return this.el;
+  }
+  onRemove() {
+    this.el.remove();
+  }
+}
+
 /** Una sola tarjeta de referencias: escala del radar arriba y niveles de aviso abajo. Se puede minimizar. */
 class LegendControl implements IControl {
   private el = document.createElement('div');
@@ -591,7 +608,8 @@ class LegendControl implements IControl {
       <div class="lg-warn" role="group" aria-label="Referencias de avisos del SMN">
         <div class="lg-row" data-k="al"><span class="lg-k">Alertas</span>
           <span>${sw(LEVEL_COLORS.amarillo)}Amarilla</span><span>${sw(LEVEL_COLORS.naranja)}Naranja</span><span>${sw(LEVEL_COLORS.rojo)}Roja</span>${infoBtn('l-al', 'las alertas')}</div>
-        ${infoText('l-al', 'Pronóstico del SMN por zonas. Amarilla: puede causar daños o molestias. Naranja: puede ser peligroso. Roja: excepcional, muy peligroso.')}
+        <div class="lg-row" data-k="ico"><span class="lg-k">Puede traer</span>${(['lluvia', 'granizo', 'viento'] as const).map((x) => `<span>${iconoSvg(x, '', true)}${NOMBRE[x]}</span>`).join('')}</div>
+        ${infoText('l-al', 'Pronóstico del SMN por zonas. Amarilla: puede causar daños o molestias. Naranja: puede ser peligroso. Roja: excepcional, muy peligroso. El ícono grande dice el fenómeno; los chicos, qué más puede traer según el texto del aviso.')}
         <div class="lg-row" data-k="acp"><span class="lg-k">ACP</span>
           <span><i class="acp" style="--c:${ACP_COLORS.fuertes}"></i>Fuerte</span><span><i class="acp" style="--c:${ACP_COLORS.severas}"></i>Severo</span>${infoBtn('l-acp', 'los ACP')}</div>
         ${infoText('l-acp', 'Avisos a Corto Plazo: tormentas que el SMN ya ve en el radar, con la zona por donde pueden pasar en la próxima hora o dos. Se dibujan con borde (el relleno se prende en Ajustes).')}

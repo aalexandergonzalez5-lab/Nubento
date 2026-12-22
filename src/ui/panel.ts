@@ -1,6 +1,7 @@
 /** Render del panel/bottom-sheet. Plantillas simples con escape: sin framework. */
 import { infoBtn, infoText } from './info.ts';
-import { FENOMENOS, type Fenomeno } from '../warnings/fenomeno.ts';
+import { NOMBRE, iconoSvg, trae } from '../warnings/iconos.ts';
+import { FENOMENOS, fenomenoDe, type Fenomeno } from '../warnings/fenomeno.ts';
 import type { SourceStatus, WarningFeature, WarningLevel, WarningsResponse } from '../../shared/warnings.ts';
 import { PAISES, type Pais, LEVEL_LABEL, LEVEL_ORDER, acpType, endMs, formatAreaDesc, groupWarnings, inText, maxLevel, relativeAgo, sentenceCase, whenWord, type AcpRelation, type WarningGroup } from '../warnings/logic.ts';
 
@@ -222,6 +223,8 @@ function alertCard(g: WarningGroup, m: PanelModel) {
   const multi = g.periods.length > 1;
   const descs = [...new Set(g.features.map((f) => f.properties.description).filter(Boolean))];
   const provs = provinceSummary(g.features);
+  const fen = fenomenoDe(g.event);
+  const mas = trae(fen, g.event, descs.join(' '));
   const estimated = g.features.some((f) => f.properties.areaNameSource === 'estimado');
   const manual = g.features.some((f) => f.properties.manual);
   const resp = g.features.filter((f) => f.properties.respaldo);
@@ -229,9 +232,10 @@ function alertCard(g: WarningGroup, m: PanelModel) {
   return `
   <article class="card lvl-${g.level}${sel ? ' selected' : ''}" data-group="${esc(g.key)}">
     <button class="card-main" type="button" data-action="focus" aria-pressed="${sel}">
-      <span class="card-top"><span class="tag tag-${g.level}">${esc(LEVEL_LABEL[g.level])}</span><strong>${esc(sentenceCase(g.event))}</strong>${resp.length ? '<span class="man-tag" title="Incluye zonas de la emisión anterior del SMN">↺</span>' : ''}${manual ? '<span class="man-tag" title="Incluye zonas cargadas a mano">✎</span>' : ''}</span>
+      <span class="card-top"><span class="tag tag-${g.level}">${iconoSvg(fen)}${esc(LEVEL_LABEL[g.level])}</span><strong>${esc(sentenceCase(g.event))}</strong>${resp.length ? '<span class="man-tag" title="Incluye zonas de la emisión anterior del SMN">↺</span>' : ''}${manual ? '<span class="man-tag" title="Incluye zonas cargadas a mano">✎</span>' : ''}</span>
       ${pais ? `<span class="where">${pais.bandera} ${pais.nombre} · ${esc(org)}</span>` : provs ? `<span class="where">${esc(provs)}</span>` : ''}
       <span class="muted">${esc(multi ? `${timeText(g, m.now)} (varía según la zona)` : times[0])}${pais ? '' : ` · ${zoneCount(g.features)}`}</span>
+      ${mas.length ? `<span class="trae"><span class="muted">Puede traer</span>${mas.map((x) => `<span>${iconoSvg(x, '', true)}${NOMBRE[x]}</span>`).join('')}</span>` : ''}
     </button>
     <details>
       <summary>Zonas y detalle</summary>
@@ -379,7 +383,7 @@ function alertTab(m: PanelModel) {
           .join('')}</nav>`
       : '';
   const tipos = `<nav class="times tipos" aria-label="Tipo de alerta">${m.fenomenos.kinds
-    .map((o) => `<button type="button" class="tchip" data-fen="${o.id}" aria-pressed="${m.fenomeno === o.id}">${FENOMENOS[o.id].icono} ${FENOMENOS[o.id].nombre}<span class="n${o.level ? ` nl-${o.level}` : ''}">${o.count}</span></button>`)
+    .map((o) => `<button type="button" class="tchip" data-fen="${o.id}" aria-pressed="${m.fenomeno === o.id}">${iconoSvg(o.id)}${FENOMENOS[o.id].nombre}<span class="n${o.level ? ` nl-${o.level}` : ''}">${o.count}</span></button>`)
     .join('')}<button type="button" class="tchip" data-fen="" aria-pressed="${m.fenomeno === null}">Todas<span class="n">${m.fenomenos.total}</span></button></nav>`;
   // Por día, como el mapa del SMN: todo lo que toca ese día, de 00:00 a 24:00.
   const days = m.days.length

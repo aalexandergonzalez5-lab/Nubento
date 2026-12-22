@@ -18,8 +18,9 @@ import { esc } from '../ui/panel.ts';
 import { markSvg } from '../ui/marca.ts';
 import { hace } from '../estaciones/ficha.ts';
 import { nubiSvg } from '../asistente/personaje.ts';
-import { PREGUNTAS, RUTA, animoDe, reconocer, responder, type PreguntaId, type Respuesta } from '../asistente/respuestas.ts';
-import { PREGUNTA_MAX, type Contexto } from '../../shared/nubi.ts';
+import { animoDe, type Entrada } from '../asistente/respuestas.ts';
+import type { Chat } from '../asistente/chat.ts';
+import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
@@ -72,6 +73,10 @@ const ICO = {
   campana: ico('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4zM10 20.6a2.2 2.2 0 0 0 4 0"/>'),
   ajustes: ico('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
 };
+type Vista = 'ahora' | 'dias' | 'cielo';
+const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['dias', 'Próximos días'], ['cielo', 'Sol y Luna']];
+const LEVEL_CORTO = ['', 'Tormentas posibles', 'Pueden ser fuertes', 'Pueden ser severas'];
+const nombreDia = (f: string, i: number) => (i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : new Date(`${f}T12:00:00-03:00`).toLocaleDateString('es-AR', { weekday: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).replace(/^./, (x) => x.toUpperCase()));
 const DOCK: [Destino, string][] = [['radar', 'Radar'], ['satelite', 'Satélite'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['rios', 'Ríos'], ['estaciones', 'Estaciones']];
 
 const clave = (p: { lon: number; lat: number }) => `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`;
@@ -88,14 +93,11 @@ export class Inicio {
   private timer: number | undefined;
   private pidiendo = '';
   private intentos = 0;
-  /** Pregunta abierta y tormentas de todo el mapa (se piden solo para «más potencial»). */
-  private pregunta: PreguntaId | null = null;
-  /** Pregunta escrita: su respuesta (null mientras la piensa). */
-  /** Lo último que entendió Nubi, para «¿y mañana?». */
-  private ctx: { k: string; c: Contexto } | null = null;
-  private libre: { k: string; q: string; r: Respuesta | null } | null = null;
+  private vista: Vista = 'ahora';
+  private chat: Promise<Chat> | null = null;
+  private charla: Chat | null = null;
+  /** Tormentas de todo el mapa: se piden solo para «más potencial». */
   private torm: { at: number; d: SatStormsResponse } | null = null;
-  private en: { lon: number; lat: number } | undefined;
 
   constructor(host: HTMLElement, c: InicioCtx) {
     this.host = host;
@@ -112,27 +114,21 @@ export class Inicio {
         <div data-s="ahora" class="ini-ahora"></div>
         <div data-s="veredicto"></div>
         <div data-s="rio"></div>
-        <section class="nb-as" aria-label="Preguntale a Nubi"><div data-s="nubi"></div>
-          <form class="nb-as-f" hidden><input name="q" maxlength="${PREGUNTA_MAX}" placeholder="¿Llueve el sábado?" aria-label="Tu pregunta para Nubi" autocomplete="off" enterkeyhint="send"><button type="submit">Preguntar</button><small>Si no la sé, la contesta una IA externa: no pongas datos personales.</small></form>
-          <div data-s="nubi-r" aria-live="polite"></div></section>
-        <div data-s="medido"></div>
-        <div class="ini-cols"><div>
-          <section data-s="alrededor" class="ini-sec"></section>
-          <section data-s="pais" class="ini-sec"></section>
-          <section data-s="dia" class="ini-sec"></section>
-          <section data-s="noche" class="ini-sec"></section>
-        </div><div>
-          <section data-s="dias" class="ini-sec"></section>
-          <section data-s="sol" class="ini-sec"></section>
-          <section data-s="luna" class="ini-sec"></section>
-        </div></div>
+        <section class="nb-in" data-s="nubi" aria-label="Preguntale a Nubi"></section>
+        <div class="ini-tabs" role="tablist" aria-label="Qué ver">${VISTAS.map(([v, t]) => `<button type="button" role="tab" data-v="${v}">${t}</button>`).join('')}</div>
+        <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="medido" class="ini-sec"></section></div><section data-s="alrededor" class="ini-sec"></section></div>
+        <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div>
+        <div class="ini-cols" data-vista="cielo" role="tabpanel"><div><section data-s="sol" class="ini-sec"></section><section data-s="noche" class="ini-sec"></section></div><section data-s="luna" class="ini-sec"></section></div>
         <footer data-s="pie" class="ini-pie"></footer>
       </main>
       <nav class="ini-dock" aria-label="Ir al mapa">${DOCK.map(([d, t]) => `<button type="button" data-ir="${d}">${ICO[d as keyof typeof ICO]}<span>${t}</span></button>`).join('')}</nav>`;
     host.addEventListener('click', (e) => this.click(e));
-    host.querySelector('.nb-as-f')!.addEventListener('submit', (e) => {
-      e.preventDefault();
-      void this.escribir(String(new FormData(e.target as HTMLFormElement).get('q') ?? '').trim());
+    host.querySelector<HTMLElement>('.ini-tabs')!.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (!d) return;
+      const i = VISTAS.findIndex(([v]) => v === this.vista);
+      this.verTab(VISTAS[(i + d + VISTAS.length) % VISTAS.length][0]);
+      host.querySelector<HTMLElement>('.ini-tabs [aria-selected="true"]')!.focus({ preventScroll: true });
     });
     for (const ev of ['pointerdown', 'pointermove'] as const)
       host.addEventListener(ev, (e) => {
@@ -168,7 +164,7 @@ export class Inicio {
 
   /** Pide lo que haga falta para el lugar y dibuja. */
   actualizar() {
-    if (!this.visible) return;
+    if (!this.visible && !this.charla?.abierto) return;
     const p = this.lugar;
     if (p && (this.datos?.k !== clave(p) || Date.now() - this.datos.at > CADA_MS)) void this.pedir(p);
     this.pintar();
@@ -235,6 +231,7 @@ export class Inicio {
   }
 
   pintar() {
+    this.charla?.pintar();
     if (!this.visible) return;
     const p = this.lugar;
     const now = Date.now();
@@ -243,8 +240,7 @@ export class Inicio {
     const d = this.dato;
     const modelos = p ? (this.c.modelos.punto(p.lon, p.lat)?.data ?? null) : null;
     this.pintarCielo();
-    const otro = this.c.otro();
-    const nombre = p ? (otro?.nombre ?? this.c.nombre(p) ?? (otro ? 'Punto elegido' : 'Tu ubicación')) : 'Elegí tu lugar';
+    const nombre = this.nombreLugar();
     this.host.querySelector('.ini-lugar')!.innerHTML = `${ICO.pin}<span>${esc(nombre)}</span>`;
     this.host.querySelector('.ini-lugar')!.setAttribute('aria-label', `${nombre}. Cambiar de lugar`);
     this.host.querySelector('[data-i="campana"]')!.classList.toggle('on', this.c.campanaPrendida());
@@ -254,10 +250,10 @@ export class Inicio {
     const v = p ? veredicto({ now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos }) : null;
     this.poner('veredicto', v ? this.veredictoHtml(v) : '');
     this.poner('rio', p ? this.c.rio(p) : '');
-    this.host.querySelector<HTMLElement>('.nb-as')!.hidden = !p;
-    if (p) this.pintarNubi(p, d, modelos, v, now);
+    this.poner('nubi', p ? this.nubiHtml(v, cosZenith(p.lat, p.lon, now) > 0) : '');
+    this.poner('tres', this.tresHtml(modelos));
+    this.verVista();
     this.poner('alrededor', p && d ? this.alrededorHtml(d, p, now) : '');
-    this.poner('pais', this.paisHtml(d, now));
     this.poner('dia', d?.estacion ? this.diaHtml(q) : '');
     this.poner('dias', p ? this.diasHtml(modelos, p) : '');
     const a = this.astro;
@@ -270,6 +266,23 @@ export class Inicio {
     const aviso = p ? warningsAtPoint(fs, p.lon, p.lat).some((f) => activeAt(f, now)) : false;
     this.host.querySelector('.ini-dock [data-ir="alertas"]')!.classList.toggle('hay', aviso);
     this.host.querySelector('.ini-dock [data-ir="rayos"]')!.classList.toggle('hay', !!d?.rayos?.within);
+  }
+
+  private verVista() {
+    // Sin lugar solo hay cielo para mostrar.
+    const v = this.lugar ? this.vista : 'cielo';
+    this.host.querySelector<HTMLElement>('.ini-tabs')!.hidden = !this.lugar;
+    for (const b of this.host.querySelectorAll<HTMLElement>('.ini-tabs button')) {
+      b.setAttribute('aria-selected', String(b.dataset.v === v));
+      b.tabIndex = b.dataset.v === v ? 0 : -1;
+    }
+    for (const x of this.host.querySelectorAll<HTMLElement>('[data-vista]')) x.hidden = x.dataset.vista !== v;
+  }
+  private verTab(v: Vista) {
+    this.vista = v;
+    this.verVista();
+    const t = this.host.querySelector<HTMLElement>('.ini-tabs')!;
+    if (t.getBoundingClientRect().top < 0) this.host.scrollTo({ top: this.host.scrollTop + t.getBoundingClientRect().top - 6 });
   }
 
   private pintarCielo() {
@@ -312,67 +325,73 @@ export class Inicio {
         <div><p class="ini-cie">${esc(e.cielo ? e.cielo.charAt(0).toUpperCase() + e.cielo.slice(1).toLowerCase() : st || 'Temperatura medida')}</p>${e.cielo && st ? `<p>${st}</p>` : ''}${ay ? `<p>${ay}</p>` : ''}</div></div>`;
   }
 
-  private pintarNubi(p: Lugar, d: InicioResponse | null, modelos: ModelsPointResponse | null, v: Veredicto | null, now: number) {
-    const dia = cosZenith(p.lat, p.lon, now) > 0;
-    const q = this.pregunta;
-    const r = q ? responder(q, { now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos, tormentas: this.torm?.d ?? null, dia }) : null;
-    const l = !q && this.libre?.k === clave(p) ? this.libre : null;
-    this.en = (l ? l.r : r)?.en;
-    const esperando = l ? !l.r : !!r && !r.fuente;
-    const chips = (g: 'dia' | 'obs') => PREGUNTAS.filter((x) => x.grupo === g).map((x) => `<button type="button" data-q="${x.id}" aria-pressed="${x.id === q}">${x.texto}</button>`).join('');
-    this.host.querySelector<HTMLElement>('.nb-as-f')!.hidden = !d;
-    this.host.querySelector<HTMLElement>('.nb-as-f small')!.hidden = !d?.ia;
-    this.poner('nubi', `<div class="nb-as-c">${nubiSvg(esperando ? 'pensar' : animoDe(v?.tono ?? null, dia))}<div><h2>Preguntale a Nubi</h2><p>Tu zona u otra ciudad, hoy o los próximos días. También explica palabras de meteorología.</p></div></div>
-      <div class="nb-as-q">${chips('dia')}</div><p class="nb-as-t">Para observadores de tormentas</p><div class="nb-as-q">${chips('obs')}</div>`);
-    this.poner('nubi-r', l && !l.r ? '<div class="nb-as-r"><h3>Pensando…</h3></div>' : this.respuestaHtml(l ? l.r : r, l?.q));
+  private nubiHtml(v: Veredicto | null, dia: boolean) {
+    const qs = v && (v.tono === 'rojo' || v.tono === 'naranja' || v.tono === 'amarillo') ? ['¿Viene una tormenta?', '¿Hay rayos cerca?', '¿Y mañana?'] : ['¿Va a llover?', '¿Cuelgo la ropa?', '¿Qué me pongo?'];
+    return `<button type="button" class="nb-in-a" data-nubi>${nubiSvg(animoDe(v?.tono ?? null, dia))}<span><b>Preguntale a Nubi</b><i>Escribile lo que quieras saber…</i></span></button>
+      <div class="nb-in-q">${qs.map((q) => `<button type="button" data-nubi="${q}">${q}</button>`).join('')}</div>`;
   }
 
-  private respuestaHtml(r: Respuesta | null, q?: string) {
-    return r ? `<div class="nb-as-r">${q ? `<p class="nb-as-t">${esc(r.entendi ? `Entendí: ${r.entendi}` : q)}</p>` : ''}<h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.links?.length ? `<p>${r.links.map((k) => `<a class="ini-link" href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.texto)}</a>`).join(' ')}</p>` : ''}${r.ir ? `<button type="button" class="ini-link" data-nubi-ir="${r.ir}">Ver en el mapa</button>` : ''}${r.seguir?.length ? `<div class="nb-as-q">${r.seguir.map((x) => `<button type="button" data-nubi-s="${esc(x)}">${esc(x)}</button>`).join('')}</div>` : ''}${r.fuente ? `<p class="ini-fte">${esc(r.fuente)}</p>` : ''}</div>` : '';
-  }
-
-  /** Pregunta escrita. Si la sabe un botón, contesta el botón; si no, la IA del servidor. */
-  private async escribir(q: string) {
-    const p = this.lugar;
-    if (!p || q.length < 3) return;
-    const id = reconocer(q);
-    if (id && id !== 'ruta') {
-      this.pregunta = null;
-      return this.preguntar(id);
-    }
-    this.pregunta = null;
-    const l = (this.libre = { k: clave(p), q, r: id ? RUTA : (null as Respuesta | null) });
-    this.pintar();
-    if (l.r) return;
+  /** Abre el chat (se carga recién la primera vez) y, si viene una pregunta, la hace. */
+  async charlar(q?: string) {
+    this.chat ??= import('../asistente/chat.ts').then(
+      (m) =>
+        new m.Chat({
+          entrada: () => this.entrada(),
+          nombre: () => this.nombreLugar(),
+          ia: () => !!this.dato?.ia,
+          pedirTormentas: () => this.pedirTormentas(),
+          abrir: (d, en) => this.c.abrir(d, en),
+          buscar: () => this.c.buscar(),
+          alAbrir: () => this.actualizar(),
+        }),
+    );
     try {
-      const x = await fetch('/api/nubi', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pregunta: q, antes: this.ctx?.k === l.k ? this.ctx.c : undefined, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2) }), signal: AbortSignal.timeout(75_000) });
-      const j = (await x.json()) as Respuesta & { error?: string };
-      if (x.ok && j.ctx) this.ctx = { k: l.k, c: j.ctx };
-      l.r = x.ok ? j : { titulo: 'No pude contestar', texto: j.error ?? 'Probá de nuevo en un rato.', fuente: '' };
+      this.charla = await this.chat;
+      this.charla.abrir(q);
     } catch {
-      l.r = { titulo: 'No pude contestar', texto: 'No me pude conectar. Probá de nuevo en un rato.', fuente: '' };
+      this.chat = null; // sin conexión: se puede volver a tocar
     }
-    if (this.libre === l) this.pintar();
   }
 
-  /** Abre o cierra una pregunta de Nubi. */
-  private preguntar(q: PreguntaId) {
-    this.libre = null;
-    this.pregunta = this.pregunta === q ? null : q;
-    if (this.pregunta === 'potencial' && (!this.torm || Date.now() - this.torm.at > CADA_MS)) {
-      this.torm = null;
-      const listo = (d: SatStormsResponse) => {
-        // Si no había imagen, la próxima vez que se toque se vuelve a pedir.
-        this.torm = { at: d.time ? Date.now() : 0, d };
-        this.pintar();
-      };
-      fetch('/api/satelite/tormentas')
-        .then(async (x) => (x.ok ? ((await x.json()) as SatStormsResponse) : Promise.reject(new Error(String(x.status)))))
-        .then(listo)
-        .catch(() => listo({ generatedAt: '', frame: null, time: null, flashesFrom: null, storms: [], reason: 'No pude conectarme. Probá de nuevo en unos minutos.' }));
-    }
-    this.pintar();
-    this.host.querySelector<HTMLElement>(`[data-q="${q}"]`)?.focus({ preventScroll: true });
+  private entrada(): Entrada | null {
+    const p = this.lugar;
+    if (!p) return null;
+    const now = Date.now();
+    return { now, p, inicio: this.dato, avisos: this.c.avisos()?.data.features ?? null, modelos: this.c.modelos.punto(p.lon, p.lat)?.data ?? null, tormentas: this.torm?.d ?? null, dia: cosZenith(p.lat, p.lon, now) > 0 };
+  }
+
+  private nombreLugar() {
+    const p = this.lugar, otro = this.c.otro();
+    return p ? (otro?.nombre ?? this.c.nombre(p) ?? (otro ? 'Punto elegido' : 'Tu ubicación')) : 'Elegí tu lugar';
+  }
+
+  private pedirTormentas() {
+    if (this.torm && Date.now() - this.torm.at <= CADA_MS) return;
+    this.torm = null;
+    const listo = (d: SatStormsResponse) => {
+      // Si no había imagen, la próxima vez que se toque se vuelve a pedir.
+      this.torm = { at: d.time ? Date.now() : 0, d };
+      this.pintar();
+    };
+    fetch('/api/satelite/tormentas')
+      .then(async (x) => (x.ok ? ((await x.json()) as SatStormsResponse) : Promise.reject(new Error(String(x.status)))))
+      .then(listo)
+      .catch(() => listo({ generatedAt: '', frame: null, time: null, flashesFrom: null, storms: [], reason: 'No pude conectarme. Probá de nuevo en unos minutos.' }));
+  }
+
+  /** Los tres días de un vistazo; tocar lleva al detalle. */
+  private tresHtml(r: ModelsPointResponse | null) {
+    const ok = r?.models.filter((m) => m.days.length) ?? [];
+    if (!r || !ok.length) return '';
+    const fs = [...new Set(ok.flatMap((m) => m.days.map((d) => d.date)))].sort().slice(0, 3);
+    return `<button type="button" class="tr" data-v="dias" aria-label="Ver los próximos días">${fs
+      .map((f, i) => {
+        const ds = r.models.flatMap((m) => m.days.filter((d) => d.date === f));
+        const L = dayLevel(ds), mm = consensusDay(ds).precip ?? 0, t = dayTemps(r.models, f);
+        const que = L.level ? LEVEL_CORTO[L.level] : mm >= 1 ? 'Lluvia' : 'Sin lluvia';
+        return `<span class="tr-d"><b>${nombreDia(f, i)}</b>${iconoSvg(L.level ? 'tormenta' : mm >= 1 ? 'lluvia' : 'sol', `l${L.level}`)}<span class="tr-t">${t.tmax !== null ? `<b>${n0(t.tmax)}°</b> ` : ''}${t.tmin !== null ? `${n0(t.tmin)}°` : ''}</span><i>${que}</i></span>`;
+      })
+      .join('')}</button>`;
   }
 
   private medidoHtml(e: NonNullable<InicioResponse['estacion']>, now: number) {
@@ -380,14 +399,14 @@ export class Inicio {
     const dp = p3 !== null ? e.presion! - p3 : null;
     const fila = (k: string, v: string, x = '') => `<div><dt>${k}</dt><dd><b>${v}</b>${x ? ` <span>${x}</span>` : ''}</dd></div>`;
     const ll = e.lluvia24 ?? (e.lluvia?.que === 'dia' ? e.lluvia.mm : null);
-    return `<dl class="ini-med">
+    const mas = `${e.rocio !== null ? fila('Punto de rocío', `${n0(e.rocio)}°`, aire(e.rocio)) : ''}${e.presion !== null ? fila('Presión', `${n0(e.presion)} hPa`, dp === null ? '' : Math.abs(dp) < 0.5 ? 'sin cambios en 3 h' : `${dp > 0 ? 'subió' : 'bajó'} ${n1(Math.abs(dp))} en 3 h`) : ''}`;
+    return `<h2>Medido ahora</h2><dl class="ini-med tres">
         ${e.viento !== null ? fila('Viento', e.viento === 0 ? 'Calma' : `${n0(e.viento)} km/h`, e.viento && e.dir !== null ? `del ${rumbo(e.dir)}${e.rafaga && e.rafaga > e.viento ? `, ráfagas de ${n0(e.rafaga)}` : ''}` : '') : ''}
         ${e.hum !== null ? fila('Humedad', `${n0(e.hum)} %`) : ''}
-        ${e.rocio !== null ? fila('Punto de rocío', `${n0(e.rocio)}°`, aire(e.rocio)) : ''}
-        ${e.presion !== null ? fila('Presión', `${n0(e.presion)} hPa`, dp === null ? '' : Math.abs(dp) < 0.5 ? 'sin cambios en 3 h' : `${dp > 0 ? 'subió' : 'bajó'} ${n1(Math.abs(dp))} en 3 h`) : ''}
         ${ll !== null && ll !== undefined ? fila('Lluvia', `${n1(ll)} mm`, e.lluvia24 !== null && e.lluvia24 !== undefined ? 'en 24 h' : 'en el día') : ''}
       </dl>
-      <p class="ini-fte">Medido ${hace(e.t, now)} en ${esc(e.nombre)}, a ${n0(e.km)} km. <button type="button" class="ini-link" data-i="estacion">Ver su historial</button></p>`;
+      ${mas ? `<details class="pd-d"><summary>Presión y humedad en detalle</summary><dl class="ini-med">${mas}</dl></details>` : ''}
+      <p class="ini-fte">Hora del dato: ${hace(e.t, now)}, en ${esc(e.nombre)}, a ${n0(e.km)} km. <button type="button" class="ini-link" data-i="estacion">Ver su historial</button></p>`;
   }
 
   private veredictoHtml(v: Veredicto) {
@@ -401,20 +420,6 @@ export class Inicio {
       <button type="button" class="al-b" data-ir="tormentas" aria-label="Ver las tormentas en el mapa">${alrededorSvg(d, p)}</button>
       <p class="al-ley"><span><i class="t"></i>Nube de tormenta</span><span><i class="y"></i>Rayo</span>${ts.some((t) => t.mov && t.mov.kmh >= 10) ? '<span><i class="m"></i>Adónde va en 30 min</span>' : ''}<span><b>24°</b> Estaciones</span></p>
       ${ts.length ? `<ul class="al-l">${ts.slice(0, 4).map((t) => { const x = dichoTormenta(t, now); return `<li><b>${x.que}</b><span>${x.como}</span></li>`; }).join('')}</ul>` : ''}`;
-  }
-
-  private paisHtml(d: InicioResponse | null, now: number) {
-    const fs = this.c.avisos()?.data.features ?? null;
-    const acp = fs ? new Set(fs.filter((f) => f.properties.kind === 'acp' && activeAt(f, now)).map((f) => f.properties.capId.split('#')[0])).size : null;
-    const b = (ir: Destino, n: number | null | undefined, uno: string, varios: string) => (n === null || n === undefined ? '' : `<button type="button" data-ir="${ir}"><b>${n0(n)}</b><span>${n === 1 ? uno : varios}</span></button>`);
-    const x = [
-      b('tormentas', d?.total.tormentas, 'tormenta con rayos', 'tormentas con rayos'),
-      b('rayos', d?.total.rayos, 'rayo en 30 min', 'rayos en 30 min'),
-      b('acp', acp, 'aviso a corto plazo', 'avisos a corto plazo'),
-      b('rios', d?.total.riosAltos, 'río en alerta', 'puntos de ríos en alerta'),
-      b('estaciones', d?.total.estaciones || null, 'estación midiendo', 'estaciones midiendo'),
-    ].join('');
-    return x ? `<h2>En todo el mapa, ahora</h2><div class="pa">${x}</div>` : '';
   }
 
   /** Últimas 24 h de temperatura de la estación, con la noche sombreada. */
@@ -477,14 +482,14 @@ export class Inicio {
     const filas = fechas.map((f, i) => {
       const ds = r.models.flatMap((m) => m.days.filter((d) => d.date === f));
       const L = dayLevel(ds), cd = consensusDay(ds), t = ts[i];
-      const dia = i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : new Date(`${f}T12:00:00-03:00`).toLocaleDateString('es-AR', { weekday: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).replace(/^./, (x) => x.toUpperCase());
+      const dia = nombreDia(f, i);
       const ext = [
-        L.level ? `Probabilidad ${CHANCE_TEXT[chanceOf(L.wet, L.of)].toLowerCase()} (${L.wet} de ${L.of} modelos)${cd.peakHour !== null ? `, más cerca de las ${cd.peakHour} h` : ''}` : '',
-        cd.precip !== null && cd.precip >= 1 ? `Lluvia: unos ${n0(cd.precip)} mm` : L.level ? '' : 'Sin lluvia importante',
-        L.level >= 2 && (cd.windex ?? 0) > 0 ? `Una tormenta podría dar ráfagas de hasta ${n0(cd.windex! * KT_MS * 3.6)} km/h` : cd.gust !== null && cd.gust * 3.6 >= 40 ? `Ráfagas de ${n0(cd.gust * 3.6)} km/h` : '',
-      ].filter(Boolean);
+        L.level ? ['tormenta', `Probabilidad ${CHANCE_TEXT[chanceOf(L.wet, L.of)].toLowerCase()}${cd.peakHour !== null ? `, cerca de las ${cd.peakHour} h` : ''}`] : null,
+        cd.precip !== null && cd.precip >= 1 ? ['lluvia', `Unos ${n0(cd.precip)} mm`] : null,
+        L.level >= 2 && (cd.windex ?? 0) > 0 ? ['viento', `Ráfagas de hasta ${n0(cd.windex! * KT_MS * 3.6)} km/h si hay tormenta`] : cd.gust !== null && cd.gust * 3.6 >= 40 ? ['viento', `Ráfagas de ${n0(cd.gust * 3.6)} km/h`] : null,
+      ].filter((x): x is [Icono, string] => !!x);
       const bar = t.tmin !== null && t.tmax !== null ? `<span class="pd-t"><i>${n0(t.tmin)}°</i><s><u style="left:${(((t.tmin - lo) / (hi - lo)) * 100).toFixed(0)}%;right:${(((hi - t.tmax) / (hi - lo)) * 100).toFixed(0)}%"></u></s><b>${n0(t.tmax)}°</b></span>` : '';
-      return `<li><div class="pd-c"><strong>${dia}</strong>${bar}</div><p class="pd-n l${L.level}">${LEVEL_TEXT[L.level]}</p><p>${ext.join('. ')}.</p></li>`;
+      return `<li><div class="pd-c"><strong>${dia}</strong>${bar}</div><p class="pd-n l${L.level}">${L.level || ext.length ? LEVEL_TEXT[L.level] : 'Sin tormentas ni lluvia importante'}</p>${ext.length ? `<ul class="pd-x">${ext.map(([i, x]) => `<li>${iconoSvg(i)}${x}</li>`).join('')}</ul>` : ''}</li>`;
     });
     return `<h2>Próximos días</h2><ul class="pd">${filas.join('')}</ul>
       <details class="pd-d"><summary>Ver granizo, ráfagas y superceldas por modelo</summary>${this.c.modelos.homeHtml(p.lon, p.lat)}</details>
@@ -580,12 +585,10 @@ export class Inicio {
     if (rio) return this.c.abrirRio(rio);
     const ir = t.closest<HTMLElement>('[data-ir]')?.dataset.ir as Destino | undefined;
     if (ir) return this.c.abrir(ir);
-    const q = t.closest<HTMLElement>('[data-q]')?.dataset.q as PreguntaId | undefined;
-    if (q) return this.preguntar(q);
-    const sig = t.closest<HTMLElement>('[data-nubi-s]')?.dataset.nubiS;
-    if (sig) return void this.escribir(sig);
-    const nir = t.closest<HTMLElement>('[data-nubi-ir]')?.dataset.nubiIr as Destino | undefined;
-    if (nir) return this.c.abrir(nir, this.en);
+    const nubi = t.closest<HTMLElement>('[data-nubi]')?.dataset.nubi;
+    if (nubi !== undefined) return void this.charlar(nubi || undefined);
+    const v = t.closest<HTMLElement>('[data-v]')?.dataset.v as Vista | undefined;
+    if (v) return this.verTab(v);
     const l = t.closest<HTMLElement>('[data-l]')?.dataset.l;
     if (l !== undefined) return this.c.mirar(l === '-1' ? null : (this.recientes()[Number(l)] ?? null));
     const b = t.closest<HTMLElement>('[data-i]');
