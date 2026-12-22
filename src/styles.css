@@ -385,6 +385,7 @@ a { color: var(--accent); }
 .rtext strong { color: var(--fg); }
 .rbar.waiting .rtext::after { content: ' · cargando…'; }
 .warn { color: var(--rojo); }
+.rb-ico[hidden] { display: none; }
 .rb-ico { flex: none; display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 11px; background: var(--bg-2); }
 .rbar .rb-live { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 16px; background: var(--accent); color: var(--on-accent); font-size: 12.5px; font-weight: 700; }
 .rbar .rb-live[hidden] { display: none; }

@@ -198,7 +198,7 @@ export function createApi(opts: ApiOptions): Api {
     clave: opts.editor ? opts.editor.clave : (process.env.NUBENTO_PRIV_CLAVE ?? process.env.NUBENTO_EDITOR_CLAVE),
     store: opts.editor?.store ?? storeFromEnv(),
     extra: async (req, path) => {
-      if (path === '/api/priv/comunidad') return comunidad ? comunidad.priv(req) : json({ prendida: false, cuentas: 0, conectados: 0, denuncias: [] }, 200);
+      if (path === '/api/priv/comunidad') return comunidad ? comunidad.priv(req) : json({ prendida: false, cuentas: 0, conectados: 0, limitadas: [], denuncias: [] }, 200);
       if (path !== '/api/priv/comentarios') return null;
       if (req.method === 'GET') return json({ comentarios: await comentarios.listar() }, 200, { 'cache-control': 'no-store' });
       if (req.method === 'DELETE') return json({ ok: await comentarios.borrar(new URL(req.url).searchParams.get('id') ?? '') }, 200, { 'cache-control': 'no-store' });

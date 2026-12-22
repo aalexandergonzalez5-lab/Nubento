@@ -1,6 +1,8 @@
 /** Comunidad de Nubento: cuentas, gente en el mapa y chat. Lo que comparten la página y el servidor. */
 export const TERMINOS_VERSION = 1;
 export const TEXTO_MAX = 500;
+/** Con tantos mensajes frenados por el filtro, no se puede escribir más ni usar la ubicación. */
+export const FALTAS_MAX = 10;
 export const NOMBRE_MIN = 3;
 export const NOMBRE_MAX = 24;
 export const MOTIVOS = ['Acoso o amenazas', 'Contenido sexual', 'Es menor de 18', 'Alerta falsa', 'Spam o estafa', 'Otra cosa'] as const;
@@ -44,6 +46,8 @@ export interface Persona {
 export interface Yo extends Persona {
   region: string | null;
   bloqueados: Persona[];
+  /** Juntó demasiados mensajes frenados: puede leer, pero no escribir ni aparecer o ver gente en el mapa. */
+  limitado: boolean;
 }
 export interface EnMapa extends Persona {
   lat: number;
@@ -69,6 +73,12 @@ export interface Charla {
 export interface EstadoComunidad {
   prendida: boolean;
   yo: Yo | null;
+}
+/** Cuenta limitada por el filtro, para PRIV. */
+export interface Limitada {
+  id: string;
+  nombre: string;
+  t: number;
 }
 export interface Denuncia {
   id: number;

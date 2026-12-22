@@ -39,5 +39,30 @@ test('filtro: en el chat frena sin guardar, y al insistir hay que esperar', asyn
   t += 11 * 60_000;
   assert.equal((await p('mensaje', { txt: 'hola' })).status, 200);
   assert.equal(((await (await p('mensajes?sala=r:ar-noa')).json()) as { mensajes: unknown[] }).mensajes.length, 1);
+
+  // Al décimo (ya lleva 6) queda limitada, y ni borrando la cuenta se le va. PRIV la puede habilitar.
+  const vivo = (await p('vivo')).body!.getReader(), leer = async () => new TextDecoder().decode((await vivo.read()).value);
+  await leer();
+  const cable = JSON.parse(/data: (.*)/.exec(await leer())![1]).cable;
+  assert.equal((await p('ubicacion', { lat: -27, lon: -65, cable })).status, 200);
+  for (let i = 0; i < 3; i++) assert.equal((await p('mensaje', { txt: 'mi ig es ana' })).status, 422);
+  assert.equal((await p('mensaje', { txt: 'mi ig es ana' })).status, 403);
+  t += 60 * 60_000;
+  assert.equal((await p('mensaje', { txt: 'hola' })).status, 403);
+  assert.equal((await p('ubicacion', { lat: -27, lon: -65, cable })).status, 403);
+  assert.equal((await p('mensajes?sala=r:ar-noa')).status, 200, 'leer sí');
+  const yo = async () => ((await (await p('estado')).json()) as { yo: { id: string; limitado: boolean } }).yo;
+  assert.equal((await yo()).limitado, true);
+  await p('borrar-cuenta', {});
+  await p('codigo', ok);
+  cookie = (await p('entrar', { ...ok, codigo: cod })).headers.get('set-cookie')!.split(';')[0];
+  assert.equal((await p('perfil', { nombre: 'Ana', region: 'ar-noa' })).status, 200);
+  assert.equal((await yo()).limitado, true, 'cuenta nueva con el mismo correo');
+  const r = (await (await c.priv(new Request('http://x/', { method: 'POST', body: JSON.stringify({ accion: 'habilitar', uid: (await yo()).id }) }))).json()) as { limitadas: unknown[] };
+  assert.equal(r.limitadas.length, 0);
+  assert.equal((await p('mensaje', { txt: 'hola' })).status, 200);
+  // A las 24 horas no queda nada.
+  t += 86_400_001;
+  assert.equal(((await (await p('mensajes?sala=r:ar-noa')).json()) as { mensajes: unknown[] }).mensajes.length, 0);
   c.cerrar();
 });

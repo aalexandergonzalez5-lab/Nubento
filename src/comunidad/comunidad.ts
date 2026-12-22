@@ -185,6 +185,12 @@ export class Comunidad {
       }
       void this.traerCharlas();
     });
+    oir<boolean>('limitado', (si) => {
+      if (this.yo) this.yo.limitado = si;
+      if (si) this.apagar(false);
+      if (this.vista === 'sala') this.pintarMs();
+      else this.pintar();
+    });
     oir('charlas', () => void this.traerCharlas());
     es.onerror = () => {
       this.cable = '';
@@ -246,6 +252,7 @@ export class Comunidad {
       this.quiere = true;
       return this.abrir();
     }
+    if (this.yo!.limitado) return this.avisar('No podés usar la ubicación: juntaste 10 mensajes frenados.');
     if (localStorage.getItem(LS_AVISADO)) return this.prender();
     this.abrir('ubicar');
   }
@@ -460,13 +467,13 @@ export class Comunidad {
         const dist = new Map(otros.map((p) => [p.id, u ? km(u, p) : 0]));
         otros.sort((a, b) => dist.get(a.id)! - dist.get(b.id)!);
         const fila = (c: Charla) => `<button type="button" class="com-fila" data-c="sala" data-sala="${esc(c.sala)}">${c.con ? cara(c.con) : `<span class="com-cara grupo">${svg(GENTE, 24)}</span>`}<span><b>${esc(c.con?.nombre ?? regionNombre(c.sala.slice(2)))}</b><small>${c.estado === 'pedido' ? 'Quiere escribirte' : c.ultimo ? `${c.ultimo.mio ? 'Vos: ' : ''}${esc(c.ultimo.txt)}` : 'Todavía no hay mensajes'}</small></span><em>${c.ultimo ? cuando(c.ultimo.t) : ''}${c.sinLeer ? `<i>${c.sinLeer}</i>` : ''}</em></button>`;
-        const cs = this.charlas, priv = cs?.filter((c) => c.con) ?? [];
+        const lim = yo!.limitado, cs = this.charlas, priv = cs?.filter((c) => c.con) ?? [];
         return [`<button type="button" class="com-yo" data-c="perfil" aria-label="Tu perfil">${cara(yo!)}<span><b>${esc(yo!.nombre)}</b><small>Ver mi perfil</small></span></button>`, `
-          <button type="button" class="com-aparecer" data-c="alternar" aria-pressed="${this.enVivo}">${svg(PIN, 26)}<span><b>${this.enVivo ? (this.pos ? 'Te están viendo en el mapa' : 'Buscando tu ubicación…') : 'Aparecer en el mapa'}</b><small>${this.enVivo ? 'Tocá para dejar de aparecer' : 'Con tu ubicación exacta, mientras estés acá'}</small></span></button>
+          ${lim ? '<div class="com-caja"><p><b>Tu cuenta está limitada</b></p><p>Te frenamos 10 mensajes que no cumplían las reglas. Podés leer, pero no escribir, aparecer en el mapa ni ver a los demás. Si creés que es un error, escribinos desde Ajustes → Mandar un comentario, con tu nombre de acá.</p></div>' : `<button type="button" class="com-aparecer" data-c="alternar" aria-pressed="${this.enVivo}">${svg(PIN, 26)}<span><b>${this.enVivo ? (this.pos ? 'Te están viendo en el mapa' : 'Buscando tu ubicación…') : 'Aparecer en el mapa'}</b><small>${this.enVivo ? 'Tocá para dejar de aparecer' : 'Con tu ubicación exacta, mientras estés acá'}</small></span></button>`}
           <h3 class="com-sec">Tu grupo</h3>${cs ? cs.filter((c) => !c.con).map(fila).join('') : '<p class="com-nota">Cargando…</p>'}
           <h3 class="com-sec">Privados</h3>${priv.length ? priv.map(fila).join('') : '<p class="com-nota">Tocá a alguien en el mapa o en el grupo para escribirle.</p>'}
-          <h3 class="com-sec">En el mapa ahora${otros.length ? ` · ${otros.length}` : ''}</h3>${otros.length ? otros.slice(0, 40).map((p) => `<button type="button" class="com-fila" data-c="persona" data-id="${esc(p.id)}">${cara(p)}<span><b>${esc(p.nombre)}</b>${u ? `<small>A ${dist.get(p.id)! < 1 ? 'menos de 1' : Math.round(dist.get(p.id)!)} km</small>` : ''}</span></button>`).join('') : '<p class="com-nota">No hay nadie más en este momento.</p>'}
-          <button type="button" class="com-link" data-c="ver">${this.ver ? 'No mostrarme gente en el mapa' : 'Mostrarme la gente en el mapa'}</button>`, ''];
+          ${lim ? '' : `<h3 class="com-sec">En el mapa ahora${otros.length ? ` · ${otros.length}` : ''}</h3>${otros.length ? otros.slice(0, 40).map((p) => `<button type="button" class="com-fila" data-c="persona" data-id="${esc(p.id)}">${cara(p)}<span><b>${esc(p.nombre)}</b>${u ? `<small>A ${dist.get(p.id)! < 1 ? 'menos de 1' : Math.round(dist.get(p.id)!)} km</small>` : ''}</span></button>`).join('') : '<p class="com-nota">No hay nadie más en este momento.</p>'}
+          <button type="button" class="com-link" data-c="ver">${this.ver ? 'No mostrarme gente en el mapa' : 'Mostrarme la gente en el mapa'}</button>`}`, ''];
       }
       case 'sala': {
         const s = this.sala!;
@@ -490,7 +497,7 @@ export class Comunidad {
     let dia = '', de = '';
     host.innerHTML = !this.ms
       ? '<p class="com-nota">Cargando…</p>'
-      : `${this.hayMas ? '<button type="button" class="com-link" data-c="mas">Ver mensajes anteriores</button>' : `<p class="com-nota">${this.sala.con ? 'No se pueden pasar teléfonos, direcciones, redes ni links. Nunca des claves ni códigos.' : 'No se pueden pasar teléfonos, direcciones, redes ni links. Los mensajes se borran a los 7 días y no son avisos oficiales.'}</p>`}${this.ms
+      : `${(this.ms = this.ms.filter((m) => m.t > Date.now() - 86_400_000)) && this.hayMas ? '<button type="button" class="com-link" data-c="mas">Ver mensajes anteriores</button>' : `<p class="com-nota">${this.sala.con ? 'No se pueden pasar teléfonos, direcciones, redes ni links. Nunca des claves ni códigos. Los mensajes se borran a las 24 horas.' : 'No se pueden pasar teléfonos, direcciones, redes ni links. Los mensajes se borran a las 24 horas y no son avisos oficiales.'}</p>`}${this.ms
           .map((m) => {
             const d = DIA.format(m.t), nuevo = d !== dia, mio = m.de.id === this.yo!.id, sigue = !nuevo && de === m.de.id;
             dia = d;
@@ -499,11 +506,12 @@ export class Comunidad {
           })
           .join('')}`;
     const e = this.charlas?.find((c) => c.sala === this.sala!.id)?.estado;
-    const modo = e === 'pedido' ? 'pedido' : e === 'esperando' ? 'espera' : 'chat';
+    const modo = this.yo!.limitado ? 'limitado' : e === 'pedido' ? 'pedido' : e === 'esperando' ? 'espera' : 'chat';
     if (pie.dataset.m !== modo) {
       pie.dataset.m = modo;
       pie.innerHTML = modo === 'pedido'
         ? `<div class="com-pedido"><p>${esc(this.sala.con!.nombre)} quiere escribirte.</p><button type="button" class="com-b" data-c="aceptar">Aceptar</button><button type="button" class="com-b dos" data-c="rechazar">No, gracias</button></div>`
+        : modo === 'limitado' ? '<p class="com-nota">No podés escribir: juntaste 10 mensajes frenados. Si fue un error, escribinos desde Ajustes → Mandar un comentario.</p>'
         : modo === 'espera' ? '<p class="com-nota">Le llegó tu mensaje. Cuando lo acepte van a poder seguir charlando.</p>'
           : `<form class="com-esc"><input name="txt" maxlength="${TEXTO_MAX}" placeholder="Escribí un mensaje…" aria-label="Tu mensaje" autocomplete="off" enterkeyhint="send"><button type="submit" aria-label="Enviar">${ENVIAR}</button></form>`;
     }
@@ -625,7 +633,7 @@ export class Comunidad {
         const c = this.charlas!.find((x) => x.sala === d.sala)!;
         return this.abrirSala(c.sala, c.con);
       }
-      case 'mas': return this.traerMensajes(this.ms![0].id);
+      case 'mas': return this.traerMensajes(this.ms![0]?.id);
       case 'persona': {
         const p = buscar(d.id!);
         if (!p) return;

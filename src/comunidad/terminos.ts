@@ -9,15 +9,16 @@ export const TERMINOS: [string, string[]][] = [
   ['El chat', [
     'Está prohibido: acosar, amenazar, discriminar, mandar contenido sexual, publicar datos de otras personas, vender, estafar, hacer spam y difundir alertas falsas.',
     'Un filtro automático frena insultos, contenido sexual, amenazas, teléfonos, direcciones, correos, redes y links, también en los privados. No guarda lo que frena. No es perfecto: si algo se escapa, denuncialo.',
+    'Con 10 mensajes frenados no vas a poder escribir más, ni aparecer en el mapa, ni ver a los demás. Si fue un error, escribinos y lo revisamos.',
     'Podemos borrar mensajes y suspender cuentas que no cumplan. Podés bloquear y denunciar a cualquiera desde su perfil. Cada persona es responsable de lo que escribe.',
     'Lo que se dice acá no es un aviso oficial ni un consejo de seguridad. No te acerques a una tormenta por algo que leíste. En una emergencia, llamá al número de emergencias de tu país.',
     'Tené cuidado al juntarte con gente que no conocés y nunca pases claves, códigos ni datos de pago.',
   ]],
   ['Qué guardamos', [
-    'Tu nombre, tu foto, tu región y tus mensajes. Los del grupo se borran a los 7 días; los privados, a los 90.',
+    'Tu nombre, tu foto, tu región y tus mensajes. Los mensajes, del grupo y privados, se borran a las 24 horas.',
     'Tu correo no lo guardamos: queda una huella que sirve para reconocer tu cuenta, no para escribirte. El código lo manda Brevo, una empresa de envío de correos, que sí recibe tu dirección.',
     'Los mensajes privados no los lee otra gente, pero no están cifrados de punta a punta: están en nuestro servidor. Si alguien denuncia un mensaje, lo leemos.',
-    'De cada denuncia queda una copia hasta 180 días, y de las cuentas suspendidas, su huella, para que no vuelvan a entrar.',
+    'De cada denuncia queda una copia hasta 180 días, y de las cuentas con mensajes frenados o suspendidas, su huella y la cantidad (no el texto), aunque se borre la cuenta.',
     'Usamos una cookie solo para que sigas con la sesión abierta. No vendemos ni compartimos tus datos.',
   ]],
   ['Irte', ['Podés borrar tu cuenta cuando quieras desde tu perfil. Se van tu nombre, tu foto, tus mensajes y tus charlas privadas enteras.', 'El servicio es gratis y se ofrece como está: puede fallar, cambiar o cerrarse. Por dudas o para pedir tus datos: aalexandergonzalez5@gmail.com']],
