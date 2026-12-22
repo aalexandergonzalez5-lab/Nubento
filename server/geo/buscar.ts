@@ -41,6 +41,8 @@ const BIG = new Set(
   ].map(norm),
 );
 
+export const esGrande = (nombre: string) => BIG.has(norm(nombre));
+
 /** Hasta `max` localidades que coinciden con lo escrito (primero las que empiezan igual). */
 export function buscar(q: string, max = 8): Lugar[] {
   const nq = norm(q);

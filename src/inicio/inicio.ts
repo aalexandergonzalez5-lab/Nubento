@@ -19,7 +19,7 @@ import { markSvg } from '../ui/marca.ts';
 import { hace } from '../estaciones/ficha.ts';
 import { nubiSvg } from '../asistente/personaje.ts';
 import { PREGUNTAS, RUTA, animoDe, reconocer, responder, type PreguntaId, type Respuesta } from '../asistente/respuestas.ts';
-import { PREGUNTA_MAX, type NubiRespuesta } from '../../shared/nubi.ts';
+import { PREGUNTA_MAX } from '../../shared/nubi.ts';
 import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
@@ -111,7 +111,7 @@ export class Inicio {
         <div data-s="veredicto"></div>
         <div data-s="rio"></div>
         <section class="nb-as" aria-label="Preguntale a Nubi"><div data-s="nubi"></div>
-          <form class="nb-as-f" hidden><input name="q" maxlength="${PREGUNTA_MAX}" placeholder="O escribile tu pregunta" aria-label="Tu pregunta para Nubi" autocomplete="off" enterkeyhint="send"><button type="submit">Preguntar</button><small>Lo que escribas lo contesta una IA externa: no pongas datos personales.</small></form>
+          <form class="nb-as-f" hidden><input name="q" maxlength="${PREGUNTA_MAX}" placeholder="¿Llueve el sábado?" aria-label="Tu pregunta para Nubi" autocomplete="off" enterkeyhint="send"><button type="submit">Preguntar</button><small>Si no la sé, la contesta una IA externa: no pongas datos personales.</small></form>
           <div data-s="nubi-r" aria-live="polite"></div></section>
         <div data-s="medido"></div>
         <div class="ini-cols"><div>
@@ -314,18 +314,19 @@ export class Inicio {
     const dia = cosZenith(p.lat, p.lon, now) > 0;
     const q = this.pregunta;
     const r = q ? responder(q, { now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos, tormentas: this.torm?.d ?? null, dia }) : null;
-    this.en = r?.en;
     const l = !q && this.libre?.k === clave(p) ? this.libre : null;
+    this.en = (l ? l.r : r)?.en;
     const esperando = l ? !l.r : !!r && !r.fuente;
     const chips = (g: 'dia' | 'obs') => PREGUNTAS.filter((x) => x.grupo === g).map((x) => `<button type="button" data-q="${x.id}" aria-pressed="${x.id === q}">${x.texto}</button>`).join('');
-    this.host.querySelector<HTMLElement>('.nb-as-f')!.hidden = !d?.ia;
-    this.poner('nubi', `<div class="nb-as-c">${nubiSvg(esperando ? 'pensar' : animoDe(v?.tono ?? null, dia))}<div><h2>Preguntale a Nubi</h2><p>Contesta con lo que mide y pronostica Nubento para este lugar.</p></div></div>
+    this.host.querySelector<HTMLElement>('.nb-as-f')!.hidden = !d;
+    this.host.querySelector<HTMLElement>('.nb-as-f small')!.hidden = !d?.ia;
+    this.poner('nubi', `<div class="nb-as-c">${nubiSvg(esperando ? 'pensar' : animoDe(v?.tono ?? null, dia))}<div><h2>Preguntale a Nubi</h2><p>Tu zona u otra ciudad, hoy o los próximos días. También explica palabras de meteorología.</p></div></div>
       <div class="nb-as-q">${chips('dia')}</div><p class="nb-as-t">Para observadores de tormentas</p><div class="nb-as-q">${chips('obs')}</div>`);
     this.poner('nubi-r', l && !l.r ? '<div class="nb-as-r"><h3>Pensando…</h3></div>' : this.respuestaHtml(l ? l.r : r, l?.q));
   }
 
   private respuestaHtml(r: Respuesta | null, q?: string) {
-    return r ? `<div class="nb-as-r">${q ? `<p class="nb-as-t">${esc(q)}</p>` : ''}<h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.ir ? `<button type="button" class="ini-link" data-nubi-ir="${r.ir}">Ver en el mapa</button>` : ''}${r.fuente ? `<p class="ini-fte">${esc(r.fuente)}</p>` : ''}</div>` : '';
+    return r ? `<div class="nb-as-r">${q ? `<p class="nb-as-t">${esc(r.entendi ? `Entendí: ${r.entendi}` : q)}</p>` : ''}<h3>${esc(r.titulo)}</h3>${r.texto ? `<p>${esc(r.texto)}</p>` : ''}${r.puntos?.length ? `<ul>${r.puntos.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}${r.links?.length ? `<p>${r.links.map((k) => `<a class="ini-link" href="${esc(k.url)}" target="_blank" rel="noopener">${esc(k.texto)}</a>`).join(' ')}</p>` : ''}${r.ir ? `<button type="button" class="ini-link" data-nubi-ir="${r.ir}">Ver en el mapa</button>` : ''}${r.fuente ? `<p class="ini-fte">${esc(r.fuente)}</p>` : ''}</div>` : '';
   }
 
   /** Pregunta escrita. Si la sabe un botón, contesta el botón; si no, la IA del servidor. */
@@ -343,10 +344,8 @@ export class Inicio {
     if (l.r) return;
     try {
       const x = await fetch('/api/nubi', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pregunta: q, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2) }), signal: AbortSignal.timeout(75_000) });
-      const j = (await x.json()) as NubiRespuesta & { error?: string };
-      l.r = x.ok
-        ? { titulo: 'Nubi dice', texto: j.texto, fuente: `Redactado por una IA con los datos de Nubento: puede equivocarse. Ante una alerta, valen los avisos oficiales.${j.ajenos ? ' Ojo: hay valores que no salen de nuestros datos; tomalos como información general.' : ''}` }
-        : { titulo: 'No pude contestar', texto: j.error ?? 'Probá de nuevo en un rato.', fuente: '' };
+      const j = (await x.json()) as Respuesta & { error?: string };
+      l.r = x.ok ? j : { titulo: 'No pude contestar', texto: j.error ?? 'Probá de nuevo en un rato.', fuente: '' };
     } catch {
       l.r = { titulo: 'No pude contestar', texto: 'No me pude conectar. Probá de nuevo en un rato.', fuente: '' };
     }
