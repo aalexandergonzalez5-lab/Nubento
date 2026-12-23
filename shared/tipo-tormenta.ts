@@ -7,7 +7,7 @@ import type { SatStorm } from './tormentas-sat.ts';
 import type { Chance } from './modelos.ts';
 
 export type TipoId = 'simple' | 'multicelda' | 'supercelda' | 'linea' | 'scm';
-export type VarianteId = 'lp' | 'clasica' | 'hp';
+export type VarianteId = 'clasica' | 'hp';
 /** Qué tan seguro: 1 podría ser, 2 probable, 3 muy probable. */
 export type Seguro = 1 | 2 | 3;
 
@@ -35,7 +35,6 @@ export const TIPO: Record<TipoId, { nombre: string; es: string }> = {
   scm: { nombre: 'SCM', es: 'Sistema convectivo de mesoescala: muchas tormentas unidas en más de 100 km. Puede llover fuerte durante horas.' },
 };
 export const VARIANTE: Record<VarianteId, string> = {
-  lp: 'tendería a LP (poca lluvia, se ve la nube limpia)',
   clasica: 'tendería a clásica',
   hp: 'tendería a HP (muy lluviosa, la lluvia tapa todo)',
 };
@@ -63,8 +62,8 @@ const SCM_KM2 = 10_000;
 const LINEA_X = 3;
 /** Cortante (m/s): menos de esto no organiza (NWS: 20 nudos). */
 const SHEAR_POCO = 10;
-/** Viento de altura respecto de la tormenta: menos, HP (Rasmussen y Straka 1998); más, LP (criterio de Nubento). */
-const HP_MS = 18, LP_MS = 30;
+/** Viento de altura respecto de la tormenta: menos de 18, HP (Rasmussen y Straka 1998); desde 30 no se dice nada. */
+const HP_MS = 18, CLASICA_MS = 30;
 
 const n0 = (x: number) => Math.round(x).toLocaleString('es-AR');
 
@@ -120,7 +119,7 @@ export function tipoDe(s: Mirada, f: Forma, a: AmbienteTipo): TipoTormenta {
   if (sh !== null) ve.push(sh >= 20 ? 'el viento cambia mucho con la altura: puede organizar superceldas' : sh >= SHEAR_POCO ? 'el viento cambia algo con la altura: ayuda a que se organicen' : 'el viento cambia poco con la altura: cuesta que se organicen');
 
   const adentro = id !== 'supercelda' && f.celdas >= 2 && f.sup >= 2;
-  const variante = (id === 'supercelda' || adentro) && a.arriba !== null ? (a.arriba < HP_MS ? 'hp' : a.arriba >= LP_MS ? 'lp' : 'clasica') : null;
+  const variante = (id === 'supercelda' || adentro) && a.arriba !== null ? (a.arriba < HP_MS ? 'hp' : a.arriba < CLASICA_MS ? 'clasica' : null) : null;
   return {
     id, c, ve,
     ...(dif < 2 && p[seg] >= 1 && !(adentro && seg === 'supercelda') ? { otra: seg } : {}),

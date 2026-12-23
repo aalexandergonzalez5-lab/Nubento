@@ -21,8 +21,9 @@ test('tipo: cada forma con su nombre', () => {
 
 test('tipo: supercelda, sola o adentro de un sistema, y nunca «muy probable»', () => {
   const s = t({ areaKm2: 5000, ageMin: 100, ot: ot(1), signals: ['ot', 'uv'] }, { sup: 3 }, { shear: 27, arriba: 34 });
-  assert.deepEqual([s.id, s.c, s.variante], ['supercelda', 2, 'lp']);
+  assert.deepEqual([s.id, s.c, s.variante], ['supercelda', 2, undefined]);
   assert.equal(t({ signals: ['ot'] }, { sup: 3 }, { shear: 27, arriba: 12 }).variante, 'hp');
+  assert.equal(t({ signals: ['ot'] }, { sup: 3 }, { shear: 27, arriba: 24 }).variante, 'clasica');
   const m = t({ areaKm2: 90_000 }, { celdas: 7, zona: { largo: 250, ancho: 160 }, sup: 3 }, { shear: 27 });
   assert.deepEqual([m.id, m.adentro, m.otra], ['scm', 2, undefined]);
 });

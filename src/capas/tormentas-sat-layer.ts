@@ -437,7 +437,7 @@ function spark(rates: number[], jumpAt: number | null, end: number): string {
 function tipoHtml(s: SatStorm): string {
   const t = s.tipo;
   if (!t) return '';
-  const mas = [t.adentro ? `${t.adentro > 1 ? 'Es probable que tenga' : 'Podría tener'} una supercelda adentro` : '', t.variante ? `${t.adentro ? 'si la tiene, ' : 'si lo es, '}${VARIANTE[t.variante]}` : ''].filter(Boolean).join('; ');
+  const mas = [t.adentro ? `${t.adentro > 1 ? 'Es probable que tenga' : 'Podría tener'} una supercelda adentro` : '', t.variante && VARIANTE[t.variante] ? `${t.adentro ? 'si la tiene, ' : 'si lo es, '}${VARIANTE[t.variante]}` : ''].filter(Boolean).join('; ');
   return `<div class="ts-tipo"><p class="ts-tn"><b>${TIPO[t.id].nombre}</b><em>${SEGURO[t.c]}</em></p><p>${TIPO[t.id].es}</p>${t.otra ? `<p>También podría ser: <b>${TIPO[t.otra].nombre.replace(/^[A-Z](?=[a-zí])/, (x) => x.toLowerCase())}</b>.</p>` : ''}${mas ? `<p>${mas.charAt(0).toUpperCase()}${mas.slice(1)}.</p>` : ''}${t.falta ? `<p>${t.falta}</p>` : ''}<details class="tr-p"><summary>¿Cómo se sabe?</summary><p>${t.ve.join('; ')}.</p>${t.ccm ? '<p>La nube ya tiene el tamaño de un complejo convectivo de mesoescala (CCM). Para serlo también tiene que durar 6 horas y ser redondeada.</p>' : ''}<p>Es una estimación de Nubento con satélite, rayos y modelos. Sin radar no se ve la rotación ni cómo está armada la lluvia.</p></details></div>`;
 }
 

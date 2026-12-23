@@ -14,12 +14,12 @@ una supercelda nunca pasa de «probable».
 
 - **Supercelda adentro:** en multiceldas y sistemas se mira cada celda de rayos con su ambiente (`server/nucleos.ts`): «podría» o «es probable».
 - **CCM:** nube de 100 000 km² o más. Se dice que tiene ese tamaño; faltaría que dure 6 h y sea redondeada (Maddox 1980).
-- **LP, clásica o HP:** viento en 250 hPa del GFS respecto del movimiento de la tormenta. Menos de 18 m/s tiende a HP, 30 o más a LP.
+- **Clásica o HP:** viento en 250 hPa del GFS respecto del movimiento de la tormenta. Menos de 18 m/s tiende a HP, hasta 30 a clásica; más, no se dice nada.
   Es solo una tendencia, y sale únicamente si hay chance de supercelda.
 - **Lo que falta no resta.** Sin modelos se avisa y no se dice «muy probable» en una tormenta con señales.
 
 Fuentes: SCM de 100 km y CCM, Glosario de la AMS; cortante de 0 a 6 km (menos de 20 nudos no organiza, 40 o más superceldas), hoja de
-pronóstico del NWS Louisville; LP y HP, Rasmussen y Straka (1998), Monthly Weather Review 126. Los 30 m/s, los puntos y los tamaños de
+pronóstico del NWS Louisville; HP, Rasmussen y Straka (1998), Monthly Weather Review 126. Los 30 m/s, los puntos y los tamaños de
 nube son de Nubento.
 
 ## Cuánto se guarda
