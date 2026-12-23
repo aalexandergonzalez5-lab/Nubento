@@ -2,7 +2,7 @@
  * «Cómo se calcula»: el único lugar de la pestaña Severo con números. El mapa, las zonas y las fichas dicen el lugar, el
  * peligro y qué tan probable es; acá está de dónde sale cada cosa, con los mismos valores que usa la cuenta.
  */
-import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, SUP_CAPE, SUP_SHEAR_MS, TORNADO_NIVEL, WET_CAPE } from '../../shared/modelos.ts';
+import { FUERZA, GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, SUP_CAPE, SUP_SHEAR_MS, TORNADO_CORTES, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
 import { AYUDA_TEXT, FRENTE_KM, FRIO_C, GIRO, NORTE_MS, ROTA } from '../../shared/potencial.ts';
 import { DEJA_MM, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
@@ -12,10 +12,12 @@ import { n0, n1 } from './texto.ts';
 const t = (ico: Icono | null, titulo: string, ps: string[]) => `<details><summary>${ico ? iconoSvg(ico) : ''}${titulo}</summary>${ps.map((p) => `<p>${p}</p>`).join('')}</details>`;
 
 export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-sub">Qué quieren decir los colores y qué se mira para cada peligro.</p><div class="sv-como">${[
-  t(null, 'Qué quiere decir la probabilidad', [
-    'Nubento mira tres modelos del tiempo: <b>ECMWF</b> (europeo), <b>GFS</b> (de Estados Unidos) e <b>ICON</b> (alemán). El color dice cuántos muestran ese peligro en el mismo lugar y el mismo día.',
-    '<b>Alta:</b> lo muestran todos. <b>Media:</b> dos de tres. <b>Baja:</b> uno solo. <b>Muy baja:</b> ninguno. El granizo, los tornados y las ráfagas de tormenta salen solo de ECMWF y GFS, porque el ICON no da todos los datos: ahí, los dos es alta y uno es baja.',
-    'No es un porcentaje: «alta» quiere decir que los modelos coinciden, no que vaya a pasar en tu casa. Una tormenta severa afecta una parte chica de la zona pintada.',
+  t(null, 'Los seis niveles', [
+    'Cada color junta dos cosas: <b>cuántos modelos coinciden</b> y <b>qué tan fuerte</b> es lo que muestran. Nubento mira tres: <b>ECMWF</b> (europeo), <b>GFS</b> (de Estados Unidos) e <b>ICON</b> (alemán). El granizo, los tornados y las ráfagas de tormenta salen solo de ECMWF y GFS, porque el ICON no da todos los datos.',
+    'Si lo muestra uno solo, no pasa de medio. Si lo muestra la mayoría, no pasa de alto. Si coinciden todos, empieza en medio y sube según la fuerza: <b>muy alto</b> pide valores muy grandes y <b>extremo</b>, enormes. Por eso extremo sale muy pocas veces.',
+    `La fuerza sale del valor de acuerdo entre los modelos. Sube un escalón cada vez que pasa uno de estos: granizo, SHIP de ${FUERZA.granizo.map((x) => n1(x)).join(', ')}; ráfagas, ${FUERZA.rafagas.join(', ')} km/h; superceldas, energía por viento en altura de ${FUERZA.supercelda.map((x) => n0(x)).join(', ')} m³/s³; lluvia, ${FUERZA.lluvia.join(', ')} mm en el día. Donde las superceldas son claras, las ráfagas cuentan al menos un escalón.`,
+    'Una tormenta que ya está también suma: por lo que muestran el satélite, los rayos y las estaciones. Solo llega a extremo si además es severa.',
+    'No es un porcentaje: «alto» no quiere decir que vaya a pasar en tu casa. Una tormenta severa afecta una parte chica de la zona pintada. Los cortes son un criterio de Nubento.',
   ]),
   t(null, 'Primero, que haya tormenta', [
     `Ningún peligro se pinta si el modelo no da tormenta. Se cuenta como tormenta si en el mismo rato da ${n1(STORM_MM)} mm de lluvia o más y hay energía en el aire (CAPE de ${WET_CAPE} J/kg o más). Donde eso pasa sin nada severo, el mapa va en azul: tormentas comunes.`,
@@ -32,9 +34,9 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   t('potencial', 'El potencial de cada zona', [
     'Dice qué tan fuerte podría ser una tormenta <b>si se forma</b> ahí. No dice que vaya a haber una. Sale de los mapas de la sinóptica (ECMWF, cada 3 horas).',
     'La base usa los mismos datos que se miran en Estados Unidos (energía y cambio del viento con la altura), pero con cortes sacados de tormentas de Sudamérica. Acá pesa más el viento en altura, y puede haber tormentas severas con menos energía, sobre todo en primavera.',
-    `Pasa a medio con la fórmula de dos Santos, Nascimento y Allen (2023), hecha con granizo grande y ráfagas del centro-sur de Brasil y usada para toda la región. A alto, si además el viento cambia ${n0(SUP_SHEAR_MS * 3.6)} km/h o más entre el suelo y 500 hPa, como en muchas tormentas con granizo de Córdoba (Elkins y Hence, 2024), y sobra energía. Si la energía y el viento son extremos, alcanza con eso.`,
+    `Llega a medio con la fórmula de dos Santos, Nascimento y Allen (2023), hecha con granizo grande y ráfagas del centro-sur de Brasil y usada para toda la región. A alto y más, si además el viento cambia ${n0(SUP_SHEAR_MS * 3.6)} km/h o más entre el suelo y 500 hPa, como en muchas tormentas con granizo de Córdoba (Elkins y Hence, 2024), y sobra energía. Si la energía y el viento son extremos, alcanza con eso.`,
     'Esas fórmulas usan otra medida de la energía que la de los mapas. La equivalencia la medimos con más de 3600 globos de 2026, de diez observatorios de Argentina y el sur de Brasil.',
-    `Después se mira qué ayuda: ${AYUDA_TEXT.frente} (${FRENTE_KM} km o menos), ${AYUDA_TEXT.norte} (${n0(NORTE_MS * 3.6)} km/h o más entre 750 y 1500 m), ${AYUDA_TEXT.giro} (${GIRO} × 10⁻⁵ por segundo o más), ${AYUDA_TEXT.rota} (helicidad de ${ROTA} m²/s² o más) y ${AYUDA_TEXT.frio} (${FRIO_C} °C o más entre 850 y 500 hPa). Para «alto» hacen falta dos. Sin un frente, una vaguada o la corriente del norte, baja un escalón. Estos cortes son de Nubento.`,
+    `Después se mira qué ayuda: ${AYUDA_TEXT.frente} (${FRENTE_KM} km o menos), ${AYUDA_TEXT.norte} (${n0(NORTE_MS * 3.6)} km/h o más entre 750 y 1500 m), ${AYUDA_TEXT.giro} (${GIRO} × 10⁻⁵ por segundo o más), ${AYUDA_TEXT.rota} (helicidad de ${ROTA} m²/s² o más) y ${AYUDA_TEXT.frio} (${FRIO_C} °C o más entre 850 y 500 hPa). Para pasar de «alto» hacen falta dos. Sin un frente, una vaguada o la corriente del norte, baja un escalón. Estos cortes son de Nubento.`,
     'En el granizo y las superceldas, un potencial muy bajo baja la probabilidad un escalón. Uno alto la sube uno, sin pasar de media, si algún modelo ya mostraba ese peligro o si todos dan tormenta. Lo que no se sabe no cambia nada, y las tormentas que ya están nunca bajan.',
   ]),
   t(null, 'Las tormentas de ahora también cuentan', [
@@ -69,8 +71,8 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     'Se ve solo en su mapa: no suma en «Todo» y Nubento no manda avisos por esto. Los avisos oficiales son los del SMN.',
     'Acá no hay una probabilidad: dice qué tan favorable es el ambiente. Nadie puede saber con un día de anticipación dónde va a haber un tornado.',
     'Se usa un índice propio para Sudamérica. Junta la energía, la altura de la base de la nube, el giro del viento en los primeros 3 km y su cambio hasta los 6 km. El giro se calcula para el hemisferio sur. Antes usábamos el STP de Estados Unidos, que acá dejaba pasar a la mayoría: nuestros tornados se dan con menos energía y más viento.',
-    `Lo comparamos con 76 tornados registrados entre 1992 y 2020 en Argentina, Uruguay, Paraguay y Brasil. Desde ${TORNADO_NIVEL[1]} es «favorable»: lo tenían 57 de cada 100 tornados, contra 8 de cada 100 lugares con tormenta en otros días. Desde ${TORNADO_NIVEL[2]} es «muy favorable»: 38 de cada 100 tornados, contra menos de 3 de cada 100 lugares. Uno de cada cinco tornados no llegó ni a «poco favorable».`,
-    'El color marca donde los modelos dan tormenta, y mira hasta unos 75 km alrededor porque los tornados se suelen dar al costado del mejor ambiente. Aun en «muy favorable», casi ninguna tormenta da uno.',
+    `Lo comparamos con 76 tornados registrados entre 1992 y 2020 en Argentina, Uruguay, Paraguay y Brasil. Desde ${TORNADO_CORTES[2]} es «favorable»: lo tenían 57 de cada 100 tornados, contra 8 de cada 100 lugares con tormenta en otros días. Desde ${TORNADO_CORTES[3]} es «muy favorable»: 38 de cada 100 tornados, contra menos de 3 de cada 100 lugares. Desde ${TORNADO_CORTES[4]} es «muy marcado» y desde ${TORNADO_CORTES[5]}, «excepcional»: ese lo tuvieron 7 de cada 100 tornados y 1 de cada 1000 lugares. Uno de cada cinco tornados no llegó ni a «poco favorable».`,
+    'El color marca donde los modelos dan tormenta, y mira hasta unos 75 km alrededor porque los tornados se suelen dar al costado del mejor ambiente. Aun en los niveles más altos, casi ninguna tormenta da uno.',
   ]),
   t('lluvia', 'Lluvia fuerte', [`Un modelo cuenta si da ${LLUVIA_FUERTE_MM} mm o más en el día en ese lugar. Que se inunde depende además de lo rápido que caiga y de cada barrio.`]),
   t(null, 'Lo que el mapa no puede saber', [

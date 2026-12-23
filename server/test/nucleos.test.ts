@@ -5,7 +5,7 @@ import type { ModelDay } from '../../shared/modelos.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import { llegaEn, nucleosDe, riesgoVivo, vivoEn } from '../nucleos.ts';
 import { tormentasDe } from '../inicio.ts';
-import { leerVivo, probEn } from '../../src/inicio/riesgo-cuentas.ts';
+import { leerVivo, nivelEn } from '../../src/inicio/riesgo-cuentas.ts';
 import { riesgosDe } from '../../src/inicio/severo.ts';
 import { veredicto } from '../../src/inicio/texto.ts';
 import { CAJA } from '../../shared/riesgo.ts';
@@ -64,10 +64,11 @@ test('riesgo de hoy: vale lo más probable entre los modelos y la tormenta que v
   assert.deepEqual([sin.granizo.c, con.granizo.c, con.supercelda.c, con.tornado.c, con.lluvia.c], [0, 3, 3, sin.tornado.c, ns[0].pel.intensa!.c]);
   assert.match(con.granizo.texto, /huevo/);
   const v = leerVivo(riesgoVivo(ns, Date.parse('2026-12-23T19:00:00Z')), '2026-12-23')!, N = CAJA.ni * CAJA.nj;
-  const d = { fecha: '', modelos: [], partes: [], v, g: new Proxy({}, { get: () => new Uint8Array(N) }) } as unknown as Parameters<typeof probEn>[0];
+  const d = { fecha: '', modelos: [], partes: [], v, g: new Proxy({}, { get: () => new Uint8Array(N) }) } as unknown as Parameters<typeof nivelEn>[0];
   const k = Math.round((CAJA.norte + 31) / CAJA.paso) * CAJA.ni + Math.round((-61 - CAJA.oeste) / CAJA.paso);
   // Las 19 UTC son las 16: solo la tarde.
-  assert.deepEqual([probEn(d, 'todo', null, k), probEn(d, 'granizo', 2, k), probEn(d, 'granizo', 3, k), probEn(d, 'tornado', null, k), probEn(d, 'lluvia', null, k)], [3, 3, 0, 0, ns[0].pel.intensa!.c]);
+  assert.deepEqual([nivelEn(d, 'todo', null, k), nivelEn(d, 'granizo', 2, k), nivelEn(d, 'granizo', 3, k), nivelEn(d, 'tornado', null, k), nivelEn(d, 'lluvia', null, k)], [5, 5, 0, 0, ns[0].rg.lluvia]);
+  assert.deepEqual([con.granizo.r, con.granizo.pal, con.tornado.r], [5, 'Muy alto', 0]);
 });
 
 test('el cartel del inicio nombra la tormenta por lo fuerte que es, también con rayos encima', () => {

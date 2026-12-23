@@ -13,7 +13,11 @@ export async function calcularRiesgo(m: Pick<ModelStore, 'dia'>, fecha: string, 
   for (let j = 0; j < CAJA.nj; j++) {
     for (let i = 0; i < CAJA.ni; i++) {
       const c = cellOf(lonDe(i), latDe(j)), k = j * CAJA.ni + i;
-      for (let h = 0; h < 4; h++) g[`q${h}` as CapaRiesgo][k] = potencialEn(pot[h] ?? null, lonDe(i), latDe(j))?.c ?? SIN_DATO;
+      for (let h = 0; h < 4; h++) {
+        const q = potencialEn(pot[h] ?? null, lonDe(i), latDe(j));
+        g[`q${h}` as CapaRiesgo][k] = q?.c ?? SIN_DATO;
+        g[`u${h}` as CapaRiesgo][k] = q?.r ?? SIN_DATO;
+      }
       for (let h = 0; h < 4; h++) g[`t${h}` as CapaRiesgo][k] = SIN_DATO;
       if (!d.llueve(c)) continue;
       const ds = d.en(c), p = peligrosDia(ds), ps = partesDe(ds, p.tormenta.c);
@@ -21,10 +25,11 @@ export async function calcularRiesgo(m: Pick<ModelStore, 'dia'>, fecha: string, 
       g.granizo[k] = p.granizo.c;
       g.rafagas[k] = p.rafagas.c;
       g.supercelda[k] = p.supercelda.c;
-      g.tornado[k] = p.tornado.c;
+      g.tornado[k] = p.tornado.r;
       g.lluvia[k] = p.lluvia.c;
+      for (const id of ['granizo', 'rafagas', 'supercelda', 'lluvia'] as const) g[`f${id}`][k] = p[id].f;
       ps.forEach((q, h) => (g[`p${h}` as CapaRiesgo][k] = q ? q.c : SIN_DATO));
-      tornadoPartes(ds, ps).forEach((c, h) => (g[`t${h}` as CapaRiesgo][k] = c ?? SIN_DATO));
+      tornadoPartes(ds, ps).forEach((x, h) => (g[`t${h}` as CapaRiesgo][k] = x?.r ?? SIN_DATO));
     }
     // Que el servidor siga atendiendo mientras tanto.
     if (j % 4 === 3) await ceder();

@@ -18,18 +18,36 @@ Una tira siempre a la vista (granizo, ráfagas, supercelda y lluvia fuerte de ho
 Diseño, niveles y textos propios de Nubento: no reproduce las categorías, los colores ni las tramas de ningún otro servicio.
 
 - **Datos** (`GET /api/riesgo/0..2`, `server/riesgo.ts`): cada casilla de 0,25° con las mismas cuentas que un punto (`shared/riesgo.ts`). Se calcula una vez por corrida y día (unos 0,3 s) y baja unos 25 KB; cambiar de peligro o de hora no pide nada más.
-- **Color**: probabilidad según cuántos modelos lo muestran. Azul: tormentas comunes, sin peligro severo. Los bordes están suavizados; al tocar se ve lo de ese punto. Encima de los colores van solo ciudades y un anillo chico en las tormentas severas de ahora.
+- **Color**: seis niveles (abajo). Azul: tormentas comunes, sin peligro severo. Los bordes están suavizados; al tocar se ve lo de ese punto. Encima de los colores van solo ciudades y un anillo chico en las tormentas severas de ahora.
 - **Moverse**: dos dedos (uno sigue bajando la página), doble toque, rueda con Ctrl y botones; en pantalla completa alcanza con un dedo.
 - **Horas**: cada peligro donde los modelos dan tormenta en esas 6 h. Hoy se abre en la parte del día en que se está (hora argentina) y avanza solo, salvo que la persona elija otra. «Resto de hoy», la tira y la pestaña cuentan desde la parte de ahora (`peligrosEn`, `quedan`). Si una corrida guardada no trae las partes, vale lo del día entero.
 - **Potencial** (`shared/potencial.ts`, `server/potencial.ts`): qué tan fuerte podría ser una tormenta si se forma, por parte del día y cada 0,5°, con los campos y los frentes de la sinóptica. La cuenta está en «Potencial con datos de Sudamérica», más abajo. Mueve al granizo y a las superceldas un escalón como mucho (`enParte`): baja si es muy bajo, sube hasta «media» si es alto y algún modelo ya mostraba ese peligro o todos dan tormenta. Con potencial alto y tormenta posible, las ráfagas son al menos «baja». Sin dato no cambia nada. No toca los avisos ni el tornado.
 - **La ficha de un lugar** dice además la tormenta que llega antes o la más cercana a menos de 200 km (`GET /api/riesgo/cerca`, satélite y rayos).
-- **Zonas**: provincias y países con probabilidad media o alta en el 8 % de su superficie o más.
+- **Zonas**: provincias y países con riesgo medio o más en el 8 % de su superficie o más.
 - **Fuentes de los mapas** (`src/inicio/fuentes-mapas.ts`): al costado del mapa (en el celu, abajo), cada mapa con sus colores, los datos y los estudios. Al elegir un mapa se abre lo suyo. Si cambia de dónde sale algo, se cambia ahí.
 - **Compartir**: imagen de 1080×1350, sin la ubicación marcada.
 - **Fondo** (`src/inicio/riesgo-mapa.ts`): OpenStreetMap por OpenFreeMap (gratis, sin clave), con estilo propio y MapLibre. Las manchas son polígonos (`manchas`, d3-contour) que dibuja la placa gráfica, debajo del mar para que terminen en la costa. Se sacan las islas de menos de 1,6 casillas en «baja» y tormentas comunes, y los agujeritos de ese tamaño.
 - **Fluidez**: con el inicio encima, el mapa principal no se redibuja (antes el destello de los rayos lo hacía 60 veces por segundo).
 - **Zonas** (`src/inicio/zonas.ts`, hecho con `scripts/zonas-riesgo.mjs`): países de [Natural Earth](https://www.naturalearthdata.com/), dominio público; provincias del IGN vía Georef.
 - **Tormentas de ahora:** `GET /api/riesgo/vivo` da la misma grilla con lo que traen las tormentas que hay (ver `docs/peligros.md`); la página la junta con la de los modelos, solo para hoy y para la parte del día en que están (y la que sigue, si falta menos de una hora: `partesVivas`). La imagen para compartir no nombra zonas.
+
+## Los seis niveles
+
+Hasta el 23/12/2026 el color salía solo de cuántos modelos coincidían: con dos de dos ya era «alta», aunque el índice pasara apenas el
+límite, y casi todo quedaba en rojo. Ahora junta el acuerdo con la **fuerza** (`gradoDe` y `FUERZA`, `shared/modelos.ts`):
+
+| Acuerdo | Fuerza 0 | 1 | 2 | 3 |
+|---|---|---|---|---|
+| Uno (baja) | muy bajo | bajo | bajo | medio |
+| La mayoría (media) | bajo | medio | alto | alto |
+| Todos (alta) | medio | alto | muy alto | extremo |
+
+- **Fuerza** (valor de acuerdo del día): SHIP 1, 1,5 y 2,5; ráfaga 93, 110 y 130 km/h (con superceldas claras, al menos 1); CAPE × cortante de la tormenta 60 000, 100 000 y 150 000 m³/s³; lluvia 50, 80 y 120 mm. Criterio de Nubento, elegido con la corrida del 23/12/2026 (tres días): «Todo» del 23 quedó en 721 casillas de tierra en bajo, 411 medio, 202 alto, 77 muy alto y 3 extremo. Son pocos días y todos muy cargados: hay que revisarlo con más.
+- **Tornados** (`gradoTornado`): índice de 1, 1,5, 2, 3, 4 y 6. Llegan el 79, 66, 57, 38, 22 y 7 % de los 76 tornados comparados, y el 25, 14, 8, 2,5, 0,7 y 0,1 % de las tormentas comunes.
+- **Potencial**: cada nivel de abajo se abre en dos; muy alto y extremo, desde 90 000 y 160 000 m³/s³.
+- **Tormentas de ahora** (`gradosVivos`, `shared/peligros.ts`): lo que tiene probabilidad alta marca alto o más; en una severa, alcanza con media. Extremo, solo en las severas. A más de 90 minutos baja uno. Nunca bajan lo de los modelos.
+- **No cambia**: el nivel del día, los avisos y la ficha del satélite siguen con la probabilidad de siempre (baja, media, alta).
+- Los mapas guardados antes no traen la fuerza: valen con fuerza 1.
 
 ## Potencial con datos de Sudamérica
 

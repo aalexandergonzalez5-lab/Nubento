@@ -8,14 +8,14 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, LayerSpecification, StyleSpecification } from 'maplibre-gl';
 import { CAJA, latDe, lonDe } from '../../shared/riesgo.ts';
 
-/** Tormenta común, baja, media, alta. */
-export const COL = ['#4a80e8', '#f5c828', '#f68220', '#dc1e3e'];
+/** Tormenta común y los seis niveles. */
+export const COL = ['#4a80e8', '#fbf0b4', '#f5c828', '#f68220', '#dc1e3e', '#96104a', '#7a2be0'];
 /** El corredor y los tornados que ya pasaron: ningún nivel de riesgo usa este color. */
 const VIOLETA = '#c8a8ff';
-const FILO = ['#7aa5f5', '#fff0a8', '#ffd0a0', '#ffb0ba'];
+const FILO = ['#7aa5f5', '#fffbe0', '#fff0a8', '#ffd0a0', '#ffb0ba', '#f08ab4', '#d9bcff'];
 const TIERRA = '#1b2850', AGUA = '#081230', HALO = 'rgba(7,16,41,.88)';
 const VACIO: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
-const porC = (cs: string[]) => ['match', ['get', 'c'], 0, cs[0], 1, cs[1], 2, cs[2], cs[3]] as unknown as ExpressionSpecification;
+const porC = (cs: string[]) => ['match', ['get', 'c'], ...cs.slice(0, -1).flatMap((x, i) => [i, x]), cs.at(-1)] as unknown as ExpressionSpecification;
 const zoom = (...x: unknown[]) => ['interpolate', ['linear'], ['zoom'], ...x] as unknown as ExpressionSpecification;
 /** Las dos mitades del fundido: mientras una se va, la otra aparece. */
 const LADOS = ['a', 'b'] as const;

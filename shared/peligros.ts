@@ -7,7 +7,7 @@
  * ve el granizo, ni la rotación, ni el viento en el suelo. Se dice en palabras, nunca un porcentaje. Los umbrales de los
  * índices sí son publicados (shared/modelos.ts: SHIP y supercelda del SPC, ráfaga severa del NWS).
  */
-import { CHANCE_TEXT, KT_MS, SHIP_CINCO_CM, SHIP_FAVORABLE, SUP_CAPE, SUP_SHEAR_MS, SUPERCELL_SHEAR_MS, TORNADO_NIVEL, TORNADO_TEXT, WET_CAPE, type Chance, type ModelDay } from './modelos.ts';
+import { CHANCE_TEXT, FUERZA, gradoDe, KT_MS, SHIP_CINCO_CM, SHIP_FAVORABLE, SUP_CAPE, SUP_SHEAR_MS, SUPERCELL_SHEAR_MS, TORNADO_NIVEL, TORNADO_TEXT, WET_CAPE, type Chance, type Grado, type ModelDay } from './modelos.ts';
 import type { SatStorm } from './tormentas-sat.ts';
 
 export type PeligroId = 'granizo' | 'rafagas' | 'intensa' | 'supercelda' | 'tornado' | 'altura';
@@ -34,7 +34,7 @@ export interface Peligros {
   viento?: number | null;
   sube?: number | null;
   sobre?: number | null;
-  /** Solo para el mapa de tornado: ni avisos, ni inicio, ni Nubi. Ambiente donde está la tormenta (TORNADO_TEXT). Nunca pasa de «favorable»: el satélite no ve la rotación. Ausente en datos guardados antes. */
+  /** Solo para el mapa de tornado: ni avisos, ni inicio, ni Nubi. Ambiente donde está la tormenta (TORNADO_TEXT). Nunca pasa de «algo favorable»: el satélite no ve la rotación. Ausente en datos guardados antes. */
   tornado?: { c: Chance };
   /** Altura estimada del tope sobre el nivel del mar (km). null: falta el perfil del modelo. */
   altura: number | null;
@@ -46,6 +46,22 @@ export interface Peligros {
   suma?: string[];
   /** Lo medido o el SMN ya dicen que es por lo menos así de fuerte. */
   piso?: Clase;
+}
+
+/**
+ * Los seis niveles del mapa para una tormenta que ya está. Lo que se ve pesa: nunca queda en «apenas» (fuerza 1 o más si es
+ * probable), y en una severa lo que sea al menos «media» marca «alto». «Extremo» pide además que sea severa.
+ */
+export function gradosVivos(p: Peligros, clase: Clase, salto = false): Record<'granizo' | 'rafagas' | 'supercelda' | 'lluvia', Grado> {
+  const n = (v: number | null | undefined, k: readonly number[]) => k.filter((x) => (v ?? 0) >= x).length;
+  const de = (c: Chance, f: number, piso = clase === 3 ? 2 : 1) => Math.min(clase === 3 ? 6 : 5, gradoDe(c, Math.max(piso, f))) as Grado;
+  const enorme = p.granizo.tam === 3 && ((p.cm ?? 0) >= 7 || (clase === 3 && salto));
+  return {
+    granizo: de(p.granizo.c, enorme ? 3 : p.granizo.tam - 1),
+    rafagas: de(p.rafagas.c, n(p.viento ?? p.rafagas.kmh, FUERZA.rafagas)),
+    supercelda: de(p.supercelda.c, enorme && clase === 3 && p.granizo.c === 3 ? 3 : 1),
+    lluvia: de(p.intensa?.c ?? 0, Math.max(n(p.intensa?.mmh, [25, 40, 80]), n(p.intensa?.mm, [30, 45, 80])), 1),
+  };
 }
 
 /** El viento de los modelos a esa hora donde está la tormenta (server/providers/modelos: `CLAVES_VIENTO`). */

@@ -1,6 +1,5 @@
 /** Al costado del mapa de riesgo: cada mapa con sus colores, los datos que usa y los estudios de donde salen las cuentas. */
-import { CHANCE_TEXT, TORNADO_TEXT } from '../../shared/modelos.ts';
-import { POTENCIAL_TEXT } from '../../shared/potencial.ts';
+import { GRADO_TEXT, GRADOS, TORNADO_GRADO } from '../../shared/modelos.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import type { Que } from './riesgo-cuentas.ts';
 
@@ -32,7 +31,7 @@ type Id = keyof typeof F;
 
 const AHORA: Id[] = ['goes', 'lluvia', 'estaciones', 'acp', 'globos'];
 const MAPAS: { q: Que; ico: Icono | null; nombre: string; corto: string; datos: Id[]; estudios: Id[] }[] = [
-  { q: 'todo', ico: null, nombre: 'Todo', corto: 'Lo más probable entre granizo, ráfagas, superceldas y lluvia', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['severa'] },
+  { q: 'todo', ico: null, nombre: 'Todo', corto: 'El riesgo más alto entre granizo, ráfagas, superceldas y lluvia', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['severa'] },
   { q: 'granizo', ico: 'granizo', nombre: 'Granizo', corto: 'ECMWF, GFS y tormentas de ahora', datos: ['ecmwf', 'gfs', ...AHORA], estudios: ['ship', 'cordoba'] },
   { q: 'rafagas', ico: 'viento', nombre: 'Ráfagas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['windex', 'severa'] },
   { q: 'supercelda', ico: 'tormenta', nombre: 'Superceldas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['cordoba'] },
@@ -40,10 +39,10 @@ const MAPAS: { q: Que; ico: Icono | null; nombre: string; corto: string; datos: 
   { q: 'lluvia', ico: 'lluvia', nombre: 'Lluvia fuerte', corto: 'ECMWF, GFS, ICON y lluvia por satélite', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: [] },
   { q: 'potencial', ico: 'potencial', nombre: 'Potencial', corto: 'ECMWF y los frentes de la sinóptica', datos: ['ecmwf', 'globos'], estudios: ['brasil', 'cordoba', 'relampago'] },
 ];
-const colores = (q: Que) => (q === 'tornado' ? TORNADO_TEXT : q === 'potencial' ? POTENCIAL_TEXT : CHANCE_TEXT);
+const colores = (q: Que) => (q === 'tornado' ? TORNADO_GRADO : GRADO_TEXT);
 const lista = (titulo: string, ids: Id[]) => (ids.length ? `<h4>${titulo}</h4><ul>${ids.map((k) => { const [n, d, u] = F[k]; return `<li><a href="${u}" target="_blank" rel="noopener">${n}</a><span>${d}</span></li>`; }).join('')}</ul>` : '');
 
 export const fuentesHtml = (): string => `<h2>Fuentes de los mapas</h2><p class="ini-sub">Tocá un mapa para ver sus colores y de dónde sale.</p><div class="sv-como mr-fu">${MAPAS.map((m) => `<details data-fq="${m.q}"><summary>${m.ico ? iconoSvg(m.ico) : ''}<span>${m.nombre}<small>${m.corto}</small></span></summary>
-<p class="sv-ley">${([3, 2, 1] as const).map((c) => `<span class="p${c}"><i></i>${colores(m.q)[c]}</span>`).join('')}${m.q === 'potencial' ? '' : '<span><i class="co"></i>Tormentas comunes</span>'}</p>${lista('Datos', m.datos)}${lista('Estudios e índices', m.estudios)}</details>`).join('')}
+<p class="sv-ley">${GRADOS.map((c) => `<span class="g${c}"><i></i>${colores(m.q)[c]}</span>`).join('')}${m.q === 'potencial' ? '' : '<span><i class="co"></i>Tormentas comunes</span>'}</p>${lista('Datos', m.datos)}${lista('Estudios e índices', m.estudios)}</details>`).join('')}
 <details><summary><span>Fondo del mapa<small>OpenStreetMap, Natural Earth e IGN</small></span></summary>${lista('Datos', ['osm', 'limites'])}</details></div>
 <p class="ini-fte">Las cuentas y los colores son de Nubento: ninguna de estas fuentes hizo ni revisó estos mapas.</p>`;

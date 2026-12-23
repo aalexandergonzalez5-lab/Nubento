@@ -1,13 +1,13 @@
 /**
- * Mapa de riesgo de Nubento: dónde y a qué hora puede haber tiempo severo. Color: qué tan probable (cuántos modelos lo
- * muestran). Se mueve y se acerca con los dedos, se toca en cualquier lugar para ver el detalle, se recorre por horas y se
+ * Mapa de riesgo de Nubento: dónde y a qué hora puede haber tiempo severo. Color: seis niveles que juntan
+ * cuántos modelos lo muestran y qué tan fuerte es. Se mueve y se acerca con los dedos, se toca en cualquier lugar para ver el detalle, se recorre por horas y se
  * comparte. Encima de los colores va lo mínimo: nada los tapa.
  * Diseño y criterio propios; no es un producto oficial (docs/severo-inicio.md).
  */
 import type { TormentaSevera } from '../../shared/inicio.ts';
-import { CHANCE_TEXT, TORNADO_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, GRADO_TEXT, GRADOS, TORNADO_GRADO, type Chance, type Grado, type ModelsPointResponse } from '../../shared/modelos.ts';
 import { CLASE_TEXT, type Tamano } from '../../shared/peligros.ts';
-import { AYUDA_TEXT, POTENCIAL_TEXT, type Potencial } from '../../shared/potencial.ts';
+import { AYUDA_TEXT, type Potencial } from '../../shared/potencial.ts';
 import { rumbo } from '../../shared/estaciones.ts';
 import { CAJA, CERCA_KM, HORAS, latDe, lonDe, PARTES, parteDe, partesDe, peligrosEn, potencialDe, quedan, type CercaResponse, type RiesgoAyerResponse, type RiesgoResponse, type RiesgoVivoResponse, type SeveraVista } from '../../shared/riesgo.ts';
 import { deliver } from '../ui/entregar.ts';
@@ -31,8 +31,22 @@ const ES: Record<Exclude<Que, 'todo'>, string> = {
   lluvia: 'Mucha agua en el día. Puede inundar calles y zonas bajas.',
   potencial: 'Qué tan fuerte podría ser una tormenta si se forma ahí, por la energía, la humedad, el viento en altura y los frentes. No dice que vaya a haber una.',
 };
+/** Qué quiere decir cada nivel, del más bajo al más alto. */
+const COLOR: Record<'todo' | 'potencial' | 'tornado', string[]> = {
+  todo: [
+    'Lo muestra un solo modelo y apenas.', 'Lo muestra uno solo con ganas, o varios muy justo.', 'La mayoría coincide, sin valores grandes.',
+    'Coinciden todos y es claro, o ya hay una tormenta que lo puede traer.', 'Coinciden todos y es muy fuerte.', 'Coinciden todos con valores enormes. Sale muy pocas veces.',
+  ],
+  potencial: [
+    'Falta casi todo.', 'Falta energía, viento en altura o algo que la dispare.', 'Alcanza para una tormenta fuerte.', 'Alcanza para una tormenta severa.', 'Hay mucho de todo y algo que la dispare.', 'Energía y viento enormes a la vez. Sale muy pocas veces.',
+  ],
+  tornado: [
+    'Es común: lo tiene un cuarto del área con tormentas.', 'Hay algo de giro, pero falta.', 'Parecido al de más de la mitad de los tornados registrados acá.', 'Pasa pocas veces. Igual, la mayoría de esas tormentas no da ninguno.', 'Lo tuvo uno de cada cinco tornados registrados acá.', 'De lo más alto que se vio en los tornados de acá.',
+  ],
+};
 /** Qué dice cada color, según lo que se mira. */
-const nivel = (q: Que) => (q === 'tornado' ? TORNADO_TEXT : q === 'potencial' ? POTENCIAL_TEXT : CHANCE_TEXT);
+const nivel = (q: Que) => (q === 'tornado' ? TORNADO_GRADO : GRADO_TEXT);
+const colores = (q: Que) => GRADOS.map((c) => `<span class="g${c}"><i></i>${nivel(q)[c]}</span>`).join('');
 const LETRA = "'Archivo Variable', system-ui, sans-serif";
 
 const NADA: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
@@ -195,8 +209,8 @@ export class MapaRiesgo {
     this.poner('que', '');
     this.poner('horas', '');
     this.poner('ficha', '');
-    this.poner('ley', `<b>Probabilidad</b>${([3, 2, 1] as const).map((c) => `<span class="p${c}"><i></i>${CHANCE_TEXT[c]}</span>`).join('')}<span><i class="co"></i>Tormentas comunes</span><span><i class="to"></i>Severa vista</span>`);
-    this.poner('zonas', `<h3>Cómo nos fue ayer</h3><p class="ini-sub">${n ? `Vimos ${n === 1 ? 'una tormenta severa' : `${n} tormentas severas`}. ${si === n ? (n === 1 ? 'Estaba' : 'Todas estaban') : si ? `${si} ${si === 1 ? 'estaba' : 'estaban'}` : n === 1 ? 'No estaba' : 'Ninguna estaba'} en zonas con riesgo medio o alto a esa hora.` : 'No vimos tormentas severas.'}</p>
+    this.poner('ley', `<b>Riesgo</b>${colores('todo')}<span><i class="co"></i>Tormentas comunes</span><span><i class="to"></i>Severa vista</span>`);
+    this.poner('zonas', `<h3>Cómo nos fue ayer</h3><p class="ini-sub">${n ? `Vimos ${n === 1 ? 'una tormenta severa' : `${n} tormentas severas`}. ${si === n ? (n === 1 ? 'Estaba' : 'Todas estaban') : si ? `${si} ${si === 1 ? 'estaba' : 'estaban'}` : n === 1 ? 'No estaba' : 'Ninguna estaba'} en zonas con riesgo medio o más a esa hora.` : 'No vimos tormentas severas.'}</p>
     <p class="ini-fte">Las tormentas se estiman con satélite y rayos: no son reportes confirmados, y alguna se puede escapar. Este mapa se guarda un día y se borra.</p>`);
     this.mapa();
   }
@@ -216,7 +230,7 @@ export class MapaRiesgo {
     this.host.querySelector<HTMLElement>('[data-rc="yo"]')!.hidden = !this.s.lugar;
     const hay = !!d?.partes.some(Boolean);
     this.poner('horas', hay ? `<div class="mr-horas" role="group" aria-label="Hora del día"><button type="button" class="mr-play" data-rp aria-label="${this.reloj ? 'Parar' : 'Ver cómo cambia en el día'}">${this.reloj ? '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'}</button><button type="button" data-rh="-1" aria-pressed="${this.parte === null}">${this.s.dia === 0 && d!.desde ? '<b>Resto</b>de hoy' : '<b>Todo</b>el día'}</button>${PARTES.map((n, k) => `<button type="button" data-rh="${k}" aria-pressed="${this.parte === k}"${d!.partes[k] && !this.pasada(k) ? '' : ' disabled'}><b>${n}</b>${this.pasada(k) ? 'ya pasó' : this.s.dia === 0 && k === d!.desde ? 'ahora' : `${HORAS[k]} h`}</button>`).join('')}</div>` : '');
-    this.poner('ley', `<b>${this.que === 'tornado' ? 'Ambiente' : this.que === 'potencial' ? 'Potencial' : 'Probabilidad'}</b>${([3, 2, 1] as const).map((c) => `<span class="p${c}"><i></i>${nivel(this.que)[c]}</span>`).join('')}${this.que === 'potencial' ? '' : '<span><i class="co"></i>Tormentas comunes</span>'}${this.anillos(d).length ? '<span><i class="to"></i>Severa ahora</span>' : ''}${this.que === 'tornado' && this.cor && this.conCorredor ? '<span><i class="cor"></i>Corredor</span><span><i class="real"></i>Tornados que ya pasaron</span>' : ''}<button type="button" class="ini-link" data-como>¿Qué quiere decir?</button>`);
+    this.poner('ley', `<b>${this.que === 'tornado' ? 'Ambiente' : this.que === 'potencial' ? 'Potencial' : 'Riesgo'}</b>${colores(this.que)}${this.que === 'potencial' ? '' : '<span><i class="co"></i>Tormentas comunes</span>'}${this.anillos(d).length ? '<span><i class="to"></i>Severa ahora</span>' : ''}${this.que === 'tornado' && this.cor && this.conCorredor ? '<span><i class="cor"></i>Corredor</span><span><i class="real"></i>Tornados que ya pasaron</span>' : ''}<button type="button" class="ini-link" data-como>¿Qué quiere decir?</button>`);
     this.poner('ficha', this.fichaHtml(d));
     this.poner('zonas', d ? this.zonasHtml(d) : '');
     this.mapa();
@@ -224,12 +238,12 @@ export class MapaRiesgo {
 
   private zonasHtml(d: Datos): string {
     const zs = resumenZonas(d, this.que, this.parte, zonas, ZONAS), max = 6;
-    const fila = (z: (typeof zs)[number]) => `<button type="button" class="sv-t p${z.c}" data-rz="${lonDe(z.k % CAJA.ni)},${latDe(Math.floor(z.k / CAJA.ni))}"><b>${esc(nombreZona(z))}</b><span>${this.que === 'todo' ? `${CHANCE_TEXT[z.c]}: ${dichoZona(z)}` : this.que === 'tornado' ? `Ambiente ${TORNADO_TEXT[z.c].toLowerCase()}` : this.que === 'potencial' ? `Potencial ${POTENCIAL_TEXT[z.c].toLowerCase()} si se forma una tormenta` : `Probabilidad ${CHANCE_TEXT[z.c].toLowerCase()}`}${z.cuando ? `, más que nada ${z.cuando}` : ''}.</span></button>`;
+    const fila = (z: (typeof zs)[number]) => `<button type="button" class="sv-t g${z.c}" data-rz="${lonDe(z.k % CAJA.ni)},${latDe(Math.floor(z.k / CAJA.ni))}"><b>${esc(nombreZona(z))}</b><span>${this.que === 'todo' ? `Riesgo ${GRADO_TEXT[z.c].toLowerCase()}: ${dichoZona(z)}` : this.que === 'tornado' ? `Ambiente ${TORNADO_GRADO[z.c].toLowerCase()}` : this.que === 'potencial' ? `Potencial ${GRADO_TEXT[z.c].toLowerCase()} si se forma una tormenta` : `Riesgo ${GRADO_TEXT[z.c].toLowerCase()}`}${z.cuando ? `, más que nada ${z.cuando}` : ''}.</span></button>`;
     const cor = this.que === 'tornado' && this.cor && this.conCorredor ? this.cor.cuandoHtml() : '', hoy = this.s.dia === 0 ? `<button type="button" class="ini-sg" data-pel="${this.que === 'todo' || this.que === 'potencial' ? 'granizo' : this.que === 'lluvia' ? 'intensa' : this.que}">Ver con el satélite</button>` : '';
     const usa = d.modelos.map((m) => m.nombre).filter((m) => (this.que === 'tornado' ? m !== 'ICON' : this.que !== 'potencial' || m === 'ECMWF'));
     const boton = this.que === 'tornado' ? `<button type="button" class="ini-sg mr-cor" data-cor aria-pressed="${this.conCorredor}">${this.conCorredor ? 'Ocultar' : 'Ver'} el corredor de tornados</button>` : '';
-    return `${boton}<h3>${this.que === 'todo' ? 'Las zonas más comprometidas' : this.que === 'tornado' ? 'Dónde el ambiente ayuda a los tornados' : this.que === 'potencial' ? 'Dónde hay más potencial' : `Dónde es más probable: ${DICHO[this.que].toLowerCase()}`}</h3>${
-      zs.length ? zs.slice(0, max).map(fila).join('') + (zs.length > max ? `<details><summary>Ver ${zs.length - max} más</summary>${zs.slice(max).map(fila).join('')}</details>` : '') : `<p class="ini-sub">${this.que === 'tornado' ? 'Ninguna zona tiene ambiente favorable' : this.que === 'potencial' ? 'Ninguna zona llega a potencial medio' : 'Ninguna zona llega a probabilidad media'}${this.parte === null && this.s.dia ? ' este día' : ' en esas horas'}.${this.masTarde(d)}</p>`
+    return `${boton}<h3>${this.que === 'todo' ? 'Las zonas más comprometidas' : this.que === 'tornado' ? 'Dónde el ambiente ayuda a los tornados' : this.que === 'potencial' ? 'Dónde hay más potencial' : `Dónde hay más riesgo: ${DICHO[this.que].toLowerCase()}`}</h3>${
+      zs.length ? zs.slice(0, max).map(fila).join('') + (zs.length > max ? `<details><summary>Ver ${zs.length - max} más</summary>${zs.slice(max).map(fila).join('')}</details>` : '') : `<p class="ini-sub">${this.que === 'tornado' ? 'Ninguna zona tiene ambiente favorable' : this.que === 'potencial' ? 'Ninguna zona llega a potencial medio' : 'Ninguna zona llega a riesgo medio'}${this.parte === null && this.s.dia ? ' este día' : ' en esas horas'}.${this.masTarde(d)}</p>`
     }<div class="ini-acc">${this.que === 'tornado' ? '' : '<button type="button" class="ini-pri" data-rs>Compartir el mapa</button>'}${hoy}${this.s.dia === 0 ? '<button type="button" class="ini-sg" data-ayer>Cómo nos fue ayer</button>' : ''}</div>${cor}${this.esHtml()}
     <p class="ini-fte">Hecho con ${usa.join(', ')}${this.que !== 'tornado' && (d.g.q0.some((x) => x < 4) || d.g.q3.some((x) => x < 4)) ? `${this.suma(d) ? ',' : ' y'} los mapas de la sinóptica` : ''}${this.suma(d) ? ' y las tormentas de ahora (satélite y rayos)' : ''}. Es una estimación de Nubento, no un aviso oficial: para eso está el SMN.</p>`;
   }
@@ -237,11 +251,9 @@ export class MapaRiesgo {
   /** Qué es lo que se está mirando y qué dice cada color, plegado para no tapar las zonas. */
   private esHtml(): string {
     const tor = this.que === 'tornado', fila = (i: string, n: string, t: string, c = '') => `<li${c}>${i}<span><b>${n}</b>${t}</span></li>`;
-    const color = (c: number, n: string, t: string) => fila('<i></i>', n, t, ` class="${c ? `p${c}` : 'co'}"`);
+    const color = (c: number, n: string, t: string) => fila('<i></i>', n, t, ` class="${c ? `g${c}` : 'co'}"`), dice = COLOR[tor ? 'tornado' : this.que === 'potencial' ? 'potencial' : 'todo'];
     return `<details class="mr-que-es"${this.abierto ? ' open' : ''}><summary>Qué es cada cosa</summary><ul class="mr-es">${QUE.filter(([q]) => (this.que === 'todo' ? q !== 'todo' && q !== 'tornado' && q !== 'potencial' : q === this.que)).map(([q, n, i]) => fila(iconoSvg(i!), n, ES[q as keyof typeof ES])).join('')}${
-      tor ? color(3, TORNADO_TEXT[3], 'Pasa pocas veces. Igual, la mayoría de esas tormentas no da ninguno.') + color(2, TORNADO_TEXT[2], 'Parecido al de más de la mitad de los tornados registrados acá.') + color(1, TORNADO_TEXT[1], 'Es común: lo tiene un cuarto del área con tormentas.')
-      : this.que === 'potencial' ? color(3, POTENCIAL_TEXT[3], 'Hay mucho de todo y algo que ayuda a que se dispare.') + color(2, POTENCIAL_TEXT[2], 'Alcanza para una tormenta fuerte.') + color(1, POTENCIAL_TEXT[1], 'Falta energía, viento en altura o algo que la dispare.')
-      : color(3, CHANCE_TEXT[3], 'Todos los modelos lo muestran, o hay una tormenta que lo puede traer.') + color(2, CHANCE_TEXT[2], 'La mayoría lo muestra.') + color(1, CHANCE_TEXT[1], 'Lo muestra uno solo.')
+      GRADOS.map((g) => color(g, nivel(this.que)[g], dice[g - 1])).join('')
     }${this.que === 'potencial' ? '' : color(0, 'Tormentas comunes', 'Puede haber tormenta, sin nada severo.')}</ul></details>`;
   }
 
@@ -352,7 +364,7 @@ export class MapaRiesgo {
   private potHtml(p: Potencial | null): string {
     if (!p) return '';
     const a = p.a.slice(0, 2).map((x) => AYUDA_TEXT[x]).join(' y ');
-    return `<li class="p${p.c}">${iconoSvg('potencial')}<span><b>Potencial de la zona</b>${p.c ? `Energía ${CHANCE_TEXT[p.e].toLowerCase()} y viento en altura ${['flojo', 'moderado', 'fuerte', 'muy fuerte'][p.v]}${a ? `; ${a}` : ''}` : 'El aire no alcanza para una tormenta fuerte'}</span><em>${POTENCIAL_TEXT[p.c]}</em></li>`;
+    return `<li class="g${p.r}">${iconoSvg('potencial')}<span><b>Potencial de la zona</b>${p.c ? `Energía ${CHANCE_TEXT[p.e].toLowerCase()} y viento en altura ${['flojo', 'moderado', 'fuerte', 'muy fuerte'][p.v]}${a ? `; ${a}` : ''}` : 'El aire no alcanza para una tormenta fuerte'}</span><em>${GRADO_TEXT[p.r]}</em></li>`;
   }
   /** Lo que ven ahora el satélite y los rayos alrededor de un lugar. */
   private cercaHtml(c: CercaResponse | null): string {
@@ -371,17 +383,17 @@ export class MapaRiesgo {
     if (!x) {
       const l = this.s.lugar, m = this.s.modelos, ds = m ? de(m) : [];
       if (!l || !ds.length || !d) return '';
-      const v = this.conVivo(d) ? this.s.vivo : null, rs = riesgosDe(ds, false, v, peligrosEn(ds, m!.pot?.[f], ks)), top = Math.max(...rs.map((r) => r.c)) as Chance, p = potencialDe(m!.pot?.[f], ks);
-      const que = top >= 2 ? `probabilidad ${CHANCE_TEXT[top].toLowerCase()} de ${rs.filter((r) => r.c === top).map((r) => r.corto.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' y $1')}` : top ? 'poca chance de algo severo' : 'nada severo a la vista';
-      return `<button type="button" class="mr-tu p${top}" data-rz="${l.lon},${l.lat}"><b>En tu zona: ${que}</b><span>${cuando[0].toUpperCase()}${cuando.slice(1)}.${p ? ` Potencial ${POTENCIAL_TEXT[p.c].toLowerCase()} si se forma una tormenta.` : ''}</span></button>`;
+      const v = this.conVivo(d) ? this.s.vivo : null, rs = riesgosDe(ds, false, v, peligrosEn(ds, m!.pot?.[f], ks)), top = Math.max(...rs.map((r) => r.r)) as Grado, p = potencialDe(m!.pot?.[f], ks);
+      const que = top >= 3 ? `riesgo ${GRADO_TEXT[top].toLowerCase()} de ${rs.filter((r) => r.r === top).map((r) => r.corto.toLowerCase()).join(', ').replace(/, ([^,]*)$/, ' y $1')}` : top ? 'poco riesgo de algo severo' : 'nada severo a la vista';
+      return `<button type="button" class="mr-tu g${top}" data-rz="${l.lon},${l.lat}"><b>En tu zona: ${que}</b><span>${cuando[0].toUpperCase()}${cuando.slice(1)}.${p ? ` Potencial ${GRADO_TEXT[p.r].toLowerCase()} si se forma una tormenta.` : ''}</span></button>`;
     }
     const ds = de(x.m);
     if (x.f !== f || !ds.length) return '<div class="mr-f"><p>Ahí no hay datos de los modelos.</p></div>';
     const k = casilla(x.lon, x.lat), g = this.conVivo(d) && k >= 0 ? d!.v!.g : null;
-    const vivo = g && g.tormenta[k] ? { granizo: { c: g.granizo[k] as Chance, tam: g.tam[k] as Tamano }, rafagas: { c: g.rafagas[k] as Chance }, supercelda: { c: g.supercelda[k] as Chance }, lluvia: g.lluvia[k] as Chance } : null;
+    const vivo = g && g.tormenta[k] ? { granizo: { c: g.granizo[k] as Chance, tam: g.tam[k] as Tamano }, rafagas: { c: g.rafagas[k] as Chance }, supercelda: { c: g.supercelda[k] as Chance }, lluvia: g.lluvia[k] as Chance, r: { granizo: g.rgranizo[k], rafagas: g.rrafagas[k], supercelda: g.rsupercelda[k], lluvia: g.rlluvia[k] } as RiesgoAhora['r'] } : null;
     const pot = x.m.pot?.[f], ps = partesDe(ds), top = Math.max(0, ...ks.map((h) => ps[h]?.c ?? 0)), hs = top && ks.length > 1 ? ks.flatMap((h) => (ps[h]?.c === top ? [PARTES[h].toLowerCase()] : [])) : [];
     return `<div class="mr-f"><button type="button" class="mr-x" data-rx aria-label="Cerrar">×</button><b>${esc(x.nombre || 'Mar o fuera de la zona')}</b><p>${cuando[0].toUpperCase()}${cuando.slice(1)}${hs.length && hs.length < ks.length ? `, con más chance de tormenta a la ${hs.join(' y la ')}` : ''}</p>${this.s.dia === 0 ? this.cercaHtml(x.cerca) : ''}<ul>${riesgosDe(ds, this.que === 'tornado', vivo, peligrosEn(ds, pot, ks))
-      .map((r) => `<li class="p${r.c}">${iconoSvg(r.ico)}<span><b>${r.nombre}</b>${r.texto}</span><em>${r.pal}</em></li>`)
+      .map((r) => `<li class="g${r.r}">${iconoSvg(r.ico)}<span><b>${r.nombre}</b>${r.texto}</span><em>${r.pal}</em></li>`)
       .join('')}${this.potHtml(potencialDe(pot, ks))}</ul>${x.nombre ? `<button type="button" class="ini-link" data-rm="${x.lon}|${x.lat}|${esc(x.nombre)}">Ver todo el tiempo de este lugar</button>` : ''}</div>`;
   }
 
@@ -447,7 +459,7 @@ export class MapaRiesgo {
     if (!d || this.que === 'tornado') return;
     b.disabled = true;
     try {
-      const cv = document.createElement('canvas'), g = cv.getContext('2d')!, W = 1080, H = 1350, alto = 1020;
+      const cv = document.createElement('canvas'), g = cv.getContext('2d')!, W = 1080, H = 1350, alto = 990;
       cv.width = W;
       cv.height = H;
       await Promise.all(['600', '700', '800'].map((p) => document.fonts.load(`${p} 40px ${LETRA}`)));
@@ -463,13 +475,14 @@ export class MapaRiesgo {
       const dia = new Date(`${d.fecha}T12:00:00Z`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
       txt(DICHO[this.que], 168, 84, 50, 800, '#fff', W - 200);
       txt(`${dia[0].toUpperCase()}${dia.slice(1)}${this.parte === null ? (d.desde ? ', lo que queda del día' : '') : `, ${PARTES[this.parte].toLowerCase()} (${HORAS[this.parte]} h)`}`, 168, 130, 32, 600, '#b9c6ea', W - 200);
-      let x = 40;
-      for (const [n, c] of [...([3, 2, 1] as const).map((c) => [nivel(this.que)[c], c] as const), ...(this.que === 'potencial' ? [] : [['Comunes', 0]])] as [string, number][]) {
+      let x = 40, y = 1186;
+      for (const [n, c] of [...GRADOS.map((c) => [nivel(this.que)[c], c] as const), ...(this.que === 'potencial' ? [] : [['Comunes', 0]])] as [string, number][]) {
+        if (c === 2) x = 40, (y = 1232);
         g.fillStyle = COL[c];
         g.beginPath();
-        g.roundRect(x, 1214, 28, 28, 8);
+        g.roundRect(x, y, 28, 28, 8);
         g.fill();
-        x += 40 + txt(n, x + 40, 1238, 29) + 34;
+        x += 40 + txt(n, x + 40, y + 24, 29) + 34;
       }
       txt('nubento.online', 40, 1312, 38, 800);
       g.textAlign = 'right';

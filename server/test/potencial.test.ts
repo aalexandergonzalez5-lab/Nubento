@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RiesgoHistoria } from '../riesgo-historia.ts';
 import { nucleoCerca, type Nucleo } from '../nucleos.ts';
-import { acertadas, leer, resumenZonas, probEn, N as NR, casilla, type Datos } from '../../src/inicio/riesgo-cuentas.ts';
+import { acertadas, leer, resumenZonas, nivelEn, N as NR, casilla, type Datos } from '../../src/inicio/riesgo-cuentas.ts';
 import { CAPAS } from '../../shared/riesgo.ts';
 import { diaSevero, tiraHtml } from '../../src/inicio/severo.ts';
 import type { ModelDay, ModelsPointResponse } from '../../shared/modelos.ts';
@@ -62,7 +62,7 @@ test('de toda la región: una casilla dice lo mismo que la cuenta, y sin carta n
   };
   const d = await new Potenciales(() => f).dia('2026-12-23');
   assert.deepEqual(d.map(Boolean), [false, false, true, false]);
-  assert.deepEqual(potencialEn(d[2], -64, -33.1), { c: 3, e: 3, v: 3, a: ['frente', 'norte', 'frio', 'rota'] });
+  assert.deepEqual(potencialEn(d[2], -64, -33.1), { c: 3, r: 4, e: 3, v: 3, a: ['frente', 'norte', 'frio', 'rota'] });
   assert.deepEqual(potencialEn(d[2], -64, -25)!.a, ['norte', 'frio', 'rota']);
   assert.equal(potencialEn(d[2], -64, -45)!.c, 0);
   assert.deepEqual([potencialEn(d[2], -58, -34), potencialEn(d[0], -64, -33), potencialEn(d[2], 20, 20)], [null, null, null]);
@@ -83,8 +83,8 @@ const dia = (o: Partial<ModelDay> = {}) => ({ date: '2026-12-23', steps: 8, cape
 test('lo que ya pasó no se muestra como riesgo de ahora', () => {
   const r = { models: [{ days: [dia()] }, { days: [dia()] }] } as unknown as ModelsPointResponse, f = '2026-12-23';
   const tarde = Date.parse('2026-12-23T19:00:00Z'), manana = Date.parse('2026-12-23T12:00:00Z');
-  assert.match(tiraHtml(r, f, null, manana), /Alta/);
-  assert.doesNotMatch(tiraHtml(r, f, null, tarde), /Alta|Media|Baja\b/);
+  assert.match(tiraHtml(r, f, null, manana), /Muy alto/);
+  assert.doesNotMatch(tiraHtml(r, f, null, tarde), /Alto|alto|Medio|Bajo\b/);
   assert.match(diaSevero(r, [f], 0, tarde), /no se esperan más tormentas/);
   assert.doesNotMatch(diaSevero(r, [f], 0, manana), /no se esperan más/);
   assert.equal(peligrosEn([dia({ partes: undefined })], undefined, [2]), null);
@@ -94,10 +94,10 @@ test('lo que ya pasó no se muestra como riesgo de ahora', () => {
 
 test('mapa: el total de hoy cuenta desde ahora y el potencial no se mezcla con «Todo»', () => {
   const g = Object.fromEntries(CAPAS.map((k) => [k, new Uint8Array(NR)])) as Datos['g'], k = casilla(-64, -31);
-  g.granizo[k] = 3; g.tormenta[k] = 3; g.p1[k] = 3; g.q2[k] = 3;
+  g.granizo[k] = 3; g.fgranizo[k] = 2; g.tormenta[k] = 3; g.p1[k] = 3; g.q2[k] = 3; g.u2[k] = 5;
   const d: Datos = { fecha: '2026-12-23', modelos: [], partes: [true, true, true, true], g };
-  assert.deepEqual([probEn(d, 'todo', null, k), probEn({ ...d, desde: 2 }, 'todo', null, k), probEn(d, 'todo', 2, k)], [2, 0, 0]);
-  assert.deepEqual([probEn(d, 'potencial', null, k), probEn({ ...d, desde: 3 }, 'potencial', null, k)], [3, 0]);
+  assert.deepEqual([nivelEn(d, 'todo', null, k), nivelEn({ ...d, desde: 2 }, 'todo', null, k), nivelEn(d, 'todo', 2, k)], [4, 0, 0]);
+  assert.deepEqual([nivelEn(d, 'potencial', null, k), nivelEn({ ...d, desde: 3 }, 'potencial', null, k)], [5, 0]);
   assert.deepEqual(resumenZonas({ ...d, desde: 2 }, 'potencial', null, new Uint8Array(NR).fill(0), []), []);
 });
 
@@ -113,9 +113,9 @@ test('las superceldas suman ráfagas un escalón abajo, y la hora de los modelos
 
 test('el mapa de ayer: queda el primero, cuenta las severas y se borra al día siguiente', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'riesgo-')), h = new RiesgoHistoria(dir), t = Date.parse('2026-12-23T12:00:00Z'), DIA = 24 * 3600_000;
-  const g = Object.fromEntries(CAPAS.map((k) => [k, Buffer.alloc(NR)])), k = casilla(-64, -31);
+  const g = Object.fromEntries(CAPAS.filter((c) => !/^[fu]/.test(c)).map((k) => [k, Buffer.alloc(NR)])), k = casilla(-64, -31); // guardado por la versión anterior: sin fuerza
   g.granizo[k] = 3; g.p2[k] = 3;
-  const r = (nombre: string) => JSON.stringify({ fecha: '2026-12-23', modelos: [{ nombre, run: '' }], partes: [true, true, true, true], capas: Object.fromEntries(CAPAS.map((c) => [c, g[c].toString('base64')])) });
+  const r = (nombre: string) => JSON.stringify({ fecha: '2026-12-23', modelos: [{ nombre, run: '' }], partes: [true, true, true, true], capas: Object.fromEntries(Object.keys(g).map((c) => [c, g[c].toString('base64')])) });
   const n = (lon: number, clase: number) => ({ lon, lat: -31, clase }) as unknown as Nucleo, tarde = Date.parse('2026-12-23T19:00:00Z');
   await h.guardar(r('uno'), t);
   await h.guardar(r('dos'), t + 3600_000);
