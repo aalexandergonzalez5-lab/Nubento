@@ -40,7 +40,7 @@ Las notificaciones van en texto corrido, sin foto y con los riesgos primero: cer
 | Lluvia medida | 30 mm o más en 1 h | se nombra |
 | Aire de alrededor | 2 estaciones o más a 120 km, sin lluvia: la mediana de θe supera al modelo en 5 K o más | sube un poco la de granizo |
 | Último globo | a 250 km, de hace 9 h o menos, con 1000 J/kg y 1,5 veces el CAPE del modelo | lo mismo (no se suma dos veces) |
-| ACP del SMN | vigente donde está la tormenta | lo que nombra, al menos «media»; al menos «fuerte», o «severa» si el SMN la llama así |
+| ACP del SMN | vigente donde está la tormenta | nada: se nombra en la ficha, de referencia. Desde el 23/12/2026 no cambia ninguna probabilidad |
 | Frente cerca | a 150 km o menos | se nombra |
 
 La estación cuenta si está a 10 km de la nube (15 de la celda activa), donde está la tormenta ahora o donde estaba cuando se
