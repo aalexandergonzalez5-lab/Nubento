@@ -126,6 +126,7 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       ${sw('acpRelleno', 'Relleno en los ACP', 'Pinta el interior de los avisos a muy corto plazo. Apagado: solo el borde, para ver la lluvia debajo.')}
       <h3 class="sec">Más</h3>
       <div class="aj-btns">
+        <button type="button" class="chipbtn" data-aj="tutorial">Ver el tutorial</button>
         <button type="button" class="chipbtn" data-aj="bienvenida">Pantalla de bienvenida</button>
         <button type="button" class="chipbtn" data-aj="comentarios">💬 Mandar un comentario</button>
         <button type="button" class="chipbtn priv-btn" data-aj="priv">PRIV <span class="muted">· acceso privado</span></button>

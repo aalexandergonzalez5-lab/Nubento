@@ -1,76 +1,131 @@
 /**
- * Tutorial guiado (una vez por dispositivo, después de la bienvenida): resalta cada botón con un globito y se va
- * pasando con «Siguiente». Si un botón no está en pantalla, ese paso se saltea.
+ * Tutorial guiado, en dos recorridos cortos (cada uno, una vez por dispositivo): el de la pantalla de inicio, al entrar, y
+ * el del mapa, la primera vez que se abre. Resalta cada parte con un globito. Lo que no está en pantalla se saltea.
  */
-export const LS_TOUR = 'nb.tour';
+type Recorrido = 'inicio' | 'mapa';
+/** Cambia la clave cuando cambia el recorrido: así todos lo ven de nuevo una vez. */
+const CLAVE: Record<Recorrido, string> = { inicio: 'nb.tour.inicio1', mapa: 'nb.tour.mapa1' };
 
-interface Step {
-  sel: string | null;
-  title: string;
-  text: string;
+interface Paso {
+  sel: string;
+  t: string;
+  d: string;
 }
 
-const STEPS: Step[] = [
-  { sel: '#ir-inicio', title: 'Volver al inicio', text: 'El logo te lleva a la pantalla de inicio, con lo de tu zona, el Sol y la Luna.' },
-  { sel: '#status', title: 'Avisos del SMN', text: 'Acá ves si hay ACP o alertas vigentes. Tocalo para ir directo a verlas.' },
-  { sel: '#buscar-btn', title: 'Ver otro lugar', text: 'Buscá cualquier localidad para chusmear su lluvia, alertas y tormentas, sin cambiar tu ubicación. También podés tocar el mapa.' },
-  { sel: '.iconbtn.bell', title: 'Avisos al celu', text: 'Te avisa si se acerca una tormenta, caen rayos cerca o hay alerta en tu zona.' },
-  { sel: '#ajustes-btn', title: 'Ajustes', text: 'Tema claro u oscuro, límites, localidades y más.' },
-  { sel: '.fondo-btn', title: 'Mapa de fondo', text: 'Topográfico, relieve, foto satelital, calles… Elegís y ves al toque cómo queda.' },
-  { sel: '.rb-prod', title: 'Qué estás viendo', text: 'El nombre y la hora de lo que hay en el mapa. Tocalo y elegís con fotos: intensidad, viento, granizo, satélite, rayos…' },
-  { sel: '.rb-line', title: 'Para atrás en el tiempo', text: '▶ anima los últimos barridos. También podés arrastrar la barra, y con «Ahora» volvés al último.' },
-  { sel: ':root[data-modo="celu"] .rb-capas, :root[data-modo="compu"] .rtabs', title: 'Cambiar rápido', text: 'Satélite, Seguimiento, Rayos, Severo y Más: cada uno muestra sus opciones con una foto. Un toque la prende, otro la apaga. En «Más» está la pantalla dividida y todas las opciones.' },
-  { sel: '.tabs', title: 'Lugar, ACP, Alertas y Ríos', text: 'Lugar: el pronóstico simple de tu zona con la probabilidad de cada cosa (tocá cada fila para ver más). ACP y Alertas: los avisos oficiales, también los de Uruguay, Paraguay, Brasil y Chile. Ríos: altura, crecidas y sudestada. En el celu el panel arranca bajado: tocá una pestaña o arrastralo para subirlo, y bajalo igual.' },
-  { sel: null, title: '📱 Un consejo', text: 'En el celu, probá el «modo escritorio» del navegador (menú ⋮ → «Sitio de escritorio»): se ve más mapa y más detalle. Y agregá Nubento a la pantalla de inicio para que abra más rápido.' },
-];
+const PASOS: Record<Recorrido, Paso[]> = {
+  inicio: [
+    { sel: '.ini-lugar', t: 'Tu lugar', d: 'Todo lo de esta pantalla es de acá. Tocalo para mirar otra localidad.' },
+    { sel: '.ini-ahora', t: 'El tiempo ahora', d: 'Lo que mide la estación oficial más cercana. Lo que no mide lo completa un modelo, y te lo aclara.' },
+    { sel: '[data-s="veredicto"]', t: '¿Viene algo?', d: 'El resumen de tu zona: avisos oficiales y tormentas que se acercan, con el tiempo que les falta.' },
+    { sel: '[data-s="nubi"]', t: 'Nubi, tu asistente', d: 'Preguntale lo que quieras: si llueve, si colgás la ropa, si hoy se come asado…' },
+    { sel: '.ini-tabs', t: 'Para ver más', d: '<b>Ahora:</b> próximas horas y estaciones. <b>Severo:</b> mapa de riesgo. <b>Días:</b> pronóstico y cada modelo. <b>Sol y Luna:</b> el cielo.' },
+    { sel: '.ini-dock', t: 'El mapa', d: 'Satélite, seguimiento de tormentas, rayos, alertas, ríos, estaciones y sondeos. Tocá uno y se abre.' },
+    { sel: '[data-i="campana"]', t: 'Avisos', d: 'Prendé la campanita y te avisamos si algo se acerca a tu zona.' },
+    { sel: '[data-i="ajustes"]', t: 'Ajustes', d: 'Tema claro u oscuro y más. Este tutorial también queda ahí.' },
+  ],
+  mapa: [
+    { sel: '.rb-prod', t: 'Qué estás viendo', d: 'El nombre y la hora de la imagen. Tocalo para cambiarla.' },
+    { sel: ':root[data-modo="celu"] .rb-capas, :root[data-modo="compu"] .rtabs', t: 'Capas', d: 'Nubes, lluvia, rayos, granizo y más. En «Más» está la pantalla dividida.' },
+    { sel: '.rb-line', t: 'Para atrás en el tiempo', d: 'Tocá ▶ para animar o arrastrá la barra, hasta 24 horas atrás. «Ahora» te trae a la última imagen.' },
+    { sel: '[data-q="guardar"]', t: 'Guardar y compartir', d: 'Bajá la imagen o la animación, o mandá el link a un amigo.' },
+    { sel: '.fondo-btn', t: 'Mapa de fondo', d: 'Topográfico, relieve, foto satelital, calles…' },
+    { sel: ':root[data-modo="celu"] #handle, .tabs', t: 'El panel', d: 'Lugar, avisos oficiales, ríos y sondeos. En el celu, arrastralo para subirlo o bajarlo.' },
+    { sel: '#ir-inicio', t: 'Volver', d: 'El logo te lleva de nuevo al inicio.' },
+  ],
+};
 
-export function showTour(force = false) {
-  if (!force && localStorage.getItem(LS_TOUR)) return;
-  const steps = STEPS;
+const aLaVista = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)].find((e) => e.offsetWidth > 0 && e.offsetHeight > 0) ?? null;
+let cerrar: (() => void) | null = null;
+
+/** Muestra un recorrido si no se vio (o siempre, con `forzar`); `fin` se llama al terminar o si no hacía falta. */
+export function showTour(cual: Recorrido, forzar = false, fin: () => void = () => {}) {
+  if (cerrar) return;
+  if (!forzar && localStorage.getItem(CLAVE[cual])) return fin();
+  const pasos = PASOS[cual].filter((p) => aLaVista(p.sel));
+  if (!pasos.length) return fin();
   let i = 0;
+  // Tapa la pantalla: un toque afuera no abre nada sin querer.
+  const capa = document.createElement('div');
+  capa.className = 'tour-capa';
   const ring = document.createElement('div');
   ring.className = 'tour-ring';
   const tip = document.createElement('div');
   tip.className = 'tour-tip';
   tip.setAttribute('role', 'dialog');
-  tip.setAttribute('aria-live', 'polite');
-  document.body.append(ring, tip);
+  tip.setAttribute('aria-modal', 'true');
+  tip.setAttribute('aria-label', 'Tutorial');
+  document.body.append(capa, ring, tip);
 
-  const end = () => {
-    localStorage.setItem(LS_TOUR, '1');
-    ring.remove();
-    tip.remove();
-    removeEventListener('resize', place);
-  };
-  function place() {
-    // Si un botón no está en pantalla, ese paso se saltea.
-    while (i < steps.length - 1 && steps[i].sel && !document.querySelector(steps[i].sel!)) i++;
-    const s = steps[i];
-    const el = s.sel ? document.querySelector<HTMLElement>(s.sel) : null;
-    tip.innerHTML = `<b>${s.title}</b><p>${s.text}</p><div class="tour-nav"><span>${i + 1}/${steps.length}</span><button type="button" data-t="skip">Saltar</button><button type="button" class="tour-next" data-t="next">${i === steps.length - 1 ? 'Listo' : 'Siguiente'}</button></div>`;
-    const W = innerWidth, H = innerHeight, tw = Math.min(320, W - 24);
-    tip.style.width = `${tw}px`;
-    if (!el) {
-      ring.style.cssText = 'left:50%;top:50%;width:0;height:0';
-      tip.style.left = `${(W - tw) / 2}px`;
-      tip.style.top = `${H / 2 - tip.offsetHeight / 2}px`;
-      return;
+  const salir = (visto: boolean) => {
+    if (visto) localStorage.setItem(CLAVE[cual], '1');
+    clearInterval(reloj);
+    removeEventListener('resize', ubicar);
+    document.removeEventListener('scroll', ubicar, true);
+    document.removeEventListener('keydown', tecla, true);
+    for (const x of [capa, ring, tip]) x.remove();
+    cerrar = null;
+    if (visto) {
+      if (cual === 'inicio') document.querySelector('#inicio')?.scrollTo({ top: 0 });
+      fin();
     }
-    const r = el.getBoundingClientRect();
-    const pad = 6;
-    ring.style.cssText = `left:${r.left - pad}px;top:${r.top - pad}px;width:${r.width + pad * 2}px;height:${r.height + pad * 2}px`;
-    const below = r.bottom + 14 + tip.offsetHeight < H;
-    tip.style.top = `${below ? r.bottom + 14 : Math.max(8, r.top - 14 - tip.offsetHeight)}px`;
+  };
+  cerrar = () => salir(false);
+
+  function ubicar() {
+    const el = aLaVista(pasos[i].sel);
+    // Se fue a otra pantalla (botón «atrás»): queda para la próxima.
+    if (!el) return salir(false);
+    const r = el.getBoundingClientRect(), W = innerWidth, H = innerHeight, tw = Math.min(330, W - 24), p = 6, th = tip.offsetHeight;
+    const izq = Math.max(3, r.left - p), der = Math.min(W - 3, r.right + p);
+    ring.style.cssText = `left:${izq}px;top:${r.top - p}px;width:${der - izq}px;height:${r.height + p * 2}px`;
+    const y = r.bottom + 14 + th < H ? r.bottom + 14 : r.top - 14 - th;
+    tip.style.width = `${tw}px`;
+    tip.style.top = `${Math.min(H - th - 10, Math.max(10, y))}px`;
     tip.style.left = `${Math.min(W - tw - 12, Math.max(12, r.left + r.width / 2 - tw / 2))}px`;
   }
+  function pintar() {
+    const p = pasos[i], ult = i === pasos.length - 1;
+    tip.innerHTML = `<b class="tour-t">${p.t}</b><p>${p.d}</p><div class="tour-nav"><span>${i + 1} de ${pasos.length}</span>${ult ? '' : '<button type="button" data-t="fin">Saltar</button>'}${i ? '<button type="button" data-t="-1">Atrás</button>' : ''}<button type="button" class="tour-next" data-t="1">${ult ? 'Listo' : 'Siguiente'}</button></div>`;
+    // En el inicio hay partes más abajo: se acomoda dejando lugar para el globito (la barra de arriba y la de abajo no se mueven).
+    const el = aLaVista(p.sel);
+    if (cual === 'inicio' && el && getComputedStyle(el).position !== 'fixed') el.scrollIntoView({ block: el.offsetHeight > innerHeight / 2 ? 'start' : 'center' });
+    ubicar();
+    tip.querySelector<HTMLElement>('.tour-next')?.focus({ preventScroll: true });
+  }
+  const mover = (d: number) => {
+    i = Math.max(0, i + d);
+    if (i >= pasos.length) salir(true);
+    else pintar();
+  };
+  const tecla = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') salir(true);
+    else if (e.key === 'ArrowRight') mover(1);
+    else if (e.key === 'ArrowLeft') mover(-1);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   tip.addEventListener('click', (e) => {
     const a = (e.target as HTMLElement).closest<HTMLElement>('[data-t]')?.dataset.t;
-    if (a === 'skip') return end();
-    if (a === 'next') {
-      if (++i >= steps.length) return end();
-      place();
-    }
+    if (a === 'fin') salir(true);
+    else if (a) mover(Number(a));
   });
-  addEventListener('resize', place);
-  place();
+  addEventListener('resize', ubicar);
+  document.addEventListener('scroll', ubicar, true);
+  document.addEventListener('keydown', tecla, true);
+  // Los datos que van llegando corren las cosas de lugar.
+  const reloj = setInterval(ubicar, 400);
+  pintar();
+}
+
+/** El recorrido del inicio: espera un poco a que lleguen los datos del lugar, así hay algo para mostrar. */
+export function tourInicio(forzar: boolean, listo: () => boolean, fin: () => void) {
+  if (!forzar && localStorage.getItem(CLAVE.inicio)) return fin();
+  const t0 = Date.now();
+  const ver = () => {
+    if (!document.documentElement.classList.contains('en-inicio')) return;
+    if (!listo() && Date.now() - t0 < 6000) return void setTimeout(ver, 250);
+    showTour('inicio', forzar, fin);
+  };
+  setTimeout(ver, 500);
 }

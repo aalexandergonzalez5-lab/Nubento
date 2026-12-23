@@ -23,7 +23,8 @@ import { ModelsCard } from './ui/modelos.ts';
 import type { CapasController, CapaInicio } from './capas/controller.ts';
 import { ajustesView, applyPrefs, fondoView, loadPrefs, savePrefs, type Prefs } from './ui/ajustes.ts';
 import { LS_BIENVENIDA, showAviso, showBienvenida } from './ui/bienvenida.ts';
-import { showTour } from './ui/tour.ts';
+import { showTour, tourInicio } from './ui/tour.ts';
+import { showEscritorio } from './ui/escritorio.ts';
 import { showComentarios } from './ui/comentarios.ts';
 import { markSvg } from './ui/marca.ts';
 import { RiosDatos } from './rios/datos.ts';
@@ -277,7 +278,7 @@ async function initMap() {
         pendiente = null;
         f();
       }
-      if (localStorage.getItem(LS_BIENVENIDA)) setTimeout(() => !inicio?.visible && showTour(), 900);
+      if (localStorage.getItem(LS_BIENVENIDA)) setTimeout(() => !inicio?.visible && showTour('mapa'), 900);
     });
   });
 
@@ -883,8 +884,17 @@ function welcome(soloLugar = false) {
     },
     push: AvisosCelu.disponible(),
     activar: () => avisos.activar(),
-    done: () => inicio?.actualizar(),
+    done: () => {
+      inicio?.actualizar();
+      if (!soloLugar) setTimeout(guiaInicio, 400);
+    },
   });
+}
+
+/** Al entrar: el tutorial del inicio (una vez) y, cuando no hay nada más en pantalla, el consejo del modo escritorio. */
+function guiaInicio(forzar = false) {
+  if (!inicio?.visible) return;
+  tourInicio(forzar, () => !!document.querySelector('#inicio .ini-dat, #inicio .ini-sin') && !!document.querySelector('#inicio [data-s="veredicto"]')?.innerHTML, () => showEscritorio($('inicio')));
 }
 
 ajustesBtn.addEventListener('click', () => openAjustes(true));
@@ -920,6 +930,11 @@ ajustesDlg.addEventListener('click', (e) => {
   if (a === 'bienvenida') {
     openAjustes(false);
     welcome();
+  }
+  if (a === 'tutorial') {
+    openAjustes(false);
+    if (inicio?.visible) guiaInicio(true);
+    else showTour('mapa', true);
   }
   if (a === 'comentarios') {
     openAjustes(false);
@@ -1500,9 +1515,10 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
   if ((e.data as { nb?: string } | null)?.nb === 'mapa') irAlMapa();
   else if ((e.data as { nb?: string } | null)?.nb === 'inicio' && !inicio?.visible) irAlInicio();
 });
-// Primera vez: bienvenida corta (qué es, dónde estás, avisos). El recorrido por los botones sale al abrir el mapa.
+// Primera vez: bienvenida corta (qué es, dónde estás, avisos). Después, el recorrido del inicio; el del mapa sale al abrirlo.
 showAviso(() => {
   if (!localStorage.getItem(LS_BIENVENIDA)) welcome();
+  else setTimeout(guiaInicio, 600);
 });
 // Tu lugar de la última vez: el elegido de la lista o, si se usó el GPS, dónde estabas (y se actualiza solo si ya hay permiso).
 try {
