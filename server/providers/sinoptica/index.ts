@@ -10,11 +10,14 @@ import { ADELANTE_H, ATRAS_H, cartaDe, HORA_MS, type FuenteFrente, type Sinoptic
 import { motivo } from '../../github-file.ts';
 import { httpNet, type Net } from '../modelos/fuentes.ts';
 import { existe, type Carta, type Extra } from './datos.ts';
+import { Mapas } from './mapas.ts';
 import { BOLETINES, leerBoletin, VALE_H, type Guia } from './oficial.ts';
 
 const CADA_MS = 10 * 60_000, CORRIDA_MS = 12 * HORA_MS, TIMEOUT_MS = 20 * 60_000;
 /** Hasta qué hora de la corrida: la nueva sale ~8 h después, así que siempre quedan 48 h para adelante. */
 const HASTA = 72;
+/** Los mapas van cada 3 h: para las 24 h de historia hace falta el de antes. */
+const DESDE_MS = (ATRAS_H + 4) * HORA_MS;
 type Cuenta = (run: Date, desde: number, hasta: number, extra: Extra) => Promise<Carta[]>;
 /** El boletín del SMN sale 2 h después de su análisis, cada 12 h: hasta que no toca el próximo no se pide. */
 const BOLETIN_NUEVO_MS: Record<FuenteFrente, number> = { SMN: 13.5 * HORA_MS, 'Marina de Brasil': 14 * HORA_MS }, BOLETIN_CADA_MS: Record<FuenteFrente, number> = { SMN: HORA_MS / 2, 'Marina de Brasil': 3 * HORA_MS };
@@ -41,12 +44,15 @@ export class Sinoptica {
   private pedido = new Map<FuenteFrente, number>();
   private ocupado = false;
   private archivo: string | null;
+  /** Los mapas por nivel (viento, energía…); null: sin carpeta donde guardarlos. */
+  readonly mapas: Mapas | null;
   private log: (m: string) => void;
   private cuenta: Cuenta;
   private net: Net;
 
   constructor(archivo: string | null, log: (m: string) => void = () => {}, cuenta: Cuenta = enProceso, net: Net = httpNet()) {
     this.archivo = archivo;
+    this.mapas = archivo ? new Mapas(join(dirname(archivo), 'sinoptica-mapas')) : null;
     this.log = log;
     this.cuenta = cuenta;
     this.net = net;
@@ -62,6 +68,7 @@ export class Sinoptica {
       } catch {
         /* la primera vez no hay nada */
       }
+    await this.mapas?.revisar(Date.now() - DESDE_MS);
     const tic = () => void this.refresh().catch((e) => this.log(`sinóptica: ${motivo(e)}`));
     setTimeout(() => {
       tic();
@@ -105,12 +112,14 @@ export class Sinoptica {
         }
       }
       if (run < this.run || !run) run = this.run;
-      if (!run || (run === this.run && !boletin)) return;
+      // Falta algún mapa de esta corrida (la primera vez, o se cortó a la mitad): se completa.
+      const incompleta = !!run && !!this.mapas && !this.mapas.tiene(run + HASTA * HORA_MS, run);
+      if (!run || (run === this.run && !boletin && !incompleta)) return;
       // Recién arrancado (o estuvo apagado): lo que ya pasó sale de las corridas anteriores, de la más vieja a la última.
-      if (run !== this.run)
+      if (run !== this.run || incompleta)
         for (const k of [2, 1]) {
           const r = run - k * CORRIDA_MS;
-          if (r + 11 * HORA_MS < now - ATRAS_H * HORA_MS || this.cartas.has(r + HORA_MS)) continue;
+          if (r + 11 * HORA_MS < now - ATRAS_H * HORA_MS || (this.cartas.has(r + HORA_MS) && (!this.mapas || this.mapas.tiene(r + 9 * HORA_MS)))) continue;
           try {
             this.poner(this.run, await this.contar(r, 12), now);
           } catch (e) {
@@ -118,6 +127,7 @@ export class Sinoptica {
           }
         }
       this.poner(run, await this.contar(run, HASTA), now);
+      await this.mapas?.revisar(now - DESDE_MS);
       this.log(`sinóptica: corrida ${new Date(run).toISOString()}, ${this.cartas.size} horas`);
       await this.guardar();
     } finally {
@@ -128,7 +138,7 @@ export class Sinoptica {
   /** Los frentes marcados que ya se venían moviendo siguen desde donde quedaron. */
   private contar(run: number, hasta: number) {
     const previos = (this.cartas.get(run)?.hora.frentes ?? []).filter((f) => f.de && f.en! < run);
-    return this.cuenta(new Date(run), 0, hasta, { guias: this.guias, previos, carpeta: hasta === HASTA && this.archivo ? join(dirname(this.archivo), 'sinoptica-campos') : null });
+    return this.cuenta(new Date(run), 0, hasta, { guias: this.guias, previos, carpeta: hasta === HASTA && this.archivo ? join(dirname(this.archivo), 'sinoptica-campos') : null, mapas: this.mapas?.dir });
   }
 
   private poner(run: number, cs: Carta[], now: number) {

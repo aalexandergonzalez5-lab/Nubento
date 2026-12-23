@@ -4,6 +4,7 @@
  */
 import type { RR_HISTORY } from '../../shared/lluvia.ts';
 import type { PeligroId } from '../../shared/peligros.ts';
+import type { CampoId } from '../../shared/campos.ts';
 import type { Family } from './paletas.ts';
 import { VISTAS, type Horas, type LluviaId, type NubesId, type VistaId } from './productos.ts';
 
@@ -30,6 +31,8 @@ export interface Opciones {
   sinoptica: boolean;
   sinIsobaras: boolean;
   sinChorro: boolean;
+  /** Mapa por nivel: viento a una altura, energía, humedad… (uno a la vez). */
+  campo: CampoId | null;
   /** Pantalla dividida: cantidad de paneles y qué muestran los paneles 2 a 4. */
   split: 1 | 2 | 4;
   splitVistas: VistaId[];
@@ -77,6 +80,7 @@ export const DEFAULT_OPTIONS: Opciones = {
   sinoptica: false,
   sinIsobaras: false,
   sinChorro: false,
+  campo: null,
   split: 1,
   splitVistas: ['combo', 'lluvia', 'vapor'],
   palettes: {},

@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SAT_GRID, VIS_GRID, satCode, visCode, type GridSpec } from '../../../shared/satelite.ts';
 import { RR_GRID, rrCode } from '../../../shared/lluvia.ts';
+import { E, NO, O, S } from '../../../shared/grilla.ts';
 import { cosZenith } from '../../../shared/sol.ts';
 
 export interface GeoProj {
@@ -274,6 +275,30 @@ export async function parseRain(path: string): Promise<Uint8Array> {
     // Bit 1 del control de calidad: dato malo. El 2 (ángulo muy inclinado) se acepta.
     for (let i = 0; i < out.length; i++) out[i] = v[i] === fill || v[i] < 0 || d[i] < 0 || d[i] & 1 ? 0 : rrCode(v[i] * scale + offset);
     return out;
+  } finally {
+    f.close();
+  }
+}
+
+/**
+ * Vientos medidos siguiendo nubes y humedad (DMW): lon, lat, m/s, de dónde viene (°) y presión (hPa) de cada uno, solo los
+ * que NOAA marca como buenos y dentro de la grilla de la carta. De noche o de día algún canal viene vacío.
+ */
+export async function parseVientos(path: string): Promise<Uint8Array> {
+  const { File } = await h5();
+  const f = new File(path, 'r');
+  try {
+    const [lon, lat, ms, dir, hpa, q] = ['lon', 'lat', 'wind_speed', 'wind_direction', 'pressure', 'DQF'].map((k) => {
+      const d = f.get(k);
+      if (!d) throw new Error(`falta ${k} en el archivo de vientos`);
+      return d.shape[0] ? d.slice([[0, d.shape[0]]]) : [];
+    });
+    const out: number[] = [];
+    for (let i = 0; i < q.length; i++) {
+      if (q[i] !== 0 || lon[i] < O || lon[i] > E || lat[i] < S || lat[i] > NO || !(ms[i] >= 0 && ms[i] < 150 && dir[i] >= 0 && dir[i] <= 360 && hpa[i] > 50 && hpa[i] < 1100)) continue;
+      out.push(lon[i], lat[i], ms[i], dir[i], hpa[i]);
+    }
+    return new Uint8Array(Float32Array.from(out).buffer);
   } finally {
     f.close();
   }

@@ -55,6 +55,8 @@ import { HistoriaRayos } from './providers/glm/historia.ts';
 import { HistoriaSat } from './providers/goes/historia.ts';
 import { countNear, SatTops } from './providers/goes/topes.ts';
 import { abiProcess, GoesSat } from './providers/goes/index.ts';
+import { CAMPOS, type CampoId } from '../shared/campos.ts';
+import type { VientosSat } from './providers/goes/vientos.ts';
 import { SatDsi } from './providers/goes/dsi.ts';
 import { crearRiesgo } from './riesgo.ts';
 import { nucleosDe, riesgoVivo, vivoEn, type Nucleo } from './nucleos.ts';
@@ -129,6 +131,8 @@ export interface ApiOptions {
   modelos?: ModelStore | null;
   /** Carta sinóptica: frentes, presión y chorro. */
   sinoptica?: Sinoptica | null;
+  /** Vientos medidos por el satélite. */
+  vientos?: VientosSat | null;
   /** Notificaciones al celu: dónde guardar las suscripciones (cifradas). Sin esto, apagadas. */
   push?: { file: TextFile; secret?: string; url: string; selfUrl?: string } | null;
 }
@@ -591,13 +595,28 @@ export function createApi(opts: ApiOptions): Api {
     : null;
   if (push && opts.polling) push.start(opts.push?.selfUrl);
   if (opts.polling) void opts.sinoptica?.start();
+  if (opts.polling) void opts.vientos?.start();
   let sinSnap: { at: number; json: string } | null = null;
-  function sinopticaRoute(url: URL): Response {
+  async function sinopticaRoute(url: URL): Promise<Response> {
     const sin = opts.sinoptica;
     if (!sin) return json({ error: 'La carta no está disponible en este servidor' }, 404);
     if (url.pathname === '/api/sinoptica/lineas') {
       const l = sin.lineas(Number(url.searchParams.get('t')));
       return l ? json(l, 200, { 'cache-control': 'public, max-age=3600' }) : json({ error: 'No hay carta de esa hora' }, 404, { 'cache-control': 'no-store' });
+    }
+    const t = Number(url.searchParams.get('t'));
+    if (url.pathname === '/api/sinoptica/mapa') {
+      const q = url.searchParams.get('q') ?? '', c = Object.hasOwn(CAMPOS, q) ? CAMPOS[q as CampoId] : null;
+      const b = c && sin.mapas ? await sin.mapas.leer(t, c.partes) : null;
+      // La dirección lleva la corrida: con una nueva es otra, y esta no cambia más.
+      return b
+        ? new Response(b as BodyInit, { headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'cache-control': 'public, max-age=43200' } })
+        : json({ error: 'No hay mapa de esa hora' }, 404, { 'cache-control': 'no-store' });
+    }
+    if (url.pathname === '/api/sinoptica/vientos') {
+      const v = opts.vientos?.ver(Number.isFinite(t) ? t : Date.now()) ?? { t: null, v: [] };
+      // Los canales de una hora van saliendo de a uno: lo reciente se vuelve a preguntar.
+      return json(v, 200, { 'cache-control': `public, max-age=${v.t !== null && Date.now() - v.t > 3 * 3600_000 ? 3600 : 240}` });
     }
     if (url.pathname !== '/api/sinoptica') return json({ error: 'no existe' }, 404);
     if (!sinSnap || Date.now() - sinSnap.at > 60_000) {
