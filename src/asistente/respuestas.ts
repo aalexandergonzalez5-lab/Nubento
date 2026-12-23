@@ -7,7 +7,7 @@ import { tipoCorto } from '../../shared/tipo-tormenta.ts';
 import type { Respuesta } from '../../shared/nubi.ts';
 import type { InicioResponse } from '../../shared/inicio.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
-import type { SatSignal, SatStorm, SatStormsResponse } from '../../shared/tormentas-sat.ts';
+import { porNucleo, type SatSignal, type SatStorm, type SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { rumbo } from '../../shared/estaciones.ts';
 import { CHANCE_TEXT, KT_MS, LEVEL_TEXT, SHIP_FAVORABLE, SUPERCELL_SHEAR_MS, TORNADO_SHEAR01_MS, consensusDay, dayLevel, dayProbs, dayTemps, type ModelsPointResponse } from '../../shared/modelos.ts';
 import { hora, n0, n1, veredicto, type Tono } from '../inicio/texto.ts';
@@ -151,7 +151,7 @@ const hacia = (a: { lon: number; lat: number }, b: { lon: number; lat: number })
   (Math.atan2(Math.sin((b.lon - a.lon) * RAD) * Math.cos(b.lat * RAD), Math.cos(a.lat * RAD) * Math.sin(b.lat * RAD) - Math.sin(a.lat * RAD) * Math.cos(b.lat * RAD) * Math.cos((b.lon - a.lon) * RAD)) / RAD + 360) % 360;
 const SENAL: Record<SatSignal, string> = { ot: 'topes que sobresalen', uv: 'forma de U o V fría', salto: 'salto de rayos' };
 /** Orden (criterio de Nubento): primero más señales de severidad; a igual cantidad, más rayos por minuto. */
-export const porPotencial = (xs: SatStorm[]) => xs.filter((s) => s.flashes10 > 0).sort((a, b) => b.signals.length - a.signals.length || b.perMin - a.perMin);
+export const porPotencial = (xs: SatStorm[]) => porNucleo(xs).filter((s) => s.flashes10 > 0).sort((a, b) => b.signals.length - a.signals.length || b.perMin - a.perMin);
 
 function potencial(e: Entrada): Respuesta {
   const r = e.tormentas;

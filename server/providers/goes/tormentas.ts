@@ -25,9 +25,10 @@ import type { LongFlashesResponse } from '../../../shared/rayos.ts';
 import type { Peligros } from '../../../shared/peligros.ts';
 import { medir, tipoDe } from '../../../shared/tipo-tormenta.ts';
 import { celdasRayos } from '../../celdas-rayos.ts';
-import { nucleosDe } from '../../nucleos.ts';
+import { cercaDe, esGrande } from '../../geo/buscar.ts';
 import type { SatStorm, SatStormsResponse } from '../../../shared/tormentas-sat.ts';
 import type { Flash } from '../glm/parse.ts';
+import { partesDe } from './partes.ts';
 import { envolvente, zonasDe } from './zona.ts';
 import { placeAt } from '../../geo/zonas.ts';
 
@@ -357,7 +358,15 @@ export class SatStorms {
       };
       st.zonas = zonasDe(fr.ir, L.lab, c, o.length ? o.map((t) => Math.floor((g.n - t.lat) / g.step) * g.W + Math.floor((t.lon - g.w) / g.step)).filter((k) => L.lab[k] === c) : [comp.minAt]);
       st.pel = this.deps.peligros?.(st, comp.minK, scan) ?? null;
-      st.tipo = this.tipo(st, suyos.get(c) ?? [], comp.minK, scan);
+      const fl = suyos.get(c) ?? [], celdas = celdasRayos(fl, scan);
+      const partes = partesDe(st, {
+        celdas, topes: o, rayos: fl, completos: !!flashes, scan, ir: fr.ir, lab: L.lab, c, lugar: lugarDeNucleo,
+        topesAntes: frames.slice(Math.max(0, fi - 3), Math.max(0, fi)).reverse().map((f) => ({ min: (fr.time - Date.parse(f.time)) / MIN, tops: this.deps.tops(f.id).tops })).filter((x) => x.min <= 31),
+        previa: pf && fr.time - pf.time <= 21 * MIN ? { ir: pf.ir, min: (fr.time - pf.time) / MIN } : null,
+      });
+      for (const p of partes) p.pel = this.deps.peligros?.({ ...p, hull: st.hull }, p.minC + 273.15, scan, p.r) ?? null;
+      if (partes.length) st.partes = partes;
+      st.tipo = this.tipo(st, fl, celdas, scan);
       storms.push(st);
     }
     storms.sort((a, b) => b.signals.length - a.signals.length || b.flashes10 - a.flashes10);
@@ -367,15 +376,25 @@ export class SatStorms {
     return body;
   }
 
-  private tipo(s: SatStorm, fl: Flash[], minK: number, scan: number): SatStorm['tipo'] {
-    const cs = celdasRayos(fl, scan), amb = this.deps.ambiente?.(s.lon, s.lat) ?? { shear: null, alto: null };
-    const ns = cs.length > 1 && this.deps.peligros ? nucleosDe([s], cs, (x, r) => this.deps.peligros!(x, minK, scan, r)) : [];
-    const top = ns.sort((a, b) => b.pel.supercelda.c - a.pel.supercelda.c || b.perMin - a.perMin)[0];
+  private tipo(s: SatStorm, fl: Flash[], cs: ReturnType<typeof celdasRayos>, scan: number): SatStorm['tipo'] {
+    const amb = this.deps.ambiente?.(s.lon, s.lat) ?? { shear: null, alto: null };
+    const sup = (x: SatStorm) => x.pel?.supercelda.c ?? 0, top = [...(s.partes ?? [])].sort((a, b) => sup(b) - sup(a) || b.perMin - a.perMin)[0];
     const m = top ? top.motion : (cs[0]?.motion ?? s.motion);
     const g = m && m.kmh >= 10 && amb.alto ? { u: (m.kmh / 3.6) * Math.sin((m.heading * Math.PI) / 180), v: (m.kmh / 3.6) * Math.cos((m.heading * Math.PI) / 180) } : null;
     return tipoDe(s, { zona: medir(fl.filter((x) => x.t >= scan - 10 * MIN)), celdas: cs.length, sup: (top?.pel ?? s.pel)?.supercelda.c ?? 0 },
       { shear: amb.shear, arriba: g ? Math.hypot(amb.alto!.u - g.u, amb.alto!.v - g.v) : null });
   }
+}
+
+/** Un núcleo se nombra por la ciudad que tiene al lado: «La Capital» no dice que es Santa Fe. */
+function lugarDeNucleo(lon: number, lat: number): string | null {
+  const km = (l: { lon: number; lat: number }) => Math.hypot((l.lon - lon) * KM * Math.cos((lat * Math.PI) / 180), (l.lat - lat) * KM);
+  // Primero una ciudad grande a 15 km o menos, después una cabecera de departamento, y si no el pueblo más cercano.
+  const orden = (l: { nombre: string; cabecera: boolean; lon: number; lat: number }) => (esGrande(l.nombre) && km(l) <= 15 ? 0 : l.cabecera && km(l) <= 15 ? 100 : 200) + km(l);
+  const l = cercaDe(lon, lat, 30).sort((a, b) => orden(a) - orden(b))[0];
+  if (l) return l.nombre === 'Ciudad Autónoma de Buenos Aires' ? l.nombre : `${l.nombre}, ${l.provincia}`;
+  const p = placeAt(lon, lat);
+  return p && `${p.nombre}, ${p.provincia}`;
 }
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;

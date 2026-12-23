@@ -27,7 +27,8 @@ export interface SatStorm {
   jump: { at: string; rate: number } | null;
   /** Se pudo evaluar el salto de rayos (hay 20 min de rayos sin huecos). */
   jumpOk: boolean;
-  ot: { n: number; minC: number; maxDiffK: number } | null;
+  /** `hace`: ahora no se ve ninguno, el último fue hace tantos minutos. `veces`: en cuántas de las últimas imágenes tuvo. */
+  ot: { n: number; minC: number; maxDiffK: number; hace?: number; veces?: number } | null;
   uv: { diffK: number; km: number } | null;
   mega: { n: number; maxKm: number } | null;
   /** Cambio del tope más frío desde la imagen anterior (°C; negativo = se enfría). `merged`: se unió o partió. */
@@ -48,11 +49,19 @@ export interface SatStorm {
   topes?: [number, number, number][];
   /** Lo más fuerte de esta tormenta, como polígonos cerrados. Ausente en lo guardado antes de que existiera. */
   zonas?: [number, number][][];
+  /** Los núcleos de una nube con varios, cada uno con lo suyo (server/providers/goes/partes.ts). El mapa muestra estos en vez de la nube entera. */
+  partes?: SatStorm[];
+  /** Si es un núcleo: la nube a la que pertenece y el radio de la zona con rayos (km). */
+  de?: number;
+  r?: number;
   /** Qué puede traer (shared/peligros.ts). */
   pel?: Peligros | null;
   /** Qué tipo de tormenta es lo más probable. Ausente en lo guardado antes de que existiera. */
   tipo?: TipoTormenta;
 }
+
+/** Cada núcleo por separado; la nube entera si es una sola tormenta (o si se guardó antes de que hubiera núcleos). */
+export const porNucleo = (xs: SatStorm[]): SatStorm[] => xs.flatMap((s) => (s.partes?.length ? s.partes : [s]));
 
 export interface SatStormsResponse {
   generatedAt: string;

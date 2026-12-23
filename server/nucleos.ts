@@ -31,6 +31,8 @@ const SEGURO_MIN = 90;
 const MARGEN_KM = 10, ABRE = 0.2;
 /** Un tope que sobresale cuenta para la celda que tiene a esta distancia o menos. */
 const TOPE_KM = 30;
+/** Un núcleo de la imagen es la celda de ahora si está a esta distancia o menos (la imagen tiene unos minutos). */
+const PARTE_KM = 25;
 
 /** `pel`: qué puede traer una tormenta en ese lugar (con el ambiente de los modelos ahí). */
 export function nucleosDe(storms: SatStorm[], celdas: CeldaRayos[], pel: (s: SatStorm, r: number) => Peligros): Nucleo[] {
@@ -47,6 +49,9 @@ export function nucleosDe(storms: SatStorm[], celdas: CeldaRayos[], pel: (s: Sat
     // Una nube chica con una sola celda: las señales de la nube son de esa celda.
     if (cs.length === 1 && !s.big) return [nucleo({ ...s, lon: cs[0].lon, lat: cs[0].lat }, cs[0].r, cs[0].motion ?? rumbo, pel)];
     return cs.map((c) => {
+      // Lo que el satélite ya vio de ese núcleo (server/providers/goes/partes.ts), con los rayos de este minuto.
+      const p = (s.partes ?? []).map((x) => ({ x, km: distKm(x.lon, x.lat, c.lon, c.lat) })).filter((x) => x.km <= PARTE_KM).sort((a, b) => a.km - b.km)[0]?.x;
+      if (p) return { ...nucleo({ ...p, hull: s.hull, lon: c.lon, lat: c.lat, perMin: c.perMin, motion: c.motion ?? p.motion ?? rumbo }, c.r, c.motion ?? p.motion ?? rumbo, pel), id: s.id };
       const cerca = (lon: number, lat: number) => distKm(lon, lat, c.lon, c.lat) <= TOPE_KM;
       const ts = (s.topes ?? []).filter((t) => cerca(t[0], t[1])), uv = s.uv && cerca(s.lon, s.lat) ? s.uv : null;
       const ot = ts.length ? { n: ts.length, minC: s.ot?.minC ?? s.minC, maxDiffK: Math.max(...ts.map((t) => t[2])) } : null;

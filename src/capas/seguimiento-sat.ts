@@ -37,7 +37,9 @@ export function satTracks(storms: SatStorm[], past: { min: number; storms: SatSt
     const seen: [number, number][] = [];
     if (moves)
       for (const p of past) {
-        const q = p.storms.find((x) => x.id === s.id);
+        // Los núcleos de una nube no guardan el número entre imágenes: es el de la misma nube más cerca de donde tendría que estar.
+        const lejos = (o: SatStorm) => Math.hypot((o.lon - s.lon) * KM * cos + vx * p.min, -(o.lat - s.lat) * KM + vy * p.min);
+        const q = s.de ? p.storms.filter((x) => x.de === s.de).sort((a, b) => lejos(a) - lejos(b))[0] : p.storms.find((x) => x.id === s.id);
         if (!q) break;
         const x = (q.lon - s.lon) * KM * cos, y = -(q.lat - s.lat) * KM;
         if (Math.hypot(x + vx * p.min, y + vy * p.min) > PAST_TOL_KM) break;
@@ -47,7 +49,7 @@ export function satTracks(storms: SatStorm[], past: { min: number; storms: SatSt
     const spread = uncertainty({ heading: mv.heading, kmh: mv.kmh, neighborHeadings: near.map((o) => o.motion!.heading) });
     const steps: number[] = [];
     for (let m = STEP_MIN; m <= horizon; m += STEP_MIN) steps.push(m);
-    const halfW = Math.min(MAX_HALF_KM, Math.max(CORE_KM, Math.sqrt(s.areaKm2 / Math.PI)));
+    const halfW = Math.min(MAX_HALF_KM, Math.max(CORE_KM, s.r ?? Math.sqrt(s.areaKm2 / Math.PI)));
     const ring = (m: number) => conePolygon(0, 0, vx, vy, m, spread, CORE_KM).map(toLL);
     const jump = s.signals.includes('salto'), pel = que && etiqueta(s.pel, que);
     out.push({

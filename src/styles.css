@@ -975,6 +975,14 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 /* Ficha de una tormenta por satélite */
 .ts-card { max-height: calc(100dvh - var(--rbar-b, 200px) - var(--sheet-peek, 200px) - 20px); overflow-y: auto; }
 .ts-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; box-shadow: 0 0 0 1.5px rgba(15,23,42,.6); }
+/* Cuadritos de la ficha: de a cuatro si entran, como mínimo de a tres. */
+.ts-g4 { margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+.ts-card .rc-t { padding: 6px 7px; }
+.ts-card .rc-tk { font-size: 9.5px; letter-spacing: 0; justify-content: space-between; gap: 2px; }
+.ts-card .rc-tk i { border: 0; padding: 0; font-size: 9px; font-weight: 600; }
+.ts-card .rc-tv { font-size: 16px; }
+.ts-tn { display: flex; align-items: baseline; gap: 6px; margin: 4px 0 0; font-size: 12.5px; }
+.ts-tn span, .ts-tn em { color: var(--muted); font-style: normal; }
 .ts-sig { list-style: none; margin: 4px 0 6px; padding: 0; display: grid; gap: 3px; }
 .ts-sig li { display: grid; grid-template-columns: 16px auto 1fr; gap: 6px; align-items: baseline; font-size: 12px; color: var(--muted); }
 .ts-sig li i { font-style: normal; text-align: center; }
@@ -982,22 +990,10 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .ts-sig li span { font-size: 11.5px; }
 .ts-sig li.on, .ts-sig li.on b { color: var(--fg); }
 .ts-sig li.on i { color: #ef4444; font-weight: 700; }
-.ts-ray { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
-.ts-ray > div { display: flex; gap: 14px; }
+.ts-ray { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; font-size: 11.5px; color: var(--muted); }
 .ts-spark { flex: none; }
-.ts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; }
-.ts-st { display: flex; flex-direction: column; min-width: 0; }
-.ts-st span { font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
-.ts-st b { font-size: 15px; }
-.ts-st small { font-size: 11px; color: var(--muted); line-height: 1.3; }
-.ts-tipo { margin: 8px 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; font-size: 12.5px; line-height: 1.4; }
-.ts-tipo > p { margin: 0 0 3px; color: var(--muted); }
-.ts-tipo > .ts-tn { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--fg); }
 .ts-tn b { font-size: 16px; }
 .ts-tn em { font-style: normal; font-weight: 700; color: var(--accent); white-space: nowrap; }
-.ts-tipo .tr-p { margin: 0; }
-.ts-tipo .tr-p summary { padding: 6px 0 2px; }
-.ts-foot { font-size: 11px; margin-top: 6px; }
 .ts-list { list-style: none; padding-left: 0; }
 .ts-list .lf-li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; width: 100%; padding: 2px 0; }
 .ts-list .ts-dot { margin-right: 2px; flex: none; }
@@ -1330,15 +1326,6 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 /* Pantalla dividida: cada panel tiene su escala chica; la tarjeta de referencias taparía medio mapa. */
 :root[data-split='2'] .legends, :root[data-split='4'] .legends { display: none; }
 /* Ficha de una tormenta: qué puede traer. */
-.tr-l { list-style: none; margin: 8px 0 4px; padding: 0; display: grid; gap: 7px; }
-.tr-l li { display: grid; grid-template-columns: 82px 62px 1fr; gap: 1px 8px; align-items: center; }
-.tr-l em { font-style: normal; font-weight: 700; }
-.tr-l small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; line-height: 1.35; }
-.tr-b { display: flex; gap: 3px; }
-.tr-b i { height: 8px; width: 18px; border-radius: 4px; background: var(--border); }
-.tr-p { margin: 4px 0 8px; font-size: 12.5px; }
-.tr-p summary { cursor: pointer; padding: 8px 0; font-weight: 600; color: var(--accent); }
-.tr-p p { margin: 0 0 6px; line-height: 1.4; }
 /* Plegadas, de «Severo» queda qué se mira y sus colores. */
 .ref-min .rl-pel { display: block; border-top: 0; padding-top: 0; margin-top: 0; }
 .ref-min .rl-pel .rl-clave { display: flex; }
