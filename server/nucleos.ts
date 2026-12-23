@@ -6,7 +6,7 @@
 import type { SatStorm } from '../shared/tormentas-sat.ts';
 import { claseDe, type Clase, type Peligros } from '../shared/peligros.ts';
 import type { Vivo } from '../shared/inicio.ts';
-import { CAJA, latDe, lonDe, VIVAS, type RiesgoVivoResponse } from '../shared/riesgo.ts';
+import { CAJA, CERCA_KM, latDe, lonDe, VIVAS, type CercaResponse, type RiesgoVivoResponse } from '../shared/riesgo.ts';
 import type { Chance } from '../shared/modelos.ts';
 import type { CeldaRayos } from './celdas-rayos.ts';
 import { bearing, distKm, distToHull } from './push/reglas.ts';
@@ -95,6 +95,13 @@ export function vivoEn(ns: Nucleo[], lon: number, lat: number, id?: number): Viv
     granizo: { c: g, tam: Math.max(1, ...xs.filter((x) => menos(x.n.pel.granizo.c, x.eta) === g).map((x) => x.n.pel.granizo.tam)) as Vivo['granizo']['tam'] },
     rafagas: { c: max((p) => p.rafagas.c), kmh: n.pel.rafagas.kmh }, supercelda: { c: max((p) => p.supercelda.c) }, lluvia: max((p) => p.intensa?.c ?? 0),
   };
+}
+
+/** La que llega antes a un lugar o, si no viene ninguna, la más cercana. */
+export function nucleoCerca(ns: Nucleo[], lon: number, lat: number): CercaResponse['t'] {
+  const n = ns.map((x) => ({ x, eta: llegaEn(x, lon, lat), km: Math.max(0, distKm(x.lon, x.lat, lon, lat) - x.r) })).filter((y) => y.eta !== null || y.km <= CERCA_KM)
+    .sort((a, b) => (a.eta ?? 1e4) - (b.eta ?? 1e4) || a.km - b.km)[0];
+  return n ? { clase: n.x.clase, km: Math.round(n.km), hacia: Math.round(bearing(lon, lat, n.x.lon, n.x.lat)), mov: n.x.motion && { kmh: Math.round(n.x.motion.kmh), heading: Math.round(n.x.motion.heading) }, eta: n.eta } : null;
 }
 
 /** Lo mismo para todo el mapa de riesgo. */

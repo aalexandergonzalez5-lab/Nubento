@@ -1,23 +1,23 @@
 /** Mapa de riesgo: cuentas sobre la grilla (sin dibujar nada). */
 import { contours } from 'd3-contour';
-import { CAJA, CAPAS, PARTES, RIESGOS, SIN_DATO, VIVAS, type CapaRiesgo, type RiesgoId, type RiesgoResponse, type RiesgoVivoResponse } from '../../shared/riesgo.ts';
+import { CAJA, CAPAS, enParte, PARTES, partesVivas, RIESGOS, SIN_DATO, VIVAS, type CapaRiesgo, type RiesgoId, type RiesgoResponse, type RiesgoVivoResponse } from '../../shared/riesgo.ts';
 import type { Chance } from '../../shared/modelos.ts';
 
-export type Que = 'todo' | RiesgoId;
-export type Datos = Pick<RiesgoResponse, 'fecha' | 'modelos' | 'partes'> & { g: Record<CapaRiesgo, Uint8Array>; /** Lo que suman las tormentas de ahora, y la parte del día en que están. */ v?: { hora: number; parte: number; g: Record<(typeof VIVAS)[number], Uint8Array> } | null };
+export type Que = 'todo' | 'potencial' | RiesgoId;
+export type Datos = Pick<RiesgoResponse, 'fecha' | 'modelos' | 'partes'> & { /** Desde qué parte del día cuenta el total (hoy, la de ahora). */ desde?: number; g: Record<CapaRiesgo, Uint8Array>; /** Lo que suman las tormentas de ahora, y las partes del día en que están. */ v?: { hora: number; partes: number[]; g: Record<(typeof VIVAS)[number], Uint8Array> } | null };
 /** Lo que junta «Todo». El tornado se ve solo si se elige su mapa. */
 const EN_TODO = RIESGOS.filter((r) => r !== 'tornado');
 export const N = CAJA.ni * CAJA.nj;
 
 const bytes = (t: string) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
-export function leerVivo(r: RiesgoVivoResponse): Datos['v'] {
+export function leerVivo(r: RiesgoVivoResponse, fecha: string): Datos['v'] {
   if (!r.hora || !r.capas) return null;
   const hora = Date.parse(r.hora), c = r.capas;
-  return { hora, parte: Math.floor(new Date(hora - 3 * 3600_000).getUTCHours() / 6), g: Object.fromEntries(VIVAS.map((k) => [k, c[k] ? bytes(c[k]) : new Uint8Array(N)])) as NonNullable<Datos['v']>['g'] };
+  return { hora, partes: partesVivas(hora, fecha), g: Object.fromEntries(VIVAS.map((k) => [k, c[k] ? bytes(c[k]) : new Uint8Array(N)])) as NonNullable<Datos['v']>['g'] };
 }
 export const leer = (r: RiesgoResponse): Datos => ({
   fecha: r.fecha, modelos: r.modelos, partes: r.partes,
-  g: Object.fromEntries(CAPAS.map((k) => [k, bytes(r.capas[k])])) as Datos['g'],
+  g: Object.fromEntries(CAPAS.map((k) => [k, r.capas[k] ? bytes(r.capas[k]) : new Uint8Array(N).fill(SIN_DATO)])) as Datos['g'],
 });
 
 /** Casilla de un lugar, o -1 si queda afuera. */
@@ -29,21 +29,38 @@ export function casilla(lon: number, lat: number): number {
 /** Lo que suman las tormentas de ahora en una casilla (solo a la parte del día en que están). */
 export function vivoCasilla(d: Datos, que: Que, parte: number | null, k: number): number {
   const v = d.v;
-  if (!v || (parte !== null && parte !== v.parte) || que === 'tornado') return 0;
+  if (!v || (parte !== null && !v.partes.includes(parte)) || que === 'tornado' || que === 'potencial') return 0;
   return que === 'todo' ? Math.max(v.g.granizo[k], v.g.rafagas[k], v.g.supercelda[k], v.g.lluvia[k]) : v.g[que][k];
 }
 /** Probabilidad 0–3 en una casilla: lo que dan los modelos o, si es más, lo que traen las tormentas de ahora. */
 export const probEn = (d: Datos, que: Que, parte: number | null, k: number): number => Math.max(porModelos(d, que, parte, k), vivoCasilla(d, que, parte, k));
-/** De un peligro o del mayor, en todo el día o en una parte (no más que la tormenta ahí). */
+/** Las partes que se miran: una, o las que quedan del día. */
+const partes = (d: Datos, parte: number | null) => (parte !== null ? [parte] : [0, 1, 2, 3].filter((h) => h >= (d.desde ?? 0)));
+const enMapa = (d: Datos, t: 'p' | 'q', h: number, k: number) => d.g[`${t}${h}` as CapaRiesgo][k];
+/** De un peligro o del mayor, en esas horas (shared/riesgo.ts, enParte). Si del día no se sabe alguna parte, lo del día entero. */
 function porModelos(d: Datos, que: Que, parte: number | null, k: number): number {
-  const c = que === 'todo' ? Math.max(...EN_TODO.map((r) => d.g[r][k])) : d.g[que][k];
-  if (parte === null) return c;
-  const p = d.g[`p${parte}` as CapaRiesgo][k];
-  return p === SIN_DATO ? 0 : Math.min(c, p);
+  const hs = partes(d, parte);
+  let m = 0;
+  if (que === 'potencial') {
+    for (const h of hs) { const q = enMapa(d, 'q', h, k); if (q !== SIN_DATO && q > m) m = q; }
+    return m;
+  }
+  const rs = que === 'todo' ? EN_TODO : [que], entero = parte === null && hs.some((h) => !d.partes[h] || enMapa(d, 'p', h, k) === SIN_DATO);
+  for (const r of rs) {
+    if (entero) { m = Math.max(m, d.g[r][k]); continue; }
+    for (const h of hs) {
+      const p = enMapa(d, 'p', h, k), q = enMapa(d, 'q', h, k);
+      if (p !== SIN_DATO && p) m = Math.max(m, enParte(r, d.g[r][k], p, q === SIN_DATO ? null : q));
+    }
+  }
+  return m;
 }
 export const campo = (d: Datos, que: Que, parte: number | null) => Float32Array.from({ length: N }, (_, k) => porModelos(d, que, parte, k));
 export const campoTormenta = (d: Datos, parte: number | null) =>
-  Float32Array.from(parte === null ? d.g.tormenta : d.g[`p${parte}` as CapaRiesgo].map((x) => (x === SIN_DATO ? 0 : x)));
+  Float32Array.from(d.g.tormenta, (x, k) => {
+    const ps = partes(d, parte).map((h) => (d.partes[h] ? enMapa(d, 'p', h, k) : SIN_DATO));
+    return !ps.includes(SIN_DATO) ? Math.max(...ps) : parte === null ? x : 0;
+  });
 
 /** Suaviza los escalones entre casillas (promedio 1-2-1, dos veces) para que el borde no salga cuadrado. */
 export function suave(f: Float32Array): Float32Array {
@@ -86,13 +103,13 @@ export function resumenZonas(d: Datos, que: Que, parte: number | null, zonas: Ui
       const lon = (k: number) => k % CAJA.ni, lat = (k: number) => -Math.floor(k / CAJA.ni);
       const eo = est(ks, lon), ns = est(ks, lat), h = { x: est(hit, lon).m, y: est(hit, lat).m };
       const parcial = hit.length < ks.length * 0.6;
-      const peso = (k: number) => EN_TODO.reduce((a, r) => a + probEn(d, r, parte, k), 0);
+      const peso = (k: number) => (que === 'potencial' ? 0 : 1) * EN_TODO.reduce((a, r) => a + probEn(d, r, parte, k), 0);
       const k = hit.reduce((a, b) => (peso(b) > peso(a) ? b : a));
-      const ids = que === 'todo' ? EN_TODO.filter((r) => hit.filter((q) => probEn(d, r, parte, q) >= c).length >= hit.length * 0.3) : [que];
-      const horas = [0, 1, 2, 3].map((h) => (d.partes[h] ? hit.filter((q) => probEn(d, que, h, q) >= c).length : 0)), tope = Math.max(...horas);
+      const ids = que === 'todo' ? EN_TODO.filter((r) => hit.filter((q) => probEn(d, r, parte, q) >= c).length >= hit.length * 0.3) : [que as RiesgoId];
+      const horas = [0, 1, 2, 3].map((h) => (d.partes[h] && h >= (d.desde ?? 0) ? hit.filter((q) => probEn(d, que, h, q) >= c).length : 0)), tope = Math.max(...horas);
       const buenas = parte === null && tope ? horas.flatMap((x, h) => (x >= tope * 0.6 ? [`a la ${PARTES[h].toLowerCase()}`] : [])) : [];
       out.push({
-        nombre: nombres[z], donde: parcial ? RUMBO((h.y - ns.m) / ns.sd, (h.x - eo.m) / eo.sd) : '', c, ids: ids.length ? ids : [EN_TODO.find((r) => probEn(d, r, parte, k) >= c)!],
+        nombre: nombres[z], donde: parcial ? RUMBO((h.y - ns.m) / ns.sd, (h.x - eo.m) / eo.sd) : '', c, ids: ids.length || que === 'potencial' ? ids : [EN_TODO.find((r) => probEn(d, r, parte, k) >= c)!],
         cuando: buenas.length && buenas.length < 4 ? buenas.join(' y ').replace(/ y (?=.* y )/g, ', ') : '', k, n: hit.length,
       });
       break;
@@ -141,5 +158,5 @@ export function manchas(d: Datos, que: Que, parte: number | null): GeoJSON.Featu
       geometry: { type: 'MultiPolygon', coordinates: m.coordinates.filter((pol) => c0 + n > 1 || casillas(pol[0]) >= MINIMO).map((pol) => pol.filter((r, i) => !i || casillas(r) >= MINIMO).map((r) => redondo(r).map(([x, y]) => [+(CAJA.oeste + (x - 0.5) * p).toFixed(3), +(CAJA.norte - (y - 0.5) * p).toFixed(3)]))) },
     }));
   };
-  return { type: 'FeatureCollection', features: [...de(campoTormenta(d, parte), (k) => (d.v && (parte === null || parte === d.v.parte) ? d.v.g.tormenta[k] : 0), [1.5], 0), ...de(campo(d, que, parte), (k) => vivoCasilla(d, que, parte, k), [0.5, 1.5, 2.5], 1)] };
+  return { type: 'FeatureCollection', features: [...(que === 'potencial' ? [] : de(campoTormenta(d, parte), (k) => (d.v && (parte === null || d.v.partes.includes(parte)) ? d.v.g.tormenta[k] : 0), [1.5], 0)), ...de(campo(d, que, parte), (k) => vivoCasilla(d, que, parte, k), [0.5, 1.5, 2.5], 1)] };
 }

@@ -1,5 +1,7 @@
 /** Pronóstico de tormentas de los modelos (GFS, ECMWF, ICON) para un punto: tipos compartidos servidor ↔ web. */
 
+import type { Potencial } from './potencial.ts';
+
 export type ModelId = 'ecmwf' | 'gfs' | 'icon';
 
 /** Lo más fuerte de un día (hora de Argentina) en el punto (la casilla de 0,25° que lo contiene, ~25 km). */
@@ -61,6 +63,8 @@ export interface ModelsPointResponse {
   lat: number;
   generatedAt: string;
   models: ModelPoint[];
+  /** Potencial de cada parte del día por fecha (shared/potencial.ts), si está la sinóptica. */
+  pot?: Record<string, (Potencial | null)[]>;
 }
 
 /** SPC: SHIP > 1 favorable para granizo de 5 cm o más; > 4, muy alto. */

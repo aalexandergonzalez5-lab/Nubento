@@ -63,7 +63,7 @@ test('riesgo de hoy: vale lo más probable entre los modelos y la tormenta que v
   const sin = de(null), con = de(vivoEn(ns, -61, -31));
   assert.deepEqual([sin.granizo.c, con.granizo.c, con.supercelda.c, con.tornado.c, con.lluvia.c], [0, 3, 3, sin.tornado.c, ns[0].pel.intensa!.c]);
   assert.match(con.granizo.texto, /huevo/);
-  const v = leerVivo(riesgoVivo(ns, Date.parse('2026-12-23T19:00:00Z')))!, N = CAJA.ni * CAJA.nj;
+  const v = leerVivo(riesgoVivo(ns, Date.parse('2026-12-23T19:00:00Z')), '2026-12-23')!, N = CAJA.ni * CAJA.nj;
   const d = { fecha: '', modelos: [], partes: [], v, g: new Proxy({}, { get: () => new Uint8Array(N) }) } as unknown as Parameters<typeof probEn>[0];
   const k = Math.round((CAJA.norte + 31) / CAJA.paso) * CAJA.ni + Math.round((-61 - CAJA.oeste) / CAJA.paso);
   // Las 19 UTC son las 16: solo la tarde.

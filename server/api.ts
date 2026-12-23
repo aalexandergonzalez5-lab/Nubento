@@ -59,7 +59,8 @@ import { CAMPOS, type CampoId } from '../shared/campos.ts';
 import type { VientosSat } from './providers/goes/vientos.ts';
 import { SatDsi } from './providers/goes/dsi.ts';
 import { crearRiesgo } from './riesgo.ts';
-import { nucleosDe, riesgoVivo, vivoEn, type Nucleo } from './nucleos.ts';
+import { Potenciales, potencialEn } from './potencial.ts';
+import { nucleoCerca, nucleosDe, riesgoVivo, vivoEn, type Nucleo } from './nucleos.ts';
 import { crearPeligros } from './peligros.ts';
 import { preparar, type Contexto as Evidencias } from './evidencia.ts';
 import { cartaDe } from '../shared/sinoptica.ts';
@@ -211,7 +212,8 @@ export function createApi(opts: ApiOptions): Api {
     return ctx.c;
   };
   const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames, contexto: contextoAhora, lluvia: (lon, lat, t) => rain.nucleo(lon, lat, t) });
-  const riesgo = crearRiesgo(() => opts.modelos ?? null);
+  const potenciales = new Potenciales(() => opts.sinoptica ?? null);
+  const riesgo = crearRiesgo(() => opts.modelos ?? null, potenciales);
   const satStorms = new SatStorms(sat, {
     peligros: (s, k, t, r) => peligros.de(s, k, t, r),
     ambiente: (lon, lat) => peligros.vientoEn(lon, lat),
@@ -632,7 +634,7 @@ export function createApi(opts: ApiOptions): Api {
     // El mapa de riesgo se arma apenas entra una corrida o cambia el día, no cuando alguien lo abre.
     let armado = '';
     setInterval(() => {
-      const v = modelos.version();
+      const v = `${modelos.version()}|${potenciales.version()}`;
       if (v === armado || !modelos.fechas().length) return;
       armado = v;
       void (async () => { for (const d of [0, 1, 2]) await riesgo(d); })().catch(() => (armado = ''));
@@ -907,6 +909,12 @@ export function createApi(opts: ApiOptions): Api {
         if (!n) return json({ hora: null, capas: null }, 200, { 'cache-control': 'public, max-age=30' });
         return new Response((n.json ??= JSON.stringify(riesgoVivo(n.ns, n.hora))), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60' } });
       }
+      if (path === '/api/riesgo/cerca') {
+        const lon = Number(url.searchParams.get('lon') ?? NaN), lat = Number(url.searchParams.get('lat') ?? NaN);
+        if (!Number.isFinite(lon) || !Number.isFinite(lat)) return json({ error: 'lat/lon inválidos' }, 400);
+        const n = nucleosAhora(Date.now());
+        return json({ hora: n && new Date(n.hora).toISOString(), t: n && nucleoCerca(n.ns, lon, lat) }, 200, { 'cache-control': 'public, max-age=60' });
+      }
       if (rd) {
         const r = await riesgo(Number(rd));
         if (!r) return json({ error: 'Los modelos todavía se están calculando' }, 503, { 'cache-control': 'no-store' });
@@ -918,7 +926,9 @@ export function createApi(opts: ApiOptions): Api {
         if (!modelos) return json({ error: 'Los modelos no están disponibles en este servidor' }, 503);
         const lon = Math.round(Number(url.searchParams.get('lon')) * 100) / 100, lat = Math.round(Number(url.searchParams.get('lat')) * 100) / 100;
         if (!Number.isFinite(lon) || !Number.isFinite(lat)) return json({ error: 'lat/lon inválidos' }, 400);
-        return json(modelos.point(lon, lat), 200, { 'cache-control': 'public, max-age=300' });
+        const r = modelos.point(lon, lat), fs = [...new Set(r.models.flatMap((m) => m.days.map((d) => d.date)))].sort().slice(0, 3);
+        const pot = await Promise.all(fs.map(async (f) => [f, (await potenciales.dia(f).catch(() => [])).map((c) => potencialEn(c, lon, lat))] as const));
+        return json({ ...r, pot: Object.fromEntries(pot) }, 200, { 'cache-control': 'public, max-age=300' });
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return path.startsWith('/api/') ? new Response(null, { status: 405 }) : null;
       if (path.startsWith('/api/lluvia/')) return lluviaRoute(url);

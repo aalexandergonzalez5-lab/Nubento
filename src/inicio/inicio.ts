@@ -288,9 +288,9 @@ export class Inicio {
     if (this.dia >= fechas.length) this.dia = 0;
     this.poner('proximas', p ? proximasHtml(modelos, fechas, now) : '');
     this.poner('modelos', p ? porModeloHtml(modelos, fechas) : '');
-    this.poner('tira', p && fechas.length ? tiraHtml(modelos!, fechas[0], d?.vivo) : '');
+    this.poner('tira', p && fechas.length ? tiraHtml(modelos!, fechas[0], d?.vivo, now) : '');
     this.poner('sevdia', p ? diaSevero(modelos, fechas, this.dia, now, d?.vivo) : '');
-    this.poner('sevque', p && fechas.length ? ingredientesHtml(modelos!, fechas[this.dia], this.dia === 0 ? (d?.sondeo ?? null) : null, now) + consejosHtml(modelos!, fechas[this.dia], this.dia === 0 ? d?.vivo : null) : '');
+    this.poner('sevque', p && fechas.length ? ingredientesHtml(modelos!, fechas[this.dia], this.dia === 0 ? (d?.sondeo ?? null) : null, now) + consejosHtml(modelos!, fechas[this.dia], this.dia === 0 ? d?.vivo : null, this.dia === 0 ? now : undefined) : '');
     this.poner('sevahora', p && d ? severasHtml(d, now, this.acps(now)) : '');
     this.verVista();
     this.poner('alrededor', p && d ? this.alrededorHtml(d, p, now) : '');
@@ -334,7 +334,7 @@ export class Inicio {
   private verRiesgo() {
     const p = this.lugar, fechas = p ? fechasDe(this.c.modelos.punto(p.lon, p.lat)?.data ?? null) : [];
     if (!fechas.length) return;
-    if (this.riesgo) return this.riesgo.estado({ dia: this.dia, fechas, lugar: p, severas: this.dato?.severas?.lista ?? [] });
+    if (this.riesgo) return this.riesgo.estado({ dia: this.dia, fechas, lugar: p, severas: this.dato?.severas?.lista ?? [], modelos: this.c.modelos.punto(p!.lon, p!.lat)?.data ?? null, vivo: this.dato?.vivo ?? null });
     if (this.cargandoRiesgo) return;
     this.cargandoRiesgo = true;
     void import('./mapa-riesgo.ts').then((m) => {
