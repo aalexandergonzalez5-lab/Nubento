@@ -11,7 +11,6 @@ import type { ModelDay } from '../shared/modelos.ts';
 import type { Evidencia } from '../shared/peligros.ts';
 import type { SondeosResponse } from '../shared/sondeos.ts';
 import { distanciaA, FRENTE_TEXT, type Frente } from '../shared/sinoptica.ts';
-import { baseNube } from '../shared/tipo-tormenta.ts';
 import type { SatStorm } from '../shared/tormentas-sat.ts';
 import type { WarningFeature } from '../shared/warnings.ts';
 import { activeAt, warningsAtPoint } from '../src/warnings/logic.ts';
@@ -56,13 +55,6 @@ export function preparar(es: EstacionMeteo[], antes: (id: string, desde: number)
     const m = sirve ? modelo(e.lon, e.lat, t) : null;
     return { e, t, bajon, exceso: m ? energia(e.temp!, e.hum!, e.alt!) - energia(m.temp, m.hum, e.alt!) : null };
   });
-}
-
-/** Base de la nube (m) según lo medido cerca, donde no llueve: la del medio de las tres más cercanas a 60 km. null: nadie mide ahí. */
-export function baseMedida(es: EstacionLista[], lon: number, lat: number, t: number): number | null {
-  const b = es.filter((x) => x.e.temp !== null && x.e.hum !== null && Math.abs(t - x.t) <= 90 * MIN && x.bajon < 3 && !mojada(x.e))
-    .map((x) => ({ km: distKm(x.e.lon, x.e.lat, lon, lat), m: baseNube(x.e.temp!, x.e.hum!) })).filter((x) => x.km <= 60).sort((p, q) => p.km - q.km).slice(0, 3).map((x) => x.m).sort((p, q) => p - q);
-  return b.length ? b[(b.length - 1) >> 1] : null;
 }
 
 export interface Contexto {

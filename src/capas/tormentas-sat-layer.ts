@@ -14,7 +14,7 @@ import { historia, pedirCuadros } from './cuadros-sat.ts';
 import { porNucleo, type SatSignal, type SatStorm, type SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { correr, hhmm } from './logic.ts';
 import { CLASE_TEXT, claseDe, LLUVIA_MMH, SISTEMA_TEXT, colorPeligro, comoEs, etiqueta, PEL_COLORS, TAMANO, type PeligroId, RAFAGA_PROB } from '../../shared/peligros.ts';
-import { SEGURO, TIPO, VARIANTE } from '../../shared/tipo-tormenta.ts';
+import { SEGURO, TIPO } from '../../shared/tipo-tormenta.ts';
 import { CHANCE_TEXT, type Chance } from '../../shared/modelos.ts';
 import { section, tile, type Tile } from './lectura.ts';
 
@@ -514,13 +514,13 @@ const mayus = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 /** Qué tipo de tormenta sería, en un renglón. */
 function tipoHtml(s: SatStorm, de: string): string {
   const t = s.tipo;
-  return t ? `<p class="ts-tn"><span>${de}</span><b>${TIPO[t.id].nombre}</b><em>${SEGURO[t.c]}${t.id === 'supercelda' && t.variante ? ` · ${t.variante === 'clasica' ? 'clásica' : `quizás ${t.variante.toUpperCase()}`}` : ''}</em></p>` : '';
+  return t ? `<p class="ts-tn"><span>${de}</span><b>${TIPO[t.id].nombre}</b><em>${SEGURO[t.c]}</em></p>` : '';
 }
 /** El porqué del tipo, para el detalle. */
 function tipoNotas(s: SatStorm): string[] {
   const t = s.tipo;
   if (!t) return [];
-  const mas = [t.adentro ? `${t.adentro > 1 ? 'es probable que tenga' : 'podría tener'} una supercelda adentro` : '', t.variante && VARIANTE[t.variante] ? `${t.adentro ? 'si la tiene, ' : t.id === 'supercelda' ? 'si lo es, ' : 'si fuera supercelda, '}${VARIANTE[t.variante]}` : ''].filter(Boolean).join('; ');
+  const mas = t.adentro ? `${t.adentro > 1 ? 'es probable que tenga' : 'podría tener'} una supercelda adentro` : '';
   return [
     `<b>${TIPO[t.id].nombre}:</b> ${TIPO[t.id].es}${t.otra ? ` También podría ser: ${minus(TIPO[t.otra].nombre)}.` : ''}${mas ? ` ${mayus(mas)}.` : ''}${t.falta ? ` ${t.falta}` : ''}`,
     `<b>Cómo se sabe el tipo:</b> ${t.ve.join('; ')}.${t.ccm ? ' La nube ya tiene el tamaño de un complejo convectivo de mesoescala (CCM); para serlo también tiene que durar 6 horas y ser redondeada.' : ''}`,

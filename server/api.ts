@@ -226,7 +226,7 @@ export function createApi(opts: ApiOptions): Api {
   const histRiesgo = opts.historia ? new RiesgoHistoria(join(opts.historia, 'riesgo')) : null;
   const satStorms = new SatStorms(sat, {
     peligros: (s, k, t, r) => peligros.de(s, k, t, r),
-    ambiente: (lon, lat, t) => peligros.vientoEn(lon, lat, t),
+    shear: (lon, lat) => peligros.shearEn(lon, lat),
     viento: vientoDeMapas(() => opts.sinoptica?.mapas ?? null),
     tops: (id) => satTops.get(id),
     flashesBetween: (a, b) => glm.flashesBetween(a, b),

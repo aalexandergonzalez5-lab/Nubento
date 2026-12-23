@@ -33,7 +33,7 @@ export interface Peligros {
   rafagas: { c: Chance; kmh: number | null };
   supercelda: { c: Chance };
   /** Lluvia intensa: la que puede anegar en poco rato. `mmh`: la más fuerte que estima el satélite ahí; `mm`: lo que dejaría en un lugar si sigue a este paso. Ausente en lo guardado antes. */
-  intensa?: { c: Chance; mmh: number | null; mm: number | null; /** Ancho de la zona de 10 mm/h o más (km). */ ancho?: number };
+  intensa?: { c: Chance; mmh: number | null; mm: number | null };
   /** Solo para la ficha: hasta cuánto podría soplar ESTA tormenta (km/h), velocidad de la corriente que sube (km/h) y cuánto pasa el tope la tropopausa (km). */
   viento?: number | null;
   /** Desde cuánto: la ráfaga se da de tanto a tanto (`vientoDe` a `viento`). Ausente en lo guardado antes. */
@@ -319,7 +319,7 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
     cmDe,
     rafagas: { c: sube(cr as Chance, x?.bajon ? (Math.min(2, cr + 1) as Chance) : 0, x?.rafaga ? x.rafaga + 1 : 0), kmh },
     supercelda: { c: sc },
-    intensa: { c: sube(cl, x?.llueve ? 3 : 0), mmh: l && Math.round(l.mmh), mm: mm === null ? null : Math.round(mm / 5) * 5, ...(l && { ancho: Math.round(l.ancho) }) },
+    intensa: { c: sube(cl, x?.llueve ? 3 : 0), mmh: l && Math.round(l.mmh), mm: mm === null ? null : Math.round(mm / 5) * 5 },
     // Si una estación ya midió más, manda eso.
     viento: Math.max(r1, medida && medida + 20),
     vientoDe: Math.max(r0, medida),
