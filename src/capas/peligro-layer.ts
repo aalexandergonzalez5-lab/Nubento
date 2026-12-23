@@ -6,7 +6,7 @@
 import type { Map as MlMap } from 'maplibre-gl';
 import { ALT_STOPS, colorPeligro, etiqueta, PEL_COLORS, PEL_NOMBRE, ZONA_KM, type PeligroId, type TrazaResponse } from '../../shared/peligros.ts';
 import { TORNADO_TEXT } from '../../shared/modelos.ts';
-import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
+import { porNucleo, type SatStormsResponse } from '../../shared/tormentas-sat.ts';
 
 const SRC = 'nb-pel';
 const L_TRAZA = 'nb-pel-traza', L_ZONA = 'nb-pel-zona', L_HALO = 'nb-pel-halo', L_CLARO = 'nb-pel-claro', L_BORDE = 'nb-pel-borde', L_PUNTO = 'nb-pel-punto', L_TXT = 'nb-pel-txt';
@@ -98,7 +98,7 @@ export class PeligroLayer {
     const q = this.que, fs: unknown[] = [];
     if (q) {
       for (const t of this.traza.get(this.storms?.frame ?? '')?.topes ?? []) fs.push({ type: 'Feature', properties: { k: 'traza', min: t.min }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
-      for (const st of this.storms?.storms ?? []) {
+      for (const st of porNucleo(this.storms?.storms ?? [])) {
         const c = colorPeligro(st.pel, q);
         // Lo guardado antes de que hubiera polígonos: un círculo en cada tope.
         if (c) for (const z of st.zonas ?? (st.topes?.length ? st.topes : [[st.lon, st.lat]]).map(([lon, lat]) => circulo(lon, lat, ZONA_KM))) fs.push({ type: 'Feature', properties: { k: 'zona', c }, geometry: { type: 'Polygon', coordinates: [z] } });

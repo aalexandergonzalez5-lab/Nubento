@@ -5,7 +5,7 @@
 import { VIEJA_MS, type EstacionMeteo } from '../shared/estaciones.ts';
 import { ALREDEDOR_KM, type EstacionCerca, type SondeoCerca, type TormentaCerca, type TormentaSevera } from '../shared/inicio.ts';
 import type { SondeosResponse } from '../shared/sondeos.ts';
-import type { SatStorm } from '../shared/tormentas-sat.ts';
+import { porNucleo, type SatStorm } from '../shared/tormentas-sat.ts';
 import { claseDe, esAncha } from '../shared/peligros.ts';
 import { vivoEn, type Nucleo } from './nucleos.ts';
 import { amenazaDe, bearing, conSistemas, distKm, distToHull, stormsFor } from './push/reglas.ts';
@@ -77,7 +77,7 @@ export function rayosDe(flashes: { lon: number; lat: number; t: number }[], lon:
 
 /** `lugarDe` null: lejos de todo lo que cubre Nubento, no se muestra. Las tormentas de la región con probabilidad media o alta de granizo, ráfagas o supercelda; primero la peor. */
 export function severasDe(storms: SatStorm[], lon: number, lat: number, lugarDe: (lon: number, lat: number) => string | null, tope = 6): { n: number; lista: TormentaSevera[] } {
-  const xs = storms.flatMap((s) => {
+  const xs = porNucleo(storms).flatMap((s) => {
     const p = s.pel, c = p ? Math.max(p.granizo.c, p.rafagas.c, p.supercelda.c) : 0;
     // El tamaño del granizo desempata; la supercelda es solo por ambiente y pesa menos.
     const lugar = p && s.flashes10 && c >= 2 ? (s.place ?? lugarDe(s.lon, s.lat)) : null;

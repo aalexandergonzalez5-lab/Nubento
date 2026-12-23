@@ -16,7 +16,8 @@ Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda
 | Si el tope se enfría o se calienta, y la velocidad | Altura de la isoterma de 0 °C |
 
 - Se suman puntos de cada columna. **Sin ninguna señal en la tormenta no pasa de «baja»**, aunque el ambiente sea muy bueno.
-- **Tamaño del granizo:** «5 cm o más» con SHIP de 1,5 o más y al menos dos puntos de la tormenta; «2 a 5 cm» con SHIP desde 0,5 y alguna señal; si no, «menos de 2 cm».
+- **Granizo «alta»** pide tres puntos de la tormenta: con dos, en un día de mucho ambiente, la juntaba casi cualquiera.
+- **Tamaño del granizo:** «5 cm o más» con SHIP de 1,5 o más y al menos dos puntos de la tormenta, o SHIP de 1 o más con ambiente de supercelda, una señal y cuatro puntos; «2 a 5 cm» con SHIP desde 0,5 y alguna señal; si no, «menos de 2 cm».
 - **Supercelda:** hace falta el ambiente (cortante de 20 m/s con energía). Un sistema enorme no pasa de «baja».
 - **Tornado** (solo en su mapa, nunca en avisos ni en Nubi)**:** qué tan favorable es el ambiente (STP), nunca más que la supercelda. El satélite no ve tornados. En el mapa se escribe solo desde «favorable».
 - **Actividad eléctrica:** desde 15 rayos por minuto suma un punto y desde 40 suma dos (en un sistema enorme, cuatro veces más, porque junta muchas tormentas).
@@ -47,6 +48,26 @@ Las notificaciones van en texto corrido, sin foto y con los riesgos primero: cer
 La estación cuenta si está a 10 km de la nube (15 de la celda activa), donde está la tormenta ahora o donde estaba cuando se
 midió. La tormenta tiene que tener rayos. Distancias, tiempos y puntos: criterio de Nubento, sin comparar con daños denunciados.
 En la ficha va como «Medido abajo», sin valores.
+
+## Cada núcleo por separado (`server/providers/goes/partes.ts`)
+
+El 23/12/2026 un sistema de 850.000 km² tapaba Entre Ríos y Santa Fe y salía como una sola tormenta, con el nombre de su punto más frío (Federación). En Santa Fe caía granizo y no se nombraba, aunque los datos estaban: núcleos de hasta 62 rayos por minuto y topes 7 a 12 °C más fríos que el yunque. Desde entonces:
+
+- Una nube con dos zonas de rayos o más se abre en **núcleos** (hasta 25). Cada uno tiene su lugar, su ficha, su polígono, sus topes (a 30 km o menos), su salto de rayos (desde 10 por minuto) y su enfriamiento.
+- **Los topes que sobresalen duran poco:** si ahora no se ve ninguno, vale el de los últimos 20 minutos, corrido con el movimiento del núcleo. Si se repiten en tres imágenes, suma un punto: la corriente se mantiene.
+- **Supercelda «alta»** en un núcleo pide topes en tres imágenes.
+- Un tope lejos de toda zona con rayos es un núcleo aparte. Las notificaciones usan las mismas señales.
+
+Repitiendo la noche del 22 al 23 (34 imágenes, 1365 núcleos), «alta» queda en 1 de cada 4, con Las Colonias, Rafaela, La Capital y Paraná entre las 23 y las 4. No está comparado con granizo denunciado.
+
+## Tamaño estimado en cm (`tamanoCm`)
+
+Solo en la ficha, con «est.»; nunca en avisos ni en el mapa. Es la piedra que podría sostener la corriente que sube, W, y vale la mayor de dos cuentas:
+
+1. del 25 al 45 % (según los puntos de la tormenta) de la máxima teórica, √(2·CAPE);
+2. lo que el tope pasa de largo: ΔT sobre el yunque / 8 K por km, y W = 0,02 1/s × esa altura.
+
+La piedra que cae a esa velocidad mide W² / 245 cm (esfera, Cd 0,6, aire 0,8 kg/m³, hielo 900 kg/m³). Se queda dentro del rango de tamaño de arriba, entre 0,5 y 8 cm, de a medio centímetro. **El satélite no ve el granizo:** es un orden de magnitud, no una medición.
 
 ## Falta
 
