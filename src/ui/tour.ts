@@ -29,6 +29,7 @@ const PASOS: Record<Recorrido, Paso[]> = {
     { sel: '.rb-line', t: 'Para atrás en el tiempo', d: 'Tocá ▶ para animar o arrastrá la barra, hasta 24 horas atrás. «Ahora» te trae a la última imagen.' },
     { sel: '[data-q="guardar"]', t: 'Guardar y compartir', d: 'Bajá la imagen o la animación, o mandá el link a un amigo.' },
     { sel: '.fondo-btn', t: 'Mapa de fondo', d: 'Topográfico, relieve, foto satelital, calles…' },
+    { sel: '.lapiz-btn', t: 'Modo análisis', d: 'Dibujá sobre el mapa con lápiz, flechas, zonas y frentes. Ideal para explicar una tormenta en un video.' },
     { sel: ':root[data-modo="celu"] #handle, .tabs', t: 'El panel', d: 'Lugar, avisos oficiales, ríos y sondeos. En el celu, arrastralo para subirlo o bajarlo.' },
     { sel: '#ir-inicio', t: 'Volver', d: 'El logo te lleva de nuevo al inicio.' },
   ],

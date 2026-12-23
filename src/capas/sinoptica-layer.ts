@@ -16,7 +16,7 @@ export interface QueSinoptica {
 }
 
 /** El símbolo del frente, apoyado en la línea (la mitad de arriba queda a la izquierda del recorrido). */
-function simbolo(k: TipoFrente): ImageData {
+export function simbolo(k: TipoFrente): ImageData {
   const s = 56, c = document.createElement('canvas');
   c.width = k === 'quieto' ? s * 2 : s;
   c.height = s;
