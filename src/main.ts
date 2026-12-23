@@ -1,7 +1,6 @@
 import { AvisosCelu } from './ui/avisos-celu.ts';
 // MapLibre (≈1 MB) se carga de forma dinámica: el panel con los avisos aparece
 // sin esperar a que el navegador descargue y compile el motor del mapa.
-import { NearLightningChip } from './ui/rayos-cerca.ts';
 import type { IControl, LngLat, Map as MlMap, MapMouseEvent, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 busca su worker junto a su propio módulo; con Vite hay que indicarlo explícitamente.
@@ -90,7 +89,8 @@ const state = {
   /** Pestaña elegida; null = la que corresponda (ACP si hay vigentes, si no Alertas). */
   tab: null as PanelTab | null,
   locating: false,
-  expanded: false,
+  /** Altura del panel en el celu: 0 bajado (solo las pestañas), 1 a media pantalla, 2 casi entero. */
+  nivel: 0 as 0 | 1 | 2,
   /** Nombre del departamento del punto consultado, por clave "lat,lon" redondeada. */
   places: new Map<string, string | null>(),
 };
@@ -498,8 +498,9 @@ function sheetPadding() {
   // Con la pantalla dividida todos los mapas comparten el centro: sin márgenes.
   if (Number(document.documentElement.dataset.split) > 1) return { top: 0, bottom: 0, left: 0, right: 0 };
   if (isMobile()) {
-    const h = panel.getBoundingClientRect().height;
-    return { top: 110, bottom: h + 20, left: 30, right: 30 };
+    // La altura a la que va, no la de este instante: el panel sube con una animación.
+    const h = altoPanel(state.nivel);
+    return { top: 120, bottom: h + 20, left: 30, right: 30 };
   }
   return { top: 110, bottom: 40, left: 40, right: panel.getBoundingClientRect().width + 40 };
 }
@@ -529,7 +530,7 @@ function pickAt(ll: LngLat) {
   const hit = map.queryRenderedFeatures(pt, { layers: WARNING_FILL_LAYERS.filter((l) => map.getLayer(l)) });
   state.selectedKey = hit.length ? groupKey(hit[0].properties as WarningFeature['properties']) : null;
   placeProbe();
-  setExpanded(true, false);
+  setNivel(1, false);
   render();
 }
 
@@ -547,7 +548,6 @@ function placeProbe() {
 
 // ---------- ubicación ----------
 /** Aviso de rayos cerca de tu ubicación (cuando la compartís). */
-let nearRay: NearLightningChip | null = null;
 function readSavedLoc(): { lon: number; lat: number } | null {
   try {
     const v = JSON.parse(localStorage.getItem(LS.loc) ?? 'null');
@@ -573,7 +573,7 @@ function locateAsync(): Promise<{ lon: number; lat: number } | null> {
 /** Lugar elegido escribiendo la localidad (bienvenida), si no se usa el GPS. */
 const LS_LUGAR = 'nb.lugar';
 
-/** Fija «tu ubicación» (del GPS o elegida de la lista): punto, chip de rayos cerca, marcador y mapa. */
+/** Fija «tu ubicación» (del GPS o elegida de la lista): punto, marcador y mapa. */
 let mapReady = false;
 function applyUser(p: { lon: number; lat: number }, fly = true) {
   state.user = { lon: p.lon, lat: p.lat };
@@ -586,8 +586,6 @@ function applyUser(p: { lon: number; lat: number }, fly = true) {
   render();
 }
 function ponerUsuario(p: { lon: number; lat: number }, fly: boolean) {
-  nearRay ??= new NearLightningChip(map);
-  nearRay.setUser(p);
   if (!userMarker) userMarker = new ml.Marker({ element: dotEl('user-dot', 'Tu ubicación') });
   userMarker.setLngLat([p.lon, p.lat]).addTo(map);
   if (fly) map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
@@ -852,7 +850,7 @@ function verLugar() {
       state.selectedKey = null;
       placeProbe();
       state.tab = 'inicio';
-      setExpanded(true, false);
+      setNivel(1, false);
       map?.easeTo({ center: [l.lon, l.lat], zoom: Math.max(map.getZoom(), 8), padding: sheetPadding(), duration: 800 });
       render();
     },
@@ -1053,7 +1051,7 @@ function renderStatus() {
   const latest = smn.map((s) => s.lastSuccess).filter(Boolean).sort().at(0) ?? null;
   if (acp.length) {
     statusBtn.classList.add('acp');
-    statusBtn.textContent = `${new Set(acp.map((f) => f.properties.capId.split('#')[0])).size > 1 ? 'Hay ACP vigentes' : 'ACP vigente'} · SMN`;
+    statusBtn.textContent = isMobile() ? 'Hay ACP' : `${new Set(acp.map((f) => f.properties.capId.split('#')[0])).size > 1 ? 'Hay ACP vigentes' : 'ACP vigente'} · SMN`;
   } else {
     statusBtn.textContent = `SMN · ${relativeAgo(latest, Date.now())}`;
   }
@@ -1157,12 +1155,24 @@ function render() {
   refreshMapData();
 }
 
-function setExpanded(v: boolean, rerender = true) {
-  state.expanded = v;
-  document.documentElement.classList.toggle('sheet-expanded', v);
-  handle.setAttribute('aria-expanded', String(v));
+/** Alto en píxeles del panel del celu en cada posición (el mismo que usa el CSS). */
+function altoPanel(n: 0 | 1 | 2): number {
+  const abajo = parseFloat(getComputedStyle(panel).paddingBottom) || 0;
+  return n === 0 ? PANEL_BAJO + abajo : innerHeight * (n === 1 ? 0.46 : 0.78);
+}
+const PANEL_BAJO = 62;
+
+function setNivel(n: 0 | 1 | 2, rerender = true) {
+  state.nivel = n;
+  document.documentElement.classList.toggle('sheet-expanded', n > 0);
+  document.documentElement.classList.toggle('sheet-full', n === 2);
+  handle.setAttribute('aria-expanded', String(n > 0));
+  handle.setAttribute('aria-label', n > 0 ? 'Bajar el panel' : 'Subir el panel');
+  // Bajado, lo de adentro no se ve: que tampoco se llegue con el teclado o el lector.
+  panelBody.inert = isMobile() && n === 0;
   if (rerender) render();
 }
+const setExpanded = (v: boolean, rerender = true) => setNivel(v ? 2 : 0, rerender);
 
 // eventos (delegados: el panel se re-renderiza)
 panelBody.addEventListener('click', (e) => {
@@ -1270,12 +1280,21 @@ timesNav.addEventListener('click', (e) => {
     state.allDays = false;
     state.day = null;
   }
-  if (isMobile() && !state.expanded) setExpanded(true, false);
+  if (isMobile() && !state.nivel) setNivel(1, false);
   panelBody.scrollTop = 0;
   render();
 });
-handle.addEventListener('click', () => setExpanded(!state.expanded));
+handle.addEventListener('click', () => setNivel(state.nivel ? 0 : 1));
 statusBtn.addEventListener('click', () => {
+  // Con un ACP vigente, el botón lleva a verlo; si no, a las fuentes.
+  if (statusBtn.classList.contains('acp')) {
+    state.tab = 'acp';
+    state.time = null;
+    state.allDays = false;
+    state.day = null;
+    panelBody.scrollTop = 0;
+    return setNivel(1);
+  }
   setExpanded(true);
   const src = document.getElementById('sources') as HTMLDetailsElement | null;
   if (src) {
@@ -1285,22 +1304,54 @@ statusBtn.addEventListener('click', () => {
 });
 themeBtn.addEventListener('click', () => void switchTheme());
 
-// gesto simple de arrastre vertical para el bottom-sheet
-let dragY: number | null = null;
-handle.addEventListener('touchstart', (e) => (dragY = e.touches[0].clientY), { passive: true });
-handle.addEventListener(
-  'touchend',
-  (e) => {
-    if (dragY === null) return;
-    const dy = e.changedTouches[0].clientY - dragY;
-    dragY = null;
-    if (Math.abs(dy) > 30) {
-      e.preventDefault(); // evita el click posterior
-      setExpanded(dy < 0);
-    }
-  },
-  { passive: false },
-);
+// El panel del celu se arrastra desde la manija o las pestañas: acompaña al dedo y queda en la altura más cercana.
+let arrastre: { id: number; y: number; h: number; t0: number; ult: number; va: boolean } | null = null;
+let recienArrastrado = false;
+for (const el of [handle, timesNav]) {
+  el.addEventListener('pointerdown', (e) => {
+    if (!isMobile() || !e.isPrimary) return;
+    recienArrastrado = false;
+    arrastre = { id: e.pointerId, y: e.clientY, h: panel.getBoundingClientRect().height, t0: e.timeStamp, ult: e.clientY, va: false };
+  });
+  // Que el navegador no lo tome como un desplazamiento propio: si no, se come el toque siguiente.
+  el.addEventListener('touchmove', (e) => isMobile() && e.cancelable && e.preventDefault(), { passive: false });
+  // Soltar después de arrastrar no cuenta como toque.
+  el.addEventListener('click', (e) => {
+    if (!recienArrastrado) return;
+    recienArrastrado = false;
+    e.stopImmediatePropagation();
+    e.preventDefault();
+  }, true);
+}
+addEventListener('pointermove', (e) => {
+  const a = arrastre;
+  if (!a || e.pointerId !== a.id) return;
+  if (!a.va) {
+    if (Math.abs(e.clientY - a.y) < 8) return;
+    a.va = true;
+    document.documentElement.classList.add('sheet-drag');
+  }
+  a.ult = e.clientY;
+  panel.style.height = `${Math.max(altoPanel(0), Math.min(altoPanel(2), a.h + a.y - e.clientY))}px`;
+});
+for (const ev of ['pointerup', 'pointercancel'] as const)
+  addEventListener(ev, (e) => {
+    const a = arrastre;
+    if (!a || e.pointerId !== a.id) return;
+    arrastre = null;
+    if (!a.va) return;
+    recienArrastrado = ev === 'pointerup';
+    setTimeout(() => (recienArrastrado = false), 80);
+    // Queda en la altura más cercana; un gesto breve, aunque sea corto, pasa a la siguiente.
+    const dy = a.ult - a.y, h = a.h - dy, breve = e.timeStamp - a.t0 < 350 && Math.abs(dy) > 20;
+    let n = ([0, 1, 2] as const).reduce((m, k) => (Math.abs(altoPanel(k) - h) < Math.abs(altoPanel(m) - h) ? k : m));
+    if (breve && dy > 0) n = Math.min(n, Math.max(0, state.nivel - 1)) as 0 | 1 | 2;
+    if (breve && dy < 0) n = Math.max(n, Math.min(2, state.nivel + 1)) as 0 | 1 | 2;
+    document.documentElement.classList.remove('sheet-drag');
+    panel.style.height = '';
+    setNivel(n);
+  });
+setNivel(0, false);
 
 // refresco de textos relativos ("hace 2 min") y de "ahora"
 setInterval(() => {
@@ -1374,7 +1425,7 @@ function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
   }
   if (d === 'alertas') state.fenomeno = null;
   if (d === 'sondeos') state.sond = { id: null, t: null };
-  setExpanded(d === 'alertas' || d === 'acp' || d === 'rios' || d === 'sondeos', false);
+  setNivel(d === 'sondeos' ? 2 : d === 'alertas' || d === 'acp' || d === 'rios' ? 1 : 0, false);
   irAlMapa(() => {
     const p = en ?? state.probe ?? state.user;
     if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' || d === 'lluvia' ? 5.5 : d === 'tormentas' || d === 'rayos' ? 6.2 : 7.2, padding: sheetPadding(), duration: 600 });

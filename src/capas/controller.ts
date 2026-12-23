@@ -58,7 +58,8 @@ const SOLO: Partial<Opciones> = { lluvia: false, capeSat: false, peligro: null }
 const grupo = (titulo: string, html: string) => (html.trim() ? `<section class="og">${titulo ? `<h3>${titulo}</h3>` : ''}${html}</section>` : '');
 
 const svg = (d: string) => `<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const ICO: Record<Categoria | 'guardar' | 'opciones', string> = {
+const ICO: Record<Categoria | 'guardar' | 'opciones' | 'capas', string> = {
+  capas: svg('<rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/>'),
   seguimiento: svg('<circle cx="7" cy="16" r="3.4"/><path d="M9.6 13.600 18.5 5M12.700 4.800h6v6"/>'),
   satelite: svg('<path d="M7 17.5h9.5a3.8 3.8 0 0 0 .3-7.6 5.6 5.6 0 0 0-10.7 1.3A3.2 3.2 0 0 0 7 17.5z"/>'),
   rayos: svg('<path d="M13 2.5 5.5 13.5H11l-1 8 7.5-11H12z"/>'),
@@ -829,6 +830,7 @@ export class CapasController {
       const a = (e.target as HTMLElement).closest<HTMLElement>('[data-r]')?.dataset.r;
       if (a === 'play') this.playing ? this.pause() : this.play();
       if (a === 'opts') this.openDialog(true);
+      if (a === 'capas') return this.toggleTray(this.tray ?? this.ultima);
       if (a === 'prev' || a === 'next') this.stepTo(this.index + (a === 'next' ? 1 : -1));
       if (a === 'hist') {
         const i = RR_HISTORY.indexOf(this.opts.minutes);
@@ -1054,6 +1056,7 @@ export class CapasController {
         <button type="button" class="rb-prod" data-q="galeria" aria-label="Elegir qué ver en el mapa"><span class="rb-img"></span><span class="rb-txt"><strong class="rb-name"></strong><span class="rtext" aria-live="polite"></span></span></button>
         <button type="button" class="rb-live" data-r="live" hidden>Ahora</button>
         <button type="button" class="rb-ico" data-q="guardar" aria-label="Guardar o compartir" title="Guardar o compartir">${ICO.guardar}</button>
+        <button type="button" class="rb-capas" data-r="capas" aria-expanded="false" aria-label="Capas y opciones del mapa">${ICO.capas}<span>Capas</span></button>
       </div>
       <div class="rseek"><button type="button" class="rbtn play" data-r="play"></button>
         <button type="button" class="rstep" data-r="prev" aria-label="Cuadro anterior">‹</button>
@@ -1081,8 +1084,12 @@ export class CapasController {
   /** Categoría desplegada debajo de la barra. En la compu arranca abierta (hay lugar). */
   private tray: Categoria | null = document.documentElement.dataset.modo === 'compu' ? 'satelite' : null;
 
+  /** En el celu la barra es una tira: «Capas» abre las categorías donde se las dejó. */
+  private ultima: Categoria = 'satelite';
+
   private toggleTray(c: Categoria) {
     this.tray = this.tray === c ? null : c;
+    this.ultima = c;
     this.renderQuick();
   }
 
@@ -1113,6 +1120,7 @@ export class CapasController {
     }
     this.bar.querySelector('.rb-img')!.innerHTML = this.escActual() ? escenaImg(this.escActual()!, true) : ICO.satelite;
     host.hidden = !this.tray;
+    this.bar.querySelector('.rb-capas')!.setAttribute('aria-expanded', String(Boolean(this.tray)));
     document.documentElement.classList.toggle('rb-abierta', Boolean(this.tray));
     // Conservar adónde se deslizó.
     const x = host.dataset.de === this.tray ? (host.firstElementChild?.scrollLeft ?? 0) : 0;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calcular, nombreFase } from '../../src/inicio/astro.ts';
-import { cambioLuz, contraAyer, duracion, nubes, veredicto } from '../../src/inicio/texto.ts';
+import { cambioLuz, contraAyer, duracion, nubes, rayoCerca, veredicto } from '../../src/inicio/texto.ts';
 import { estacionesDe, rayosDe, tormentasDe } from '../inicio.ts';
 import type { EstacionMeteo, PuntoHist } from '../../shared/estaciones.ts';
 import type { InicioResponse } from '../../shared/inicio.ts';
@@ -90,4 +90,17 @@ test('rayos alrededor: raleados, pero contados todos', () => {
   const r = rayosDe([{ lon: -58.4, lat: -34.7, t: NOW - 600_000 }, { lon: -58.401, lat: -34.701, t: NOW - 60_000 }, { lon: -62, lat: -34.6, t: NOW }], P.lon, P.lat, NOW);
   assert.equal(r.n, 2);
   assert.deepEqual(r.puntos, [[-58.4, -34.7, 1]]);
+});
+
+test('el renglón del rayo más cercano: lejos, cerca, ninguno y sin datos', () => {
+  const n = { km: 95.2, minAgo: 24, lon: 0, lat: 0 };
+  const lejos = rayoCerca({ latest: null, complete: true, nearest: n, within: null }, NOW - 2 * 60_000, NOW)!;
+  assert.equal(lejos.titulo, 'Rayo más cercano: 95 km');
+  assert.equal(lejos.texto, 'Hace 26 min · Ninguno a menos de 16 km en 30 min');
+  assert.equal(lejos.cerca, false);
+  const cerca = rayoCerca({ latest: null, complete: true, nearest: { ...n, km: 4 }, within: { km: 4, n: 7, lastMin: 3 } }, NOW, NOW)!;
+  assert.ok(cerca.cerca && cerca.texto.includes('7 a menos de 16 km'));
+  assert.equal(rayoCerca({ latest: null, complete: true, nearest: null, within: null }, NOW, NOW)!.titulo, 'Sin rayos cerca');
+  // Con huecos en los datos no se dice que no hay.
+  assert.equal(rayoCerca({ latest: null, complete: false, nearest: null, within: null }, NOW, NOW), null);
 });

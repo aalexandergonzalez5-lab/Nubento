@@ -19,7 +19,7 @@
   --acp-severas: #a21cff;
   --acp-fuertes: #ff1f3d;
   --ok: #16a34a;
-  --sheet-peek: 200px;
+  --sheet-peek: calc(62px + env(safe-area-inset-bottom));
   --sheet-h: var(--sheet-peek);
   --top-h: 52px;
   color-scheme: light;
@@ -112,11 +112,19 @@ button { font: inherit; color: inherit; }
   display: flex; flex-direction: column; transition: height 0.22s ease;
   padding-bottom: env(safe-area-inset-bottom);
 }
-:root.sheet-expanded { --sheet-h: 72vh; }
+:root.sheet-expanded { --sheet-h: 46dvh; }
+:root.sheet-full { --sheet-h: 78dvh; }
+:root.sheet-drag .panel { transition: none; }
 :root.sheet-expanded .maplibregl-ctrl-bottom-left,
 :root.sheet-expanded .maplibregl-ctrl-bottom-right { visibility: hidden; }
 .handle { flex: none; border: 0; background: none; padding: 9px 0 5px; cursor: pointer; width: 100%; touch-action: none; }
-.handle span { display: block; width: 40px; height: 5px; border-radius: 3px; background: var(--border); margin: 0 auto; }
+.handle span { display: block; position: relative; width: 36px; height: 6px; margin: 0 auto; }
+/* Dos trazos: chata cuando está bajado, flecha hacia abajo cuando se puede bajar. */
+.handle span::before, .handle span::after { content: ''; position: absolute; top: 1px; width: 19px; height: 4px; border-radius: 2px; background: var(--muted); opacity: .55; transition: transform .2s ease; }
+.handle span::before { left: 0; }
+.handle span::after { right: 0; }
+.sheet-expanded .handle span::before { transform: rotate(14deg); }
+.sheet-expanded .handle span::after { transform: rotate(-14deg); }
 .panel-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 14px 18px; flex: 1; -webkit-overflow-scrolling: touch; }
 
 .panel h2 { font-size: 15px; margin: 16px 0 8px; }
@@ -917,24 +925,8 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .ts-list .lf-li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; width: 100%; padding: 2px 0; }
 .ts-list .ts-dot { margin-right: 2px; flex: none; }
 
-/* Rayos cerca de tu ubicación */
-.near-ray {
-  position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--rbar-b, 200px) + 8px); z-index: 4;
-  display: flex; flex-direction: column; gap: 1px; align-items: flex-start; text-align: left; width: max-content; max-width: min(400px, calc(100% - 24px));
-  background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 12px; padding: 5px 11px; font: inherit; font-size: 12px;
-  box-shadow: var(--shadow); cursor: pointer;
-}
-.near-ray:empty { display: none; }
-.near-ray b { font-size: 13px; }
-.near-ray span { color: var(--muted); }
-.near-ray.danger { border-color: #ef4444; background: color-mix(in srgb, #ef4444 12%, var(--bg)); }
-.near-ray.danger b { color: #dc2626; }
-:root[data-theme='oscuro'] .near-ray.danger b { color: #f87171; }
-.near-ray .nr-tip { color: var(--fg); margin-top: 2px; }
-.near-ray .nr-tip b { font-size: 12px; color: inherit; }
-
 /* Con un cartel abierto (megarrayo, tormenta) se esconden los avisos chicos del mismo lugar. */
-.nb-panel .near-ray, .nb-panel .ray-chip, .nb-panel .legends { display: none !important; }
+.nb-panel .ray-chip, .nb-panel .legends { display: none !important; }
 
 /* ---------- Avisos al celu ---------- */
 .iconbtn.bell { position: relative; }
@@ -1343,3 +1335,51 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .sk .mp-o { font-size: 8.5px; fill: #1f2937; paint-order: stroke; stroke: rgb(255 255 255 / .85); stroke-width: 2.5px; }
 .sk-preg { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 8px; }
 .sk-preg button { min-height: 38px; padding: 0 12px; border-radius: 999px; font-size: 13.5px; font-weight: 500; }
+
+/* ---------- mapa en el celu: todo el lugar para el satélite ---------- */
+.rb-capas { display: none; }
+:root[data-modo='celu'] .handle { padding: 6px 0 4px; }
+:root[data-modo='celu'] .ptabs { padding: 0 10px 8px; touch-action: none; }
+:root[data-modo='celu'] .tabs { gap: 2px; padding: 2px; }
+:root[data-modo='celu'] .tab { min-height: 34px; padding: 5px 4px; font-size: 13px; gap: 4px; }
+:root[data-modo='celu'] .tab .n { min-width: 18px; padding: 0 5px; font-size: 11px; line-height: 17px; }
+:root[data-modo='celu']:not(.sheet-expanded) .ptabs { border-bottom: 0; }
+/* El reproductor es una tira de dos renglones; abierto suma las categorías y sus fotos. */
+:root[data-modo='celu'] .rbar { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; align-items: center; padding: 5px 6px; border-radius: 15px; }
+:root[data-modo='celu'] :is(.rb-top, .rseek) { display: contents; }
+:root[data-modo='celu'] .rseek[hidden] > * { display: none; }
+:root[data-modo='celu'] .rbtn.play { grid-area: 1 / 1 / 3 / 2; width: 38px; height: 38px; margin-right: 8px; }
+:root[data-modo='celu'] .rb-prod { grid-area: 1 / 2 / 2 / 4; align-self: stretch; gap: 0; min-height: 22px; }
+:root[data-modo='celu'] .rb-img { display: none; }
+:root[data-modo='celu'] .rb-txt { flex-direction: row; align-items: baseline; gap: 7px; }
+:root[data-modo='celu'] .rb-name { flex: 0 1 auto; min-width: 0; font-size: 14px; line-height: 20px; }
+:root[data-modo='celu'].rb-abierta .rb-txt { flex-direction: column; align-items: stretch; gap: 0; }
+:root[data-modo='celu'].rb-abierta .rtext { flex: none; line-height: 16px; }
+:root[data-modo='celu'] .rtext { flex: 0 999 auto; min-width: 38px; font-size: 12px; }
+:root[data-modo='celu'] .rb-live { grid-area: 1 / 4 / 2 / 6; height: 24px; padding: 0 9px; margin-left: 6px; font-size: 11.5px; }
+:root[data-modo='celu'] .rb-line { grid-area: 2 / 3 / 3 / 4; }
+:root[data-modo='celu'] .rb-line input { height: 22px; }
+:root[data-modo='celu'] .rb-capas { grid-area: 1 / 6 / 3 / 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; width: 46px; height: 42px; margin-left: 8px; padding: 0; border: 0; border-radius: 11px; background: var(--bg-2); font-size: 10.5px; font-weight: 650; line-height: 13px; }
+:root[data-modo='celu'] .rb-capas[aria-expanded='true'] { background: var(--accent); color: var(--on-accent); }
+:root[data-modo='celu']:not(.rb-abierta) :is(.rstep, .rmini, .rb-hs, .rtabs, [data-q='guardar']) { display: none; }
+:root[data-modo='celu'].rb-abierta .rstep { height: 34px; }
+:root[data-modo='celu'].rb-abierta .rmini { grid-area: 2 / 5 / 3 / 6; margin-left: 2px; }
+:root[data-modo='celu'].rb-abierta .rb-ico { grid-area: 1 / 5 / 2 / 6; width: 42px; height: 28px; margin: 0 0 3px 2px; justify-self: end; }
+:root[data-modo='celu'].rb-abierta .rb-live { grid-area: 1 / 4 / 2 / 5; }
+:root[data-modo='celu'] .rstep[data-r='prev'] { grid-area: 2 / 2 / 3 / 3; }
+:root[data-modo='celu'] .rstep[data-r='next'] { grid-area: 2 / 4 / 3 / 5; }
+:root[data-modo='celu'] :is(.rb-tray, .rtabs) { grid-column: 1 / -1; }
+:root[data-modo='celu'] .rtabs { grid-row: 3; }
+:root[data-modo='celu'] .rb-tray { grid-row: 4; min-width: 0; }
+/* Botones del mapa en una sola columna prolija. */
+:root[data-modo='celu'] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { margin: 0 10px 7px 0; border-radius: 11px; }
+:root[data-modo='celu'] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group:has(.maplibregl-ctrl-zoom-in) { display: none; }
+:root[data-modo='celu'] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group > button { width: 38px; height: 38px; border-radius: 11px; }
+:root[data-modo='celu'] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib { margin: 0 10px 7px 0; }
+/* Referencia: una tirita con su título. */
+:root[data-modo='celu'] .maplibregl-ctrl-bottom-left .maplibregl-ctrl { margin: 0 0 7px 10px; }
+:root[data-modo='celu'].ref-min .legends { width: 172px; padding: 5px 8px 4px; border-radius: 10px; }
+:root[data-modo='celu'].ref-min .rl-title { margin-bottom: 2px; padding-right: 18px; font-size: 10.5px; line-height: 14px; }
+:root[data-modo='celu'].ref-min .rl-bar { height: 6px; }
+:root[data-modo='celu'].ref-min .lg-toggle { top: 2px; right: 3px; width: 19px; height: 19px; background: none; }
+:root[data-modo='celu'] .mh-acp { margin-top: 8px; }
