@@ -58,16 +58,16 @@ test('inicio: con el centro del sistema a 300 km, la parte severa que viene igua
   assert.doesNotMatch(u.riesgos ?? '', /granizo|ráfagas/);
 });
 
-test('riesgo de hoy: vale lo más probable entre los modelos y la tormenta que viene; tornado y lluvia no cambian', () => {
+test('riesgo de hoy: vale lo más probable entre los modelos y la tormenta que viene; el tornado no cambia', () => {
   const de = (v: Parameters<typeof riesgosDe>[2]) => Object.fromEntries(riesgosDe([], true, v).map((r) => [r.id, r]));
   const sin = de(null), con = de(vivoEn(ns, -61, -31));
-  assert.deepEqual([sin.granizo.c, con.granizo.c, con.supercelda.c, con.tornado.c, con.lluvia.c], [0, 3, 3, sin.tornado.c, sin.lluvia.c]);
+  assert.deepEqual([sin.granizo.c, con.granizo.c, con.supercelda.c, con.tornado.c, con.lluvia.c], [0, 3, 3, sin.tornado.c, ns[0].pel.intensa!.c]);
   assert.match(con.granizo.texto, /huevo/);
   const v = leerVivo(riesgoVivo(ns, Date.parse('2026-12-23T19:00:00Z')))!, N = CAJA.ni * CAJA.nj;
   const d = { fecha: '', modelos: [], partes: [], v, g: new Proxy({}, { get: () => new Uint8Array(N) }) } as unknown as Parameters<typeof probEn>[0];
   const k = Math.round((CAJA.norte + 31) / CAJA.paso) * CAJA.ni + Math.round((-61 - CAJA.oeste) / CAJA.paso);
   // Las 19 UTC son las 16: solo la tarde.
-  assert.deepEqual([probEn(d, 'todo', null, k), probEn(d, 'granizo', 2, k), probEn(d, 'granizo', 3, k), probEn(d, 'tornado', null, k), probEn(d, 'lluvia', null, k)], [3, 3, 0, 0, 0]);
+  assert.deepEqual([probEn(d, 'todo', null, k), probEn(d, 'granizo', 2, k), probEn(d, 'granizo', 3, k), probEn(d, 'tornado', null, k), probEn(d, 'lluvia', null, k)], [3, 3, 0, 0, ns[0].pel.intensa!.c]);
 });
 
 test('el cartel del inicio nombra la tormenta por lo fuerte que es, también con rayos encima', () => {

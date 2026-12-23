@@ -13,7 +13,7 @@ const bytes = (t: string) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
 export function leerVivo(r: RiesgoVivoResponse): Datos['v'] {
   if (!r.hora || !r.capas) return null;
   const hora = Date.parse(r.hora), c = r.capas;
-  return { hora, parte: Math.floor(new Date(hora - 3 * 3600_000).getUTCHours() / 6), g: Object.fromEntries(VIVAS.map((k) => [k, bytes(c[k])])) as NonNullable<Datos['v']>['g'] };
+  return { hora, parte: Math.floor(new Date(hora - 3 * 3600_000).getUTCHours() / 6), g: Object.fromEntries(VIVAS.map((k) => [k, c[k] ? bytes(c[k]) : new Uint8Array(N)])) as NonNullable<Datos['v']>['g'] };
 }
 export const leer = (r: RiesgoResponse): Datos => ({
   fecha: r.fecha, modelos: r.modelos, partes: r.partes,
@@ -29,8 +29,8 @@ export function casilla(lon: number, lat: number): number {
 /** Lo que suman las tormentas de ahora en una casilla (solo a la parte del día en que están). */
 export function vivoCasilla(d: Datos, que: Que, parte: number | null, k: number): number {
   const v = d.v;
-  if (!v || (parte !== null && parte !== v.parte) || que === 'tornado' || que === 'lluvia') return 0;
-  return que === 'todo' ? Math.max(v.g.granizo[k], v.g.rafagas[k], v.g.supercelda[k]) : v.g[que][k];
+  if (!v || (parte !== null && parte !== v.parte) || que === 'tornado') return 0;
+  return que === 'todo' ? Math.max(v.g.granizo[k], v.g.rafagas[k], v.g.supercelda[k], v.g.lluvia[k]) : v.g[que][k];
 }
 /** Probabilidad 0–3 en una casilla: lo que dan los modelos o, si es más, lo que traen las tormentas de ahora. */
 export const probEn = (d: Datos, que: Que, parte: number | null, k: number): number => Math.max(porModelos(d, que, parte, k), vivoCasilla(d, que, parte, k));

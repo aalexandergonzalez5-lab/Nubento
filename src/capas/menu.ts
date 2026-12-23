@@ -48,6 +48,7 @@ export const CAPAS: Record<Categoria, Boton[]> = {
   severo: [
     { q: 'peligro:granizo', esc: 'granizo', nombre: 'Granizo', frase: 'Dónde es más probable y de qué tamaño podría ser.', calc: true },
     { q: 'peligro:rafagas', esc: 'rafagas', nombre: 'Ráfagas', frase: 'Qué tormentas podrían dar viento fuerte, y hasta cuánto.', calc: true },
+    { q: 'peligro:intensa', esc: 'intensa', nombre: 'Lluvia intensa', frase: 'Las que podrían anegar: cuánto llueve y qué tan lento van.', calc: true },
     { q: 'peligro:supercelda', esc: 'supercelda', nombre: 'Supercelda', frase: 'Las que podrían rotar, por su ambiente y sus señales.', calc: true },
     { q: 'peligro:tornado', esc: 'tornado', nombre: 'Tornado', frase: 'Dónde el ambiente ayuda a que una supercelda dé uno. No dice que lo haya: desde el satélite no se ve.', calc: true },
     { q: 'peligro:altura', esc: 'altura', nombre: 'Altura', frase: 'Hasta cuántos kilómetros llega el tope de cada una.', calc: true },

@@ -98,7 +98,10 @@ export function evidenciaDe(c: Contexto, s: SatStorm, d: ModelDay | null, t: num
     out.abajo.push(`un bajón de temperatura en ${baj.e.nombre}`);
   }
   const llu = debajo.filter((x) => x.e.lluvia?.que === 'hora' && x.e.lluvia.mm >= LLUVIA_1H[0] && !(x.e.hum !== null && x.e.hum < 60)).sort((a, b) => b.e.lluvia!.mm - a.e.lluvia!.mm)[0];
-  if (llu) out.abajo.push(`mucha lluvia en una hora en ${llu.e.nombre}`);
+  if (llu) {
+    out.llueve = true;
+    out.abajo.push(`mucha lluvia en una hora en ${llu.e.nombre}`);
+  }
 
   // El aire que la alimenta: se mira alrededor, donde no llueve.
   const ex = zona.flatMap((x) => (x.exceso !== null && fresco(x, 90 * MIN) && distKm(x.e.lon, x.e.lat, s.lon, s.lat) <= AIRE_KM ? [x.exceso] : [])).sort((a, b) => a - b);

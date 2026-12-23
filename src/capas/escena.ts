@@ -12,7 +12,7 @@ import { colorDe, type Palette } from './paletas.ts';
 import { AGE_CLASSES, DENS_CLASSES } from './rayos.ts';
 import { RAYOS } from './escena/rayos.ts';
 
-export type Capa = 'sinoptica' | 'sinIsobaras' | 'sinChorro' | 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'combo' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas' | 'granizo' | 'rafagas' | 'supercelda' | 'tornado' | 'altura';
+export type Capa = 'sinoptica' | 'sinIsobaras' | 'sinChorro' | 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'combo' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas' | 'granizo' | 'rafagas' | 'intensa' | 'supercelda' | 'tornado' | 'altura';
 type Tema = 'claro' | 'oscuro';
 
 const W = 798, H = 498;
@@ -364,6 +364,17 @@ async function capa(g: CanvasRenderingContext2D, id: Capa, pal: Palette | null):
           // El símbolo de viento de siempre: tres líneas, dos con rulo.
           const p = new Path2D('M108 142H262a34 34 0 1 0-34-34 M96 182H330a37 37 0 1 1-37 37 M128 222H226a29 29 0 1 1-29 29');
           g.stroke(p);
+        });
+    case 'intensa':
+      await sandwich(g);
+      return () =>
+        trazo(g, 14, () => {
+          // Lluvia cruzada arriba y el agua que se junta abajo.
+          for (const [x, y] of [[150, 96], [206, 96], [262, 96], [318, 96], [170, 156], [226, 156], [282, 156]]) {
+            curva(g, [[x, y], [x - 16, y + 40]]);
+            g.stroke();
+          }
+          g.stroke(new Path2D('M104 242q24-22 48 0t48 0 48 0 48 0 48 0'));
         });
     case 'supercelda':
       await sandwich(g);

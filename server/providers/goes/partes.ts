@@ -68,7 +68,7 @@ export interface PartesDatos {
 export function partesDe(s: SatStorm, d: PartesDatos): SatStorm[] {
   if (d.celdas.length < 2 && !(s.big && d.celdas.length)) return [];
   const rumbo = [...d.celdas].sort((a, b) => b.perMin - a.perMin).find((c) => c.motion)?.motion ?? null;
-  const cs = d.celdas.map((c) => ({ ...c, motion: c.motion ?? rumbo, topes: [] as Tope[] }));
+  const cs = d.celdas.map((c) => ({ ...c, propio: !!c.motion, motion: c.motion ?? rumbo, topes: [] as Tope[] }));
   const sueltos: Tope[] = [];
   for (const t of d.topes) {
     const km = cs.map((c) => dist(c, t)), min = Math.min(...km);
@@ -80,9 +80,17 @@ export function partesDe(s: SatStorm, d: PartesDatos): SatStorm[] {
   for (const t of sueltos) {
     const ya = cs.find((c) => dist(c, t) <= ENCIMA_KM);
     if (ya) ya.topes.push(t);
-    else cs.push({ lon: t.lon, lat: t.lat, r: 10, perMin: d.rayos.filter((x) => x.t > d.scan - 10 * MIN && dist(t, x) <= RAYO_KM).length / 10, motion: rumbo, topes: [t] });
+    else cs.push({ lon: t.lon, lat: t.lat, r: 10, perMin: d.rayos.filter((x) => x.t > d.scan - 10 * MIN && dist(t, x) <= RAYO_KM).length / 10, propio: false, motion: rumbo, topes: [t] });
   }
+  const med = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
+  const resto = (yo: (typeof cs)[number]) => {
+    const vs = cs.filter((c) => c !== yo && c.propio && c.motion).map(({ motion: m }) => [m!.kmh * Math.sin((m!.heading * Math.PI) / 180), m!.kmh * Math.cos((m!.heading * Math.PI) / 180)]);
+    if (vs.length < 3) return null;
+    const x = med(vs.map((q) => q[0])), y = med(vs.map((q) => q[1]));
+    return { kmh: Math.round(Math.hypot(x, y)), heading: Math.round((Math.atan2(x, y) * 180) / Math.PI + 360) % 360 };
+  };
   return cs.map((c, i): SatStorm => {
+    const otros = resto(c);
     const viejos = d.topesAntes.flatMap(({ min, tops }) => {
       const p = antes(c, c.motion, min), x = tops.filter((t) => dist(p, t) <= ENCIMA_KM + 4);
       return x.length ? [{ min, x }] : [];
@@ -103,7 +111,7 @@ export function partesDe(s: SatStorm, d: PartesDatos): SatStorm[] {
       ot: ot.length ? { n: ot.length, minC: Math.round(Math.min(...ot.map((t) => t.btK)) - 273.15), maxDiffK: Math.round(Math.max(...ot.map((t) => t.anvilK - t.btK)) * 10) / 10, ...(c.topes.length ? {} : { hace: Math.round(viejos[0].min) }), veces } : null,
       uv: uv ? { diffK: Math.round(uv.diffK), km: Math.round(uv.km) } : null,
       cool: frio && prev ? { dC: Math.round((frio[1] - prev[1]) * 10) / 10, minutes: Math.round(d.previa!.min) } : null,
-      motion: c.motion, mega: null, big: false, hull: [], partes: undefined, tipo: undefined, pel: null,
+      motion: c.motion, ...(c.motion && !c.propio ? { prestado: true } : {}), ...(otros ? { resto: otros } : {}), mega: null, big: false, hull: [], partes: undefined, tipo: undefined, pel: null,
       signals: [...(ot.length ? (['ot'] as const) : []), ...(uv ? (['uv'] as const) : []), ...(jump ? (['salto'] as const) : [])],
       topes: c.topes.map((t) => [r3(t.lon), r3(t.lat), Math.round(t.anvilK - t.btK)]),
       zonas: centros.length || frio ? zonasDe(d.ir, d.lab, d.c, centros.length ? centros : [frio![0]]) : [],

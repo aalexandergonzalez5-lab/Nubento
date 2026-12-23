@@ -146,7 +146,7 @@ export class MapaRiesgo {
   private zonasHtml(d: Datos): string {
     const zs = resumenZonas(d, this.que, this.parte, zonas, ZONAS), max = 6;
     const fila = (z: (typeof zs)[number]) => `<button type="button" class="sv-t p${z.c}" data-rz="${lonDe(z.k % CAJA.ni)},${latDe(Math.floor(z.k / CAJA.ni))}"><b>${esc(nombreZona(z))}</b><span>${this.que === 'todo' ? `${CHANCE_TEXT[z.c]}: ${dichoZona(z)}` : this.que === 'tornado' ? `Ambiente ${TORNADO_TEXT[z.c].toLowerCase()}` : `Probabilidad ${CHANCE_TEXT[z.c].toLowerCase()}`}${z.cuando ? `, más que nada ${z.cuando}` : ''}.</span></button>`;
-    const hoy = this.s.dia === 0 && this.que !== 'lluvia' ? `<button type="button" class="ini-sg" data-pel="${this.que === 'todo' ? 'granizo' : this.que}">Ver con el satélite</button>` : '';
+    const hoy = this.s.dia === 0 ? `<button type="button" class="ini-sg" data-pel="${this.que === 'todo' ? 'granizo' : this.que === 'lluvia' ? 'intensa' : this.que}">Ver con el satélite</button>` : '';
     return `<h3>${this.que === 'todo' ? 'Las zonas más comprometidas' : this.que === 'tornado' ? 'Dónde el ambiente ayuda a los tornados' : `Dónde es más probable: ${DICHO[this.que].toLowerCase()}`}</h3>${
       zs.length ? zs.slice(0, max).map(fila).join('') + (zs.length > max ? `<details><summary>Ver ${zs.length - max} más</summary>${zs.slice(max).map(fila).join('')}</details>` : '') : `<p class="ini-sub">${this.que === 'tornado' ? 'Ninguna zona tiene ambiente favorable' : 'Ninguna zona llega a probabilidad media'}${this.parte === null ? ' este día' : ' en esas horas'}.</p>`
     }<div class="ini-acc">${this.que === 'tornado' ? '' : '<button type="button" class="ini-pri" data-rs>Compartir el mapa</button>'}${hoy}</div>${this.esHtml()}
@@ -261,7 +261,7 @@ export class MapaRiesgo {
       const nombre = l.lugar ? (l.lugar.nombre === l.lugar.provincia || l.lugar.provincia === 'Ciudad Autónoma de Buenos Aires' ? l.lugar.nombre : `${l.lugar.nombre}, ${l.lugar.provincia}`) : z ? ZONAS[z - 1] : '';
       if (ds.length) {
         const g = dia === 0 && k >= 0 ? this.d?.v?.g : null;
-        const vivo = g && g.tormenta[k] ? { granizo: { c: g.granizo[k] as Chance, tam: g.tam[k] as Tamano }, rafagas: { c: g.rafagas[k] as Chance }, supercelda: { c: g.supercelda[k] as Chance } } : null;
+        const vivo = g && g.tormenta[k] ? { granizo: { c: g.granizo[k] as Chance, tam: g.tam[k] as Tamano }, rafagas: { c: g.rafagas[k] as Chance }, supercelda: { c: g.supercelda[k] as Chance }, lluvia: g.lluvia[k] as Chance } : null;
         const ps = partesDe(ds), top = Math.max(0, ...ps.map((q) => q?.c ?? 0)), hs = top ? ps.flatMap((q, i) => (q?.c === top ? [PARTES[i].toLowerCase()] : [])) : [];
         html = `<div class="mr-f"><button type="button" class="mr-x" data-rx aria-label="Cerrar">×</button><b>${esc(nombre || 'Mar o fuera de la zona')}</b><p>${nombreDia(f, dia)}${hs.length && hs.length < 4 ? `, con más chance de tormenta a la ${hs.join(' y la ')}` : ''}</p>${vivo && Math.max(vivo.granizo.c, vivo.rafagas.c, vivo.supercelda.c) >= 2 ? '<p>Hay una tormenta que ya está ahí o puede pasar en las próximas 2 horas.</p>' : ''}<ul>${riesgosDe(ds, this.que === 'tornado', vivo)
           .map((x) => `<li class="p${x.c}">${iconoSvg(x.ico)}<span><b>${x.nombre}</b>${x.texto}</span><em>${x.pal}</em></li>`)

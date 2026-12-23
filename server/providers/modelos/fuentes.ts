@@ -8,7 +8,7 @@
  *   (licencia CC BY 4.0). Viene archivo por campo y por paso, de todo el mundo.
  */
 import { decodeGrib2 } from '../gfs/grib2.ts';
-import { BASE_EN_SUELO_K, G, lclM, mixingRatio, mixingRatioTd, profileAt, profileMean, ship, shear01, shear06, srh01Sur, stp, thetaE, windex, zeroLevel } from './calc.ts';
+import { BASE_EN_SUELO_K, G, lclM, mixingRatio, mixingRatioTd, profileAt, profileMean, ship, shear01, shear06, srh01Sur, perfilSur, stp, thetaE, windex, zeroLevel } from './calc.ts';
 import { N, nearestIndex, regionLimit, sampleIndex, sampleRegular } from './region.ts';
 import { humedadDe } from '../../../shared/estaciones.ts';
 import type { ModelId } from '../../../shared/modelos.ts';
@@ -57,6 +57,12 @@ export function httpNet(): Net {
 }
 
 /** Campos de tormenta de un paso, en la grilla común. */
+/**
+ * Viento de cada paso: medio 0–6 km (mu, mv) y cortante de Bunkers (cu, cv), en m/s; velocidad en 500 hPa (v5, m/s); helicidad
+ * 0–3 km para el hemisferio sur (h3, m²/s²) y WINDEX de esa hora (wi, nudos), dé o no tormenta el modelo.
+ */
+export const CLAVES_VIENTO = ['mu', 'mv', 'cu', 'cv', 'v5', 'h3', 'wi'] as const;
+export type ClaveViento = (typeof CLAVES_VIENTO)[number];
 export interface StepFields {
   cape: Float32Array;
   ship: Float32Array | null;
@@ -78,6 +84,8 @@ export interface StepFields {
   windex: Float32Array | null;
   /** Índice de tornado (STP); null o ausente en ICON y en los pasos lejanos. */
   stp?: Float32Array | null;
+  /** El viento que mueve y organiza las tormentas en ese instante (`ClaveViento`); ausente en ICON y en los pasos lejanos. */
+  viento?: Record<ClaveViento, Float32Array>;
   /** Lo que mediría una estación en ese instante: % de humedad, presión al nivel del mar (hPa), viento a 10 m (m/s) y % de cielo cubierto. Solo ECMWF. */
   sup?: { hu: Float32Array; pr: Float32Array; u: Float32Array; v: Float32Array; nu: Float32Array };
 }
@@ -150,6 +158,7 @@ function derive(
   fzlMsl: Float32Array | null,
 ): StepFields {
   const stA = new Float32Array(N), wiA = new Float32Array(N), shearA = new Float32Array(N), shipA = new Float32Array(N), fzl = new Float32Array(N), lrA = new Float32Array(N), sh1A = new Float32Array(N);
+  const viento = Object.fromEntries(CLAVES_VIENTO.map((c) => [c, new Float32Array(N).fill(NaN)])) as Record<ClaveViento, Float32Array>;
   const tLv = LV.filter((p) => t.has(p));
   for (let i = 0; i < N; i++) {
     const zs = k.ground[i];
@@ -191,7 +200,10 @@ function derive(
       const qM = profileAt(zs + fz, pz, pw);
       if (qL !== null && qM !== null) wi = windex(fz / 1000, (k.t2[i] - 273.15) / (fz / 1000), qL, qM) ?? NaN;
     }
-    wiA[i] = wi;
+    wiA[i] = viento.wi[i] = wi;
+    viento.v5[i] = Math.hypot(u.get(500)![i], v.get(500)![i]);
+    const pf = perfilSur(k.u10[i], k.v10[i], zs, zw, uw, vw, 3000);
+    if (pf) [viento.mu[i], viento.mv[i], viento.cu[i], viento.cv[i], viento.h3[i]] = [pf.mu, pf.mv, pf.cu, pf.cv, pf.srh];
     // Tornado: presión del suelo por la altura de los niveles que lo rodean, y si el aire de 2 m es el que alimenta.
     let ps = 1000 * Math.exp((zw[0] - zs) / 8400);
     for (let n = 0; n < LV.length - 1; n++) if (zs >= zw[n] && zs < zw[n + 1]) ps = LV[n] * (LV[n + 1] / LV[n]) ** ((zs - zw[n]) / (zw[n + 1] - zw[n]));
@@ -200,7 +212,7 @@ function derive(
     const srh = srh01Sur(k.u10[i], k.v10[i], zs, zw, uw, vw);
     stA[i] = sh === null || srh === null ? NaN : (stp(k.cape[i], lclM(k.t2[i] - 273.15, k.w2[i], ps), srh, sh, thetaE(k.t2[i], k.w2[i], ps) >= arriba - BASE_EN_SUELO_K) ?? NaN);
   }
-  return { cape: k.cape, ship: shipA, shear: shearA, gust: k.gust, precip: k.precip, fzl, lr75: lrA, shear01: sh1A, pwat: k.pwat, t2: k.t2.map((x) => x - 273.15), windex: wiA, stp: stA };
+  return { cape: k.cape, ship: shipA, shear: shearA, gust: k.gust, precip: k.precip, fzl, lr75: lrA, shear01: sh1A, pwat: k.pwat, t2: k.t2.map((x) => x - 273.15), windex: wiA, stp: stA, viento };
 }
 
 // ---------------------------------------------------------------- ECMWF

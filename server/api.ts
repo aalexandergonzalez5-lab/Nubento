@@ -206,7 +206,7 @@ export function createApi(opts: ApiOptions): Api {
       } };
     return ctx.c;
   };
-  const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames, contexto: contextoAhora });
+  const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames, contexto: contextoAhora, lluvia: (lon, lat, t) => rain.nucleo(lon, lat, t) });
   const riesgo = crearRiesgo(() => opts.modelos ?? null);
   const satStorms = new SatStorms(sat, {
     peligros: (s, k, t, r) => peligros.de(s, k, t, r),

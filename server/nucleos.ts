@@ -51,13 +51,13 @@ export function nucleosDe(storms: SatStorm[], celdas: CeldaRayos[], pel: (s: Sat
     return cs.map((c) => {
       // Lo que el satélite ya vio de ese núcleo (server/providers/goes/partes.ts), con los rayos de este minuto.
       const p = (s.partes ?? []).map((x) => ({ x, km: distKm(x.lon, x.lat, c.lon, c.lat) })).filter((x) => x.km <= PARTE_KM).sort((a, b) => a.km - b.km)[0]?.x;
-      if (p) return { ...nucleo({ ...p, hull: s.hull, lon: c.lon, lat: c.lat, perMin: c.perMin, motion: c.motion ?? p.motion ?? rumbo }, c.r, c.motion ?? p.motion ?? rumbo, pel), id: s.id };
+      if (p) return { ...nucleo({ ...p, hull: s.hull, lon: c.lon, lat: c.lat, perMin: c.perMin, motion: c.motion ?? p.motion ?? rumbo, prestado: !c.motion && (!p.motion || p.prestado) }, c.r, c.motion ?? p.motion ?? rumbo, pel), id: s.id };
       const cerca = (lon: number, lat: number) => distKm(lon, lat, c.lon, c.lat) <= TOPE_KM;
       const ts = (s.topes ?? []).filter((t) => cerca(t[0], t[1])), uv = s.uv && cerca(s.lon, s.lat) ? s.uv : null;
       const ot = ts.length ? { n: ts.length, minC: s.ot?.minC ?? s.minC, maxDiffK: Math.max(...ts.map((t) => t[2])) } : null;
       const motion = c.motion ?? rumbo;
       return nucleo({
-        ...s, lon: c.lon, lat: c.lat, perMin: c.perMin, big: false, ot, uv, motion,
+        ...s, lon: c.lon, lat: c.lat, perMin: c.perMin, big: false, ot, uv, motion, prestado: !c.motion,
         // El salto y el enfriamiento son de toda la nube: no se sabe de qué celda.
         jump: null, cool: null, signals: [...(ot ? (['ot'] as const) : []), ...(uv ? (['uv'] as const) : [])],
       }, c.r, motion, pel);
@@ -93,7 +93,7 @@ export function vivoEn(ns: Nucleo[], lon: number, lat: number, id?: number): Viv
   return {
     id: n.id, clase: n.clase, eta, km: Math.max(0, Math.round(distKm(n.lon, n.lat, lon, lat) - n.r)), hacia: Math.round(bearing(lon, lat, n.lon, n.lat)), rayosMin: n.perMin, salto: n.salto, ...(abajo.length ? { abajo } : {}),
     granizo: { c: g, tam: Math.max(1, ...xs.filter((x) => menos(x.n.pel.granizo.c, x.eta) === g).map((x) => x.n.pel.granizo.tam)) as Vivo['granizo']['tam'] },
-    rafagas: { c: max((p) => p.rafagas.c), kmh: n.pel.rafagas.kmh }, supercelda: { c: max((p) => p.supercelda.c) },
+    rafagas: { c: max((p) => p.rafagas.c), kmh: n.pel.rafagas.kmh }, supercelda: { c: max((p) => p.supercelda.c) }, lluvia: max((p) => p.intensa?.c ?? 0),
   };
 }
 
@@ -113,6 +113,7 @@ export function riesgoVivo(ns: Nucleo[], hora: number): RiesgoVivoResponse {
         sube('tam', n.pel.granizo.tam);
         sube('rafagas', menos(n.pel.rafagas.c, eta));
         sube('supercelda', menos(n.pel.supercelda.c, eta));
+        sube('lluvia', menos(n.pel.intensa?.c ?? 0, eta));
       }
   }
   return { hora: new Date(hora).toISOString(), capas: Object.fromEntries(VIVAS.map((k) => [k, g[k].toString('base64')])) as RiesgoVivoResponse['capas'] };

@@ -1,4 +1,5 @@
 /** Lo que muestra la pantalla de inicio de un lugar (GET /api/inicio): tipos compartidos servidor ↔ web. */
+import type { Chance } from './modelos.ts';
 import type { EstacionMeteo } from './estaciones.ts';
 import type { Clase, Peligros } from './peligros.ts';
 import type { NearLightning } from './rayos.ts';
@@ -49,6 +50,8 @@ export interface Vivo {
   granizo: Peligros['granizo'];
   rafagas: Peligros['rafagas'];
   supercelda: Peligros['supercelda'];
+  /** Lluvia intensa. */
+  lluvia?: Chance;
 }
 
 /** Una de las tormentas que más podrían traer ahora en toda la región. */
