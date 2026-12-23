@@ -295,6 +295,11 @@ button.ini-ver { cursor: pointer; }
 .mr-f { position: relative; margin-top: 10px; padding: 14px 16px; border-radius: 16px; background: var(--bg); --tt-bg: var(--bg); }
 .mr-f > b { display: block; padding-right: 40px; font-size: 18px; line-height: 1.25; }
 .mr-f p { font-size: 14px; color: var(--muted); }
+.mr-f .mr-ya { margin-top: 8px; font-size: 14.5px; line-height: 1.45; }
+.mr-ya b { color: var(--pt, var(--fg)); }
+.mr-tu { display: block; width: 100%; margin-top: 10px; padding: 11px 14px; border: 0; border-left: 4px solid var(--pt, var(--border)); border-radius: 12px; background: var(--bg); text-align: left; cursor: pointer; }
+.mr-tu b { display: block; font-size: 15.5px; line-height: 1.3; }
+.mr-tu span { font-size: 13.5px; line-height: 1.4; color: var(--muted); }
 .mr-f ul { list-style: none; margin: 8px 0 6px; padding: 0; }
 .mr-f li { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--muted); }
 .mr-f li .tt { width: 24px; height: 24px; color: var(--pt); }

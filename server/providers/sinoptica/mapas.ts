@@ -58,6 +58,23 @@ export class Mapas {
   }
   tiene = (t: number, run?: number) => (run === undefined ? this.hay.has(t) : this.hay.get(t) === run);
 
+  /** Los valores de esas partes a esa hora, para hacer cuentas (NaN: sin dato); null si no están. */
+  async valores(t: number, partes: Parte[]): Promise<Record<string, Float32Array> | null> {
+    const run = this.hay.get(t), h = run ? await open(join(this.dir, nombre(t, run))).catch(() => null) : null;
+    if (!h) return null;
+    try {
+      const out: Record<string, Float32Array> = {};
+      for (const p of partes) {
+        const b = new Int16Array(N);
+        await h.read(new Uint8Array(b.buffer), 0, BYTES, ORDEN.indexOf(p) * BYTES);
+        out[p] = Float32Array.from(b, (x) => (x === SIN ? NaN : x / PARTES[p]));
+      }
+      return out;
+    } finally {
+      await h.close();
+    }
+  }
+
   /** Esas partes de esa hora, seguidas y comprimidas con gzip; null si no están. */
   async leer(t: number, partes: Parte[]): Promise<Uint8Array | null> {
     const run = this.hay.get(t), k = `${t}|${run}|${partes}`;

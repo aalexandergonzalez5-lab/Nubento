@@ -4,6 +4,7 @@
  */
 import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, STP_FAVORABLE, STP_MUY, SUP_CAPE, SUP_SHEAR_MS, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
+import { AYUDA_TEXT, FRENTE_KM, FRIO_C, FUERZA, GIRO, NORTE_MS, ROCIO_C } from '../../shared/potencial.ts';
 import { DEJA_MM, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import { n0, n1 } from './texto.ts';
@@ -23,6 +24,16 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   t(null, 'Cuándo dice «tormentas fuertes»', [
     'Tienen que pasar dos cosas: que más de la mitad de los modelos dé tormentas, y que además coincidan en granizo grande o en ráfagas muy fuertes. Si no, dice «tormentas posibles», o «pocas chances» cuando las da uno solo de tres.',
     'El viento en altura solo no alcanza: en verano hay casi todos los días. Se ve aparte, en la fila de superceldas.',
+  ]),
+  t(null, 'Qué horas muestra', [
+    'El mapa de hoy se abre en la parte del día en que estás y cambia solo cuando empieza la siguiente. Así un riesgo de la noche no parece de ahora. Con los botones podés ver las otras horas o lo que queda del día; lo que ya pasó no cuenta.',
+    'En cada parte del día, ningún peligro puede ser más probable que la tormenta en esas horas.',
+  ]),
+  t('potencial', 'El potencial de cada zona', [
+    'Dice qué tan fuerte podría ser una tormenta <b>si se forma</b> ahí. No dice que vaya a haber una. Sale de los mapas de la sinóptica (ECMWF, cada 3 horas).',
+    `La base es la energía (CAPE) por la diferencia de viento entre el suelo y 500 hPa. Pasa a bajo desde ${n0(FUERZA[0])}, a medio desde ${n0(FUERZA[1])} y a alto desde ${n0(FUERZA[2])} m³/s³. Multiplicar esas dos cosas para separar las tormentas severas de las comunes viene de Craven y Brooks (2004); los cortes son de Nubento.`,
+    `Después se mira qué ayuda: ${AYUDA_TEXT.frente} (${FRENTE_KM} km o menos), ${AYUDA_TEXT.norte} (${n0(NORTE_MS * 3.6)} km/h o más a unos 1500 m), ${AYUDA_TEXT.giro} (${GIRO} × 10⁻⁵ por segundo o más), ${AYUDA_TEXT.frio} (${FRIO_C} °C o más entre 850 y 500 hPa) y ${AYUDA_TEXT.humedo} (punto de rocío de ${ROCIO_C} °C o más). Para «alto» hacen falta dos, y si no hay ninguna baja un escalón.`,
+    'En el granizo y las superceldas, un potencial muy bajo baja la probabilidad un escalón. Uno alto la sube uno, sin pasar de media y solo donde todos los modelos dan tormenta. Lo que no se sabe no cambia nada, y las tormentas que ya están nunca bajan.',
   ]),
   t(null, 'Las tormentas de ahora también cuentan', [
     'Los modelos a veces no ven una tormenta que ya está. Por eso, para hoy se suman las que muestran el satélite y los rayos: si una ya está en un lugar o llegaría en las próximas 2 horas, vale lo más probable de las dos cosas.',

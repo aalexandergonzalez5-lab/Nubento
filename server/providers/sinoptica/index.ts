@@ -175,6 +175,13 @@ export class Sinoptica {
     return { run: new Date(this.run).toISOString(), horas, guia };
   }
 
+  get corrida() {
+    return this.run;
+  }
+  frentes(t: number) {
+    return this.cartas.get(t)?.hora.frentes ?? null;
+  }
+
   lineas(t: number) {
     return this.cartas.get(t)?.lineas ?? null;
   }
