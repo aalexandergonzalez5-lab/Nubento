@@ -33,6 +33,8 @@ export interface Prefs {
   estCorte: string;
   /** Pintar el mapa entre estaciones. */
   estColor: boolean;
+  /** Mostrar también estaciones y ríos sin mediciones recientes. No se guarda: siempre arranca apagado. */
+  datosViejos: boolean;
   /** Qué muestran los ríos (id de src/rios/ver.ts). */
   rioVer: string;
   /** ACP con relleno de color (apagado: solo el borde, para ver la lluvia debajo). */
@@ -45,7 +47,7 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: suggestedModo() === 'celu', mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', estColor: true, rioVer: 'estado', acpRelleno: false, avisoSimbolos: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: suggestedModo() === 'celu', mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', estColor: true, datosViejos: false, rioVer: 'estado', acpRelleno: false, avisoSimbolos: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -63,6 +65,7 @@ export function loadPrefs(): Prefs {
       estVer: typeof v.estVer === 'string' ? v.estVer : 'temp',
       estCorte: d.estCorte,
       estColor: v.estColor !== false,
+      datosViejos: d.datosViejos,
       rioVer: d.rioVer,
       acpRelleno: v.acpRelleno === true,
       avisoSimbolos: v.avisoSimbolos === true,

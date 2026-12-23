@@ -86,10 +86,11 @@ test('si una fuente falla, las otras siguen', async () => {
 });
 
 test('termómetros rotos: se comparan con las vecinas', () => {
-  const e = (id: string, temp: number, i: number) => ({ id, temp, lat: -37 + i * 0.3, lon: -69 }) as EstacionMeteo;
+  const e = (id: string, temp: number, i: number, hace = 0) => ({ id, temp, t: new Date(NOW - hace * 3600_000).toISOString(), lat: -37 + i * 0.3, lon: -69 }) as EstacionMeteo;
   const xs = [28, 30, 27, 29, 31].map((t, i) => e(`v${i}`, t, i));
   assert.deepEqual([...dudosas([...xs, e('rota', 50, 5), e('fria', -30, 5), e('sierra', 12, 5), e('calor', 41, 5)])].sort(), ['fria', 'rota']);
   assert.equal(dudosas([...xs.slice(0, 3), e('sola', 50, 4)]).size, 0, 'con pocas vecinas no se opina');
+  assert.equal(dudosas([...xs, e('siesta', 48, 5, 5)]).size, 0, 'una lectura de la tarde no se compara con las de la noche');
 });
 
 test('ficha: datos, antigüedad, y escapa lo que viene de afuera', () => {

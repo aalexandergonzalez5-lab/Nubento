@@ -73,6 +73,21 @@ Es una **estimación**: promedio de las vecinas según la distancia (Shepard). S
 más de 1200 m. No conoce la forma del terreno. Mientras está prendido, las nubes van en grises para no mezclar dos escalas; si
 se elige un color de nubes, el pintado se apaga.
 
+### Solo datos recientes
+En el mapa van las estaciones que midieron en las últimas 2 horas; los ríos, en las últimas 12 (o la lectura diaria de hoy o ayer).
+«Mostrar datos viejos» suma las demás, apagadas; no se guarda, siempre arranca apagado. Las sumas de 48 h o más y la ráfaga de la
+semana no se filtran: unas horas de atraso no las cambian. El color entre estaciones nunca usa datos viejos.
+
+## Tops (`src/inicio/tops.ts`, `server/providers/estaciones/tops.ts`, `/api/estaciones/tops?p=`)
+Ahora, 24 h, ayer, 7 días, 30 días y 1 año. Se arma a pedido y se guarda 5 min.
+- La máxima y mínima de un día piden 12 horas con datos. En los días terminados del SMN valen sus extremas oficiales.
+- Se deja afuera la que marca 9 °C más de máxima, o 14 °C menos de mínima, que la mediana de sus vecinas a menos de 200 km
+  (con la altura descontada si se conoce). Criterio de Nubento.
+- 30 días y 1 año: solo el SMN publica extremas de tantos días.
+- La lluvia con huecos se da como «o más». El SMN no publica la lluvia hora por hora.
+- Las bases antárticas van aparte. «No pasaba hace mucho»: 30 días o más sin una igual, contra el último año del SMN.
+- Ríos: el sensor que salta y vuelve, o cae más de 2 m en 3 h, no da cambio de 24 h (`salta`, en `rios/ina.ts`).
+
 ## Lo que falta
 - **INMET (Brasil):** la lista de estaciones es pública, pero los datos horarios vuelven vacíos sin credencial.
 - **DMC (Chile):** su servicio de estaciones automáticas pide usuario y clave personal (gratis, con registro). Por ahora,

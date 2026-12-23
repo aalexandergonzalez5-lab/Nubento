@@ -1,5 +1,5 @@
 /** Qué muestran las estaciones en el mapa: el valor, sus colores, los filtros y el ranking. */
-import type { ClaveResumen, EstacionMeteo } from '../../shared/estaciones.ts';
+import { reciente, type ClaveResumen, type EstacionMeteo } from '../../shared/estaciones.ts';
 import { esc } from '../ui/panel.ts';
 import { baseNubes, deltaT, ith, rocioDe, sensacion, separacion, tres30 } from './calculos.ts';
 import type { Medida } from './historial.ts';
@@ -20,7 +20,7 @@ export const TEMPS: Escala = [
   [35, '#dc2626', true],
   [40, '#86198f', true],
 ];
-const VIENTO: Escala = [[-1, '#cbd5e1', false], [20, '#93c5fd', false], [40, '#fde047', false], [60, '#fb923c', false], [80, '#dc2626', true], [100, '#86198f', true], [120, '#3b0764', true]];
+export const VIENTO: Escala = [[-1, '#cbd5e1', false], [20, '#93c5fd', false], [40, '#fde047', false], [60, '#fb923c', false], [80, '#dc2626', true], [100, '#86198f', true], [120, '#3b0764', true]];
 export const LLUVIA: Escala = [[-1, '#e2e8f0', false], [0.1, '#bae6fd', false], [5, '#38bdf8', false], [10, '#2563eb', true], [30, '#1e3a8a', true], [50, '#a21caf', true], [100, '#dc2626', true], [150, '#7f1d1d', true]];
 const HUMEDAD: Escala = [[0, '#b45309', true], [30, '#fcd34d', false], [50, '#d9f99d', false], [70, '#5eead4', false], [85, '#0284c7', true], [95, '#1e3a8a', true]];
 const PRESION: Escala = [[0, '#6d28d9', true], [990, '#2563eb', true], [1000, '#7dd3fc', false], [1010, '#e2e8f0', false], [1018, '#fdba74', false], [1026, '#ea580c', true]];
@@ -143,6 +143,11 @@ export interface Fila {
   v: number;
   t: number;
 }
+/** Sumas de dos días o más y la ráfaga de la semana: unas horas de atraso no las cambian. */
+const LARGAS = new Set(['mm48', 'mm72', 'mm7d', 'raf7d']);
+/** Por defecto el mapa muestra solo lo medido hace poco: un dato viejo al lado de uno nuevo parece de ahora. */
+export const recientes = (es: EstacionMeteo[], vista: Vista, now: number): EstacionMeteo[] => (LARGAS.has(vista.id) ? es : es.filter((e) => reciente(e, now)));
+
 export function filtrar(es: EstacionMeteo[], vista: Vista, corte: string): Fila[] {
   return es.flatMap((e) => {
     const x = vista.de(e);
@@ -198,7 +203,7 @@ export const barraHtml = (vista: Vista): string => {
 };
 
 /** Panel para elegir. `filas`: las que se ven en esta parte del mapa, ya filtradas. */
-export function verHtml(vista: Vista, corte: string, filas: Fila[], now: number, color = true): string {
+export function verHtml(vista: Vista, corte: string, filas: Fila[], now: number, color = true, viejas = { n: 0, on: false }): string {
   const b = (at: string, on: boolean, tx: string) => `<button type="button" ${at} aria-pressed="${on}">${tx}</button>`;
   const menor = vista.gana === -1 || corte[0] === '<';
   const xs = [...filas].sort((a, z) => (vista.gana === 0 && !corte ? Math.abs(z.v) - Math.abs(a.v) : menor ? a.v - z.v : z.v - a.v));
@@ -207,11 +212,12 @@ export function verHtml(vista: Vista, corte: string, filas: Fila[], now: number,
   <div class="ev-g" role="group" aria-label="Tipo de dato">${(Object.keys(GRUPOS) as Grupo[]).map((g) => b(`data-ev-g="${g}"`, g === vista.grupo, GRUPOS[g])).join('')}</div>
   <div class="ev-c" role="group" aria-label="Dato">${VISTAS.filter((v) => v.grupo === vista.grupo).map((v) => b(`data-ev="${v.id}"`, v.id === vista.id, v.boton)).join('')}</div>
   <p class="ev-q">${vista.guia}</p>
-  ${n ? escalaHtml(vista, xs) : `<p class="ev-s ev-no">${corte ? 'Ninguna llega a ese valor en esta parte del mapa.' : 'Ahora ninguna estación de esta parte del mapa tiene este dato. Alejá el mapa o probá más tarde.'}</p>`}
+  ${n ? escalaHtml(vista, xs) : `<p class="ev-s ev-no">${corte ? 'Ninguna llega a ese valor en esta parte del mapa.' : 'Ninguna estación de esta parte del mapa midió esto hace poco. Alejá el mapa o probá más tarde.'}</p>`}
   ${resumen ? `<p class="ev-s">${resumen}</p>` : ''}
   <h3>Mostrar solo</h3>
   <div class="ev-c" role="group" aria-label="Filtro">${['', ...vista.cortes].map((c) => b(`data-ev-k="${c}"`, c === corte, dichoCorte(c, vista.un))).join('')}</div>
   ${vista.radio ? `<div class="ev-c ev-m">${b('data-ev-m', color, 'Pintar el mapa')}<span class="muted small">El color entre estaciones es estimado.</span></div>` : ''}
+  ${viejas.n ? `<div class="ev-c ev-m">${b('data-ev-v', viejas.on, viejas.on ? 'Ocultar datos viejos' : 'Mostrar datos viejos')}<span class="muted small">${viejas.n} ${viejas.n === 1 ? 'estación lleva' : 'estaciones llevan'} más de 2 horas sin informar${viejas.on ? ': van apagadas, con su hora en la lista' : ''}.</span></div>` : ''}
   ${n ? `<h3>${n} ${n === 1 ? 'estación' : 'estaciones'} en esta parte del mapa</h3>` : ''}
   <ol class="ev-r">${xs.slice(0, TOPE).map((f) => `<li><button type="button" data-ev-e="${esc(f.e.id)}"><b><i style="background:${vista.escala[banda(f.v, vista.escala)][1]}"></i>${corto(f.v, vista)}<small> ${vista.un}</small></b><span>${esc(f.e.nombre)}</span><time>${cuando(f.t, now)}</time></button></li>`).join('')}</ol>
   ${n > TOPE ? `<p class="muted small">Van las ${TOPE} ${vista.gana === 0 && !corte ? 'que más cambiaron' : menor ? 'más bajas' : 'más altas'}. Acercá el mapa para ver las de tu zona.</p>` : ''}

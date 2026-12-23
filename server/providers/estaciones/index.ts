@@ -6,6 +6,8 @@ import { InaMeteo } from './ina.ts';
 import { METAR_LISTA, METAR_URL, leerMetar, leerNombres } from './metar.ts';
 import { Registro } from './registro.ts';
 import { resumir } from './resumen.ts';
+import { armarTops } from './tops.ts';
+import type { PeriodoTop, TopsResponse } from '../../../shared/tops.ts';
 import { SMN_365, SMN_HORARIO, SMN_LISTA, SMN_TIEMPO, leer365, leerHorario, leerLista, leerTiempo, textoDelZip, type FichaSmn } from './smn.ts';
 import { DMH_EMAS, INUMET_EMAS, leerEmasPy, leerInumet } from './vecinas.ts';
 
@@ -41,13 +43,13 @@ export function juntar(p: Record<Exclude<K, 'ina'>, EstacionMeteo[]> & { ina?: E
 
 /**
  * Termómetros que no pueden estar bien: 15 °C más que la mediana de sus vecinas (a menos de 200 km, al menos 4), o 25 °C
- * menos. Para abajo se tolera más: puede ser una estación de montaña o el aire frío de una tormenta. Criterio de Nubento.
+ * menos, con lecturas de la misma hora (±2 h). Para abajo se tolera más: puede ser una estación de montaña o el aire frío de una tormenta. Criterio de Nubento.
  */
 export function dudosas(es: EstacionMeteo[]): Set<string> {
   const xs = es.filter((e) => e.temp !== null);
   const out = new Set<string>();
   for (const e of xs) {
-    const v = xs.filter((o) => o !== e && Math.abs(o.lat - e.lat) < 1.8 && km(o, e) < 200).map((o) => o.temp!).sort((a, b) => a - b);
+    const v = xs.filter((o) => o !== e && Math.abs(Date.parse(o.t) - Date.parse(e.t)) < 2 * 60 * MIN && Math.abs(o.lat - e.lat) < 1.8 && km(o, e) < 200).map((o) => o.temp!).sort((a, b) => a - b);
     if (v.length < 4) continue;
     const d = e.temp! - v[v.length >> 1];
     if (d > 15 || d < -25) out.add(e.id);
@@ -127,8 +129,11 @@ export class Estaciones {
 
   /** Máximas y mínimas diarias del SMN de una estación (el archivo trae todas: se baja cuando alguien lo pide). */
   private async extremas(id: string) {
+    return (await this.todas365()).get(id) ?? [];
+  }
+  private async todas365() {
     if (!this.smn365 || Date.now() - this.smn365.at > DIA / 2) this.smn365 = { at: Date.now(), m: leer365(textoDelZip(await this.bajar(SMN_365)), await this.lista()) };
-    return this.smn365.m.get(id) ?? [];
+    return this.smn365.m;
   }
 
   /** Lluvia medida en las últimas 24 h, de las estaciones oficiales que la publican. */
@@ -180,8 +185,9 @@ export class Estaciones {
     return this.malas.has(id) ? [] : this.registro.puntos(id, desde).map((p) => [p[0], p[1]]);
   }
 
-  buscar(id: string): EstacionMeteo | null {
-    return this.oficiales().find((e) => e.id === id) ?? null;
+  /** También las que dejaron de informar hace poco: se llega a ellas desde un ranking. */
+  buscar(id: string, now = Date.now()): EstacionMeteo | null {
+    return this.oficiales(now).find((e) => e.id === id) ?? Object.values(this.porFuente).flat().find((e) => e.id === id && now - Date.parse(e.t) < 8 * DIA) ?? null;
   }
 
   /** Con extremas y acumulados. Se recalcula a lo sumo una vez por minuto. */
@@ -195,6 +201,27 @@ export class Estaciones {
         return { ...e, r, ...(m === null ? {} : { mod: Math.round((e.temp! - m) * 10) / 10 }) };
       }) };
     return this.conResumen.es;
+  }
+
+  /** Rankings. Se rehacen cada 5 min y solo si alguien los pide. */
+  private topsDe = new Map<PeriodoTop, { at: number; r: Promise<TopsResponse> }>();
+  tops(p: PeriodoTop, now = Date.now()): Promise<TopsResponse> | null {
+    if (!Object.values(this.fuentes).some((f) => f.lastSuccess)) return null;
+    const c = this.topsDe.get(p);
+    if (c && now - c.at < 5 * MIN) return c.r;
+    const r = (async () => {
+      await this.registro.listo;
+      // Sin las extremas oficiales igual salen los períodos cortos, con lo medido hora por hora.
+      const anual = p === 'ahora' || p === '24h' ? new Map() : await this.todas365().catch((e) => { if (p === '30d' || p === 'anio') throw e; return new Map(); });
+      const vivas = this.paraMapa(now), ids = new Set(vivas.map((e) => e.id));
+      // Una fuente atrasada no borra lo que ya midió: esas estaciones siguen valiendo para los días que pasaron.
+      const otras = p === 'ahora' ? [] : Object.values(this.porFuente).flat().filter((e) => !ids.has(e.id) && now - Date.parse(e.t) < 8 * DIA && !vivas.some((v) => km(v, e) < 3));
+      const xs = [...vivas, ...otras].map((e) => ({ e, ps: this.malas.has(e.id) ? [] : e.id.startsWith('ina-') ? this.ina.recientes(e.id) : this.registro.puntos(e.id, now - 8 * DIA) }));
+      return armarTops(p, xs, anual, now);
+    })();
+    this.topsDe.set(p, { at: now, r });
+    r.catch(() => this.topsDe.delete(p));
+    return r;
   }
 
   response(now = Date.now()): EstacionesResponse | null {

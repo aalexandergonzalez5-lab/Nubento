@@ -7,6 +7,8 @@ const HORA = 3600_000;
 const COBERTURA = 0.8;
 /** La Red Hidrológica a veces llega con varias horas de atraso; a las 6 h la estación ya no se muestra. */
 const TARDE = 6 * HORA;
+/** En una suma de dos días o más, unas horas de demora no cambian la idea (la hora se muestra). */
+const TARDE_SUMA = 12 * HORA;
 const VENTANAS: [ClaveResumen, number][] = [['mm3', 3], ['mm6', 6], ['mm12', 12], ['mm24', 24], ['mm48', 48], ['mm72', 72], ['mm7d', 168]];
 
 /** `ps`: ordenadas por hora. Lo que no se puede saber bien no va. */
@@ -39,8 +41,7 @@ export function resumir(ps: PuntoHist[], now: number): ResumenEst {
   // Lluvia: cada lectura es lo que cayó en la hora anterior. Las ventanas terminan en la última lectura.
   const mm = xs.filter((p) => p[5] !== null);
   const fin = mm.at(-1)?.[0] ?? 0;
-  // En una suma de dos días o más, unas horas de demora de la fuente no cambian la idea (la hora se muestra).
-  if (now - fin < TARDE) {
+  if (now - fin < TARDE_SUMA) {
     const sumar = (k: ClaveResumen, desde: number, horas: number) => {
       const v = mm.filter((p) => p[0] > desde);
       if (new Set(v.map((p) => Math.ceil(p[0] / HORA))).size < COBERTURA * horas) return;

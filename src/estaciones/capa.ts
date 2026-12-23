@@ -55,7 +55,7 @@ export function ponerEstaciones(map: MlMap, es: EstacionMeteo[] | null, vista: V
             giro: punta ? (e.dir! + 180) % 360 : 0,
             tx: corto(v, vista),
             c: blanco ? '#ffffff' : '#0f172a',
-            op: !vista.periodo && now - Date.parse(e.t) > VIEJA_MS ? 0.7 : 1,
+            op: !vista.periodo && now - Date.parse(e.t) > VIEJA_MS ? 0.5 : 1,
             // Si se pisan gana el valor más extremo (ráfagas, lluvia…). En lo demás, las que tienen dato nuevo.
             o: vista.gana === 0 ? -Math.abs(v) : vista.gana ? -v * vista.gana : (e.red === 'INA' ? 1 : 0) + (now - Date.parse(e.t) > VIEJA_MS ? 2 : 0),
           },

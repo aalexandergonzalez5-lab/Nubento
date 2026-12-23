@@ -97,6 +97,9 @@ export const esRioDeLaPlata = (e: Pick<EstacionRio, 'rio' | 'id'>): boolean => e
 /** ¿La medición es de las últimas 48 h? Más vieja no se usa para decir "está en alerta". */
 export const esActual = (e: Pick<EstacionRio, 't'>, now: number): boolean => e.t === null || now - Date.parse(e.t) < 48 * 3600_000;
 
+/** Para el mapa y los rankings: medida hace 12 h o menos, o la lectura diaria de hoy o de ayer. Sin hora (Brasil): es el estado vigente. Criterio de Nubento. */
+export const alDia = (e: Pick<EstacionRio, 't' | 'dia'>, now: number): boolean => e.t === null || now - Date.parse(e.t) <= (e.dia ? 36 : 12) * 3600_000;
+
 export const metros = (h: number): string => `${h.toFixed(2).replace('.', ',')} m`;
 /** 0.24 → "subió 24 cm". */
 export const cambioTexto = (d: number): string => (Math.abs(d) < 0.01 ? 'sin cambios' : `${d > 0 ? 'subió' : 'bajó'} ${Math.abs(d) >= 1 ? metros(Math.abs(d)) : `${Math.round(Math.abs(d) * 100)} cm`}`);

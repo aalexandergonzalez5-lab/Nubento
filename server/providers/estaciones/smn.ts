@@ -119,6 +119,8 @@ export function leer365(txt: string, lista: Map<string, FichaSmn>): Map<string, 
     xs.push([`${m[3]}-${m[2]}-${m[1]}`, temp(m[4].trim()), temp(m[5].trim())]);
     out.set(id, xs);
   }
+  // El archivo viene del día más nuevo al más viejo.
+  for (const xs of out.values()) xs.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   return out;
 }
 

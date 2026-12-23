@@ -41,3 +41,7 @@ Se consultan cada 5 min. No se traduce ni se cambia el texto. Los vencidos y los
 Solo a quien está a 3 km o menos de la orilla (mapa de OpenFreeMap / OpenStreetMap, `server/providers/rios/orilla.ts`) y
 tiene a 25 km o menos una estación que llega a alerta o evacuación, o que el INA prevé que llegue a alerta. Un solo hilo
 por persona: se repite solo si sube de nivel. Las dos distancias son criterio de Nubento.
+
+## Sensores que saltan y datos viejos
+Un sensor automático que salta y vuelve, o que cae más de 2 m en 3 h, no da cambio de 24 h ni entra a los tops (`salta`, en `server/providers/rios/ina.ts`).
+En el mapa van solo las medidas de las últimas 12 h, o la lectura diaria de hoy o ayer (`alDia`, en `shared/rios.ts`). «Mostrar datos viejos» suma el resto.

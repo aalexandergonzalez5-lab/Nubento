@@ -114,6 +114,13 @@ export function cambio(obs: [number, number][], horas: number, margen: number): 
   return lejos(best) <= margen * HOUR ? last[1] - best[1] : null;
 }
 
+/** El sensor salta y vuelve (o cae más de 2 m en 3 h): un río no hace eso. El cambio de ese día no se da. */
+export function salta(mini: (number | null)[]): boolean {
+  const xs = mini.filter((x): x is number => x !== null);
+  const ds = xs.slice(1).map((x, i) => x - xs[i]);
+  return ds.some((d, i) => d < -2 || (Math.abs(d) > 1 && i + 1 < ds.length && Math.sign(ds[i + 1]) !== Math.sign(d) && Math.abs(ds[i + 1]) > 0.7 * Math.abs(d)));
+}
+
 /** Altura cada 3 h de las últimas 24; null donde no hay medición a menos de 1,5 h. */
 export function cada3(obs: [number, number][]): (number | null)[] {
   const t = obs.at(-1)![0];
@@ -232,7 +239,7 @@ export class Ina {
       const pr = this.prono.get(s.id);
       if (e.red?.id !== RED_PREFECTURA) auto.add(`ina-${s.id}`);
       const diaria = (t: number) => t % DAY === 3 * HOUR;
-      const d3 = cambio(obs, 3, 1), mini = cada3(obs);
+      const d3 = cambio(obs, 3, 1), mini = cada3(obs), roto = salta(mini);
       out.push({
         id: `ina-${s.id}`,
         fuente: 'INA',
@@ -243,9 +250,9 @@ export class Ina {
         h: last[1],
         t: new Date(last[0]).toISOString(),
         dia: diaria(last[0]) && obs.slice(-3).every((o) => diaria(o[0])),
-        d24: cambio24(obs),
-        ...(d3 !== null ? { d3: Math.round(d3 * 100) / 100 } : {}),
-        ...(mini.filter((x) => x !== null).length >= 6 ? { mini } : {}),
+        d24: roto ? null : cambio24(obs),
+        ...(d3 !== null && !roto ? { d3: Math.round(d3 * 100) / 100 } : {}),
+        ...(mini.filter((x) => x !== null).length >= 6 && !roto ? { mini } : {}),
         alerta,
         evac,
         estado: estadoDe(last[1], alerta, evac),

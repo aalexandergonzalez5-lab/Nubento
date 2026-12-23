@@ -76,7 +76,8 @@ export class InaMeteo {
   private fichasAt = 0;
   private obs: ObsIna = new Map();
   private obsAt = 0;
-  private deLluvia = new Set<number>();
+  /** Lluvia y temperatura: se guardan 7 días (sumas y rankings). */
+  private largas = new Set<number>();
 
   constructor(bajar: Bajar) {
     this.bajar = bajar;
@@ -110,12 +111,12 @@ export class InaMeteo {
   async refresh(now = Date.now()): Promise<EstacionMeteo[]> {
     if (now - this.fichasAt > DIA) await this.catalogo(now).catch((e) => { if (!this.fichas.size) throw e; });
     const primera = now - this.obsAt > 6 * HORA;
-    const lluvia: number[] = [];
+    const largas: number[] = [];
     const resto: number[] = [];
-    for (const f of this.fichas.values()) for (const [k, id] of Object.entries(f.series)) (k === 'mm' ? lluvia : resto).push(id);
-    this.deLluvia = new Set(lluvia);
-    // La primera vez, 7 días de lluvia (para los acumulados) y 32 h de lo demás (para comparar con ayer); después alcanza lo último.
-    const jobs = [...partes(lluvia, 100).map((ids) => ({ ids, desde: now - (primera ? 170 : 6) * HORA })), ...partes(resto, 100).map((ids) => ({ ids, desde: now - (primera ? 32 : 5) * HORA }))];
+    for (const f of this.fichas.values()) for (const [k, id] of Object.entries(f.series)) (k === 'mm' || k === 'temp' ? largas : resto).push(id);
+    this.largas = new Set(largas);
+    // La primera vez, 7 días de lluvia y temperatura (para los acumulados y rankings) y 32 h de lo demás (para comparar con ayer); después alcanza lo último.
+    const jobs = [...partes(largas, 100).map((ids) => ({ ids, desde: now - (primera ? 170 : 6) * HORA })), ...partes(resto, 100).map((ids) => ({ ids, desde: now - (primera ? 32 : 5) * HORA }))];
     let bien = 0;
     let err = '';
     // De a 2, para no cargar al INA.
@@ -124,7 +125,7 @@ export class InaMeteo {
         jobs.slice(i, i + 2).map(async ({ ids, desde }) => {
           try {
             const nuevas = await this.pedir(ids, desde, now + HORA);
-            for (const id of ids) this.obs.set(id, [...(this.obs.get(id) ?? []).filter((p) => p[0] < desde && now - p[0] < (this.deLluvia.has(id) ? 170 : 32) * HORA), ...(nuevas.get(id) ?? [])]);
+            for (const id of ids) this.obs.set(id, [...(this.obs.get(id) ?? []).filter((p) => p[0] < desde && now - p[0] < (this.largas.has(id) ? 170 : 32) * HORA), ...(nuevas.get(id) ?? [])]);
             bien++;
           } catch (e) {
             err = (e as Error).message;
