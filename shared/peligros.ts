@@ -70,7 +70,7 @@ export function gradosVivos(p: Peligros, clase: Clase, salto = false): Record<'g
 }
 
 /** El viento y el ambiente de los modelos a esa hora donde está la tormenta (server/providers/modelos: `CLAVES_VIENTO`). */
-export interface VientoAhora { mu: number; mv: number; cu: number; cv: number; v5: number; h3: number; wi: number; /** El ambiente de esa hora: SHIP, índice de supercelda y gradiente 700–500 hPa. Pueden faltar. */ sh?: number; ro?: number; lr?: number; /** Los del modelo que menos ve. */ shMin?: number; roMin?: number }
+export interface VientoAhora { mu: number; mv: number; cu: number; cv: number; v5: number; h3: number; wi: number; /** El ambiente de esa hora: SHIP, índice de supercelda y gradiente 700–500 hPa. Pueden faltar. */ sh?: number; ro?: number; lr?: number; /** Altura del 0 °C sobre el suelo (m). Puede faltar. */ fz?: number; /** Los del modelo que menos ve. */ shMin?: number; roMin?: number }
 /** La lluvia que estima el satélite en un núcleo: la más fuerte y el promedio de la zona de 10 mm/h o más (mm/h), el ancho de esa zona (km) y lo más que sumó en 1 h (mm). */
 export interface LluviaNucleo { mmh: number; media: number; ancho: number; h1: number | null }
 /** Lo propio de cada núcleo, además de lo que se ve en la imagen. Lo que falta no le baja nada. */
@@ -146,6 +146,7 @@ const RANGO = {
   /** ln(1 + rayos por minuto). */ rayos: [0.1, 3.63, 1.45],
   /** Raíz de SHIP. */ ship: [0, 0.91, 0.37],
   /** Cuánto se enfría el aire de 700 a 500 hPa (°C/km). */ lapso: [5.04, 8.29, 6.07],
+  /** Altura del 0 °C sobre el suelo (km): con el mismo tope, cuanto más abajo, más nube donde crece la piedra y menos se derrite al caer. */ cero: [2.64, 4.94, 4.28],
   /** Raíz del índice de supercelda (`rota`). */ rota: [0, 1.86, 0.37],
   /** Cortante 0–6 km (m/s). */ corte: [1, 32, 10.6],
   /** ln(1 + mm/h) de la lluvia del satélite. */ lluvia: [0.74, 3.94, 2.68],
@@ -155,12 +156,14 @@ const RANGO = {
 type Dato = keyof typeof RANGO;
 /** Cuánto pesa cada cosa, y con qué número arranca (k). Ajustado con 6346 núcleos, cada uno el más fuerte de su zona: docs/calibracion-tormentas.md. */
 const PESOS = {
-  granizo: { k: -8.66, sobre: 0.294, rayos: 0.943, ship: 1.099, lapso: 0.72 },
+  granizo: { k: -5.498, sobre: 0.305, rayos: 0.975, ship: 1.556, lapso: 0.571, cero: -0.607 },
+  /** De 4 cm o más: acá el tope pesa el doble que en el granizo en general. */
+  grande: { k: -5.031, sobre: 0.659, rayos: 0.718, ship: 2.019, lapso: 0.451, cero: -0.861 },
   supercelda: { k: -8.751, sobre: 0.369, rayos: 1.057, rota: 0.399, corte: 0.062, lapso: 0.485 },
   intensa: { k: -2.361, lluvia: 0.192, ancho: 0.004, sobre: 0.31, rayos: 0.7, vel: -0.036 },
   /** Piedra más grande (logaritmo de los cm): la de la mitad de los casos y la que superó 1 de cada 10. */
-  comun: { k: -1.774, sobre: 0.003, rayos: 0.489, ship: 0.428, lapso: 0.128 },
-  hasta: { k: -1.311, sobre: 0.05, rayos: 0.361, ship: 0.458, lapso: 0.227 },
+  comun: { k: -1.271, sobre: 0.008, rayos: 0.488, ship: 0.449, lapso: 0.117, cero: -0.121 },
+  hasta: { k: -0.279, sobre: 0.056, rayos: 0.342, ship: 0.587, lapso: 0.272, cero: -0.339 },
 } as const satisfies Record<string, Partial<Record<Dato | 'k', number>>>;
 export type Datos = Partial<Record<Dato, number | null>>;
 /** Suma de cada dato por su peso. */
@@ -174,9 +177,11 @@ export function cuenta(q: keyof typeof PESOS, d: Datos): number {
   return t;
 }
 /** De 0 a 1: cuántas de las tormentas así lo tuvieron. Es para elegir la palabra, no se muestra. */
-export const proba = (q: 'granizo' | 'supercelda' | 'intensa', d: Datos, suma = 0): number => 1 / (1 + Math.exp(-cuenta(q, d) - suma));
+export const proba = (q: 'granizo' | 'grande' | 'supercelda' | 'intensa', d: Datos, suma = 0): number => 1 / (1 + Math.exp(-cuenta(q, d) - suma));
 /** Desde qué parte de los casos se dice «baja», «media» y «alta». */
 export const CORTES = { granizo: [0.1, 0.3, 0.5], supercelda: [0.1, 0.3, 0.5], intensa: [0.12, 0.25, 0.5] } as const;
+/** Desde qué parte de los casos se la nombra grande y, si además es «alta», muy grande. De las que daban «media» o más: 19 de cada 100 pasaron los 4 cm desde lo primero (las otras, 10) y 4 de 7 desde lo segundo. */
+export const GRANDE = [0.1, 0.5] as const;
 /**
  * Lo más que deja decir el ambiente de esa hora: una tormenta sola no alcanza. Granizo: «media» pide SHIP de 0,2 (o de 0,1 con 7 °C/km o más
  * entre 700 y 500 hPa) y «alta», de 0,3. Supercelda: «media» pide índice de 1 y 12,5 m/s de cortante; «alta», el de `SUP_SUR` y 18 m/s; y
@@ -254,7 +259,7 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   const cape = d?.cape ?? null, v = n.viento ?? null;
   // El aire de esta hora. Lo más alto del día puede ser de otra: solo se usa, en parte, si falta el de ahora.
   const dia = d?.shipDia ?? d?.ship ?? null, ship = v?.sh ?? (dia === null ? null : Math.max(d?.ship ?? 0, 0.6 * dia));
-  const shear = v ? Math.hypot(v.cu, v.cv) : (d?.shear ?? null), lapso = v?.lr ?? d?.lr75 ?? null, rota = v?.ro ?? d?.rota ?? d?.rotaDia ?? null;
+  const shear = v ? Math.hypot(v.cu, v.cv) : (d?.shear ?? null), lapso = v?.lr ?? d?.lr75 ?? null, rota = v?.ro ?? d?.rota ?? d?.rotaDia ?? null, cero = v?.fz ?? d?.fzl ?? null;
   const elec = electricoEn(s.perMin, s.big, shear);
   if (elec) ve.push(`${elec > 1 ? 'muchísimos' : 'muchos'} rayos: ${Math.round(s.perMin)} por minuto`);
   if (crece) ve.push('el tope se enfría rápido: está creciendo');
@@ -293,7 +298,7 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   // Granizo, supercelda y lluvia intensa: cada una con su cuenta (PESOS). Lo que falta va con lo del medio.
   const l = n.lluvia ?? null, mm = l && s.motion && !s.big ? dejaria(l, s.motion.kmh) : null, raiz = (v: number | null | undefined) => (v === null || v === undefined ? null : Math.sqrt(Math.max(0, v)));
   const dt: Datos = {
-    sobre: sobre ?? (s.ot ? 0 : null), rayos: Math.log1p(s.perMin / (s.big ? 4 : 1)), ship: raiz(ship), lapso, corte: shear, rota: raiz(rota),
+    sobre: sobre ?? (s.ot ? 0 : null), rayos: Math.log1p(s.perMin / (s.big ? 4 : 1)), ship: raiz(ship), lapso, cero: cero === null ? null : cero / 1000, corte: shear, rota: raiz(rota),
     lluvia: l && Math.log1p(l.mmh), ancho: l?.ancho, vel: s.motion?.kmh,
   };
   // Tiene que mostrarlo la tormenta. Granizo: «alta» pide un tope que sobresale o la U/V fría (con eso se dio el 61 % de las veces; sin eso, 38 %) y «media», eso mismo o 5 rayos por minuto.
@@ -305,8 +310,8 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   // La supercelda, igual.
   // Si el aire medido tiene más energía que el del modelo, suma un poco (criterio de Nubento).
   const cg = propio(chance('granizo', proba('granizo', dt, x?.aire ? 0.3 : 0)), deja.granizo), [g0, g1] = piedraDe(dt), medio = (v: number) => Math.min(6, Math.max(0.5, Math.round(v * 2) / 2)), cm = medio(g1), cmDe = Math.min(cm, medio(g0));
-  // La palabra va por el medio del rango. «Muy grande» queda para cuando todo da lo máximo: aun así, pocas llegaron a 5 cm.
-  const tam: Tamano = cg === 3 && cmDe >= 4 ? 3 : Math.sqrt(cm * cmDe) >= 2 ? 2 : 1;
+  // «Grande» y «muy grande» van por la cuenta de 4 cm o más, donde manda el tope: con el tope recién en la tropopausa no llega a «muy grande».
+  const pg = proba('grande', dt), tam: Tamano = cg === 3 && pg >= GRANDE[1] ? 3 : pg >= GRANDE[0] || cmDe > 2 ? 2 : 1;
   // Un sistema enorme no es una supercelda. Sin el ambiente de los modelos no se dice nada: el satélite no ve la rotación.
   // Con un tope que sobresale, rayos seguidos, SHIP de 0,3 y mucho viento en altura el radar vio rotación en 7 de cada 10: es «alta» aunque la cuenta quede corta.
   const clara = tope && s.perMin >= 5 && deja.supercelda >= 2 && (ship ?? 0) >= AMBIENTE.ship[2] && (shear ?? 0) >= CORTANTE_CLARA;

@@ -6,7 +6,7 @@
 import type { SuperficieModelo } from '../../../shared/inicio.ts';
 import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
 import { cellOf, N } from './region.ts';
-import { CLAVES_AMBIENTE, CLAVES_VIENTO, type ClaveViento, type ModelSource, type StepFields } from './fuentes.ts';
+import { CLAVES_AMBIENTE, CLAVES_CERO, CLAVES_VIENTO, type ClaveViento, type ModelSource, type StepFields } from './fuentes.ts';
 import type { VientoAhora } from '../../../shared/peligros.ts';
 import { bulboHumedo } from '../../../shared/tipo-precip.ts';
 import { STORM_MM, SUP_CAPE, WET_CAPE, WET_MM, WINDEX_CAPE } from '../../../shared/modelos.ts';
@@ -92,6 +92,9 @@ const enTramo = (f: StepFields, prev: Partial<StepFields> | null, i: number) => 
   const b = f.rota?.[i] || 0, a = prev?.rota?.[i];
   return a === undefined || Number.isNaN(a) ? b : (a + b) / 2;
 };
+
+/** Lo de esa hora que puede faltar en lo guardado antes. */
+const DE_LA_HORA = [...CLAVES_AMBIENTE, ...CLAVES_CERO];
 
 /** Suma un paso a la parte del día donde cae entero. */
 function addParte(d: DayGrid, t: number, dtH: number, f: StepFields, prevAcc: Float32Array, prev: Partial<StepFields> | null) {
@@ -423,13 +426,13 @@ export class ModelStore {
       const f = b === a ? 0 : (now - a.t) / (b.t - a.t);
       const x = Object.fromEntries(CLAVES_VIENTO.map((q) => [q, a.c[q][c] + f * (b.c[q][c] - a.c[q][c])])) as unknown as VientoAhora;
       if (!Object.values(x).every(Number.isFinite)) continue;
-      for (const q of CLAVES_AMBIENTE) {
+      for (const q of DE_LA_HORA) {
         const e = a.c[q] && b.c[q] ? a.c[q][c] + f * (b.c[q][c] - a.c[q][c]) : NaN;
         if (Number.isFinite(e)) x[q] = e;
       }
       xs.push(x);
     }
-    const junta = CLAVES_AMBIENTE.flatMap((q) => { const v = xs.flatMap((x) => x[q] ?? []); return v.length ? [[q, v.reduce((s, y) => s + y, 0) / v.length] as const] : []; });
+    const junta = DE_LA_HORA.flatMap((q) => { const v = xs.flatMap((x) => x[q] ?? []); return v.length ? [[q, v.reduce((s, y) => s + y, 0) / v.length] as const] : []; });
     // Lo que da el modelo que menos ve: para decir «media» tienen que coincidir.
     const menor = (['sh', 'ro'] as const).flatMap((q) => { const v = xs.flatMap((x) => x[q] ?? []); return v.length ? [[`${q}Min`, Math.min(...v)] as const] : []; });
     return xs.length ? (Object.fromEntries([...CLAVES_VIENTO.map((q) => [q, xs.reduce((s, x) => s + x[q], 0) / xs.length]), ...junta, ...menor]) as unknown as VientoAhora) : null;

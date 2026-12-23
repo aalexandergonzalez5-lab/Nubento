@@ -21,6 +21,8 @@ const F = {
   holleman: ['Estimar ráfagas de tormenta', 'Holleman, KNMI, 2001', 'https://cdn.knmi.nl/system/data_center_publications/files/000/066/635/original/ir_windgust_copy1.pdf'],
   rafagas: ['Ráfagas medidas en 527 tormentas', 'Ajuste de Nubento con aeropuertos argentinos (NOAA)', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/rafagas.md'],
   radar: ['6346 tormentas comparadas con el radar', 'Ajuste de Nubento con el radar de Estados Unidos (MRMS, NOAA)', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/calibracion-tormentas.md'],
+  granizoAr: ['Granizo en estaciones argentinas', 'Comparación de Nubento con informes de 2018 a 2022 (NOAA)', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/calibracion-tormentas.md#el-tope-y-el-granizo-con-casos-de-ac%C3%A1-23122026'],
+  topes: ['El tope y el granizo grande', 'Bang y otros, NASA, 2025', 'https://ntrs.nasa.gov/citations/20250010299'],
   severa: ['Desde cuándo es severo', 'SPC, Estados Unidos', 'https://www.spc.noaa.gov/faq/'],
   brasil: ['Granizo y ráfagas en el sur de Brasil', 'dos Santos, Allen y Nascimento, 2025', 'https://par.nsf.gov/servlets/purl/10715339'],
   cordoba: ['Granizo en Córdoba', 'Elkins y Hence, 2024', 'https://par.nsf.gov/servlets/purl/10539954'],
@@ -37,7 +39,7 @@ type Id = keyof typeof F;
 const AHORA: Id[] = ['goes', 'lluvia', 'estaciones', 'acp', 'globos'];
 const MAPAS: { q: Que; ico: Icono | null; nombre: string; corto: string; datos: Id[]; estudios: Id[] }[] = [
   { q: 'todo', ico: null, nombre: 'Todo', corto: 'El riesgo más alto entre granizo, ráfagas, superceldas y lluvia', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['severa', 'brasil', 'cordoba', 'relampago'] },
-  { q: 'granizo', ico: 'granizo', nombre: 'Granizo', corto: 'ECMWF, GFS y tormentas de ahora', datos: ['ecmwf', 'gfs', ...AHORA], estudios: ['ship', 'radar', 'cordoba'] },
+  { q: 'granizo', ico: 'granizo', nombre: 'Granizo', corto: 'ECMWF, GFS y tormentas de ahora', datos: ['ecmwf', 'gfs', ...AHORA], estudios: ['ship', 'radar', 'granizoAr', 'topes', 'cordoba'] },
   { q: 'rafagas', ico: 'viento', nombre: 'Ráfagas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['windex', 'holleman', 'rafagas', 'severa'] },
   { q: 'supercelda', ico: 'tormenta', nombre: 'Supercelda', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['scp', 'giro', 'radar', 'lista', 'tornados', 'tornadosBr', 'era5'] },
   { q: 'lluvia', ico: 'lluvia', nombre: 'Lluvia fuerte', corto: 'ECMWF, GFS, ICON y lluvia por satélite', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['radar'] },

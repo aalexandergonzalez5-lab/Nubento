@@ -64,7 +64,9 @@ export function httpNet(): Net {
 export const CLAVES_VIENTO = ['mu', 'mv', 'cu', 'cv', 'v5', 'h3', 'wi'] as const;
 /** El ambiente de esa hora: SHIP (sh), índice de supercelda (ro) y gradiente 700–500 hPa (lr, °C/km). Lo guardado antes no lo trae. */
 export const CLAVES_AMBIENTE = ['sh', 'ro', 'lr'] as const;
-export type ClaveViento = (typeof CLAVES_VIENTO)[number] | (typeof CLAVES_AMBIENTE)[number];
+/** Altura del 0 °C sobre el suelo a esa hora (m). Se guarda aparte: lo de antes tampoco la trae. */
+export const CLAVES_CERO = ['fz'] as const;
+export type ClaveViento = (typeof CLAVES_VIENTO)[number] | (typeof CLAVES_AMBIENTE)[number] | (typeof CLAVES_CERO)[number];
 export interface StepFields {
   cape: Float32Array;
   ship: Float32Array | null;
@@ -161,7 +163,7 @@ function derive(
   fzlMsl: Float32Array | null,
 ): StepFields {
   const roA = new Float32Array(N), wiA = new Float32Array(N), shearA = new Float32Array(N), shipA = new Float32Array(N), fzl = new Float32Array(N), lrA = new Float32Array(N), sh1A = new Float32Array(N);
-  const viento = Object.fromEntries([...CLAVES_VIENTO, ...CLAVES_AMBIENTE].map((c) => [c, new Float32Array(N).fill(NaN)])) as Record<ClaveViento, Float32Array>;
+  const viento = Object.fromEntries([...CLAVES_VIENTO, ...CLAVES_AMBIENTE, ...CLAVES_CERO].map((c) => [c, new Float32Array(N).fill(NaN)])) as Record<ClaveViento, Float32Array>;
   const tLv = LV.filter((p) => t.has(p));
   for (let i = 0; i < N; i++) {
     const zs = k.ground[i];
@@ -212,6 +214,7 @@ function derive(
   viento.sh.set(shipA);
   viento.ro.set(roA);
   viento.lr.set(lrA);
+  viento.fz.set(fzl);
   return { cape: k.cape, ship: shipA, shear: shearA, gust: k.gust, precip: k.precip, fzl, lr75: lrA, shear01: sh1A, pwat: k.pwat, t2: k.t2.map((x) => x - 273.15), windex: wiA, rota: roA, viento };
 }
 
