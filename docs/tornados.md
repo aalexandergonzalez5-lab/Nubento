@@ -1,6 +1,6 @@
 # Corredor de tornados
 
-Una vista aparte del mapa de riesgo (botón **Corredor de tornados**): dónde se dan más en Sudamérica, 76 que ya pasaron entre 1992 y 2020, y
+La pestaña **Climatología** del inicio, aparte del mapa de riesgo para que nadie lo lea como un pronóstico: dónde se dan más en Sudamérica, 76 que ya pasaron entre 1992 y 2020, y
 en qué mes y a qué hora fueron. Es historia: no usa modelos ni colores de riesgo, no tiene días ni horas y no se comparte.
 
 **Nubento no pronostica tornados.** El índice que había se sacó el 23/12/2026: marcaba de más y se contradecía con el de superceldas.

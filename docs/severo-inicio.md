@@ -8,7 +8,7 @@ Una tira siempre a la vista (granizo, ráfagas, supercelda y lluvia fuerte de ho
 - **Granizo grande**: SHIP de 1 o más, o de 0,5 con ambiente de supercelda (CAPE de 1000 J/kg y cortante de 20 m/s). El tamaño es una referencia por ambiente (`TAMANO`), sin validar con reportes.
 - **Ráfagas**: la más probable entre la de tormenta (WINDEX), la que da el modelo y la supercelda con un escalón menos. Esto último es solo del mapa, la tira y la pestaña: el nivel del día y los avisos no cambian.
 - **Superceldas**: energía, giro del viento y cortante a la hora de la tormenta ([superceldas.md](superceldas.md)), por parte del día.
-- **Corredor de tornados**: vista aparte con los que ya pasaron ([tornados.md](tornados.md)). No hay pronóstico de tornados.
+- **Corredor de tornados**: en la pestaña Climatología, con los que ya pasaron ([tornados.md](tornados.md)). No hay pronóstico de tornados.
 - **Lluvia fuerte**: 30 mm en el día. Criterio de Nubento.
 - **A qué hora**: por cada parte de 6 h, modelos con lluvia y CAPE a la vez. Si uno la da ahí y los demás justo antes o después, es «media»: los modelos aciertan más el día que la hora. Aparece con la primera corrida que se calcule después de actualizar; las guardadas de antes no traen ese dato.
 - **Ingredientes**: cortes de color de Nubento, para orientar.

@@ -134,7 +134,7 @@ function severo(e: Entrada): Respuesta {
   if (c.shear !== null) p.push(`Cortante 0–6 km ${kt(c.shear)} nudos: ${c.shear >= SUPERCELL_SHEAR_MS ? 'alcanza para superceldas, si se forman tormentas' : 'no alcanza el valor típico de superceldas (35)'}.`);
   if (c.shear01 !== null) p.push(`Cortante 0–1 km ${kt(c.shear01)} nudos: ${c.shear01 >= TORNADO_SHEAR01_MS ? 'supera los 15 que favorecen rotación baja en superceldas' : 'por debajo de los 15 que favorecen rotación baja'}.`);
   if (c.ship !== null) p.push(`SHIP ${n1(c.ship)}: ${c.ship > SHIP_FAVORABLE ? 'favorable para granizo de 5 cm o más' : 'por debajo de 1, poco favorable para granizo muy grande'}.`);
-  if (c.windex) p.push(`WINDEX: una tormenta podría dar ráfagas de hasta ${n0(c.windex * KT_MS * 3.6)} km/h.`);
+  if (c.windex) p.push(`WINDEX ${n0(c.windex * KT_MS * 3.6)} km/h: es el techo que pone el aire, y casi ninguna tormenta lo alcanza.`);
   if (c.lr75 !== null) p.push(`Gradiente 700–500 hPa: ${n1(c.lr75)} °C/km.`);
   const peor = dias.slice(1).map((x) => ({ i: x.i, l: dayLevel(x.ds).level })).filter((x) => x.l > L.level).sort((a, b) => b.l - a.l)[0];
   return {

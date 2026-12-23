@@ -995,6 +995,9 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .ts-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; box-shadow: 0 0 0 1.5px rgba(15,23,42,.6); }
 /* Cuadritos de la ficha: de a cuatro si entran, como mínimo de a tres. */
 .ts-g4 { margin-top: 8px; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); }
+.ts-pr { margin-top: 8px; grid-template-columns: 1fr 1fr; }
+.ts-pr:empty { display: none; }
+.ts-pr + .ts-g4 { margin-top: 6px; }
 .ts-card .rc-t { padding: 6px 7px; }
 .ts-card .rc-tk { font-size: 9.5px; letter-spacing: 0; justify-content: space-between; gap: 2px; }
 .ts-card .rc-tk i { border: 0; padding: 0; font-size: 9px; font-weight: 600; }

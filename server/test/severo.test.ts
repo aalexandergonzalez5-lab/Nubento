@@ -31,7 +31,7 @@ test('no hay pronóstico de tornados: ni mapas, ni inicio, ni avisos; solo el co
   const d = dia({ rota: 9, date: '2026-12-22' }), r = { models: [{ days: [d] }, { days: [d] }] } as unknown as ModelsPointResponse;
   const payload = summaryPayload(r, '2026-12-22', '/', 'Córdoba')!;
   for (const x of [...CAPAS, ...RIESGOS, ...PELIGROS, tiraHtml(r, '2026-12-22'), diaSevero(r, ['2026-12-22'], 0, NOW), consejosHtml(r, '2026-12-22'), ingredientesHtml(r, '2026-12-22', null, NOW), payload.title, payload.body]) assert.doesNotMatch(x, /tornado/i);
-  const { cuandoHtml, REALES } = await import('../../src/inicio/corredor.ts');
+  const { cuandoHtml, REALES } = await import('../../src/inicio/corredor-texto.ts');
   assert.ok(REALES.features.length > 50);
   assert.match(cuandoHtml(), /no pronostica tornados/);
 });
@@ -113,7 +113,7 @@ test('mapa de riesgo: la grilla dice lo mismo que el punto, y las zonas salen de
 test('fuentes de los mapas: están todos los mapas, con enlaces y sin repetir ninguna en un mismo mapa', async () => {
   const { fuentesHtml } = await import('../../src/inicio/fuentes-mapas.ts');
   const h = fuentesHtml(), partes = h.split('<details').slice(1);
-  assert.deepEqual(partes.map((x) => /data-fq="(\w+)"/.exec(x)?.[1]), ['todo', 'granizo', 'rafagas', 'supercelda', 'lluvia', 'potencial', 'corredor', undefined]);
+  assert.deepEqual(partes.map((x) => /data-fq="(\w+)"/.exec(x)?.[1]), ['todo', 'granizo', 'rafagas', 'supercelda', 'lluvia', 'potencial', undefined]);
   for (const x of partes) { const u = [...x.matchAll(/href="(https:[^"]+)"/g)].map((m) => m[1]); assert.ok(u.length > 1); assert.equal(new Set(u).size, u.length); }
   assert.doesNotMatch(h, /undefined/);
 });

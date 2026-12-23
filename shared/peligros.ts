@@ -26,13 +26,15 @@ export interface Peligros {
   granizo: { c: Chance; tam: Tamano };
   /** Tamaño estimado de la piedra más grande (cm), solo para la ficha: ni avisos ni mapa. null: no alcanza para calcularlo. Ausente en lo guardado antes. */
   cm?: number | null;
-  /** kmh: la ráfaga más fuerte que podría dar una tormenta hoy ahí, según los modelos (WINDEX). null: no lo dan. */
+  /** kmh: el techo que pone el aire de ese lugar según los modelos (WINDEX), no lo que va a soplar: para eso está `viento`. null: no lo dan. */
   rafagas: { c: Chance; kmh: number | null };
   supercelda: { c: Chance };
   /** Lluvia intensa: la que puede anegar en poco rato. `mmh`: la más fuerte que estima el satélite ahí; `mm`: lo que dejaría en un lugar si sigue a este paso. Ausente en lo guardado antes. */
   intensa?: { c: Chance; mmh: number | null; mm: number | null };
-  /** Solo para la ficha: ráfaga estimada de ESTA tormenta (km/h), velocidad de la corriente que sube (km/h) y cuánto pasa el tope la tropopausa (km). */
+  /** Solo para la ficha: hasta cuánto podría soplar ESTA tormenta (km/h), velocidad de la corriente que sube (km/h) y cuánto pasa el tope la tropopausa (km). */
   viento?: number | null;
+  /** Desde cuánto: la ráfaga se da de tanto a tanto (`vientoDe` a `viento`). Ausente en lo guardado antes. */
+  vientoDe?: number;
   sube?: number | null;
   sobre?: number | null;
   /** Altura estimada del tope sobre el nivel del mar (km). null: falta el perfil del modelo. */
@@ -136,17 +138,38 @@ export function claseDe(s: Pick<SatStorm, 'signals' | 'perMin' | 'big' | 'ot'>, 
   return Math.max(c, p.granizo.c >= 2 || p.rafagas.c >= 2 || p.supercelda.c >= 2 ? 2 : 0) as Clase;
 }
 
-/** Junta lo que muestra la tormenta (s) con el ambiente (e). Sin señales en la tormenta no pasa de «baja». */
+/**
+ * Junta lo que muestra la tormenta (s) con el ambiente (e). El ambiente es el mismo para todas las de la zona: solo, no pasa de «baja».
+ * «Media» pide dos puntos de la propia tormenta y «alta», tres (con uno, una de cada tres salía «media»: docs/peligros.md).
+ */
 export function nivel(s: number, e: number): Chance {
   if (s <= 0) return e >= 2 ? 1 : 0;
   const t = s + e;
-  return t >= 5 && s >= 2 ? 3 : t >= 3 ? 2 : t >= 1 ? 1 : 0;
+  return t >= 5 && s >= 3 ? 3 : t >= 4 && s >= 2 ? 2 : t >= 1 ? 1 : 0;
+}
+
+/** Lo que pesa cada cosa en la ráfaga: [algo siempre, aire que puede caer, altura de la nube, rayos, viento medio]. Para la de la mitad de los casos y la de 9 de cada 10. */
+const RAFAGA_PESOS = { comun: [32.9, 0.028, 0.065, 0.633, 0.122], hasta: [163.3, 0.203, 0.085, 0.206, 0.484] } as const;
+/** Lo que falta va con el valor del medio: no la hace ni más ni menos fuerte. */
+const RAFAGA_MEDIO = { aire: 16, viento: 8.2, sobre: -3.4 } as const;
+/** Desde qué ráfaga (km/h, la de 9 de cada 10) la probabilidad es baja, media y alta: pasó los 70 km/h el 5, el 23 y el 36 % de las veces. */
+export const RAFAGA_PROB = [55, 75, 90] as const;
+/**
+ * Ráfaga que se siente abajo de una tormenta (km/h): la de la mitad de los casos y la que superó 1 de cada 10. La forma es la de los métodos publicados
+ * (Nakamura y otros 1996, en Holleman 2001): v² = aire frío y lluvia que caen + viento de altura que baja. Lo primero lo da el aire (WINDEX, McCann 1994) y
+ * depende de cuánto trabaja la tormenta: qué tan alta es la nube respecto de la tropopausa y cuántos rayos tiene. Los pesos salen de 527 tormentas en 25
+ * aeropuertos argentinos (2018–2022), con el GOES-16 y ERA5: docs/rafagas.md.
+ * Nada va más allá de lo que hubo en esas tormentas: más arriba la fórmula no se probó.
+ * `aire`: WINDEX (m/s). `viento`: medio de 0 a 6 km (m/s). `sobre`: tope menos tropopausa (km). `rayos`: por minuto.
+ */
+export function rafagaDe(aire: number | null, viento: number | null, sobre: number | null, rayos: number): [number, number] {
+  const a = Math.min(39, aire ?? RAFAGA_MEDIO.aire), v = Math.min(19, viento ?? RAFAGA_MEDIO.viento), s = Math.min(2, Math.max(-8, sobre ?? RAFAGA_MEDIO.sobre)), l = Math.log1p(Math.min(30, rayos));
+  const de = ([k, wi, ks, kr, kv]: readonly number[]) => Math.round((Math.sqrt((k + wi * a * a) * Math.max(0.05, 1 + ks * s + kr * l) + kv * v * v) * 3.6) / 5) * 5;
+  return [de(RAFAGA_PESOS.comun), de(RAFAGA_PESOS.hasta)];
 }
 
 /** SHIP desde el que se empieza a sumar para granizo (la mitad del umbral del SPC para 5 cm). */
 export const SHIP_ALGO = 0.5;
-/** Ráfagas (km/h): empieza a sumar, severa (58 mph) y muy severa (75 mph). */
-export const RAFAGA_KMH = [70, 93, 121] as const;
 /** Ráfagas medidas (km/h): aviso por viento y tormenta severa del NWS. */
 export const MEDIDA_KMH = [74, 93] as const;
 /** Isoterma de 0 °C muy alta (m sobre el suelo): el granizo chico se derrite antes de llegar. */
@@ -212,13 +235,12 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   // Si el modelo no da la tormenta que el satélite sí ve, vale el viento del día con energía de sobra.
   const sup = (d?.shearStorm ?? 0) >= SUP_SHEAR_MS || ((shear ?? 0) >= SUP_SHEAR_MS && (cape ?? 0) >= SUP_CAPE);
   const casi = !sup && (shear ?? 0) >= SUPERCELL_SHEAR_MS && (cape ?? 0) >= 1000;
-  // Ráfagas: el WINDEX, y con viento fuerte en altura el GUSTEX (Geerts 2001), que le suma la mitad del viento en 500 hPa.
-  const wi = Math.max(d?.windex ?? 0, v?.wi ?? 0), gx = v && wi ? 0.6 * wi + 0.5 * (v.v5 / KT_MS) : wi, a5 = (kt: number) => Math.round((kt * KT_MS * 3.6) / 5) * 5;
-  const kmh = wi ? a5(Math.max(wi, gx)) : null;
+  // Lo que puede caer el aire a esta hora (WINDEX). El más alto del día puede ser de otra: solo se usa si falta el de ahora, o en parte si baja mucho.
+  const wi = v ? Math.max(v.wi, 0.6 * (d?.windex ?? 0)) : (d?.windex ?? null), kmh = wi === null ? null : Math.round((wi * KT_MS * 3.6) / 5) * 5;
   if (ship !== null) modelos.push(`SHIP ${n1(ship)} (granizo muy grande: desde 1)`);
   if (cape !== null) modelos.push(`CAPE ${Math.round(cape)} J/kg`);
   if (shear !== null) modelos.push(`cortante 0–6 km de ${Math.round(shear / KT_MS)} nudos`);
-  if (kmh) modelos.push(`ráfagas de tormenta de hasta ~${kmh} km/h (${gx > wi ? 'GUSTEX' : 'WINDEX'})`);
+  if (kmh) modelos.push(`techo de ráfaga del aire: ${kmh} km/h (WINDEX; casi ninguna tormenta lo alcanza)`);
   if (v && v.h3 >= HELICIDAD) modelos.push('viento que gira con la altura: ayuda a que rote');
   if ((d?.pwat ?? 0) >= AGUA_MM[0]) modelos.push(`${Math.round(d!.pwat!)} mm de agua en el aire`);
 
@@ -233,23 +255,27 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   if ((d?.fzl ?? 0) > FZL_ALTA) eg--;
   if (x?.aire) eg++;
   const tam: Tamano = ((ship ?? 0) >= SHIP_CINCO_CM && sg >= 2) || ((ship ?? 0) >= SHIP_FAVORABLE && sup && señales && sg >= 4) ? 3 : ((ship ?? 0) >= SHIP_ALGO && sg >= 1) || (señales && sg >= 4) ? 2 : 1;
-  // Los rayos se le van a la mitad de golpe después de haber tenido topes altos: la corriente se cae.
+  // Los rayos se le van a la mitad de golpe después de haber tenido topes altos: se cuenta, pero en las tormentas medidas no cambió la ráfaga.
   const rs = s.rates ?? [], pico = Math.max(0, ...rs), afloja = pico >= RAYOS_MIN[0] && rs.length > 2 && (rs.at(-1)! + rs.at(-2)!) / 2 <= pico / 2;
   if (afloja && s.ot) ve.push('los rayos cayeron a menos de la mitad: puede estar largando el aire frío');
-  // Ráfagas: tormenta intensa, rápida o que se desarma, con aire que favorece descensos fuertes.
-  const sr = señales + (elec > 1 ? 1 : 0) + ((s.motion?.kmh ?? 0) >= 50 ? 1 : 0) + ((cae || afloja) && s.ot ? 1 : 0) + (x?.bajon ? 1 : 0);
-  const er = (kmh ?? 0) >= RAFAGA_KMH[1] ? 2 : (kmh ?? 0) >= RAFAGA_KMH[0] ? 1 : kmh !== null && kmh < 50 ? -1 : 0;
+  // Ráfagas: la probabilidad y los km/h salen de la misma cuenta, así no se contradicen. En un sistema enorme los rayos son de muchas tormentas. Un tope que sobresale está por lo menos en la tropopausa.
+  const sobre = alturaKm !== null && n.trop ? Math.round((alturaKm - n.trop) * 10) / 10 : null;
+  const [r0, rh] = rafagaDe(wi === null ? null : wi * KT_MS, v ? Math.hypot(v.mu, v.mv) : null, sobre ?? (s.ot ? 0 : null), s.perMin / (s.big ? 4 : 1)), medida = x?.rafaga ? MEDIDA_KMH[x.rafaga - 1] : 0;
+  // Una nube de frente casi sin rayos ni señales: con mucho viento en altura la cuenta la inflaba, y de ésas solo 2 de cada 100 pasaron los 70 km/h.
+  const r1 = s.perMin < 1 && !s.signals.length ? Math.min(rh, RAFAGA_PROB[1] - 5) : rh;
+  const cr = RAFAGA_PROB.filter((q) => r1 >= q).length;
   // Supercelda: pide una señal en el tope o en los rayos, y dura. Si se sabe en cuántas imágenes tuvo topes, «alta» pide 20 minutos o más. El satélite no ve la rotación; sin el ambiente de los modelos no se dice nada. Un sistema enorme no es una.
   // El giro del viento de los modelos suma aunque la energía o el viento no lleguen por poco; si falta, no baja nada.
   const es = sup || (d?.rotaDia ?? d?.rota ?? 0) >= SUP_SUR || (casi && (v?.h3 ?? 0) >= HELICIDAD) ? 2 : casi ? 1 : 0;
-  const c = es ? nivel(señales + (señales ? elec + (gira ? 1 : 0) : Math.min(1, elec)), es) : 0, sc = ((s.big || !señales) && c > 1 ? 1 : c === 3 && s.ot && (s.ot.veces ?? 3) < 3 ? 2 : c) as Chance;
+  const c = es ? nivel(señales + (señales ? elec / 2 + (gira ? 1 : 0) + (sigue ? 1 : 0) : Math.min(1, elec)), es) : 0, sc = ((s.big || !señales) && c > 1 ? 1 : c === 3 && s.ot && (s.ot.veces ?? 3) < 3 ? 2 : c) as Chance;
   // Lluvia intensa: cuánto llueve, si va lento y cuánto ya dejó. Sin la lluvia del satélite, por los rayos y el tope.
   const l = n.lluvia ?? null, mm = l && s.motion && !s.big ? dejaria(l, s.motion.kmh) : null;
   const sl = l
     ? LLUVIA_MMH.filter((q) => l.mmh >= q).length + (l.mmh >= LLUVIA_MMH[0] && s.motion && s.motion.kmh < 20 ? 1 : 0) + ((l.h1 ?? 0) >= 40 ? 2 : (l.h1 ?? 0) >= 20 ? 1 : 0) + DEJA_MM.filter((q) => (mm ?? 0) >= q).length
     : Math.min(2, señales + (elec > 1 ? 1 : 0));
   const el = (d?.pwat ?? 0) >= AGUA_MM[1] ? 2 : (d?.pwat ?? 0) >= AGUA_MM[0] ? 1 : 0;
-  const cl = Math.min(l && l.mmh >= LLUVIA_MMH[1] && Math.max(mm ?? 0, l.h1 ?? 0) >= DEJA_MM[0] ? 3 : 2, nivel(sl, el)) as Chance;
+  // Sin lluvia estimada, una tormenta con señales y aire húmedo llega igual a «media»: la falta del dato no la baja.
+  const cl = Math.min(l && l.mmh >= LLUVIA_MMH[1] && Math.max(mm ?? 0, l.h1 ?? 0) >= DEJA_MM[0] ? 3 : 2, nivel(sl, l || sl < 2 || !el ? el : 2)) as Chance;
   if (l && l.mmh >= LLUVIA_MMH[0]) ve.push(`el satélite estima lluvia ${l.mmh >= LLUVIA_MMH[2] ? 'torrencial' : l.mmh >= LLUVIA_MMH[1] ? 'muy fuerte' : 'fuerte'} abajo${s.motion && s.motion.kmh < 20 ? ', y casi no se mueve' : ''}`);
   const capeW = cape === null && !s.cape ? null : Math.max(cape ?? 0, s.cape?.cape ?? 0), w = corriente(sg, capeW, s.ot?.maxDiffK ?? 0);
   // Lo medido manda sobre lo estimado, siempre para arriba. Que el SMN lo nombre alcanza para «media».
@@ -258,13 +284,14 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   return {
     granizo: { c: sube(cg(eg), x?.granizo ? x.granizo + 1 : 0, x?.acp?.granizo ? 2 : 0), tam },
     cm: tamanoCm(tam, sg, capeW, s.ot?.maxDiffK ?? 0, d?.fzl ?? null),
-    rafagas: { c: sube(Math.min(kmh !== null && kmh < RAFAGA_KMH[0] ? 2 : 3, nivel(sr, er)) as Chance, x?.rafaga ? x.rafaga + 1 : 0, x?.acp?.rafagas ? 2 : 0), kmh },
+    rafagas: { c: sube(cr as Chance, x?.bajon ? (Math.min(2, cr + 1) as Chance) : 0, x?.rafaga ? x.rafaga + 1 : 0, x?.acp?.rafagas ? 2 : 0), kmh },
     supercelda: { c: sc },
     intensa: { c: sube(cl, x?.llueve ? 3 : 0), mmh: l && Math.round(l.mmh), mm: mm === null ? null : Math.round(mm / 5) * 5 },
-    // Cuanto más señales de descenso, más cerca del máximo posible.
-    viento: wi || x?.rafaga ? Math.max(x?.rafaga ? MEDIDA_KMH[x.rafaga - 1] : 0, a5(gx + (Math.max(wi, gx) - gx) * Math.min(1, sr / 4))) : null,
+    // Si una estación ya midió más, manda eso.
+    viento: Math.max(r1, medida && medida + 20),
+    vientoDe: Math.max(r0, medida),
     sube: w && señales ? Math.round((w * 3.6) / 10) * 10 : null,
-    sobre: alturaKm !== null && n.trop ? Math.round((alturaKm - n.trop) * 10) / 10 : null,
+    sobre,
     altura: alturaKm === null ? null : Math.round(alturaKm * 10) / 10,
     ve,
     modelos,
@@ -289,7 +316,7 @@ export const PEL_COLORS = ['#94a3b8', '#facc15', '#f97316', '#dc2626'] as const;
 /** Altura del tope: [km, color]. */
 export const ALT_STOPS: [number, string][] = [[8, '#38bdf8'], [10, '#22c55e'], [12, '#facc15'], [14, '#f97316'], [16, '#dc2626'], [18, '#a21caf']];
 
-export const PEL_NOMBRE: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas fuertes', intensa: 'Lluvia intensa', supercelda: 'Supercelda', altura: 'Altura del tope' };
+export const PEL_NOMBRE: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas de tormenta', intensa: 'Lluvia intensa', supercelda: 'Supercelda', altura: 'Altura del tope' };
 
 /** Color de una altura (km). */
 export function colorAltura(km: number): string {
@@ -312,10 +339,10 @@ export function etiqueta(p: Peligros | null | undefined, q: PeligroId): string {
   const c = p[q]?.c;
   if (!c) return '';
   const w = CHANCE_TEXT[c].toLowerCase();
-  if (q === 'granizo') return `Granizo: ${w}`;
-  if (q === 'rafagas') return `Ráfagas: ${w}`;
-  if (q === 'intensa') return `Lluvia intensa: ${w}`;
-  return `Supercelda: ${w}`;
+  if (q === 'granizo') return `Prob. de granizo: ${w}`;
+  if (q === 'rafagas') return `Prob. de ráfagas: ${w}`;
+  if (q === 'intensa') return `Prob. de lluvia intensa: ${w}`;
+  return `Prob. de supercelda: ${w}`;
 }
 
 /** Un tope que sobresale de las últimas 2 h: por ahí pasó lo más fuerte de una tormenta. */

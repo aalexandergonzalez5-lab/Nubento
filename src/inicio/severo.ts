@@ -46,7 +46,7 @@ export function riesgosDe(ds: ModelDay[], v: RiesgoAhora | null = null, en: Retu
   if (v && v.granizo.c >= 2) granizo.tam = Math.max(granizo.tam, v.granizo.tam) as Tamano;
   const xs: Omit<Riesgo, 'pal' | 'r'>[] = [
     { id: 'granizo', nombre: 'Granizo grande', corto: 'Granizo', ico: 'granizo', ...granizo, texto: hay ? `Si cae, podría ser ${TAMANO[granizo.tam].como}` : sin },
-    { id: 'rafagas', nombre: 'Ráfagas muy fuertes', corto: 'Ráfagas', ico: 'viento', ...rafagas, texto: !hay && !rafagas.c ? sin : DANO[rafagas.c] },
+    { id: 'rafagas', nombre: 'Ráfagas de tormenta', corto: 'Ráfagas', ico: 'viento', ...rafagas, texto: !hay && !rafagas.c ? sin : DANO[rafagas.c] },
     { id: 'supercelda', nombre: 'Superceldas', corto: 'Supercelda', ico: 'tormenta', ...supercelda, texto: supercelda.n ? 'Tormentas que rotan: las que dan el peor granizo y viento' : hay ? 'Falta energía o viento que gire con la altura' : sin },
     { id: 'lluvia', nombre: 'Lluvia fuerte', corto: 'Lluvia fuerte', ico: 'lluvia', ...lluvia, texto: (v?.lluvia ?? 0) >= 2 ? 'La tormenta puede juntar agua rápido en calles y zonas bajas' : lo === null || hi === null ? 'Sin datos' : en && !hay ? sin : hi < RAIN_MM ? 'Casi sin lluvia' : lluvia.c >= 2 ? 'Puede juntarse agua en calles y zonas bajas' : lluvia.n ? 'Los modelos no se ponen de acuerdo en cuánta' : 'Puede llover, pero no tanto' },
   ];

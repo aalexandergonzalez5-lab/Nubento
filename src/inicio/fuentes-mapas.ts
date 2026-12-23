@@ -18,6 +18,8 @@ const F = {
   scp: ['Índice de superceldas (SCP)', 'SPC, Estados Unidos: de ahí salen los ingredientes', 'https://www.spc.noaa.gov/exper/mesoanalysis/help/help_scp.html'],
   giro: ['Hacia dónde va una supercelda', 'Bunkers y otros, 2000', 'https://www.weather.gov/media/unr/soo/scm/BKZTW00.pdf'],
   windex: ['Índice WINDEX', 'McCann, 1994', 'https://www.spc.noaa.gov/publications/mccann/windex.pdf'],
+  holleman: ['Estimar ráfagas de tormenta', 'Holleman, KNMI, 2001', 'https://cdn.knmi.nl/system/data_center_publications/files/000/066/635/original/ir_windgust_copy1.pdf'],
+  rafagas: ['Ráfagas medidas en 527 tormentas', 'Ajuste de Nubento con aeropuertos argentinos (NOAA)', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/rafagas.md'],
   severa: ['Desde cuándo es severo', 'SPC, Estados Unidos', 'https://www.spc.noaa.gov/faq/'],
   brasil: ['Granizo y ráfagas en el sur de Brasil', 'dos Santos, Allen y Nascimento, 2025', 'https://par.nsf.gov/servlets/purl/10715339'],
   cordoba: ['Granizo en Córdoba', 'Elkins y Hence, 2024', 'https://par.nsf.gov/servlets/purl/10539954'],
@@ -35,7 +37,7 @@ const AHORA: Id[] = ['goes', 'lluvia', 'estaciones', 'acp', 'globos'];
 const MAPAS: { q: Que; ico: Icono | null; nombre: string; corto: string; datos: Id[]; estudios: Id[] }[] = [
   { q: 'todo', ico: null, nombre: 'Todo', corto: 'El riesgo más alto entre granizo, ráfagas, superceldas y lluvia', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['severa'] },
   { q: 'granizo', ico: 'granizo', nombre: 'Granizo', corto: 'ECMWF, GFS y tormentas de ahora', datos: ['ecmwf', 'gfs', ...AHORA], estudios: ['ship', 'cordoba'] },
-  { q: 'rafagas', ico: 'viento', nombre: 'Ráfagas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['windex', 'severa'] },
+  { q: 'rafagas', ico: 'viento', nombre: 'Ráfagas de tormenta', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['windex', 'holleman', 'rafagas', 'severa'] },
   { q: 'supercelda', ico: 'tormenta', nombre: 'Superceldas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['scp', 'giro', 'lista', 'tornados', 'tornadosBr', 'era5'] },
   { q: 'lluvia', ico: 'lluvia', nombre: 'Lluvia fuerte', corto: 'ECMWF, GFS, ICON y lluvia por satélite', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: [] },
   { q: 'potencial', ico: 'potencial', nombre: 'Potencial', corto: 'ECMWF y los frentes de la sinóptica', datos: ['ecmwf', 'globos'], estudios: ['brasil', 'cordoba', 'relampago'] },
@@ -44,6 +46,5 @@ const lista = (titulo: string, ids: Id[]) => (ids.length ? `<h4>${titulo}</h4><u
 
 export const fuentesHtml = (): string => `<h2>Fuentes de los mapas</h2><p class="ini-sub">Tocá un mapa para ver sus colores y de dónde sale.</p><div class="sv-como mr-fu">${MAPAS.map((m) => `<details data-fq="${m.q}"><summary>${m.ico ? iconoSvg(m.ico) : ''}<span>${m.nombre}<small>${m.corto}</small></span></summary>
 <p class="sv-ley">${GRADOS.map((c) => `<span class="g${c}"><i></i>${GRADO_TEXT[c]}</span>`).join('')}${m.q === 'potencial' ? '' : '<span><i class="co"></i>Tormentas comunes</span>'}</p>${lista('Datos', m.datos)}${lista('Estudios e índices', m.estudios)}</details>`).join('')}
-<details data-fq="corredor"><summary>${iconoSvg('tornado')}<span>Corredor de tornados<small>Los que ya pasaron. No es un pronóstico</small></span></summary>${lista('Datos', ['lista', 'era5'])}${lista('Estudios', ['tornados'])}</details>
 <details><summary><span>Fondo del mapa<small>OpenStreetMap, Natural Earth e IGN</small></span></summary>${lista('Datos', ['osm', 'limites'])}</details></div>
 <p class="ini-fte">Las cuentas y los colores son de Nubento: ninguna de estas fuentes hizo ni revisó estos mapas.</p>`;

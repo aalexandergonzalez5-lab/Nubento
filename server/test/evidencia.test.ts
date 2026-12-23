@@ -53,7 +53,7 @@ test('evidencia: bajón de temperatura, aire con más energía, globo y ACP', ()
   assert.equal(evidenciaDe(con([], { sondeos }), storm(), dia({ cape: 2800 }), T), null);
   const acp = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...caja(-60, -34, 0.5), [-60.5, -34.5]]] }, properties: { kind: 'acp', event: 'TORMENTAS FUERTES', description: 'CON GRANIZO', onset: null, expires: new Date(T + 60 * MIN).toISOString() } } as never;
   const p = pel(con([], { avisos: [acp] }));
-  assert.deepEqual([p.granizo.c, p.rafagas.c, claseDe(storm(), p)], [2, 0, 1]);
+  assert.deepEqual([p.granizo.c, p.rafagas.c, claseDe(storm(), p)], [2, 1, 1]);
   const sev = { ...(acp as object), properties: { ...(acp as { properties: object }).properties, event: 'TORMENTAS SEVERAS' } } as never;
   assert.equal(claseDe(storm(), pel(con([], { avisos: [sev] }))), 3);
 });

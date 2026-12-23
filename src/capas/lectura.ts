@@ -18,6 +18,8 @@ export interface Tile {
   warn?: boolean;
   /** Ocupa las dos columnas. */
   wide?: boolean;
+  /** Una probabilidad: van juntas y más anchas, con el título entero. */
+  prob?: boolean;
 }
 
 export function tile(t: Tile): string {

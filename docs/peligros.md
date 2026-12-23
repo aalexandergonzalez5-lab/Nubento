@@ -37,7 +37,7 @@ Las notificaciones van en texto corrido, sin foto y con los riesgos primero: cer
 |---|---|---|
 | Ráfaga medida | 74 km/h o más / 93 o más (NWS), de hace 45 min o menos | ráfagas «media» / «alta»; al menos «fuerte» / «severa» |
 | Granizo que informa una estación del SMN o un aeropuerto | chico (`GS`) / granizo (`GR`), de hace 80 min o menos | granizo «media» / «alta»; al menos «fuerte» / «muy fuerte» |
-| Bajón de temperatura | 7 °C o más en 75 min | un punto para ráfagas |
+| Bajón de temperatura | 7 °C o más en 75 min | un escalón para ráfagas, hasta «media» |
 | Lluvia medida | 30 mm o más en 1 h | se nombra |
 | Aire de alrededor | 2 estaciones o más a 120 km, sin lluvia: la mediana de θe supera al modelo en 5 K o más | un punto de ambiente para granizo |
 | Último globo | a 250 km, de hace 9 h o menos, con 1000 J/kg y 1,5 veces el CAPE del modelo | lo mismo (no se suma dos veces) |
@@ -57,7 +57,7 @@ El 23/12/2026 un sistema de 850.000 km² tapaba Entre Ríos y Santa Fe y salía 
 - **Supercelda «alta»** en un núcleo pide topes en tres imágenes.
 - Un tope lejos de toda zona con rayos es un núcleo aparte. Las notificaciones usan las mismas señales.
 
-Repitiendo la noche del 22 al 23 (34 imágenes, 1365 núcleos), «alta» queda en 1 de cada 4, con Las Colonias, Rafaela, La Capital y Paraná entre las 23 y las 4. No está comparado con granizo denunciado.
+Repitiendo la noche del 22 al 23 (1100 núcleos), «alta» queda en 9 % para granizo, menos de 1 % para supercelda y ninguna para ráfagas y lluvia intensa; «media», en 12, 12, 2 y 8 %. La cuenta anterior daba «media» de supercelda, granizo o lluvia a entre un tercio y la mitad de los núcleos: por eso `nivel` pide más puntos.
 
 ## Tamaño estimado en cm (`tamanoCm`)
 
@@ -77,12 +77,10 @@ Los modelos GFS y ECMWF guardan, paso a paso de las primeras 36 h (`CLAVES_VIENT
 | **Desvío** (supercelda) | Se corre 5 a 16 m/s a la izquierda del viento medio, y 5 m/s más a la izquierda que el resto de los núcleos del sistema. Suma un punto si hay una señal en el tope o los rayos | [Bunkers y otros 2000](https://www.weather.gov/media/unr/soo/scm/BKZTW00.pdf): 7,5 m/s con 4,1 de error; para las que van a la izquierda usan los mismos números. Comparar con los vecinos es de Nubento: sin eso, el 45 % de los núcleos «se desviaba» porque se corría todo el sistema |
 | **Rayos según el viento** | Un punto desde 10 rayos/min con 40 nudos de cortante o más, desde 40 con 10 nudos o menos; en el medio, proporcional | [Cintineo y otros 2018](https://cimss.ssec.wisc.edu/severe_conv/training/waf-d-17-0099.1.pdf) (ProbSevere). Usan una red de tierra, que ve más rayos que el GLM |
 | **Helicidad 0–3 km** | Con 150 m²/s² o más, 18 m/s de cortante valen como ambiente de supercelda | Criterio de Nubento |
-| **Ráfaga posible** | El mayor entre WINDEX y GUSTEX = 0,6 × WINDEX + 0,5 × viento en 500 hPa | McCann 1994; Geerts 2001. No pudimos leer el trabajo original de Geerts: la forma y el 0,5 los describe el Observatorio de Hong Kong; **el 0,6 está sin verificar** |
-| **Viento** de la ficha | Entre el GUSTEX y el máximo posible, según las señales; nunca menos que lo medido | Criterio de Nubento |
-| **Se desarma** (ráfagas) | Los rayos caen a la mitad o menos después de un tope que sobresalía: un punto | Criterio de Nubento |
+| **Ráfaga** de cada tormenta | Altura de la nube, rayos, WINDEX y viento 0–6 km, con pesos ajustados a tormentas argentinas; nunca menos que lo medido | [rafagas.md](rafagas.md) |
 | **Corriente** de la ficha | La W de la cuenta del granizo | Ver arriba |
 
-- **Ráfagas «alta»** no se da si lo máximo posible no llega a 70 km/h, salvo que una estación las haya medido.
+- **Probabilidad de ráfagas:** sale de la misma cuenta que los km/h (cortes en 55, 75 y 90). Un bajón de temperatura medido la sube un escalón, hasta «media»; una ráfaga medida o un aviso del SMN, según lo de arriba.
 - **Supercelda:** sin ninguna señal en el tope o en los rayos no pasa de «baja»: solo con rayos y ambiente, «media» le salía a casi la mitad.
 
 ## Lluvia intensa
@@ -95,7 +93,7 @@ Junta la lluvia que estima el satélite a 30 km del núcleo (corregida con las e
 - **Límite:** la estimación del satélite casi nunca pasa de 40 mm/h. No dice si un lugar se inunda: depende del suelo y los desagües.
 - Se suma a «Lluvia fuerte» de hoy en el inicio y en el mapa de riesgo. No genera notificaciones.
 
-Repitiendo la noche del 22 al 23 (34 imágenes, 1365 núcleos, con el viento de los modelos de esa hora), «alta» queda en 17 % para granizo, 3 % ráfagas, 8 % supercelda y 1 % lluvia intensa (esa noche sin la corrección de estaciones ni el acumulado de 1 h). El desvío marca a 1 de cada 8 de los que tienen rumbo propio.
+Repitiendo la noche del 22 al 23 (1100 núcleos), «alta» queda en 9 % para granizo, menos de 1 % para supercelda y ninguna para ráfagas y lluvia intensa; «media», en 12, 12, 2 y 8 %. La cuenta anterior daba «media» de supercelda, granizo o lluvia a entre un tercio y la mitad de los núcleos: por eso `nivel` pide más puntos.
 
 ## Falta
 
