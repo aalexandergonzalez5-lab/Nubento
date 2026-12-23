@@ -25,7 +25,7 @@ import { comoHtml } from './como.ts';
 import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraHtml } from './severo.ts';
 import type { MapaRiesgo } from './mapa-riesgo.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
-import { ahoraDatos, cercanasHtml, estacionHtml, porModeloHtml, proximasHtml } from './numeros.ts';
+import { ahoraDatos, cercanasHtml, cieloModelo, estacionHtml, porModeloHtml, proximasHtml, SIN_ESTACION } from './numeros.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
 import { cambioLuz, contraAyer, duracion, fecha, hora, n0, n1, nombreDia, nubes, rayoCerca, veredicto, type Veredicto } from './texto.ts';
 
@@ -271,7 +271,7 @@ export class Inicio {
     this.host.querySelector('[data-i="campana"]')!.classList.toggle('on', this.c.campanaPrendida());
     this.poner('lugares', this.lugaresHtml());
     this.poner('ahora', p ? this.ahoraHtml(d) : this.sinLugarHtml());
-    this.poner('medido', p && d?.estacion ? estacionHtml(d.estacion, this.historia, now) : '');
+    this.poner('medido', p && d?.estacion ? estacionHtml(d.estacion, d.modelo ?? null, this.historia, now) : '');
     this.poner('cercanas', p && d ? cercanasHtml(d.cercanas ?? []) : '');
     const v = p ? veredicto({ now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos, sinRayo: true }) : null;
     this.poner('veredicto', v ? this.veredictoHtml(v) : '');
@@ -354,7 +354,7 @@ export class Inicio {
     const d = this.dato;
     const alt = this.astro?.sol.alt ?? Math.asin(cosZenith(q.lat, q.lon, Date.now())) * (180 / Math.PI);
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    const html = cieloSvg({ w, h, alt, astro: this.astro, nubes: nubes(d?.estacion?.cielo ?? null) ?? 0, tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? null });
+    const html = cieloSvg({ w, h, alt, astro: this.astro, nubes: nubes(d?.estacion?.cielo ?? null) ?? (d?.modelo ? d.modelo.nubes / 100 : 0), tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? d?.modelo?.viento ?? null });
     if (svg.dataset.k === html) return;
     svg.dataset.k = html;
     svg.innerHTML = html;
@@ -377,12 +377,14 @@ export class Inicio {
   }
 
   private ahoraHtml(d: InicioResponse | null) {
-    const e = d?.estacion;
+    const e = d?.estacion, m = d?.modelo ?? null;
+    if (!e && m)
+      return `<div class="ini-temp"><p class="ini-num">${n0(m.temp)}<sup>°</sup></p><div><p class="ini-cie">${cieloModelo(m)}</p><p>Según el modelo ${m.nombre}</p></div></div>${ahoraDatos(SIN_ESTACION, m, null, this.astro?.sol ?? null, Date.now())}`;
     if (!e) return `<p class="ini-esp">${d ? 'No hay una estación oficial con datos recientes a menos de 120 km.' : this.error ? 'No pudimos conectarnos. Probamos de nuevo en un minuto.' : 'Buscando la estación más cercana…'}</p>`;
     const ay = contraAyer(e.temp!, Date.parse(e.t), this.puntos);
     const st = e.st !== null && Math.abs(e.st - e.temp!) >= 1 ? `Se sienten ${n0(e.st)}°` : '';
     return `<div class="ini-temp"><p class="ini-num">${n0(e.temp!)}<sup>°</sup></p>
-        <div><p class="ini-cie">${esc(e.cielo ? e.cielo.charAt(0).toUpperCase() + e.cielo.slice(1).toLowerCase() : st || 'Temperatura medida')}</p>${e.cielo && st ? `<p>${st}</p>` : ''}${ay ? `<p>${ay}</p>` : ''}</div></div>${ahoraDatos(e, this.historia, this.astro?.sol ?? null, Date.now())}`;
+        <div><p class="ini-cie">${esc(e.cielo ? e.cielo.charAt(0).toUpperCase() + e.cielo.slice(1).toLowerCase() : m ? cieloModelo(m) : st || 'Temperatura medida')}</p>${!e.cielo && m ? '<p>Cielo según el modelo</p>' : ''}${(e.cielo || m) && st ? `<p>${st}</p>` : ''}${ay ? `<p>${ay}</p>` : ''}</div></div>${ahoraDatos(e, m, this.historia, this.astro?.sol ?? null, Date.now())}`;
   }
 
   private nubiHtml(v: Veredicto | null, dia: boolean) {

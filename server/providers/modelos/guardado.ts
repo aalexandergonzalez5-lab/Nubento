@@ -9,15 +9,16 @@
 import { brotliCompressSync, brotliDecompressSync, constants as zc } from 'node:zlib';
 import type { TextFile } from '../../github-file.ts';
 import { N } from './region.ts';
-import type { DayGrid } from './index.ts';
+import { CLAVES_HORA, type DayGrid, type Hora } from './index.ts';
 
-type FieldKey = Exclude<keyof DayGrid, 'date' | 'steps' | 'cubre'>;
+type FieldKey = Exclude<keyof DayGrid, 'date' | 'steps' | 'cubre' | 'horas'>;
 /** Campo → cuántas unidades por entero (valor guardado = round(valor × escala)). */
 const SCALE: Record<FieldKey, number> = {
   cape: 1, ship: 100, shear: 10, gust: 10, fzl: 0.1, lr75: 100, shear01: 10, pwat: 10, shearStorm: 10, windex: 10,
   tmax: 10, tmin: 10, peak: 1, accStart: 10, accEnd: 10, mm0: 10, mm1: 10, mm2: 10, mm3: 10, te0: 10, te1: 10, te2: 10, te3: 10,
   ca0: 1, ca1: 1, ca2: 1, ca3: 1, capeStorm: 1, stp: 100, shipDia: 100, stpDia: 100,
 };
+const SCALE_HORA: Record<(typeof CLAVES_HORA)[number], number> = { te: 10, hu: 10, pr: 10, u: 10, v: 10, nu: 10, ra: 10, mm: 10 };
 const KEYS = Object.keys(SCALE) as FieldKey[];
 const NONE = -32768;
 const VERSION = 2;
@@ -28,24 +29,23 @@ export interface SavedRun {
 }
 
 export function encodeRun(r: SavedRun): Buffer {
-  const head = { v: VERSION, n: N, run: r.run.toISOString(), days: r.days.map((d) => ({ date: d.date, steps: d.steps, has: KEYS.filter((k) => d[k]) })) };
+  const head = { v: VERSION, n: N, run: r.run.toISOString(), days: r.days.map((d) => ({ date: d.date, steps: d.steps, has: KEYS.filter((k) => d[k]), horas: d.horas?.map((h) => [h.t, h.dt]) })) };
   const parts: Buffer[] = [];
-  for (const d of r.days)
-    for (const k of KEYS) {
-      const a = d[k];
-      if (!a) continue;
-      const q = new Int16Array(N);
-      const s = SCALE[k];
-      for (let i = 0; i < N; i++) {
-        const v = a[i];
-        q[i] = Number.isFinite(v) ? Math.max(-32767, Math.min(32767, Math.round(v * s))) : NONE;
-      }
-      // Diferencia con la casilla anterior (los campos son suaves: comprime mucho mejor). Int16 da la vuelta solo,
-      // así que se recupera exacto sumando.
-      const dq = new Int16Array(N);
-      for (let i = 0; i < N; i++) dq[i] = q[i] - (i ? q[i - 1] : 0);
-      parts.push(Buffer.from(dq.buffer));
+  const poner = (a: Float32Array | Uint8Array, s: number) => {
+    const q = new Int16Array(N);
+    for (let i = 0; i < N; i++) {
+      const v = a[i];
+      q[i] = Number.isFinite(v) ? Math.max(-32767, Math.min(32767, Math.round(v * s))) : NONE;
     }
+    // Diferencia con la casilla anterior (los campos son suaves: comprime mucho mejor). Int16 da la vuelta solo,
+    // así que se recupera exacto sumando.
+    const dq = new Int16Array(N);
+    for (let i = 0; i < N; i++) dq[i] = q[i] - (i ? q[i - 1] : 0);
+    parts.push(Buffer.from(dq.buffer));
+  };
+  for (const d of r.days) for (const k of KEYS) if (d[k]) poner(d[k], SCALE[k]);
+  // Al final: una versión anterior lee los días igual y no se entera.
+  for (const d of r.days) for (const h of d.horas ?? []) for (const k of CLAVES_HORA) poner(h.c[k], SCALE_HORA[k]);
   const h = Buffer.from(JSON.stringify(head));
   const len = Buffer.alloc(4);
   len.writeUInt32LE(h.length);
@@ -55,10 +55,17 @@ export function encodeRun(r: SavedRun): Buffer {
 export function decodeRun(b: Buffer): SavedRun | null {
   const raw = brotliDecompressSync(b);
   const hl = raw.readUInt32LE(0);
-  const head = JSON.parse(raw.subarray(4, 4 + hl).toString()) as { v: number; n: number; run: string; days: { date: string; steps: number; has: FieldKey[] }[] };
+  const head = JSON.parse(raw.subarray(4, 4 + hl).toString()) as { v: number; n: number; run: string; days: { date: string; steps: number; has: FieldKey[]; horas?: [number, number][] }[] };
   // Otra versión o la grilla cambió: no sirve, se recalcula.
   if (head.v !== VERSION || head.n !== N) return null;
   let off = 4 + hl;
+  const sacar = (s: number, a: Float32Array | Uint8Array) => {
+    const q = new Int16Array(raw.buffer.slice(raw.byteOffset + off, raw.byteOffset + off + N * 2));
+    off += N * 2;
+    for (let i = 1; i < N; i++) q[i] = q[i] + q[i - 1];
+    for (let i = 0; i < N; i++) a[i] = q[i] === NONE ? NaN : q[i] / s;
+    return a;
+  };
   const days = head.days.map((dh) => {
     const d = { date: dh.date, steps: dh.steps } as DayGrid;
     for (const k of KEYS) {
@@ -66,15 +73,12 @@ export function decodeRun(b: Buffer): SavedRun | null {
         (d as unknown as Record<string, null>)[k] = null;
         continue;
       }
-      const q = new Int16Array(raw.buffer.slice(raw.byteOffset + off, raw.byteOffset + off + N * 2));
-      off += N * 2;
-      for (let i = 1; i < N; i++) q[i] = q[i] + q[i - 1];
-      const s = SCALE[k];
-      const a = k === 'peak' ? new Uint8Array(N) : new Float32Array(N);
-      for (let i = 0; i < N; i++) a[i] = q[i] === NONE ? NaN : q[i] / s;
-      (d as unknown as Record<string, unknown>)[k] = a;
+      (d as unknown as Record<string, unknown>)[k] = sacar(SCALE[k], k === 'peak' ? new Uint8Array(N) : new Float32Array(N));
     }
     return d;
+  });
+  head.days.forEach((dh, i) => {
+    if (dh.horas) days[i].horas = dh.horas.map(([t, dt]): Hora => ({ t, dt, c: Object.fromEntries(CLAVES_HORA.map((k) => [k, sacar(SCALE_HORA[k], new Float32Array(N))])) as Hora['c'] }));
   });
   return { run: new Date(head.run), days };
 }

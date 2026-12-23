@@ -2,7 +2,7 @@
 import { CHANCE_TEXT, consensus, type ModelsPointResponse } from '../../shared/modelos.ts';
 import { HORAS, PARTES, partesDe } from '../../shared/riesgo.ts';
 import { rumbo, type HistorialEstacion, type PuntoHist } from '../../shared/estaciones.ts';
-import type { EstacionCerca } from '../../shared/inicio.ts';
+import type { EstacionCerca, SuperficieModelo } from '../../shared/inicio.ts';
 import { hace } from '../estaciones/ficha.ts';
 import { esc } from '../ui/panel.ts';
 import { iconoSvg } from '../warnings/iconos.ts';
@@ -44,24 +44,32 @@ const lluvia = (e: EstacionCerca): [string, string] | null =>
   : e.lluvia24 !== null && e.lluvia24 !== undefined ? [`${n1(e.lluvia24)} mm`, 'en 24 h']
   : e.lluvia ? [`${n1(e.lluvia.mm)} mm`, e.lluvia.que === 'dia' ? 'en el día' : e.lluvia.que === 'hora' ? 'última hora' : 'último dato'] : null;
 
-/** Lo que se mira primero, debajo de la temperatura. */
-export function ahoraDatos(e: EstacionCerca, h: HistorialEstacion | null, sol: { sale: number | null; sePone: number | null } | null, now: number): string {
+/** Presión sin punto de miles, como la escribe todo el mundo. */
+const hpa = (x: number) => `${Math.round(x)} hPa`;
+/** Sin ninguna estación cerca: todo sale del modelo. */
+export const SIN_ESTACION = { id: '', temp: null, rocio: null, st: null, hum: null, viento: null, dir: null, rafaga: null, presion: null, presionEn: null, lluvia: null, cielo: null, alt: null } as unknown as EstacionCerca;
+export const cieloModelo = (m: SuperficieModelo): string => (m.nubes <= 12 ? 'Despejado' : m.nubes <= 50 ? 'Algo nublado' : m.nubes <= 87 ? 'Mayormente nublado' : 'Nublado');
+
+/** Lo que se mira primero, debajo de la temperatura. Lo que la estación no informa se completa con el modelo, y lo dice. */
+export function ahoraDatos(e: EstacionCerca, m: SuperficieModelo | null, h: HistorialEstacion | null, sol: { sale: number | null; sePone: number | null } | null, now: number): string {
   const td = rocio(e), dp = cambioPresion(e, h?.puntos ?? []), ll = lluvia(e), x = h?.extremos;
-  const c: ([string, string, string] | null)[] = [
-    e.viento !== null ? ['Viento', e.viento < 1 ? 'Calma' : `${n0(e.viento)} km/h`, e.viento < 1 ? '' : e.rafaga && e.rafaga > e.viento ? `ráfagas de ${n0(e.rafaga)}` : e.dir !== null ? `del ${rumbo(e.dir)}` : 'variable'] : null,
-    e.hum !== null ? ['Humedad', `${n0(e.hum)} %`, td !== null ? (td <= 12.8 ? 'aire seco' : td < 18.3 ? 'algo pegajoso' : 'aire pesado') : ''] : null,
-    e.presion !== null ? ['Presión', `${n0(e.presion)} hPa`, dp === null ? '' : Math.abs(dp) < 0.5 ? 'estable' : `${dp > 0 ? 'subiendo' : 'bajando'}`] : null,
-    td !== null ? ['Punto de rocío', `${n0(td)}°`, e.rocio === null ? 'calculado' : ''] : null,
+  const mo = 'según modelo';
+  const c: ([string, string, string, true?] | null)[] = [
+    e.viento !== null ? ['Viento', e.viento < 1 ? 'Calma' : `${n0(e.viento)} km/h`, e.viento < 1 ? '' : e.rafaga && e.rafaga > e.viento ? `ráfagas de ${n0(e.rafaga)}` : e.dir !== null ? `del ${rumbo(e.dir)}` : 'variable'] : m && ['Viento', m.viento < 1 ? 'Calma' : `${n0(m.viento)} km/h`, mo, true],
+    e.hum !== null ? ['Humedad', `${n0(e.hum)} %`, td !== null ? (td <= 12.8 ? 'aire seco' : td < 18.3 ? 'algo pegajoso' : 'aire pesado') : ''] : m && ['Humedad', `${n0(m.hum)} %`, mo, true],
+    e.presion !== null ? ['Presión', hpa(e.presion), dp === null ? '' : Math.abs(dp) < 0.5 ? 'estable' : `${dp > 0 ? 'subiendo' : 'bajando'}`] : m && ['Presión', hpa(m.presion), mo, true],
+    td !== null ? ['Punto de rocío', `${n0(td)}°`, e.rocio === null ? 'calculado' : ''] : m && ['Punto de rocío', `${n0(rocioDe(m.temp, m.hum))}°`, mo, true],
     x?.max && x.min ? ['Últimas 24 h', `${n0(x.max[0])}° / ${n0(x.min[0])}°`, 'máx. y mín.'] : null,
-    ll ? ['Lluvia', ...ll] : null,
+    ll ? ['Lluvia', ...ll] : m && ['Lluvia prevista', `${n1(m.mm)} mm`, `modelo, en ${m.horas} h`, true],
     sol?.sale && sol.sePone ? (now < sol.sale || now > sol.sePone ? ['Sale el Sol', hora(sol.sale), ''] : ['Se pone el Sol', hora(sol.sePone), '']) : null,
   ];
   const xs = c.filter((v) => v !== null).slice(0, 6);
-  return `<dl class="ini-dat">${xs.map(([k, v, s]) => `<div><dt>${k}</dt><dd><b>${v}</b>${s ? `<span>${s}</span>` : ''}</dd></div>`).join('')}</dl>`;
+  const nota = !xs.some((x) => x[3]) ? '' : `<p class="ini-mod">${e.id ? `Lo que dice <b>modelo</b> no lo informa la estación de tu zona: es una estimación del ${m!.nombre}, no una medición.` : `No hay una estación oficial con datos recientes a menos de 120 km: todo esto es una estimación del modelo ${m!.nombre}, no una medición.`}</p>`;
+  return `<dl class="ini-dat">${xs.map(([k, v, s, x]) => `<div${x ? ' class="mod"' : ''}><dt>${k}</dt><dd><b>${v}</b>${s ? `<span>${s}</span>` : ''}</dd></div>`).join('')}</dl>${nota}`;
 }
 
 /** El resto de lo que da la estación, con más detalle. */
-export function estacionHtml(e: EstacionCerca, h: HistorialEstacion | null, now: number): string {
+export function estacionHtml(e: EstacionCerca, m: SuperficieModelo | null, h: HistorialEstacion | null, now: number): string {
   const td = rocio(e), dp = cambioPresion(e, h?.puntos ?? []), mar = presionMar(e), x = h?.extremos;
   const fila = (k: string, v: string, s = '') => `<div><dt>${k}</dt><dd><b>${v}</b>${s ? ` <span>${s}</span>` : ''}</dd></div>`;
   const cu = (v: [number, number | string]) => (typeof v[1] === 'number' ? `a las ${hora(v[1])}` : '');
@@ -71,7 +79,7 @@ export function estacionHtml(e: EstacionCerca, h: HistorialEstacion | null, now:
     x?.rafaga ? fila('Ráfaga más fuerte', `${n0(x.rafaga[0])} km/h`, `en 24 h, ${cu(x.rafaga)}`) : x?.viento ? fila('Viento más fuerte', `${n0(x.viento[0])} km/h`, `en 24 h, ${cu(x.viento)}`) : '',
     e.st !== null ? fila('Sensación térmica', `${n0(e.st)}°`) : '',
     td !== null ? fila('Humedad en el aire', `${n0(td)}° de rocío`, aire(td)) : '',
-    mar !== null ? fila('Presión a nivel del mar', `${n0(mar)} hPa`, e.presionEn === 'mar' ? '' : 'calculada') : '',
+    mar !== null ? fila('Presión a nivel del mar', hpa(mar), e.presionEn === 'mar' ? '' : 'calculada') : '',
     dp !== null ? fila('Presión en 3 h', Math.abs(dp) < 0.5 ? 'Sin cambios' : `${dp > 0 ? 'Subió' : 'Bajó'} ${n1(Math.abs(dp))} hPa`) : '',
     e.lluvia24 !== null && e.lluvia24 !== undefined ? fila('Lluvia en 24 h', `${n1(e.lluvia24)} mm`) : '',
     e.r?.mm7d ? fila('Lluvia en 7 días', `${n1(e.r.mm7d[0])} mm`) : '',
@@ -79,8 +87,18 @@ export function estacionHtml(e: EstacionCerca, h: HistorialEstacion | null, now:
     td !== null && e.temp! - td >= 1 ? fila('Base de las nubes', `Unos ${n0(Math.round(((e.temp! - td) * 125) / 100) * 100)} m`, 'estimada, si se forman desde el suelo') : '',
     e.alt !== null ? fila('Altura del lugar', `${n0(e.alt)} m`, 'sobre el mar') : '',
   ].filter(Boolean);
+  const tdm = m ? rocioDe(m.temp, m.hum) : 0;
+  const ms = !m ? [] : [
+    e.viento === null ? fila('Viento', m.viento < 1 ? 'Calma' : `${n0(m.viento)} km/h`, m.viento < 1 ? '' : `del ${rumbo(m.dir)}`) : '',
+    e.rafaga === null && !x?.rafaga ? fila('Ráfagas', `Hasta ${n0(m.rafaga)} km/h`) : '',
+    e.hum === null ? fila('Humedad', `${n0(m.hum)} %`) : '',
+    td === null ? fila('Humedad en el aire', `${n0(tdm)}° de rocío`, aire(tdm)) : '',
+    mar === null ? fila('Presión a nivel del mar', hpa(m.presion)) : '',
+    e.cielo === null ? fila('Cielo', cieloModelo(m), `${n0(m.nubes)} % cubierto`) : '',
+    !lluvia(e) ? fila('Lluvia prevista', `${n1(m.mm)} mm`, `en estas ${m.horas} h`) : '',
+  ].filter(Boolean);
   return `<h2>Medido en ${esc(e.nombre)}</h2><p class="ini-sub">Estación oficial a ${n0(e.km)} km, dato de ${hace(e.t, now)}.</p>
-    <dl class="ini-med">${fs.join('')}</dl><p class="ini-fte"><button type="button" class="ini-link" data-i="estacion">Ver su historial</button></p>`;
+    <dl class="ini-med">${fs.join('')}</dl>${ms.length ? `<h3 class="ini-h3">Lo que esa estación no informa</h3><p class="ini-sub">Lo completa el modelo ${m!.nombre} para tu zona. Es una estimación, no una medición.</p><dl class="ini-med">${ms.join('')}</dl>` : ''}<p class="ini-fte"><button type="button" class="ini-link" data-i="estacion">Ver su historial</button></p>`;
 }
 
 /** Las estaciones de verdad más cercanas, para comparar. */

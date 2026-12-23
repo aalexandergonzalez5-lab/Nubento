@@ -10,6 +10,7 @@
 import { decodeGrib2 } from '../gfs/grib2.ts';
 import { BASE_EN_SUELO_K, G, lclM, mixingRatio, mixingRatioTd, profileAt, profileMean, ship, shear01, shear06, srh01Sur, stp, thetaE, windex, zeroLevel } from './calc.ts';
 import { N, nearestIndex, regionLimit, sampleIndex, sampleRegular } from './region.ts';
+import { humedadDe } from '../../../shared/estaciones.ts';
 import type { ModelId } from '../../../shared/modelos.ts';
 
 const UA = 'Nubento/0.1 (pronóstico de tormentas; caché propia, pocos pedidos)';
@@ -77,6 +78,8 @@ export interface StepFields {
   windex: Float32Array | null;
   /** Índice de tornado (STP); null o ausente en ICON y en los pasos lejanos. */
   stp?: Float32Array | null;
+  /** Lo que mediría una estación en ese instante: % de humedad, presión al nivel del mar (hPa), viento a 10 m (m/s) y % de cielo cubierto. Solo ECMWF. */
+  sup?: { hu: Float32Array; pr: Float32Array; u: Float32Array; v: Float32Array; nu: Float32Array };
 }
 
 export interface ModelSource {
@@ -85,6 +88,8 @@ export interface ModelSource {
   capeKind: 'MU' | 'ML';
   /** Pasos (h) que se bajan. */
   steps: number[];
+  /** Da también lo de superficie de cada paso (`sup`): completa lo que las estaciones no miden. */
+  sup?: boolean;
   /** Cada cuánto como mucho se busca una corrida nueva (h). */
   everyH: number;
   /** La corrida más nueva que ya tiene todos los pasos (null: ninguna). */
@@ -227,6 +232,7 @@ export function ecmwf(net: Net): ModelSource {
     name: 'ECMWF',
     capeKind: 'MU',
     steps: STEPS_3H.filter((h) => h > 0),
+    sup: true,
     // Solo las corridas de 00 y 12 UTC: en el servidor chico, dos por día alcanzan para el potencial del día.
     everyH: 12,
     async latestRun(now) {
@@ -235,7 +241,7 @@ export function ecmwf(net: Net): ModelSource {
     },
     async step(run, h) {
       const jobs: [string, number | undefined][] = [
-        ['mucape', undefined], ['10fg', undefined], ['tp', undefined], ['sp', undefined], ['10u', undefined], ['10v', undefined], ['tcwv', undefined], ['2t', undefined], ['2d', undefined],
+        ['mucape', undefined], ['10fg', undefined], ['tp', undefined], ['sp', undefined], ['10u', undefined], ['10v', undefined], ['tcwv', undefined], ['2t', undefined], ['2d', undefined], ['msl', undefined], ['tcc', undefined],
         ...LV.map((p) => ['gh', p] as [string, number]),
         ...LV.filter((p) => p >= 500).map((p) => ['t', p] as [string, number]),
         ...QW_LV.map((p) => ['q', p] as [string, number]),
@@ -261,7 +267,8 @@ export function ecmwf(net: Net): ModelSource {
           ground[i] = g;
         }
       }
-      return derive(
+      const t2 = got.get('2t')!, d2 = got.get('2d')!, tcc = got.get('tcc')!;
+      const f = derive(
         { cape: got.get('mucape')!, gust: got.get('10fg')!, precip: got.get('tp')!.map((x) => x * 1000), ground, u10: got.get('10u')!, v10: got.get('10v')!, pwat: got.get('tcwv')!, t2: got.get('2t')!,
           w2: got.get('2d')!.map((td, i) => mixingRatioTd(td - 273.15, sp[i] / 100)) },
         z,
@@ -271,6 +278,15 @@ export function ecmwf(net: Net): ModelSource {
         lvMap('v', WIND_LV),
         null,
       );
+      f.sup = {
+        hu: d2.map((d, i) => humedadDe(t2[i] - 273.15, d - 273.15)),
+        pr: got.get('msl')!.map((x) => x / 100),
+        u: got.get('10u')!,
+        v: got.get('10v')!,
+        // Según la corrida viene de 0 a 1 o en %.
+        nu: tcc.some((x) => x > 1.5) ? tcc : tcc.map((x) => x * 100),
+      };
+      return f;
     },
     lejos: {
       steps: STEPS_LEJOS,
