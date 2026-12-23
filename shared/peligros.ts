@@ -196,6 +196,13 @@ export function dejaAmbiente(ship: number | null, lapso: number | null, rota: nu
   const g: Chance = ship === null || ship >= A.ship[2] ? 3 : ship >= A.ship[1] || (seco && ship >= A.ship[0]) ? 2 : 1;
   return { granizo: g, supercelda: Math.min(g, de(1) ? 3 : de(0) ? 2 : 1) as Chance };
 }
+/**
+ * Tope claro: sobresale del yunque y el SHIP de esa hora es de 0,5 o más. Ahí pocos rayos no quieren decir poco granizo: el satélite ve mal los que salen
+ * abajo, tapados por la nube. De las que tenían de 1 a 5 por minuto, 12 de 15 dieron 2,5 cm o más, y la cuenta decía 28 %. De todas, lo dio el 60 % con el
+ * tope de ahora (es «alta») y el 48 % con el de hace un rato («media» por lo menos). Para el tamaño y la supercelda se cuentan por lo menos estos rayos por
+ * minuto: con el tope de ahora, o con el de antes (docs/calibracion-tormentas.md).
+ */
+export const TOPE_CLARO = { ship: 0.5, rayos: [15, 8] } as const;
 const chance = (q: keyof typeof CORTES, p: number) => CORTES[q].filter((x) => p >= x).length as Chance;
 /** El granizo de la cuenta (cm): el de la mitad de los casos y el que superó 1 de cada 10. */
 export const piedraDe = (d: Datos): [number, number] => [Math.exp(cuenta('comun', d)), Math.exp(cuenta('hasta', d))];
@@ -301,6 +308,10 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
     sobre: sobre ?? (s.ot ? 0 : null), rayos: Math.log1p(s.perMin / (s.big ? 4 : 1)), ship: raiz(ship), lapso, cero: cero === null ? null : cero / 1000, corte: shear, rota: raiz(rota),
     lluvia: l && Math.log1p(l.mmh), ancho: l?.ancho, vel: s.motion?.kmh,
   };
+  const claro = !!s.ot && (ship ?? 0) >= TOPE_CLARO.ship && s.perMin >= 1, minimo = claro ? Math.log1p(TOPE_CLARO.rayos[s.ot!.hace ? 1 : 0]) : 0;
+  // Los de un tope claro se cuentan aparte: a la lluvia no le cambian nada.
+  const dg: Datos = claro && dt.rayos! < minimo ? { ...dt, rayos: minimo } : dt;
+  if (dg !== dt) ve.push('pocos rayos para semejante tope: el satélite puede no estar viendo todos, así que no le bajan el granizo');
   // Tiene que mostrarlo la tormenta. Granizo: «alta» pide un tope que sobresale o la U/V fría (con eso se dio el 61 % de las veces; sin eso, 38 %) y «media», eso mismo o 5 rayos por minuto.
   const tope = !!(s.ot || s.uv), propio = (c: Chance, a: Chance) => Math.min(tope ? 3 : s.perMin / (s.big ? 4 : 1) >= 5 ? 2 : 1, a, c) as Chance;
   // Y el aire también tiene que acompañar. Si las estaciones o el globo miden más energía que los modelos, los modelos no frenan.
@@ -309,13 +320,13 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   if (frena.length) modelos.push(`a esta hora ${v?.shMin !== undefined && ship !== null && ship >= AMBIENTE.ship[1] && v.shMin < AMBIENTE.ship[1] ? 'los modelos no coinciden en que el aire acompañe' : 'el aire no acompaña'} para ${frena.length > 1 ? 'granizo ni supercelda' : frena[0]}`);
   // La supercelda, igual.
   // Si el aire medido tiene más energía que el del modelo, suma un poco (criterio de Nubento).
-  const cg = propio(chance('granizo', proba('granizo', dt, x?.aire ? 0.3 : 0)), deja.granizo), [g0, g1] = piedraDe(dt), medio = (v: number) => Math.min(6, Math.max(0.5, Math.round(v * 2) / 2)), cm = medio(g1), cmDe = Math.min(cm, medio(g0));
+  const cg = propio(Math.max(chance('granizo', proba('granizo', dg, x?.aire ? 0.3 : 0)), claro ? (s.ot!.hace ? 2 : 3) : 0) as Chance, deja.granizo), [g0, g1] = piedraDe(dg), medio = (v: number) => Math.min(6, Math.max(0.5, Math.round(v * 2) / 2)), cm = medio(g1), cmDe = Math.min(cm, medio(g0));
   // «Grande» y «muy grande» van por la cuenta de 4 cm o más, donde manda el tope: con el tope recién en la tropopausa no llega a «muy grande».
-  const pg = proba('grande', dt), tam: Tamano = cg === 3 && pg >= GRANDE[1] ? 3 : pg >= GRANDE[0] || cmDe > 2 ? 2 : 1;
+  const pg = proba('grande', dg), tam: Tamano = cg === 3 && pg >= GRANDE[1] ? 3 : pg >= GRANDE[0] || cmDe > 2 || claro ? 2 : 1;
   // Un sistema enorme no es una supercelda. Sin el ambiente de los modelos no se dice nada: el satélite no ve la rotación.
   // Con un tope que sobresale, rayos seguidos, SHIP de 0,3 y mucho viento en altura el radar vio rotación en 7 de cada 10: es «alta» aunque la cuenta quede corta.
-  const clara = tope && s.perMin >= 5 && deja.supercelda >= 2 && (ship ?? 0) >= AMBIENTE.ship[2] && (shear ?? 0) >= CORTANTE_CLARA;
-  const cs = d ? (clara ? 3 : propio(chance('supercelda', proba('supercelda', dt)), deja.supercelda)) : 0, sc = (s.big && cs > 1 ? 1 : cs) as Chance;
+  const clara = tope && ((claro && !s.ot!.hace) || s.perMin >= 5) && deja.supercelda >= 2 && (ship ?? 0) >= AMBIENTE.ship[2] && (shear ?? 0) >= CORTANTE_CLARA;
+  const cs = d ? (clara ? 3 : propio(chance('supercelda', proba('supercelda', dg)), deja.supercelda)) : 0, sc = (s.big && cs > 1 ? 1 : cs) as Chance;
   const cl = Math.max(chance('intensa', proba('intensa', dt)), (l?.h1 ?? 0) >= SUMO_MM ? 2 : 0) as Chance;
   if (l && l.mmh >= LLUVIA_MMH[0]) ve.push(`el satélite estima lluvia ${l.mmh >= LLUVIA_MMH[2] ? 'torrencial' : l.mmh >= LLUVIA_MMH[1] ? 'muy fuerte' : 'fuerte'} abajo${s.motion && s.motion.kmh < 20 ? ', y casi no se mueve' : ''}`);
   const capeW = cape === null && !s.cape ? null : Math.max(cape ?? 0, s.cape?.cape ?? 0), w = corriente(sg, capeW, s.ot?.maxDiffK ?? 0);

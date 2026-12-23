@@ -4,6 +4,7 @@ import { esActual } from '../../../shared/rios.ts';
 import type { Fetcher } from '../smn/index.ts';
 import { DMH_URL, leerDmh } from './dmh.ts';
 import { Ina } from './ina.ts';
+import { Nino } from './nino.ts';
 import { SGB_URL, boletinUrl, leerBoletin, leerMapaSgb } from './sgb.ts';
 
 const UA = 'Nubento/0.1 (altura de rios; cache propia, pocos pedidos)';
@@ -19,6 +20,7 @@ const CURVA_MS = 10 * MIN;
 export class Rios {
   private fetcher: Fetcher;
   private ina: Ina;
+  readonly nino: Nino;
   private porFuente: Record<'ina' | 'dmh' | 'sgb', EstacionRio[]> = { ina: [], dmh: [], sgb: [] };
   readonly fuentes: Record<'ina' | 'dmh' | 'sgb', FuenteRios>;
   private curvas = new Map<string, { at: number; p: Promise<CurvaRio | null> }>();
@@ -26,6 +28,7 @@ export class Rios {
   constructor(fetcher: Fetcher = riosFetcher) {
     this.fetcher = fetcher;
     this.ina = new Ina(fetcher);
+    this.nino = new Nino(fetcher, (id, desde, now) => this.ina.desde(id, desde, now));
     const f = (id: string, label: string, url: string): FuenteRios => ({ id, label, url, ok: false, lastSuccess: null, error: null, items: 0 });
     this.fuentes = {
       ina: f('ina', 'Argentina · Instituto Nacional del Agua (INA), con las escalas de Prefectura Naval y la Red Hidrológica Nacional', 'https://www.ina.gob.ar/alerta/'),

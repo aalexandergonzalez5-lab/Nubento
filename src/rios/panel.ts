@@ -5,6 +5,8 @@ import { infoBtn, infoText } from '../ui/info.ts';
 import { PAISES, relativeAgo, whenWord } from '../warnings/logic.ts';
 import { alertaPrevista, altaCerca, cercanas, enAlerta, listar, sudestada, type FiltroRios } from './logic.ts';
 import { diasHastaAlerta, rioColor, verRiosHtml } from './ver.ts';
+import { ninoHtml, type NinoModel } from './nino.ts';
+import { topsRioHtml } from './tops.ts';
 import { perfilHtml, type RioPerfil } from './perfil.ts';
 import { curvaSvg, miniSvg, reglaHtml } from './curva.ts';
 
@@ -26,7 +28,13 @@ export interface RiosModel {
   viejos: boolean;
   perfil: RioPerfil | null;
   dias: DiasCurva;
+  /** Qué parte de la pestaña se ve. */
+  parte: ParteRios;
+  top: string;
+  nino: NinoModel;
 }
+export type ParteRios = 'ahora' | 'tops' | 'nino';
+const PARTES: [ParteRios, string][] = [['ahora', 'Ahora'], ['tops', 'Tops'], ['nino', 'El Niño']];
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const fechaCorta = (iso: string) => new Date(iso).toLocaleDateString('es-AR', { day: 'numeric', month: 'short', timeZone: 'America/Argentina/Buenos_Aires' });
@@ -114,15 +122,7 @@ export function riosTab(m: RiosModel): string {
   const plata = m.pais && m.pais !== 'AR' && m.pais !== 'UY' ? [] : sudestada(es, m.now);
   const frescos = es.filter((e) => alDia(e, m.now));
   const vacio = m.filtro === 'altos' ? 'Ninguna estación está en nivel de alerta.' : m.filtro === 'suben' ? 'Ninguna estación subió 5 cm o más en 24 h.' : 'No hay estaciones para mostrar.';
-  return `
-  <div class="sec-row"><span class="ot"><span class="muted">Altura de los ríos · ${es.length} estaciones</span>${infoBtn('p-rios', 'la altura de los ríos')}</span><label class="msw"><span>En el mapa</span>
-    <input type="checkbox" class="switch sm" data-pref="mostrarRios" ${m.enMapa ? 'checked' : ''} aria-label="Mostrar los ríos en el mapa"></label></div>
-  ${infoText(
-    'p-rios',
-    '<p><strong>Alerta:</strong> el río llegó a la altura en que empieza a haber problemas en la costa. <strong>Evacuación</strong> (en Brasil, <strong>inundación</strong>): la altura en que el agua ya entra en zonas habitadas. Cada puerto tiene las suyas.</p><p>La altura se mide desde el cero de cada escala, que es distinto en cada lugar: 5 m puede ser normal en un puerto y una inundación en otro.</p><p><strong>Fuentes:</strong> INA (con las escalas de Prefectura Naval), DMH de Paraguay y SGB del sur de Brasil. El pronóstico es del INA. No hay datos abiertos de Chile ni de los ríos interiores de Uruguay.</p>',
-  )}
-  ${m.elegida ? ficha(m) : ''}
-  ${sudestadaHtml(plata, m.now)}
+  const ahora = () => `${sudestadaHtml(plata, m.now)}
   ${verRiosHtml(m.ver, m.viejos ? es : frescos, m.now)}
   ${es.length > frescos.length ? `<div class="ev-c ev-m"><button type="button" data-rviejos aria-pressed="${m.viejos}">${m.viejos ? 'Ocultar datos viejos' : 'Mostrar datos viejos'}</button><span class="muted small">${es.length - frescos.length} estaciones no tienen una medición reciente (12 horas, o la lectura diaria).</span></div>` : ''}
   ${perfilHtml(frescos, m.perfil, m.now)}
@@ -133,6 +133,16 @@ export function riosTab(m: RiosModel): string {
   ${m.filtro === 'suben' ? '<p class="muted small">Cambio en 24 h. Sin el Río de la Plata, donde el agua sube y baja con la marea (en el Delta también influye). Los sensores automáticos pueden tener errores.</p>' : ''}
   ${lista.length ? `<ul class="rio-l">${lista.slice(0, m.tope).map((e) => fila(e, m.now)).join('')}</ul>` : `<p class="empty-msg muted">${vacio}</p>`}
   ${lista.length > m.tope ? `<button type="button" class="mh-more" data-rio-mas>Ver más (${lista.length - m.tope})</button>` : ''}`;
+  return `
+  <div class="sec-row"><span class="ot"><span class="muted">Altura de los ríos · ${es.length} estaciones</span>${infoBtn('p-rios', 'la altura de los ríos')}</span><label class="msw"><span>En el mapa</span>
+    <input type="checkbox" class="switch sm" data-pref="mostrarRios" ${m.enMapa ? 'checked' : ''} aria-label="Mostrar los ríos en el mapa"></label></div>
+  ${infoText(
+    'p-rios',
+    '<p><strong>Alerta:</strong> el río llegó a la altura en que empieza a haber problemas en la costa. <strong>Evacuación</strong> (en Brasil, <strong>inundación</strong>): la altura en que el agua ya entra en zonas habitadas. Cada puerto tiene las suyas.</p><p>La altura se mide desde el cero de cada escala, que es distinto en cada lugar: 5 m puede ser normal en un puerto y una inundación en otro.</p><p><strong>Fuentes:</strong> INA (con las escalas de Prefectura Naval), DMH de Paraguay y SGB del sur de Brasil. El pronóstico es del INA. No hay datos abiertos de Chile ni de los ríos interiores de Uruguay.</p>',
+  )}
+  ${m.elegida ? ficha(m) : ''}
+  <div class="rio-pt" role="group" aria-label="Qué ver de los ríos">${PARTES.map(([k, t]) => `<button type="button" data-rpt="${k}" aria-pressed="${k === m.parte}">${t}</button>`).join('')}</div>
+  ${m.parte === 'tops' ? topsRioHtml(es, m.top, m.tope, m.now) : m.parte === 'nino' ? ninoHtml(m.nino) : ahora()}`;
 }
 
 /** Botón de Inicio cuando hay un río cerca en alerta o más, o previsto. */

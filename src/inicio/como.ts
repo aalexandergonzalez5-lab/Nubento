@@ -5,7 +5,7 @@
 import { FUERZA, GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, SUP_CAPE, SUP_SHEAR_MS, SUP_SUR, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
 import { AYUDA_TEXT, FRENTE_KM, FRIO_C, GIRO, NORTE_MS, ROTA } from '../../shared/potencial.ts';
-import { AMBIENTE, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
+import { AMBIENTE, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO, TOPE_CLARO } from '../../shared/peligros.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import { n0, n1 } from './texto.ts';
 
@@ -58,6 +58,7 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     `Lluvia intensa: cuánto llueve según el satélite (fuerte desde ${LLUVIA_MMH[0]} mm por hora), qué tan ancha es esa zona, qué tan lento va, qué tan alta es la nube y cuántos rayos tiene. También cuenta lo que ya midió una estación o sumó en la última hora.`,
     'Las cuentas de granizo, superceldas y lluvia intensa se ajustaron con 6346 núcleos de tormenta vistos a la vez por satélite y por radar. Son de Estados Unidos, porque acá no hay un radar público para comparar: de cada 10 que decían «alta», entre 5 y 7 lo tuvieron.',
     'En el granizo cuenta también a qué altura el aire llega a 0 °C: con el mismo tope, si es más abajo, hay más nube donde crece la piedra. Se comprobó con 182 tormentas con granizo informado por estaciones argentinas. Para llamarlo grande, lo que más pesa es la altura del tope.',
+    `Si el tope sobresale de la nube y el SHIP llega a ${n1(TOPE_CLARO.ship)}, tener pocos rayos no le baja el granizo: en las tormentas muy fuertes el satélite no los ve a todos.`,
   ]),
   t('granizo', 'Granizo', [
     'La probabilidad es de granizo de 2,5 cm o más, el que rompe cosas. El chico puede caer con cualquier tormenta.',

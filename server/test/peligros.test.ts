@@ -149,3 +149,14 @@ test('una tormenta con tope, rayos seguidos, SHIP y mucho viento en altura es su
   assert.equal(c({}, { shear: 32, shearStorm: 32, ship: 0 }), 1);
   assert.ok(c({ big: true }, { shear: 32, shearStorm: 32 }) <= 1);
 });
+
+test('granizo: con un tope que sobresale y buen SHIP, pocos rayos no lo bajan; sin tope o sin ambiente, sí', () => {
+  const de = (s: object, d: object) => peligrosDe(storm({ perMin: 1.5, signals: ['ot'], big: false, ot: { n: 1, minC: -80, maxDiffK: 9 }, ...s } as never), day({ ship: 1, shear: 30, rota: 3, lr75: 7, ...d }));
+  const a = de({}, {});
+  assert.deepEqual([a.granizo.c, a.granizo.tam, a.supercelda.c], [3, 2, 3]);
+  assert.ok(a.ve.some((x) => /pocos rayos/.test(x)));
+  assert.equal(de({ ot: { n: 1, minC: -80, maxDiffK: 9, hace: 20 } }, {}).granizo.c, 2);
+  assert.ok(de({ ot: null, signals: [] }, {}).granizo.c <= 1);
+  assert.ok(de({}, { ship: 0.1, shipDia: 0.1 }).granizo.c <= 2 && de({}, { ship: 0, shipDia: 0, lr75: 5.5 }).granizo.c <= 1);
+  assert.ok(de({ perMin: 0.4 }, {}).granizo.c <= 1, 'casi sin rayos no es una tormenta así');
+});

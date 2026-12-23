@@ -88,3 +88,18 @@ La mejora es chica. En los de acá, el porcentaje solo sirve para ordenar: se el
 **Estudios:** Bang y otros (2025, https://ntrs.nasa.gov/citations/20250010299): de lo que se ve en el infrarrojo, la diferencia entre el tope y la tropopausa fue lo que más se relacionó con el granizo grande. Bruick y otros (2019, https://pmc.ncbi.nlm.nih.gov/articles/PMC7241597): en el centro de Argentina, las tormentas con más chance de granizo son 1 a 2 km más altas que las otras.
 
 Las cuentas están en `scripts/calibracion/argentina/`.
+
+### Topes claros con pocos rayos (23/12/2026)
+
+En La Rioja, nubes que pasaban la tropopausa 1 o 2 km, con SHIP de 1 y 60 nudos de cortante, salían «baja» o «muy baja» porque el satélite les contaba de 1 a 5 rayos por minuto. En los núcleos de Estados Unidos con un tope que sobresale y SHIP de 0,5 o más:
+
+| Rayos por minuto | Casos | Tuvieron 2,5 cm o más | Decía la cuenta |
+|---|---|---|---|
+| 1 a 5 | 15 (11 fechas) | 80 % | 28 % |
+| 5 o más | 99 (43 fechas) | 51 % | 58 % |
+
+- El detector de rayos (GLM) ve menos en las tormentas más fuertes: los rayos son chicos, salen abajo y los tapa la nube. Se midió en Córdoba con antenas en el suelo (campaña RELAMPAGO, 2018 y 2019: https://par.nsf.gov/biblio/10183708 y https://doaj.org/article/c47954af36e948fc807018410ac63aca): vio el 75 % en general y el 51 % en las que tienen las cargas al revés.
+- Con el tope de ahora lo tuvieron 60 de cada 100, lo mismo que las que ya salían «alta»: pasan a «alta». Con un tope de hace 10 o 20 minutos, 48: «media» por lo menos.
+- Con menos SHIP, o sin un tope que sobresalga, no cambia nada: ahí, con pocos rayos, solo lo tuvo el 12 %.
+- La supercelda sigue la misma regla, y necesita además los 25 m/s de cortante. De esas con pocos rayos hay un solo caso, así que ahí pesa lo físico más que la cuenta.
+- Son pocos casos, y en Argentina había solo 2 con menos de 5 rayos (ninguno con granizo informado): hay que volver a mirarlo cuando haya más.
