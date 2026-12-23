@@ -57,3 +57,21 @@ En la pestaña Sinóptica, «Junto con» suma nubes, alertas, ACP, rayos (como d
 Todo se ve a la hora de la barra: las cartas, los avisos y las imágenes de esa hora. Prender «Frentes» desde el menú no saca lo que
 ya estaba puesto. Con la carta arriba de las nubes, las alertas llevan un contorno marcado, porque el relleno queda tapado.
 En las horas por venir quedan la carta y las alertas que van a estar vigentes; satélite, rayos y lluvia no hay.
+
+## Mapas por nivel
+
+En la misma pestaña, uno a la vez y debajo de los frentes (`shared/campos.ts`): viento en el suelo y a 925, 850, 700, 500 y
+250 hPa, CAPE, cizalladura 0–6 km, temperatura a 850 hPa, vaguadas (altura y temperatura a 500 hPa), punto de rocío, agua
+en la columna y vorticidad a 500 hPa. Tocar el mapa escribe el valor en ese lugar.
+
+- **Color de fondo: ECMWF**, cada 3 h, de 24 h atrás a 48 h adelante; entre dos pasos se interpola. Se guarda en
+  `sinoptica-mapas/` (~21 MB) y lo de más de un día se borra. Son unos 7 MB más de bajada por paso del modelo.
+- **Flechas amarillas: viento medido por el GOES-19** (producto `ABI-L2-DMWF` de NOAA, datos públicos del bucket
+  `noaa-goes19`). NOAA sigue nubes y humedad en tres imágenes seguidas y da velocidad, dirección y presión, una vez por hora.
+  Se usan los que marca como buenos, uno por cuadro de 0,5° y capa de presión (`server/providers/goes/vientos.ts`).
+  A cada nivel van los de su franja: 1000–888, 888–775, 775–600, 600–400 y 325–175 hPa. Las franjas son criterio de Nubento.
+- **Flechas grises: el modelo**, donde el satélite no midió y en las horas por venir.
+- Donde la presión del suelo es menor que la del nivel (la cordillera) no se pinta: ahí ese nivel queda bajo tierra.
+- Cizalladura: viento a 500 hPa menos viento a 10 m. En la montaña y la meseta alta la capa es más finita que 6 km.
+- El CAPE de acá es el del modelo (el máximo de la columna, `mucape`): está también con nubes y en el pronóstico. El que mide el
+  satélite con cielo despejado sigue en Satélite → Inestabilidad.

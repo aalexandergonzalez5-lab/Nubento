@@ -12,11 +12,11 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
-import { parseC01, parseC13, parseDsi, parseRain } from './abi.ts';
+import { parseC01, parseC13, parseDsi, parseRain, parseVientos } from './abi.ts';
 
 interface Job {
   id: number;
-  band: 'C01' | 'C09' | 'C13' | 'DSI' | 'RR';
+  band: 'C01' | 'C09' | 'C13' | 'DSI' | 'RR' | 'DMW';
   url: string;
   t: number;
 }
@@ -55,7 +55,7 @@ process.on('message', (job: Job) => {
     const path = join(tmpdir(), `nubento-abi-dl-${process.pid}-${job.id}.nc`);
     try {
       await download(job.url, path);
-      const data = job.band === 'C01' ? await parseC01(path, job.t) : job.band === 'RR' ? await parseRain(path) : job.band === 'DSI' ? await parseDsi(path) : await parseC13(path);
+      const data = job.band === 'C01' ? await parseC01(path, job.t) : job.band === 'RR' ? await parseRain(path) : job.band === 'DMW' ? await parseVientos(path) : job.band === 'DSI' ? await parseDsi(path) : await parseC13(path);
       await reply({ id: job.id, data, closing: big() });
     } catch (e) {
       await reply({ id: job.id, error: (e as Error).message || String(e), closing: big() });

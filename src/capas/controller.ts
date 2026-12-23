@@ -37,7 +37,8 @@ import { esLluvia, esPeligro, fmtMm, LIMITES, nombreDe, NUBES, PRODUCTOS, rainId
 import { ageClassesFor, boltSvg, fmt, Lightning, type LightningStats } from './rayos.ts';
 import { irWord, SatLayer, varianteSat } from './satelite-layer.ts';
 import { setBordeAlertas } from '../warnings/layers.ts';
-import { sinopticaLegendHtml, SinopticaLayer } from './sinoptica-layer.ts';
+import { CAMPOS, colorCampo, esViento, NIVELES, type CampoId } from '../../shared/campos.ts';
+import { sinopticaLegendHtml, SinopticaLayer, type QueSinoptica } from './sinoptica-layer.ts';
 import { satTracks } from './seguimiento-sat.ts';
 import { SplitView, type SplitHost } from './split.ts';
 import { SatTopsLayer } from './topes-sat-layer.ts';
@@ -55,7 +56,9 @@ export type CapaInicio = 'seguimiento' | 'satelite' | 'rayos' | 'sinoptica';
 const MAX_LAYERS = 24;
 
 /** Lo que se apaga al entrar a una vista desde el inicio, un link o la etiqueta de un panel. */
-const SOLO: Partial<Opciones> = { lluvia: false, capeSat: false, peligro: null };
+/** La escala de un mapa por nivel, para la foto y el video. */
+const paletaCampo = (e: [number, string][], units: string): Palette => ({ id: 'campo', name: '', family: 'ir', source: '', scale: 1, units, stops: e.map(([v]) => ({ v, c: colorCampo(e, v) })) as unknown as Palette['stops'] });
+const SOLO: Partial<Opciones> = { lluvia: false, capeSat: false, peligro: null, campo: null };
 
 /** Un bloque de opciones con su título. Vacío: no se dibuja. */
 const grupo = (titulo: string, html: string) => (html.trim() ? `<section class="og">${titulo ? `<h3>${titulo}</h3>` : ''}${html}</section>` : '');
@@ -277,7 +280,11 @@ export class CapasController {
   }
   private get conCarta(): boolean {
     const o = this.opts;
-    return o.sinoptica || o.sinIsobaras || o.sinChorro;
+    return o.sinoptica || o.sinIsobaras || o.sinChorro || o.campo !== null;
+  }
+  private get queCarta(): QueSinoptica {
+    const o = this.opts;
+    return { frentes: o.sinoptica, isobaras: o.sinIsobaras, chorro: o.sinChorro, campo: o.campo, nubes: o.satelite && !this.futuro };
   }
 
   /** Las horas de la barra. */
@@ -351,7 +358,7 @@ export class CapasController {
   /** Las demás capas, con la hora del cuadro. */
   private syncCapas() {
     const o = this.opts, t = this.hora, hay = !this.futuro;
-    this.sinop?.show({ frentes: o.sinoptica, isobaras: o.sinIsobaras, chorro: o.sinChorro }, t);
+    this.sinop?.show(this.queCarta, t);
     this.sat?.show(o.satelite && hay, t, this.horas, this.nubes, this.varianteDe(this.nubes), o.satOpacity);
     if (this.animated) this.sat?.calentar();
     setBordeAlertas(this.map, this.conCarta && o.satelite && hay);
@@ -437,7 +444,13 @@ export class CapasController {
   /** Toque en el mapa: un megarrayo o una tormenta abren su cartel y nada más; si no, se cierra el que hubiera. */
   tap(lng: number, lat: number, px: { x: number; y: number }): boolean {
     if (this.opts.megarrayos && this.largos?.tap(lng, lat)) return true;
-    if (!this.futuro && this.tsat?.tap(px)) return true;
+    const { campo, satelite, tormentasSat, peligro } = this.opts;
+    // Mirando un mapa por nivel, sin nubes ni tormentas a la vista, el toque pregunta por ese mapa.
+    if (!this.futuro && (!campo || satelite || tormentasSat || peligro) && this.tsat?.tap(px)) return true;
+    if (this.sinop?.campos.tap(lng, lat)) {
+      closePanel();
+      return true;
+    }
     closePanel();
     return false;
   }
@@ -469,7 +482,7 @@ export class CapasController {
       largos: o.megarrayos ? this.largos : null,
       tsat: o.tormentasSat || o.peligro ? this.tsat : null,
       camino: this.camino,
-      sinoptica: this.conCarta && this.sinop ? sinopticaLegendHtml(this.sinop, { frentes: o.sinoptica, isobaras: o.sinIsobaras, chorro: o.sinChorro }, this.hora ?? Date.now(), this.futuro, this.splitHooks?.lugar() ?? null) : '',
+      sinoptica: this.conCarta && this.sinop ? sinopticaLegendHtml(this.sinop, this.queCarta, this.hora ?? Date.now(), this.futuro, this.splitHooks?.lugar() ?? null) : '',
       cape: o.capeSat && this.cape ? { info: this.cape.info, when: h(cape), error: this.cape.error } : null,
     });
   }
@@ -596,7 +609,15 @@ export class CapasController {
       recargarFallas(maps);
       return wait(false);
     };
-    const infoOf = (v: VistaId | null, time: number | null, pal: Palette | null): CaptureInfo => {
+    const infoOf = (v: VistaId | null, time: number | null, pal: Palette | null, campo: CampoId | null = null): CaptureInfo => {
+      if (campo) {
+        const c = CAMPOS[campo], e = c.escala, rango: [number, number] = [e[0][0], e[e.length - 1][0]];
+        return {
+          title: `${c.nombre}${this.futuro ? ' (pronóstico)' : ''}`, time, unit: c.unidad, range: rango, ticks: c.marcas, dibujos: this.splitHooks?.conDibujos(),
+          linea: `${this.opts.sinoptica ? 'Frentes: Nubento, no oficial · ' : ''}${c.hPa && this.sinop?.campos.medidos?.v.length ? 'Flechas amarillas: viento medido, GOES-19 · Datos: ECMWF y NOAA' : `Datos: ECMWF${this.opts.satelite && !this.futuro ? ' y NOAA' : ''}`}`,
+          pal: paletaCampo(e, c.unidad),
+        };
+      }
       const p = v && esLluvia(v) ? PRODUCTOS[v] : null;
       return {
         title: this.conCarta && !(v && (esPeligro(v) || esLluvia(v))) ? (this.futuro ? 'Sinóptica · pronóstico' : 'Sinóptica') : v && esPeligro(v) ? `${PEL_NOMBRE[v]} (estimado, no oficial)` : v === 'acumulado' ? `Lluvia en ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : v ? nombreDe(v).name : 'Mapa',
@@ -657,7 +678,7 @@ export class CapasController {
         return h > 120 ? { x: 0, y, w: R.width, h } : { x: 0, y: 0, w: R.width, h: R.height };
       },
       panels: () => [
-        { map: this.map, info: infoOf(this.principal, this.slots[this.index]?.time ?? null, this.vista ? this.paletaDe(this.vista) : null) },
+        { map: this.map, info: infoOf(this.principal, this.slots[this.index]?.time ?? null, this.vista ? this.paletaDe(this.vista) : null, this.opts.campo) },
         ...(this.split?.captureList() ?? []).map((x) => ({ map: x.map, info: infoOf(x.vista, x.time, x.pal) })),
       ],
     };
@@ -699,7 +720,7 @@ export class CapasController {
     if (k === 'seguimiento') return on ? this.cambiar({ ...SOLO, satelite: true, satEstilo: 'color', tormentasSat: true, nowcast: true }) : undefined;
     if (on && k === 'satelite') return this.cambiar({ ...SOLO, satelite: true });
     if (on && k === 'sinoptica') return this.cambiar(this.verCarta());
-    if (!on && k === 'sinoptica') return this.cambiar({ sinoptica: false, sinIsobaras: false, sinChorro: false });
+    if (!on && k === 'sinoptica') return this.cambiar({ sinoptica: false, sinIsobaras: false, sinChorro: false, campo: null });
     if (this.opts[k] !== on) this.setOption(k, on);
   }
   /** La carta limpia: frentes e isobaras sobre las nubes, con 12 h para atrás; las tormentas sueltas taparían los frentes. */
@@ -810,8 +831,8 @@ export class CapasController {
 
   private cambiar(c: Partial<Opciones>) {
     this.opts = { ...this.opts, ...c };
-    if ('sinoptica' in c || 'sinIsobaras' in c || 'sinChorro' in c || 'split' in c || 'minutes' in c) {
-      this.sinop?.show({ frentes: this.opts.sinoptica, isobaras: this.opts.sinIsobaras, chorro: this.opts.sinChorro }, this.hora);
+    if ('sinoptica' in c || 'sinIsobaras' in c || 'sinChorro' in c || 'campo' in c || 'split' in c || 'minutes' in c) {
+      this.sinop?.show(this.queCarta, this.hora);
       this.rebuild(this.cuadros);
     }
     ponerHistoria(this.opts.minutes);
@@ -843,18 +864,24 @@ export class CapasController {
       if (q.startsWith('split:')) return this.setOption('split', 1);
       if (q.startsWith('peligro:')) return this.setOption('peligro', null);
       if (q === 'capeSat') return this.setOption('capeSat', false);
+      if (q.startsWith('campo:')) return this.cambiar({ campo: null, satelite: true });
     }
     if (q === 'fondo:nubes') return this.setOption('satelite', !o.satelite);
     if (q === 'fondo:lluvia') return this.setOption('lluvia', !o.lluvia);
     if (q === 'limpiar') return this.limpiar();
     if (q.startsWith('peligro:')) return this.setOption('peligro', q.slice(8) as PeligroId);
+    // El campo pinta todo el mapa: al prenderlo salen las nubes (vuelven con «Junto con», y ahí se ven las dos cosas).
+    if (q.startsWith('campo:')) {
+      const campo = q === 'campo:viento' ? 'v850' : (q.slice(6) as CampoId);
+      return this.cambiar({ campo, ...(o.campo ? {} : { satelite: false, lluvia: false, capeSat: false }), ...(this.conCarta ? {} : { minutes: this.minutosCarta }) });
+    }
     // Lluvia e inestabilidad pintan todo el mapa: va una de las dos. Lo de «Severo» son polígonos y queda arriba.
     if (q === 'lluvia:ahora') return this.cambiar({ capeSat: false, lluvia: true, producto: 'lluvia' });
     if (q.startsWith('lluvia:')) return this.cambiar({ capeSat: false, lluvia: true, producto: 'acumulado', acumHoras: Number(q.slice(7)) as Opciones['acumHoras'] });
     if (q.startsWith('split:')) return this.setOption('split', Number(q.slice(6)) as Opciones['split']);
     // Cambiar las nubes no saca lo de «Severo» que esté encima.
     if (q.startsWith('estilo:')) return this.cambiar({ lluvia: false, capeSat: false, satelite: true, satEstilo: q.slice(7) as NubesId });
-    if (q === 'capeSat') return this.cambiar({ lluvia: false, capeSat: true });
+    if (q === 'capeSat') return this.cambiar({ lluvia: false, campo: null, capeSat: true });
     if (q === 'alertas') return void document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
     if (q === 'acp') return void this.splitHooks?.avisos.poner('acp', !this.prendido(q));
     if (q.startsWith('minutos:')) return this.setOption('minutes', Number(q.slice(8)) as Opciones['minutes']);
@@ -881,6 +908,8 @@ export class CapasController {
     if (q.startsWith('lluvia:')) return o.lluvia && (o.producto === 'lluvia' ? q === 'lluvia:ahora' : q === `lluvia:${o.acumHoras}`);
     if (q.startsWith('estilo:')) return o.satelite && !o.lluvia && !o.capeSat && o.satEstilo === q.slice(7);
     if (q === 'fondo:nubes') return o.satelite;
+    if (q === 'campo:viento') return esViento(o.campo);
+    if (q.startsWith('campo:')) return o.campo === q.slice(6);
     if (q === 'fondo:lluvia') return o.lluvia;
     if (q.startsWith('split:')) return o.split === Number(q.slice(6));
     if (q.startsWith('peligro:')) return o.peligro === q.slice(8);
@@ -1161,6 +1190,7 @@ export class CapasController {
   /** La foto de ejemplo de lo que se está viendo. */
   private escActual(): string | null {
     const v = this.vista;
+    if (this.opts.campo) return CAPAS.sinoptica.find((x) => this.prendido(x.q) && x.q.startsWith('campo:'))!.esc;
     if (this.futuro) return 'sinoptica';
     if (this.opts.peligro) return this.opts.peligro;
     if (this.opts.capeSat) return 'capeSat';
@@ -1177,7 +1207,7 @@ export class CapasController {
     const o = this.opts;
     const todas = CATEGORIAS.map((c) => ({ c: c.id, on: CAPAS[c.id].filter((x) => this.prendido(x.q)) }));
     const tema = document.documentElement.dataset.theme;
-    const key = `${this.tray}|${tema}|${this.vista}|${o.sinoptica}${o.sinIsobaras}${o.sinChorro}|${o.acumHoras}|${o.minutes}${this.prendido('acp')}${o.rayos}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}${o.lluvia}${this.cambiado}|${todas.map((t) => t.on.map((x) => x.q)).join()}`;
+    const key = `${this.tray}|${tema}|${this.vista}|${o.sinoptica}${o.sinIsobaras}${o.sinChorro}${o.campo}|${o.acumHoras}|${o.minutes}${this.prendido('acp')}${o.rayos}|${JSON.stringify(o.palettes)}|${this.palVersion}|${o.satelite}${o.lluvia}${this.cambiado}|${todas.map((t) => t.on.map((x) => x.q)).join()}`;
     if (key === this.quickKey) return;
     this.quickKey = key;
     for (const b of this.bar.querySelectorAll<HTMLElement>('[data-cat]')) {
@@ -1193,7 +1223,7 @@ export class CapasController {
     const xt = host.dataset.de === this.tray ? host.querySelector('.pm-t')?.scrollLeft : undefined;
     host.dataset.de = this.tray ?? '';
     host.innerHTML = this.tray
-      ? `<div class="rb-tiles" role="group">${CAPAS[this.tray]
+      ? `<div class="rb-tiles${CAPAS[this.tray].length > 10 ? ' muchas' : ''}" role="group">${CAPAS[this.tray]
           .map((t) => `<button type="button" class="rt" data-q="${t.q}" aria-pressed="${this.prendido(t.q)}" title="${esc(t.frase)}">${escenaImg(t.esc, true)}<span>${esc(t.nombre)}</span></button>`)
           .join('')}${this.tray === 'mas' ? `<button type="button" class="rt rt-ico" data-q="analizar">${LAPIZ}<span>Analizar</span></button><button type="button" class="rt rt-ico" data-q="opts">${ICO.opciones}<span>Opciones</span></button>` : ''}</div>${this.tray === 'sinoptica' ? this.tiraCarta() : this.tiraFondo()}${this.tiraPaletas()}`
       : '';
@@ -1213,7 +1243,8 @@ export class CapasController {
   /** Con la carta: qué más se ve junto, y cuántas horas para atrás llega la barra. */
   private tiraCarta(): string {
     const b = (q: string, n: string) => `<button type="button" data-q="${q}" aria-pressed="${this.prendido(q)}">${n}</button>`;
-    return `<div class="rb-junto"><span id="rb-j1">Junto con</span><div role="group" aria-labelledby="rb-j1">${JUNTO.map(([q, n]) => b(q, n)).join('')}</div>
+    const altura = esViento(this.opts.campo) ? `<span id="rb-j0">Altura</span><div role="group" aria-labelledby="rb-j0">${NIVELES.map((n) => `<button type="button" data-q="campo:${n}" aria-pressed="${this.opts.campo === n}" title="${esc(CAMPOS[n].que)}">${CAMPOS[n].corto}</button>`).join('')}</div>` : '';
+    return `<div class="rb-junto">${altura}<span id="rb-j1">Junto con</span><div role="group" aria-labelledby="rb-j1">${JUNTO.map(([q, n]) => b(q, n)).join('')}</div>
       <span id="rb-j2">Historial</span><div role="group" aria-labelledby="rb-j2">${[360, 720, 1440].map((m) => b(`minutos:${m}`, `${m / 60} h`)).join('')}${this.cambiado ? '<button type="button" class="rf-x" data-q="limpiar">Limpiar mapa</button>' : ''}</div></div>`;
   }
 
@@ -1244,7 +1275,7 @@ export class CapasController {
     const rtext = this.bar.querySelector('.rtext')!;
     rtext.innerHTML = text;
     const pel = this.opts.peligro;
-    const nombre = this.conCarta && (this.futuro || (!pel && !o.lluvia && !o.capeSat)) ? (this.futuro ? 'Pronóstico' : 'Sinóptica') : pel ? PEL_NOMBRE[pel] : this.opts.capeSat ? 'Inestabilidad' : !this.vista ? 'Mapa' : this.acumulado ? `Lluvia · ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : this.opts.lluvia ? 'Lluvia ahora' : NUBES[this.nubes].name;
+    const nombre = o.campo && !pel ? CAMPOS[o.campo].nombre : this.conCarta && (this.futuro || (!pel && !o.lluvia && !o.capeSat)) ? (this.futuro ? 'Pronóstico' : 'Sinóptica') : pel ? PEL_NOMBRE[pel] : this.opts.capeSat ? 'Inestabilidad' : !this.vista ? 'Mapa' : this.acumulado ? `Lluvia · ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : this.opts.lluvia ? 'Lluvia ahora' : NUBES[this.nubes].name;
     const nm = this.bar.querySelector('.rb-name')!;
     if (nm.textContent !== nombre) nm.textContent = nombre;
     this.renderQuick();

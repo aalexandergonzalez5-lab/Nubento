@@ -5,6 +5,7 @@
  * scripts/escena-satelite.ts) y acá solo se pintan, con la paleta que cada uno eligió. Se bajan al abrir el menú.
  */
 import { FRENTE_COLOR } from '../../shared/sinoptica.ts';
+import { CAMPOS as NIVELES, colorCampo, type CampoId } from '../../shared/campos.ts';
 import { capeColor, CAPE_MIN } from '../../shared/inestabilidad.ts';
 import { irColor, irEnhanced } from '../../shared/satelite.ts';
 import { LARGO_COLORS } from './largos-layer.ts';
@@ -12,7 +13,7 @@ import { colorDe, type Palette } from './paletas.ts';
 import { AGE_CLASSES, DENS_CLASSES } from './rayos.ts';
 import { RAYOS } from './escena/rayos.ts';
 
-export type Capa = 'sinoptica' | 'sinIsobaras' | 'sinChorro' | 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'combo' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas' | 'granizo' | 'rafagas' | 'intensa' | 'supercelda' | 'tornado' | 'altura';
+export type Capa = 'cViento' | 'cCape' | 'cCizalla' | 'cTemp850' | 'cAlt500' | 'cRocio' | 'cAgua' | 'cGiro' | 'sinoptica' | 'sinIsobaras' | 'sinChorro' | 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'combo' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas' | 'granizo' | 'rafagas' | 'intensa' | 'supercelda' | 'tornado' | 'altura';
 type Tema = 'claro' | 'oscuro';
 
 const W = 798, H = 498;
@@ -240,6 +241,39 @@ async function capa(g: CanvasRenderingContext2D, id: Capa, pal: Palette | null):
       }
       g.globalAlpha = 1;
       return;
+    }
+    case 'cViento': case 'cCape': case 'cCizalla': case 'cTemp850': case 'cAlt500': case 'cRocio': case 'cAgua': case 'cGiro': {
+      // Un campo inventado con los colores de verdad: es un dibujo de ejemplo.
+      const c = ({ cViento: 'v850', cCape: 'cape', cCizalla: 'cizalla', cTemp850: 'temp850', cAlt500: 'alt500', cRocio: 'rocio', cAgua: 'agua', cGiro: 'giro' } as Record<string, CampoId>)[id], e = NIVELES[c].escala;
+      const lo = e[0][0], hi = e[e.length - 1][0], im = new ImageData(W, H);
+      const onda = (x: number, y: number) => y + 70 * Math.sin(x / 120), giro = (x: number, y: number) => Math.exp(-(((x - 230) / 120) ** 2) - ((y - 170) / 70) ** 2) + 0.55 * Math.exp(-(((x - 420) / 90) ** 2) - ((y - 290) / 60) ** 2);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const o = onda(x, y), f = c === 'giro' ? giro(x, y) : c === 'temp850' || c === 'alt500' ? 1.05 - (o - 40) / 330 : Math.exp(-(((o - 185) / 105) ** 2)) * (0.72 + 0.28 * Math.sin(x / 75));
+        im.data.set(colorCampo(e, lo + (hi - lo) * Math.max(0, Math.min(1, f))), (y * W + x) * 4);
+      }
+      poner(g, im, 1);
+      return () => {
+        g.lineCap = g.lineJoin = 'round';
+        if (c === 'alt500' || c === 'giro') for (let k = 0; k < 6; k++) {
+          curva(g, Array.from({ length: 30 }, (_, i) => [i * 28, 40 + k * 62 - 70 * Math.sin((i * 28) / 120)]));
+          g.lineWidth = 5;
+          g.strokeStyle = 'rgba(248,250,252,.9)';
+          g.stroke();
+        }
+        if (c === 'v850' || c === 'cizalla') for (let y = 100; y < 300; y += 62) for (let x = 100; x < 440; x += 76) {
+          g.save();
+          g.translate(x, y);
+          g.rotate(Math.atan(-(70 / 120) * Math.cos(x / 120)));
+          for (const [ancho, color] of [[15, 'rgba(15,23,42,.85)'], [7, c === 'v850' ? '#facc15' : '#f1f5f9']] as const) {
+            g.beginPath();
+            g.moveTo(-22, 0); g.lineTo(20, 0); g.moveTo(8, -12); g.lineTo(21, 0); g.lineTo(8, 12);
+            g.lineWidth = ancho;
+            g.strokeStyle = color;
+            g.stroke();
+          }
+          g.restore();
+        }
+      };
     }
     case 'sinoptica':
     case 'sinIsobaras':
