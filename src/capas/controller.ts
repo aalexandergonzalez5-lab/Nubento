@@ -355,7 +355,7 @@ export class CapasController {
     this.satOt?.show(o.tormentasSat && !pel && hay, t);
     this.largos?.show(o.megarrayos && hay, t);
     this.tsat?.setPeligro(pel);
-    this.tsat?.show((o.tormentasSat && hay) || Boolean(pel), t, pel === 'tornado');
+    this.tsat?.show((o.tormentasSat && hay) || Boolean(pel), t, pel === 'tornado', hay);
     this.peligro?.show(pel, this.tsat?.current() ?? null);
     this.rayos?.setActive(this.conRayos && hay);
     if (hay) this.rayos?.setMapTime(t);
@@ -430,7 +430,7 @@ export class CapasController {
   /** Toque en el mapa: un megarrayo o una tormenta abren su cartel y nada más; si no, se cierra el que hubiera. */
   tap(lng: number, lat: number, px: { x: number; y: number }): boolean {
     if (this.opts.megarrayos && this.largos?.tap(lng, lat)) return true;
-    if ((this.opts.tormentasSat || this.opts.peligro || this.trackOn) && this.tsat?.tap(px)) return true;
+    if (!this.futuro && this.tsat?.tap(px)) return true;
     closePanel();
     return false;
   }
@@ -1346,7 +1346,7 @@ export class CapasController {
   private tabTormentas(sw: SwFn, seg: SegFn): string {
     const o = this.opts;
     return `${grupo('Dónde están', `
-      ${sw('tormentasSat', 'Tormentas en vivo', '<p>Nubes muy frías con rayos, que el satélite GOES-19 ve como una tormenta. Tocá su círculo para ver su ficha: temperatura del tope, rayos por minuto, si crece o se debilita y las señales de tormenta severa.</p><p class="muted">Son señales vistas desde arriba: no miden granizo ni viento en el suelo, y no reemplazan a las alertas del SMN.</p>')}`)}${grupo('Hacia dónde van', `
+      ${sw('tormentasSat', 'Tormentas en vivo', '<p>Nubes muy frías con rayos, que el satélite GOES-19 ve como una tormenta. Con esto apagado no se dibujan, pero igual podés tocar el núcleo y ver su ficha: temperatura del tope, rayos por minuto, si crece o se debilita y las señales de tormenta severa.</p><p class="muted">Son señales vistas desde arriba: no miden granizo ni viento en el suelo, y no reemplazan a las alertas del SMN.</p>')}`)}${grupo('Hacia dónde van', `
       ${sw('nowcast', 'Seguimiento', 'Para cada tormenta con rayos: por dónde pasó (línea gris, observado) y hacia dónde iría si sigue igual (zona sombreada o línea punteada). Lo de adelante es una estimación, no un dato observado ni un pronóstico del SMN: no sabe si la tormenta va a crecer, debilitarse o desaparecer. En la animación acompaña a cada imagen: muestra hacia dónde iba en ese momento.')}
       ${
         o.nowcast
