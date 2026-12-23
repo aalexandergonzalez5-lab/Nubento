@@ -2,6 +2,7 @@
  * Lo que contesta Nubi, con los datos que Nubento ya tiene. No es una IA: son reglas escritas acá, así que no inventa.
  * Los cortes de ropa y de colgar la ropa son criterio de Nubento. Sin DOM ni red: se prueba solo.
  */
+import { CLASE_TEXT, claseDe, SISTEMA_TEXT } from '../../shared/peligros.ts';
 import type { Respuesta } from '../../shared/nubi.ts';
 import type { InicioResponse } from '../../shared/inicio.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
@@ -46,7 +47,7 @@ export function encima({ inicio, now }: Entrada): string | null {
   if (inicio.rayos?.within) return 'Hay rayos cerca';
   if (lloviendo(inicio.estacion?.cielo)) return `En ${inicio.estacion!.nombre} informan ${inicio.estacion!.cielo!.toLowerCase()}`;
   const v = inicio.tormentas?.lista.filter((t) => t.eta !== null && t.eta <= 180).sort((a, b) => a.eta! - b.eta!)[0];
-  if (v) return `Viene una tormenta: llegaría cerca de las ${hora(now + v.eta! * 60_000)}`;
+  if (v) return `Viene una ${CLASE_TEXT[v.clase].toLowerCase()}: llegaría cerca de las ${hora(now + v.eta! * 60_000)}`;
   return inicio.tormentas?.lista.some((t) => t.km === 0) ? 'Tenés la nube de una tormenta encima' : null;
 }
 
@@ -160,7 +161,7 @@ function potencial(e: Entrada): Respuesta {
   const fuente = `Observado por el GOES-19 hace ${min} min. Orden de Nubento: señales de tormenta severa y después rayos. El satélite ve la nube, no lo que pasa en el suelo.`;
   if (!ord.length) return { titulo: 'No hay tormentas con rayos ahora', fuente };
   const donde = (s: SatStorm) => `${s.place ? `${s.place}, ` : ''}a ${n0(km(e.p, s))} km al ${rumbo(hacia(e.p, s))}`;
-  const dice = (s: SatStorm) => `${s.big ? 'Sistema grande de tormentas' : 'Tormenta'} (${donde(s)}): ${s.signals.length ? s.signals.map((x) => SENAL[x]).join(' y ') : 'sin señales de severidad'}, ${n0(s.perMin)} rayos por minuto${s.motion && s.motion.kmh >= 10 ? `, va hacia el ${rumbo(s.motion.heading)} a ${n0(s.motion.kmh)} km/h` : ''}.`;
+  const dice = (s: SatStorm) => `${(s.big ? SISTEMA_TEXT : CLASE_TEXT)[claseDe(s, s.pel)]} (${donde(s)}): ${s.signals.length ? s.signals.map((x) => SENAL[x]).join(' y ') : 'sin señales de severidad'}, ${n0(s.perMin)} rayos por minuto${s.motion && s.motion.kmh >= 10 ? `, va hacia el ${rumbo(s.motion.heading)} a ${n0(s.motion.kmh)} km/h` : ''}.`;
   return {
     titulo: ord[0].signals.length ? `La que más señales muestra: ${ord[0].place ?? `la del ${rumbo(hacia(e.p, ord[0]))}`}` : 'Hay tormentas, pero ninguna muestra señales de severidad',
     texto: 'Es para mirarla en el mapa, no para ir hacia ella: puede traer granizo, ráfagas y rayos lejos de la lluvia.',

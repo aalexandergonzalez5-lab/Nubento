@@ -2,6 +2,8 @@
  * Contesta lo que entendió `entender` con los datos de Nubento, para cualquier día del pronóstico y cualquier lugar.
  * Reglas propias, sin IA. Los cortes (helada, plan al aire libre) son criterio de Nubento.
  */
+import type { Vivo } from '../../shared/inicio.ts';
+import { TAMANO } from '../../shared/peligros.ts';
 import type { Respuesta } from '../../shared/nubi.ts';
 import { esActual, type EstacionRio } from '../../shared/rios.ts';
 import { CHANCE_TEXT, chanceOf, KT_MS, LEVEL_TEXT, consensusDay, dayLevel, dayProbs, dayTemps, type ModelDay } from '../../shared/modelos.ts';
@@ -53,7 +55,7 @@ const SIN_TORNADO = { titulo: 'No pronostico tornados', texto: 'Nadie puede deci
 const lejano = (d: Dia) => d.ds.every((m) => m.shear === null);
 
 /** Una línea por tema y día, y qué tan importante es (0 nada, 3 seguro). */
-function linea(t: Tema, d: Dia): { s: string; c: number } {
+function linea(t: Tema, d: Dia, v: Vivo | null = null): { s: string; c: number } {
   const p = dayProbs(d.ds), L = dayLevel(d.ds);
   const ch = (c: 0 | 1 | 2 | 3) => CHANCE_TEXT[c].toLowerCase();
   const mm = p.cd.precip ?? 0;
@@ -66,7 +68,8 @@ function linea(t: Tema, d: Dia): { s: string; c: number } {
   switch (t) {
     case 'lluvia': return { s: may(lluvia), c: p.rain.c };
     case 'tormenta': return { s: `${LEVEL_TEXT[L.level]} (${L.wet} de ${L.of} modelos)`, c: L.level ? Math.max(1, p.storm.c) : 0 };
-    case 'granizo': return { s: `Probabilidad ${ch(p.hail.c)} de granizo grande${p.storm.c && !p.hail.c ? '. Con cualquier tormenta puede caer granizo chico' : ''}`, c: p.hail.c };
+    case 'granizo': if (v && v.granizo.c > p.hail.c) return { s: `Probabilidad ${ch(v.granizo.c)} de granizo${v.granizo.tam > 1 ? ` ${TAMANO[v.granizo.tam].corto}` : ''}, por la tormenta que ${v.eta ? 'viene' : 'ya está'}`, c: v.granizo.c };
+      return { s: `Probabilidad ${ch(p.hail.c)} de granizo grande${p.storm.c && !p.hail.c ? '. Con cualquier tormenta puede caer granizo chico' : ''}`, c: p.hail.c };
     case 'viento': return { s: `${may(viento)}${p.sgust.c ? `; en una tormenta, hasta ${n0((p.cd.windex ?? 0) * KT_MS * 3.6)} km/h` : ''}`, c: raf >= 60 || p.sgust.c >= 2 ? 3 : raf >= 40 ? 2 : 0 };
     case 'temp': return { s: `${may(temp)}${d.t.tmin !== null && d.t.tmin <= 3 ? '. Puede helar' : ''}`, c: 0 };
     case 'ponerme': return { s: d.t.tmax === null ? 'Sin datos de temperatura' : `${abrigo(d.t.tmax)} (${temp})${p.rain.c >= 2 ? '; llevá algo para la lluvia' : ''}`, c: 0 };
@@ -241,7 +244,7 @@ function responderA(x: Entendido, e: EntradaExperto): Respuesta {
   if (!todos.length) return { ...base, titulo: 'Todavía me falta el pronóstico', texto: 'Los modelos no terminaron de cargar. Probá de nuevo en un minuto.', fuente: '' };
   if (!ds.length) return { ...base, titulo: 'Hasta ese día no llego', texto: `Mi pronóstico llega hasta ${nombreDia(todos.at(-1)!.f, e.now)}.`, fuente: FUENTE };
   const usar = temas.length ? temas : (['tiempo'] as Tema[]);
-  const filas = ds.map((d) => ({ d, xs: usar.map((k) => linea(k === 'severo' ? 'tormenta' : k, d)) }));
+  const filas = ds.map((d) => ({ d, xs: usar.map((k) => linea(k === 'severo' ? 'tormenta' : k, d, d.f === hoy ? e.inicio?.vivo : null)) }));
   const ya: string[] = [], notas: string[] = [];
   // Lo que está pasando ahora va primero, aunque pregunten por la temperatura.
   if (ds.some((d) => d.f === hoy)) {

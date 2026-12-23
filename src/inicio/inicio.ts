@@ -284,9 +284,9 @@ export class Inicio {
     if (this.dia >= fechas.length) this.dia = 0;
     this.poner('proximas', p ? proximasHtml(modelos, fechas, now) : '');
     this.poner('modelos', p ? porModeloHtml(modelos, fechas) : '');
-    this.poner('tira', p && fechas.length ? tiraHtml(modelos!, fechas[0]) : '');
-    this.poner('sevdia', p ? diaSevero(modelos, fechas, this.dia, now) : '');
-    this.poner('sevque', p && fechas.length ? ingredientesHtml(modelos!, fechas[this.dia], this.dia === 0 ? (d?.sondeo ?? null) : null, now) + consejosHtml(modelos!, fechas[this.dia]) : '');
+    this.poner('tira', p && fechas.length ? tiraHtml(modelos!, fechas[0], d?.vivo) : '');
+    this.poner('sevdia', p ? diaSevero(modelos, fechas, this.dia, now, d?.vivo) : '');
+    this.poner('sevque', p && fechas.length ? ingredientesHtml(modelos!, fechas[this.dia], this.dia === 0 ? (d?.sondeo ?? null) : null, now) + consejosHtml(modelos!, fechas[this.dia], this.dia === 0 ? d?.vivo : null) : '');
     this.poner('sevahora', p && d ? severasHtml(d, now, this.acps(now)) : '');
     this.verVista();
     this.poner('alrededor', p && d ? this.alrededorHtml(d, p, now) : '');
@@ -328,7 +328,7 @@ export class Inicio {
     if (this.cargandoRiesgo) return;
     this.cargandoRiesgo = true;
     void import('./mapa-riesgo.ts').then((m) => {
-      this.riesgo = new m.MapaRiesgo(this.host.querySelector<HTMLElement>('[data-s="sevmapa"]')!, { como: () => this.verComo() });
+      this.riesgo = new m.MapaRiesgo(this.host.querySelector<HTMLElement>('[data-s="sevmapa"]')!, { mirar: (l) => { this.c.mirar(l); this.verTab('ahora'); this.host.scrollTo({ top: 0 }); }, como: () => this.verComo() });
       this.verRiesgo();
     }).catch(() => (this.cargandoRiesgo = false));
   }

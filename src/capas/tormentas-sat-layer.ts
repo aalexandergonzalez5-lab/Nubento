@@ -10,7 +10,7 @@ import type { SatFrame } from '../../shared/satelite.ts';
 import { historia, pedirCuadros } from './cuadros-sat.ts';
 import type { SatSignal, SatStorm, SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { hhmm } from './logic.ts';
-import { colorAltura, colorPeligro, etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
+import { CLASE_TEXT, claseDe, SISTEMA_TEXT, colorAltura, colorPeligro, etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
 import { CHANCE_TEXT, TORNADO_TEXT, type Chance } from '../../shared/modelos.ts';
 
 const SRC = 'nb-tsat';
@@ -33,7 +33,6 @@ export const ARROW_MIN = 30;
 
 /** Color por cantidad de señales: 0 tormenta, 1, 2, 3. */
 export const SIG_COLORS = ['#facc15', '#fb923c', '#ef4444', '#d946ef'] as const;
-export const SIG_WORDS = ['Tormenta', 'Tormenta con 1 señal severa', 'Tormenta con 2 señales severas', 'Tormenta con 3 señales severas'] as const;
 export const SIGNAL_TEXT: Record<SatSignal, string> = {
   ot: 'Tope que sobresale',
   uv: 'U/V fría',
@@ -439,7 +438,7 @@ function traeHtml(s: SatStorm, tornado: boolean): string {
   const g = TAMANO[p.granizo.tam];
   return `<ul class="tr-l" aria-label="Qué puede traer">${fila('Granizo', p.granizo.c, p.granizo.c ? `si cae, podría ser ${g.corto}, ${g.como}` : 'sin señales de granizo')}${fila('Ráfagas', p.rafagas.c, p.rafagas.c ? 'puede volar lo que esté suelto; si es alta, chapas y ramas' : 'sin señales de viento destructivo')}${fila('Supercelda', p.supercelda.c, p.supercelda.c ? 'por el ambiente y las señales; el satélite no ve la rotación' : 'sin ambiente para superceldas')}${tornado && p.tornado ? fila('Tornado', p.tornado.c, p.tornado.c ? 'es el ambiente, no una probabilidad: el satélite no puede ver un tornado y casi ninguna tormenta da uno' : 'el ambiente no ayuda', TORNADO_TEXT[p.tornado.c]) : ''}${
     p.altura !== null ? `<li><b>Tope</b><span class="tr-b"><i style="width:100%;background:${colorAltura(p.altura)}"></i></span><em>~${n1(p.altura)} km</em><small>altura estimada con la temperatura y el modelo GFS</small></li>` : ''
-  }</ul><details class="tr-p"><summary>¿Por qué?</summary><p><b>Lo que se ve:</b> ${p.ve.length ? p.ve.join('; ') : 'ninguna señal de tormenta fuerte por ahora'}.</p><p><b>Lo que dan los modelos hoy ahí:</b> ${p.modelos.length ? p.modelos.join('; ') : 'sin datos'}.</p><p>Es información no oficial: un cálculo propio de Nubento, todavía sin comparar con granizo denunciado. No reemplaza los avisos del SMN.</p></details>`;
+  }</ul><details class="tr-p"><summary>¿Por qué?</summary><p><b>Lo que se ve:</b> ${p.ve.length ? p.ve.join('; ') : 'ninguna señal de tormenta severa por ahora'}.</p><p><b>Lo que dan los modelos hoy ahí:</b> ${p.modelos.length ? p.modelos.join('; ') : 'sin datos'}.</p><p>Es información no oficial: un cálculo propio de Nubento, todavía sin comparar con granizo denunciado. No reemplaza los avisos del SMN.</p></details>`;
 }
 
 /** Ficha de una tormenta: señales (sí/no), rayos, tope, movimiento y entorno. */
@@ -474,7 +473,7 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse, tornado = false
   const age = s.ageMin >= 120 ? 'más de 2 h' : s.ageMin >= 60 ? `${Math.floor(s.ageMin / 60)} h ${s.ageMin % 60} min` : `${s.ageMin} min`;
   const place = s.place ?? `${n1(Math.abs(s.lat))}° S, ${n1(Math.abs(s.lon))}° O`;
   const stat = (k: string, v: string, sub = '') => `<div class="ts-st"><span>${k}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
-  return `<div class="lf-h"><b><i class="ts-dot" style="background:${SIG_COLORS[Math.min(3, ns)]}"></i>${s.big ? 'Sistema de tormentas' : SIG_WORDS[Math.min(3, ns)].split(' con')[0]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
+  return `<div class="lf-h"><b><i class="ts-dot" style="background:${SIG_COLORS[Math.min(3, ns)]}"></i>${(s.big ? SISTEMA_TEXT : CLASE_TEXT)[claseDe(s, s.pel)]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
 <div class="lf-s">${ns ? `<b>${ns} de 3</b> señales de tormenta severa` : 'Sin señales de tormenta severa'} · satélite GOES-19, ${r.time ? hhmm(Date.parse(r.time)) : ''}${s.big ? ' · del tamaño de un complejo convectivo (Maddox 1980)' : ''}</div>
 ${traeHtml(s, tornado)}
 <ul class="ts-sig">${chips}</ul>

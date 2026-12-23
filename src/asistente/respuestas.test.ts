@@ -24,7 +24,7 @@ test('Nubi: colgar la ropa', () => {
   assert.match(responder('ropa', { ...base, modelos: modelos(llueve, llueve, dia()) }).titulo, /Mejor no/);
   assert.match(responder('ropa', { ...base, modelos: modelos(llueve, dia(), dia()) }).titulo, /mirá el cielo/);
   assert.match(responder('ropa', { ...base, inicio: inicio({ hum: 95 }) }).titulo, /no va a secar/);
-  assert.match(responder('ropa', { ...base, inicio: inicio({}, [{ eta: 40, km: 30 }]) }).titulo, /adentro/);
+  assert.match(responder('ropa', { ...base, inicio: inicio({}, [{ eta: 40, km: 30, clase: 0 }]) }).titulo, /adentro/);
   assert.match(responder('ropa', { ...base, inicio: inicio({ cielo: 'Lluvia débil' }) }).titulo, /adentro/);
 });
 

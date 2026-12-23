@@ -1,4 +1,5 @@
 /** Lo que dice la pantalla de inicio, en palabras (sin DOM: se prueba solo). */
+import { CLASE_TEXT, SISTEMA_TEXT } from '../../shared/peligros.ts';
 import { TZ, LEVEL_LABEL, acpType, endMs, groupWarnings, activeAt, sentenceCase, warningsAtPoint, whenWord } from '../warnings/logic.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
 import { SAFE_KM, SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
@@ -31,7 +32,8 @@ export interface EntradaVeredicto {
   sinRayo?: boolean;
 }
 
-export const nombreTormenta = (t: Pick<TormentaCerca, 'fuerte' | 'grande'>) => (t.grande ? 'Sistema grande de tormentas' : t.fuerte ? 'Tormenta fuerte' : 'Tormenta');
+const sinDibujos = (t: string) => t.replace(/\p{Extended_Pictographic}\uFE0F?\s?/gu, '').split(' · ').join(', ');
+export const nombreTormenta = (t: Pick<TormentaCerca, 'clase' | 'grande'>) => (t.grande ? SISTEMA_TEXT : CLASE_TEXT)[t.clase];
 
 /** De lo más urgente a lo menos: aviso del SMN a corto plazo, rayos encima, tormenta que viene, alerta, y lo que puede pasar hoy. */
 export function veredicto({ now, p, inicio, avisos, modelos, sinRayo }: EntradaVeredicto): Veredicto {
@@ -40,8 +42,12 @@ export function veredicto({ now, p, inicio, avisos, modelos, sinRayo }: EntradaV
   const gs = groupWarnings(aca);
   const acp = gs.filter((g) => g.kind === 'acp').sort((a, b) => Number(acpType(b.event) === 'severas') - Number(acpType(a.event) === 'severas'))[0];
   const r = inicio?.rayos ?? null;
-  const viene = (inicio?.tormentas?.lista ?? []).filter((t) => t.eta !== null).sort((a, b) => a.eta! - b.eta!)[0] ?? null;
-  const vieneTxt = viene ? `Llega cerca de las ${hora(now + viene.eta! * 60_000)} (aproximado) desde el ${rumbo(viene.hacia)}.${viene.riesgos ? ` Podría traer ${viene.riesgos.replace(/\p{Extended_Pictographic}\uFE0F?\s?/gu, '').split(' · ').join(', ')}.` : ''}` : '';
+  const viene = (inicio?.tormentas?.lista ?? []).filter((t) => t.eta !== null).sort((a, b) => Number(b.clase >= 2) - Number(a.clase >= 2) || a.eta! - b.eta!)[0] ?? null;
+  const vieneTxt = viene ? `Llega cerca de las ${hora(now + viene.eta! * 60_000)} (aproximado) desde el ${rumbo(viene.hacia)}.${viene.riesgos ? ` Podría traer ${sinDibujos(viene.riesgos)}.` : ''}` : '';
+  // Una tormenta fuerte que ya está en el lugar.
+  const ya = inicio?.vivo && !inicio.vivo.eta && inicio.vivo.clase ? inicio.vivo : null;
+  const yaTrae = inicio?.tormentas?.lista.find((t) => t.id === ya?.id)?.riesgos ?? null;
+  const yaTxt = yaTrae ? `Podría traer ${sinDibujos(yaTrae)}.` : '';
   if (acp)
     return {
       tono: 'rojo', ir: 'acp',
@@ -52,11 +58,12 @@ export function veredicto({ now, p, inicio, avisos, modelos, sinRayo }: EntradaV
     const falta = Math.max(1, Math.ceil(SAFE_WAIT_MIN - r.within.lastMin));
     return {
       tono: 'rojo', ir: 'rayos',
-      titulo: `Hay rayos cerca: quedate bajo techo`,
-      texto: `Cayó uno a unos ${n0(r.nearest?.km ?? r.within.km)} km. Si no hay otro, podés salir en ${falta} min (30 min sin rayos cerca).${viene && viene.km > 0 ? ` ${vieneTxt}` : ''}`,
+      titulo: `${ya ? `${CLASE_TEXT[ya.clase]} en tu zona` : viene && viene.clase >= 2 ? `Viene una ${CLASE_TEXT[viene.clase].toLowerCase()}` : 'Hay rayos cerca'}: quedate bajo techo`,
+      texto: `${ya && yaTxt ? `${yaTxt} ` : !ya && viene ? `${vieneTxt} ` : ''}Cayó un rayo a unos ${n0(r.nearest?.km ?? r.within.km)} km. Si no hay otro, podés salir en ${falta} min (30 min sin rayos cerca).`,
     };
   }
-  if (viene) return { tono: viene.fuerte ? 'rojo' : 'naranja', ir: 'tormentas', titulo: `Viene una ${viene.fuerte ? 'tormenta fuerte' : 'tormenta'}`, texto: vieneTxt };
+  if (ya) return { tono: ya.clase >= 2 ? 'rojo' : 'naranja', ir: 'tormentas', titulo: `${CLASE_TEXT[ya.clase]} en tu zona: quedate bajo techo`, texto: `${yaTxt} Miralo en el satélite.`.trim() };
+  if (viene) return { tono: viene.clase >= 2 ? 'rojo' : 'naranja', ir: 'tormentas', titulo: `Viene una ${CLASE_TEXT[viene.clase].toLowerCase()}`, texto: vieneTxt };
   const encima = inicio?.tormentas?.lista.find((t) => t.km === 0) ?? null;
   const alerta = gs.filter((g) => g.kind !== 'acp').sort((a, b) => NIV[b.level] - NIV[a.level])[0];
   const rayoTxt = !sinRayo && r?.nearest && r.nearest.km <= ALREDEDOR_KM ? `El rayo más cercano cayó a ${n0(r.nearest.km)} km, hace ${n0(Math.max(1, r.nearest.minAgo))} min.` : '';

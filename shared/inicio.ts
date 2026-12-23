@@ -1,6 +1,6 @@
 /** Lo que muestra la pantalla de inicio de un lugar (GET /api/inicio): tipos compartidos servidor ↔ web. */
 import type { EstacionMeteo } from './estaciones.ts';
-import type { Peligros } from './peligros.ts';
+import type { Clase, Peligros } from './peligros.ts';
 import type { NearLightning } from './rayos.ts';
 
 /** Hasta dónde llega el círculo «A tu alrededor». */
@@ -23,13 +23,30 @@ export interface TormentaCerca {
   mov: { kmh: number; heading: number } | null;
   /** Minutos que tardaría en llegar si sigue igual; null: no viene hacia acá o no se sabe. */
   eta: number | null;
-  fuerte: boolean;
+  /** De tormenta común a severa. */
+  clase: Clase;
   /** Un complejo grande de muchas tormentas, no una sola. */
   grande: boolean;
   rayosMin: number;
   topeC: number;
   /** Qué puede traer, ya escrito (solo las que están encima o vienen). */
   riesgos: string | null;
+}
+
+/** Lo que traen las tormentas de ahora que ya están o llegan al lugar en las próximas 2 h si siguen igual. */
+export interface Vivo {
+  /** La más fuerte de ellas. */
+  id: number;
+  clase: Clase;
+  /** Minutos que tarda (0: ya está), km hasta su zona activa y rumbo hacia ella. */
+  eta: number;
+  km: number;
+  hacia: number;
+  rayosMin: number;
+  salto: boolean;
+  granizo: Peligros['granizo'];
+  rafagas: Peligros['rafagas'];
+  supercelda: Peligros['supercelda'];
 }
 
 /** Una de las tormentas que más podrían traer ahora en toda la región. */
@@ -87,6 +104,7 @@ export interface InicioResponse {
   /** null: todavía no hay imagen del satélite. */
   tormentas: { hora: string; lista: TormentaCerca[] } | null;
   rayos: NearLightning | null;
+  vivo?: Vivo | null;
   /** Las de probabilidad media o alta de algo severo en la región, de más a menos. null: sin imagen reciente. */
   severas?: { hora: string; n: number; lista: TormentaSevera[] } | null;
   sondeo?: SondeoCerca | null;

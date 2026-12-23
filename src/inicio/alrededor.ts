@@ -13,7 +13,7 @@ export function alrededorSvg(d: InicioResponse, p: { lon: number; lat: number })
   const f = (x: number) => x.toFixed(1);
   let s = `<defs><clipPath id="al-c"><circle r="${ALREDEDOR_KM}"/></clipPath></defs><circle r="${ALREDEDOR_KM}" class="al-f"/>`;
   s += '<g clip-path="url(#al-c)">';
-  for (const t of d.tormentas?.lista ?? []) s += `<path d="${t.hull.map(([x, y], i) => { const [a, b] = xy(x, y); return `${i ? 'L' : 'M'}${f(a)} ${f(b)}`; }).join('')}Z" class="al-t${t.fuerte ? ' f' : ''}"/>`;
+  for (const t of d.tormentas?.lista ?? []) s += `<path d="${t.hull.map(([x, y], i) => { const [a, b] = xy(x, y); return `${i ? 'L' : 'M'}${f(a)} ${f(b)}`; }).join('')}Z" class="al-t${t.clase >= 2 ? ' f' : ''}"/>`;
   s += '</g>';
   s += `<circle r="50" class="al-r"/><circle r="100" class="al-r"/><path d="M0 ${-ALREDEDOR_KM}V${ALREDEDOR_KM}M${-ALREDEDOR_KM} 0H${ALREDEDOR_KM}" class="al-r"/>`;
   if (d.rayos?.within) s += `<circle r="${SAFE_KM}" class="al-s"/>`;

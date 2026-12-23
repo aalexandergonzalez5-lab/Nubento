@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { claseDe, clasePor, CLASE_TEXT, peligrosDe, type Peligros } from '../../shared/peligros.ts';
+import type { ModelDay } from '../../shared/modelos.ts';
+import type { SatStorm } from '../../shared/tormentas-sat.ts';
+import { llegaEn, nucleosDe, riesgoVivo, vivoEn } from '../nucleos.ts';
+import { tormentasDe } from '../inicio.ts';
+import { leerVivo, probEn } from '../../src/inicio/riesgo-cuentas.ts';
+import { riesgosDe } from '../../src/inicio/severo.ts';
+import { veredicto } from '../../src/inicio/texto.ts';
+import { CAJA } from '../../shared/riesgo.ts';
+
+const caja = (lon: number, lat: number, d: number): [number, number][] => [[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d]];
+const storm = (x: Partial<SatStorm> = {}) => ({
+  id: 1, lon: -62, lat: -31, cx: -60, cy: -28, hull: caja(-60, -28, 5), areaKm2: 5e5, minC: -85, flashes10: 7000, perMin: 700, big: true, motion: null, cool: null, jump: null, cape: null, mega: null, place: 'X',
+  ot: { n: 1, minC: -85, maxDiffK: 14 }, uv: { diffK: 8, km: 30 }, topes: [[-62, -31, 14]], signals: ['ot', 'uv'], ...x,
+}) as unknown as SatStorm;
+const dia = { cape: 4000, ship: 1.7, shear: 28, shearStorm: 28, windex: 40, fzl: 4000 } as unknown as ModelDay;
+const pel = (s: SatStorm): Peligros => peligrosDe(s, dia);
+const celdas = [
+  { lon: -62, lat: -31, r: 20, perMin: 45, motion: { kmh: 60, heading: 90 } },
+  { lon: -58, lat: -25, r: 15, perMin: 4, motion: { kmh: 60, heading: 90 } },
+];
+const ns = nucleosDe([storm()], celdas, pel);
+
+test('clase: de tormenta a severa; con rayos solos no alcanza para severa', () => {
+  assert.deepEqual([clasePor(0, 0, false), clasePor(1, 0, false), clasePor(0, 2, false), clasePor(1, 2, true), clasePor(2, 1, true)], [0, 1, 2, 2, 3]);
+  assert.equal(claseDe({ signals: [], perMin: 200, big: false, ot: null }), 2);
+  assert.equal(CLASE_TEXT[3], 'Tormenta severa');
+});
+
+test('núcleos: un sistema enorme se abre en sus celdas y las señales van a la que tiene el tope encima', () => {
+  assert.deepEqual(ns.map((n) => n.clase), [3, 0]);
+  assert.ok(ns[0].pel.granizo.c === 3 && ns[0].pel.supercelda.c === 3);
+  assert.ok(ns[1].pel.granizo.c <= 1);
+});
+
+test('núcleos: llega a lo que tiene adelante, no a lo de atrás ni al costado', () => {
+  assert.equal(llegaEn(ns[0], -62, -31), 0);
+  const eta = llegaEn(ns[0], -61, -31)!;
+  assert.ok(eta > 50 && eta < 80, String(eta));
+  assert.equal(llegaEn(ns[0], -63, -31), null);
+  assert.equal(llegaEn(ns[0], -61, -30), null);
+  assert.equal(vivoEn(ns, -61, -31)!.granizo.c, 3);
+  // A más de 90 minutos es menos seguro.
+  assert.equal(vivoEn(ns, -60.5, -31)!.granizo.c, 2);
+  assert.equal(vivoEn(ns, -55, -35), null);
+});
+
+test('inicio: con el centro del sistema a 300 km, la parte severa que viene igual cuenta; donde no llega, no se exagera', () => {
+  const [t] = tormentasDe([storm()], -61, -31, undefined, ns);
+  assert.equal(t.clase, 3);
+  assert.ok(t.eta! > 50);
+  assert.match(t.riesgos!, /granizo/);
+  const [u] = tormentasDe([storm()], -57, -30, undefined, ns);
+  assert.equal(u.eta, null);
+  assert.doesNotMatch(u.riesgos ?? '', /granizo|ráfagas/);
+});
+
+test('riesgo de hoy: vale lo más probable entre los modelos y la tormenta que viene; tornado y lluvia no cambian', () => {
+  const de = (v: Parameters<typeof riesgosDe>[2]) => Object.fromEntries(riesgosDe([], true, v).map((r) => [r.id, r]));
+  const sin = de(null), con = de(vivoEn(ns, -61, -31));
+  assert.deepEqual([sin.granizo.c, con.granizo.c, con.supercelda.c, con.tornado.c, con.lluvia.c], [0, 3, 3, sin.tornado.c, sin.lluvia.c]);
+  assert.match(con.granizo.texto, /huevo/);
+  const v = leerVivo(riesgoVivo(ns, Date.parse('2026-12-23T19:00:00Z')))!, N = CAJA.ni * CAJA.nj;
+  const d = { fecha: '', modelos: [], partes: [], v, g: new Proxy({}, { get: () => new Uint8Array(N) }) } as unknown as Parameters<typeof probEn>[0];
+  const k = Math.round((CAJA.norte + 31) / CAJA.paso) * CAJA.ni + Math.round((-61 - CAJA.oeste) / CAJA.paso);
+  // Las 19 UTC son las 16: solo la tarde.
+  assert.deepEqual([probEn(d, 'todo', null, k), probEn(d, 'granizo', 2, k), probEn(d, 'granizo', 3, k), probEn(d, 'tornado', null, k), probEn(d, 'lluvia', null, k)], [3, 3, 0, 0, 0]);
+});
+
+test('el cartel del inicio nombra la tormenta por lo fuerte que es, también con rayos encima', () => {
+  const de = (lon: number) => veredicto({ now: Date.parse('2026-12-23T19:00:00Z'), p: { lon, lat: -31 }, avisos: [], modelos: null, inicio: { vivo: vivoEn(ns, lon, -31), tormentas: { hora: '', lista: tormentasDe([storm()], lon, -31, undefined, ns) }, rayos: { complete: true, nearest: { km: 5, minAgo: 1 }, within: { km: 16, n: 9, lastMin: 1 } } } as never });
+  assert.match(de(-61).titulo, /^Viene una tormenta severa/);
+  assert.match(de(-61).texto, /^Llega cerca de las .*granizo muy grande/);
+  assert.match(de(-62).titulo, /^Tormenta severa en tu zona/);
+});

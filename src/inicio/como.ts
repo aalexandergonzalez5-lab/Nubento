@@ -1,10 +1,10 @@
 /**
- * «Cómo se calcula»: el único lugar de la pestaña Severo con números. El mapa muestra dónde y qué tan
- * probable es; acá está de dónde sale cada cosa, con los mismos valores que usa la cuenta.
+ * «Cómo se calcula»: el único lugar de la pestaña Severo con números. El mapa, las zonas y las fichas dicen el lugar, el
+ * peligro y qué tan probable es; acá está de dónde sale cada cosa, con los mismos valores que usa la cuenta.
  */
 import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, STP_FAVORABLE, STP_MUY, SUP_CAPE, SUP_SHEAR_MS, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
-import { TAMANO } from '../../shared/peligros.ts';
+import { RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import { n0, n1 } from './texto.ts';
 
@@ -19,6 +19,11 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   t(null, 'Primero, que haya tormenta', [
     `Ningún peligro se pinta si el modelo no da tormenta. Se cuenta como tormenta si en el mismo rato da ${n1(STORM_MM)} mm de lluvia o más y hay energía en el aire (CAPE de ${WET_CAPE} J/kg o más). Donde eso pasa sin nada severo, el mapa va en azul: tormentas comunes.`,
     'Los índices se miran a la hora de la tormenta, no en el peor momento del día. Así no suma un ambiente fuerte que nunca se junta con una tormenta.',
+  ]),
+  t(null, 'Las tormentas de ahora también cuentan', [
+    'Los modelos a veces no ven una tormenta que ya está. Por eso, para hoy se suman las que muestran el satélite y los rayos: si una ya está en un lugar o llegaría en las próximas 2 horas, vale lo más probable de las dos cosas.',
+    `Cuenta qué tan fuerte es: topes que sobresalen de la nube, forma de U o V fría, si los rayos aumentan de golpe y cuántos caen (desde ${RAYOS_MIN[0]} por minuto suma, desde ${RAYOS_MIN[1]} suma más).`,
+    'Con eso se la llama tormenta, fuerte, muy fuerte o severa. «Severa» pide al menos dos de esas señales con muchos rayos, o probabilidad alta de granizo grande, ráfagas severas o supercelda. Es una estimación: el satélite no ve el granizo ni el viento en el suelo.',
   ]),
   t('granizo', 'Granizo grande', [
     'Se usa el índice SHIP. Junta la energía, la humedad cerca del suelo, qué tan rápido se enfría el aire con la altura, el frío a unos 5 km y cómo cambia el viento con la altura.',
