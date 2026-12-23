@@ -122,3 +122,15 @@ test('ráfaga: una nube de frente casi sin rayos no sale con probabilidad alta a
   assert.ok(p.rafagas.c <= 1 && p.viento! <= 70, `${p.rafagas.c} ${p.viento}`);
   assert.ok(peligrosDe(storm({ ...fuerte, perMin: 20 }), day(), null, null, n).rafagas.c >= 2);
 });
+
+test('el aire tiene que acompañar: con SHIP casi cero, granizo y supercelda quedan en baja', async () => {
+  const { dejaAmbiente } = await import('../../shared/peligros.ts');
+  assert.deepEqual(dejaAmbiente(0, 6.5, 3, 30), { granizo: 1, supercelda: 1 });
+  assert.deepEqual(dejaAmbiente(0.25, 6.5, 1.5, 20), { granizo: 2, supercelda: 2 });
+  assert.deepEqual(dejaAmbiente(0.8, 6.5, 3, 25), { granizo: 3, supercelda: 3 });
+  // Mucho granizo posible y nada de viento en altura: granizo sí, supercelda no.
+  assert.deepEqual(dejaAmbiente(0.8, 7.5, 0.2, 5), { granizo: 3, supercelda: 1 });
+  // Aire que se enfría rápido con la altura: alcanza con algo menos de SHIP. Sin datos, no frena.
+  assert.equal(dejaAmbiente(0.15, 7.2, null, null).granizo, 2);
+  assert.deepEqual(dejaAmbiente(null, null, null, null), { granizo: 3, supercelda: 3 });
+});

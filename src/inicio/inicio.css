@@ -216,6 +216,12 @@ button.ini-ver { cursor: pointer; }
 .sv-tira { display: block; width: 100%; margin-top: 12px; padding: 13px 14px 14px; border: 0; border-radius: 18px; background: var(--bg); text-align: left; cursor: pointer; --tt-bg: var(--bg); }
 .sv-tira > b { display: flex; justify-content: space-between; gap: 10px; font-size: 16px; }
 .sv-tira > b i { font-style: normal; font-weight: 600; font-size: 14px; color: var(--accent); }
+/* La tormenta a secas va en azul: es qué tan probable es, no qué tan peligrosa. */
+.tor.g2 { --p: #a9c8f5; --pt: #3d6296; } .tor.g3 { --p: #5b93e8; --pt: #1f56c4; } .tor.g4 { --p: #1f56c4; --pt: #1f56c4; }
+:root[data-theme='oscuro'] .tor.g2 { --pt: #b9d2f8; } :root[data-theme='oscuro'] .tor.g3, :root[data-theme='oscuro'] .tor.g4 { --pt: #8db8ff; }
+.sv-tira > p { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 0 0 9px; border-bottom: 1px solid var(--line, rgb(128 128 128 / .22)); font-size: 14.5px; color: var(--muted); }
+.sv-tira > p .tt { width: 25px; height: 25px; color: var(--pt); }
+.sv-tira > p strong { margin-left: auto; font-size: 16px; color: var(--pt); }
 .sv-tira > span { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin-top: 11px; }
 .sv-c { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; font-size: 12.5px; color: var(--muted); }
 .sv-otro { margin-top: 26px !important; }

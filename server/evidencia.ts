@@ -120,7 +120,8 @@ export function evidenciaDe(c: Contexto, s: SatStorm, d: ModelDay | null, t: num
   const acps = warningsAtPoint(c.avisos.filter((f) => f.properties.kind === 'acp' && activeAt(f, t)), s.lon, s.lat);
   if (acps.length) {
     const txt = acps.map((f) => `${f.properties.event} ${f.properties.description ?? ''}`).join(' ').toLowerCase();
-    out.acp = { granizo: /granizo/.test(txt), rafagas: /r[aá]faga/.test(txt), severa: /sever/.test(txt) };
+    // «Ocasional caída de granizo» es la frase de siempre: dice que puede caer alguno, no que sea probable.
+    out.acp = { granizo: !/granizo/.test(txt) ? 0 : /granizo/.test(txt.replace(/ocasional(es)?\s+(ca[ií]das?\s+de\s+)?granizo/g, '')) ? 2 : 1, rafagas: /r[aá]faga/.test(txt), severa: /sever/.test(txt) };
     out.suma.push('el SMN tiene un aviso a corto plazo ahí');
   }
   const fr = c.frentes.map((f) => ({ f, km: distanciaA(f.p, s.lon, s.lat).km })).sort((a, b) => a.km - b.km)[0];
