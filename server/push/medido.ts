@@ -10,13 +10,14 @@
  */
 import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import type { PushPayload } from '../../shared/avisos-push.ts';
+import { MEDIDA_KMH } from '../../shared/peligros.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import { bearing, distKm, distToHull, rumbo } from './reglas.ts';
 
 const MIN = 60_000;
 export const RAFAGA_KM = 25;
 export const LLUVIA_KM = 15;
-export const RAFAGA_KMH = [74, 93] as const;
+export const RAFAGA_KMH = MEDIDA_KMH;
 export const LLUVIA_1H = [30, 60] as const;
 export const LLUVIA_24H = [100, 150] as const;
 /** La ráfaga ya pasó hace rato: no sirve. La lluvia sí: la red hidrológica llega con 1 a 2 h de demora. */

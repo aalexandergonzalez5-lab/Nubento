@@ -44,6 +44,8 @@ export interface Vivo {
   hacia: number;
   rayosMin: number;
   salto: boolean;
+  /** Lo que midieron las estaciones por donde pasa. */
+  abajo?: string[];
   granizo: Peligros['granizo'];
   rafagas: Peligros['rafagas'];
   supercelda: Peligros['supercelda'];

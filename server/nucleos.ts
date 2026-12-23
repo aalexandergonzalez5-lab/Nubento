@@ -33,7 +33,7 @@ const MARGEN_KM = 10, ABRE = 0.2;
 const TOPE_KM = 30;
 
 /** `pel`: qué puede traer una tormenta en ese lugar (con el ambiente de los modelos ahí). */
-export function nucleosDe(storms: SatStorm[], celdas: CeldaRayos[], pel: (s: SatStorm) => Peligros): Nucleo[] {
+export function nucleosDe(storms: SatStorm[], celdas: CeldaRayos[], pel: (s: SatStorm, r: number) => Peligros): Nucleo[] {
   const ns = storms.filter((s) => s.flashes10), de = new Map<SatStorm, CeldaRayos[]>();
   for (const c of celdas) {
     const x = ns.map((s) => ({ s, km: distToHull(c.lon, c.lat, s.hull, s.cx, s.cy) })).filter((y) => y.km <= 15).sort((a, b) => a.km - b.km)[0];
@@ -59,8 +59,8 @@ export function nucleosDe(storms: SatStorm[], celdas: CeldaRayos[], pel: (s: Sat
     });
   });
 }
-const nucleo = (s: SatStorm, r: number, motion: Nucleo['motion'], pel: (s: SatStorm) => Peligros): Nucleo => {
-  const p = pel(s);
+const nucleo = (s: SatStorm, r: number, motion: Nucleo['motion'], pel: (s: SatStorm, r: number) => Peligros): Nucleo => {
+  const p = pel(s, r);
   return { id: s.id, lon: s.lon, lat: s.lat, r, motion, perMin: s.perMin, salto: s.signals.includes('salto'), clase: claseDe(s, p), pel: p };
 };
 
@@ -84,9 +84,9 @@ export function vivoEn(ns: Nucleo[], lon: number, lat: number, id?: number): Viv
   }).sort((a, b) => b.n.clase - a.n.clase || a.eta - b.eta);
   if (!xs.length) return null;
   const { n, eta } = xs[0], max = (f: (p: Peligros) => Chance) => Math.max(...xs.map((x) => menos(f(x.n.pel), x.eta))) as Chance;
-  const g = max((p) => p.granizo.c);
+  const g = max((p) => p.granizo.c), abajo = [...new Set(xs.flatMap((x) => x.n.pel.abajo ?? []))].slice(0, 3);
   return {
-    id: n.id, clase: n.clase, eta, km: Math.max(0, Math.round(distKm(n.lon, n.lat, lon, lat) - n.r)), hacia: Math.round(bearing(lon, lat, n.lon, n.lat)), rayosMin: n.perMin, salto: n.salto,
+    id: n.id, clase: n.clase, eta, km: Math.max(0, Math.round(distKm(n.lon, n.lat, lon, lat) - n.r)), hacia: Math.round(bearing(lon, lat, n.lon, n.lat)), rayosMin: n.perMin, salto: n.salto, ...(abajo.length ? { abajo } : {}),
     granizo: { c: g, tam: Math.max(1, ...xs.filter((x) => menos(x.n.pel.granizo.c, x.eta) === g).map((x) => x.n.pel.granizo.tam)) as Vivo['granizo']['tam'] },
     rafagas: { c: max((p) => p.rafagas.c), kmh: n.pel.rafagas.kmh }, supercelda: { c: max((p) => p.supercelda.c) },
   };

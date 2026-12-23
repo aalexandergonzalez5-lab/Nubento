@@ -33,6 +33,26 @@ export interface Peligros {
   /** Lo que se tuvo en cuenta, en frases cortas. */
   ve: string[];
   modelos: string[];
+  /** Lo que midieron las estaciones por donde pasa, y qué más se sumó (server/evidencia.ts). Ausentes si no hay nada. */
+  abajo?: string[];
+  suma?: string[];
+  /** Lo medido o el SMN ya dicen que es por lo menos así de fuerte. */
+  piso?: Clase;
+}
+
+/** Lo demás que se sabe de una tormenta. Solo suma: lo que falta no le baja nada. */
+export interface Evidencia {
+  /** Ráfaga medida: 1 fuerte (74 km/h), 2 muy fuerte (93 km/h). */
+  rafaga: 0 | 1 | 2;
+  /** Granizo informado por un aeropuerto: 1 chico, 2 de 5 mm o más. */
+  granizo: 0 | 1 | 2;
+  bajon: boolean;
+  /** El aire medido tiene más energía que el de los modelos. */
+  aire: boolean;
+  /** Aviso a corto plazo del SMN donde está la tormenta, y qué nombra. */
+  acp: { granizo: boolean; rafagas: boolean; severa: boolean } | null;
+  abajo: string[];
+  suma: string[];
 }
 
 /** Qué tan fuerte es una tormenta ahora: 0 tormenta, 1 fuerte, 2 muy fuerte, 3 severa. */
@@ -57,7 +77,7 @@ export function clasePor(senales: number, elec: number, topeAlto: boolean): Clas
 }
 /** Severa también si lo más probable es que traiga granizo grande, ráfagas severas o que sea una supercelda. */
 export function claseDe(s: Pick<SatStorm, 'signals' | 'perMin' | 'big' | 'ot'>, p: Peligros | null | undefined = undefined): Clase {
-  const c = clasePor(s.signals.length, electrico(s.perMin, s.big), (s.ot?.maxDiffK ?? 0) >= 10);
+  const c = Math.max(clasePor(s.signals.length, electrico(s.perMin, s.big), (s.ot?.maxDiffK ?? 0) >= 10), p?.piso ?? 0) as Clase;
   if (!p) return c;
   // Sin señales en el tope, el ambiente de los modelos no alcanza para decirle más que «fuerte».
   if (!s.signals.length) return Math.max(c, p.granizo.c === 3 || p.rafagas.c === 3 ? 1 : 0) as Clase;
@@ -76,13 +96,15 @@ export function nivel(s: number, e: number): Chance {
 export const SHIP_ALGO = 0.5;
 /** Ráfagas (km/h): empieza a sumar, severa (58 mph) y muy severa (75 mph). */
 export const RAFAGA_KMH = [70, 93, 121] as const;
+/** Ráfagas medidas (km/h): aviso por viento y tormenta severa del NWS. */
+export const MEDIDA_KMH = [74, 93] as const;
 /** Isoterma de 0 °C muy alta (m sobre el suelo): el granizo chico se derrite antes de llegar. */
 const FZL_ALTA = 4500;
 
 const n1 = (x: number) => x.toLocaleString('es-AR', { maximumFractionDigits: 1 });
 
-/** `d`: el día de acuerdo entre modelos en ese lugar (consensusDay), o null. `alturaKm`: del tope más frío. */
-export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | null = null): Peligros {
+/** `d`: el día de acuerdo entre modelos en ese lugar (consensusDay), o null. `alturaKm`: del tope más frío. `x`: lo que miden las estaciones y demás. */
+export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | null = null, x: Evidencia | null = null): Peligros {
   const ve: string[] = [], modelos: string[] = [];
   const crece = !!s.cool && !s.cool.merged && s.cool.dC <= -5;
   const cae = !!s.cool && !s.cool.merged && s.cool.dC >= 5;
@@ -111,21 +133,28 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   if (eg && (sup || casi)) eg++;
   if (cape !== null && cape < WET_CAPE && (s.cape?.cape ?? 0) < WET_CAPE) eg--;
   if ((d?.fzl ?? 0) > FZL_ALTA) eg--;
+  if (x?.aire) eg++;
   const tam: Tamano = (ship ?? 0) >= SHIP_CINCO_CM && sg >= 2 ? 3 : ((ship ?? 0) >= SHIP_ALGO && sg >= 1) || (señales && sg >= 4) ? 2 : 1;
   // Ráfagas: tormenta intensa, rápida o que se desarma, con aire que favorece descensos fuertes.
-  const sr = señales + (elec > 1 ? 1 : 0) + ((s.motion?.kmh ?? 0) >= 50 ? 1 : 0) + (cae && s.ot ? 1 : 0);
+  const sr = señales + (elec > 1 ? 1 : 0) + ((s.motion?.kmh ?? 0) >= 50 ? 1 : 0) + (cae && s.ot ? 1 : 0) + (x?.bajon ? 1 : 0);
   const er = (kmh ?? 0) >= RAFAGA_KMH[1] ? 2 : (kmh ?? 0) >= RAFAGA_KMH[0] ? 1 : kmh !== null && kmh < 50 ? -1 : 0;
   // Supercelda: el satélite no ve la rotación; sin el ambiente de los modelos no se dice nada. Un sistema enorme no es una.
   const es = sup ? 2 : casi ? 1 : 0;
   const c = es ? nivel(señales + (señales ? elec : Math.min(1, elec)), es) : 0, sc = (s.big && c > 1 ? 1 : c) as Chance, stp = d?.stpDia ?? d?.stp ?? 0;
+  // Lo medido manda sobre lo estimado, siempre para arriba. Que el SMN lo nombre alcanza para «media».
+  const sube = (c: Chance, ...a: number[]) => Math.max(c, ...a) as Chance;
+  const piso = !x ? 0 : Math.max(x.rafaga > 1 ? 3 : x.rafaga, x.granizo, x.acp ? (x.acp.severa ? 3 : 1) : 0) as Clase;
   return {
-    granizo: { c: nivel(sg, eg), tam },
-    rafagas: { c: nivel(sr, er), kmh },
+    granizo: { c: sube(nivel(sg, eg), x?.granizo ? x.granizo + 1 : 0, x?.acp?.granizo ? 2 : 0), tam },
+    rafagas: { c: sube(nivel(sr, er), x?.rafaga ? x.rafaga + 1 : 0, x?.acp?.rafagas ? 2 : 0), kmh },
     supercelda: { c: sc },
     tornado: { c: Math.min(sc, stp >= STP_FAVORABLE ? 2 : stp >= STP_ALGO ? 1 : 0) as Chance },
     altura: alturaKm === null ? null : Math.round(alturaKm * 10) / 10,
     ve,
     modelos,
+    ...(x?.abajo.length ? { abajo: x.abajo } : {}),
+    ...(x?.suma.length ? { suma: x.suma } : {}),
+    ...(piso ? { piso } : {}),
   };
 }
 

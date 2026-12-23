@@ -4,7 +4,7 @@
  */
 import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, STP_FAVORABLE, STP_MUY, SUP_CAPE, SUP_SHEAR_MS, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
-import { RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
+import { MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import { n0, n1 } from './texto.ts';
 
@@ -24,6 +24,11 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     'Los modelos a veces no ven una tormenta que ya está. Por eso, para hoy se suman las que muestran el satélite y los rayos: si una ya está en un lugar o llegaría en las próximas 2 horas, vale lo más probable de las dos cosas.',
     `Cuenta qué tan fuerte es: topes que sobresalen de la nube, forma de U o V fría, si los rayos aumentan de golpe y cuántos caen (desde ${RAYOS_MIN[0]} por minuto suma, desde ${RAYOS_MIN[1]} suma más). Los rayos solos no alcanzan para pasar de «fuerte».`,
     'Con eso se la llama tormenta, fuerte, muy fuerte o severa. «Severa» pide al menos dos de esas señales con muchos rayos, o probabilidad alta de granizo grande, ráfagas severas o supercelda. Es una estimación: el satélite no ve el granizo ni el viento en el suelo.',
+  ]),
+  t(null, 'Las estaciones y todo lo demás', [
+    `A cada tormenta se le suma lo que miden las estaciones oficiales por donde pasa: ráfagas (fuertes desde ${RAFAGA_KMH[0]} km/h, muy fuertes desde ${RAFAGA_KMH[1]}), granizo que informa un observador, mucha lluvia o un bajón de temperatura de 7 °C o más en poco más de una hora.`,
+    'También se mira si las estaciones de alrededor o el último globo miden un aire con más energía que el de los modelos, y si el SMN tiene un aviso a corto plazo ahí.',
+    '<b>Todo esto solo suma.</b> Si no hay una estación cerca, no informa o está tranquila, la tormenta no baja: el granizo puede caer a pocos kilómetros sin que ninguna lo mida.',
   ]),
   t('granizo', 'Granizo grande', [
     'Se usa el índice SHIP. Junta la energía, la humedad cerca del suelo, qué tan rápido se enfría el aire con la altura, el frío a unos 5 km y cómo cambia el viento con la altura.',

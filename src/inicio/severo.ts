@@ -74,7 +74,7 @@ export function diaSevero(r: ModelsPointResponse | null, fechas: string[], i: nu
   const que = L.level ? `${L.wet} de ${L.of} modelos dan tormentas${pico !== null ? `. El aire está más cargado cerca de las ${pico} h` : ''}.` : 'Ningún modelo da tormentas en tu zona.';
   return `<h2>¿Puede haber tiempo severo?</h2>
     <div class="sv-seg" role="group" aria-label="Día">${fechas.map((f, k) => `<button type="button" data-sd="${k}" aria-pressed="${k === i}">${nombreDia(f, k)}</button>`).join('')}</div>
-    ${v?.clase ? `<div class="sv-n p${v.clase}"><b>${v.eta ? `Viene una ${CLASE_TEXT[v.clase].toLowerCase()}` : `${CLASE_TEXT[v.clase]} en tu zona ahora`}</b><p>${v.eta ? `Llegaría cerca de las ${hora(now + v.eta * 60_000)} desde el ${rumbo(v.hacia)}, si sigue igual. ` : ''}Lo muestran el satélite y los rayos.</p></div>` : ''}<div class="sv-n p${L.level}"><b>${LEVEL_TEXT[L.level]}</b><p>${que}</p></div>
+    ${v?.clase ? `<div class="sv-n p${v.clase}"><b>${v.eta ? `Viene una ${CLASE_TEXT[v.clase].toLowerCase()}` : `${CLASE_TEXT[v.clase]} en tu zona ahora`}</b><p>${v.eta ? `Llegaría cerca de las ${hora(now + v.eta * 60_000)} desde el ${rumbo(v.hacia)}, si sigue igual. ` : ''}Lo muestran el satélite y los rayos.${v.abajo ? ` Las estaciones midieron ${esc(v.abajo.join('; '))}.` : ''}</p></div>` : ''}<div class="sv-n p${L.level}"><b>${LEVEL_TEXT[L.level]}</b><p>${que}</p></div>
     <ul class="sv-l">${rs.map((x) => `<li class="sv-p p${x.c}">${iconoSvg(x.ico)}<div><b>${x.nombre}</b><span>${x.texto}</span></div><em>${x.pal}${medidor(x.c)}</em></li>`).join('')}</ul>
     ${ps.some(Boolean) ? `<h3>¿A qué hora habría tormentas?</h3><ol class="sv-h">${ps.map((q, k) => { const ya = h >= (k + 1) * 6; return `<li class="p${q && !ya ? q.c : 0}${ya ? ' ya' : ''}"><b>${PARTES[k]}</b>${HORAS[k]} h<strong>${ya ? 'Ya pasó' : q ? CHANCE_TEXT[q.c] : 'Sin dato'}</strong></li>`; }).join('')}</ol>` : ''}
     <p class="ini-fte">Es información no oficial: manda siempre el aviso del SMN. <button type="button" class="ini-link" data-como>Cómo se calcula</button></p>`;
@@ -130,5 +130,5 @@ export function severasHtml(d: InicioResponse, now: number, acps: number | null)
     return `<button type="button" class="sv-t p${c}" data-pel="${q}" data-en="${t.lon},${t.lat}"><b>${esc(t.lugar)}</b><span>Probabilidad de ${xs}. A ${n0(t.km)} km tuyo, al ${rumbo(t.hacia)}.</span></button>`;
   });
   return `<h2>Lo más fuerte ahora</h2><p class="ini-sub">${s ? `${s.n ? `${s.n} ${s.n === 1 ? 'tormenta podría ser severa' : 'tormentas podrían ser severas'} en la región` : 'Ninguna tormenta con señales claras de severa'}. Satélite de las ${hora(Date.parse(s.hora))}.` : 'Sin una imagen reciente del satélite.'}</p>${acp}${filas.join('')}
-    ${filas.length ? '<p class="ini-fte">Estimado con el satélite, los rayos y los modelos: el satélite no ve el granizo ni el viento en el suelo.</p>' : ''}`;
+    ${filas.length ? '<p class="ini-fte">Estimado con el satélite, los rayos, los modelos y lo que miden las estaciones: el satélite no ve el granizo ni el viento en el suelo.</p>' : ''}`;
 }
