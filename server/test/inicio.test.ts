@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calcular, nombreFase } from '../../src/inicio/astro.ts';
+import { beaufort, presionMar, rocioDe } from '../../src/inicio/numeros.ts';
+import { humedadDe } from '../../shared/estaciones.ts';
 import { cambioLuz, contraAyer, duracion, nubes, rayoCerca, veredicto } from '../../src/inicio/texto.ts';
 import { estacionesDe, rayosDe, tormentasDe } from '../inicio.ts';
 import type { EstacionMeteo, PuntoHist } from '../../shared/estaciones.ts';
@@ -103,4 +105,15 @@ test('el renglón del rayo más cercano: lejos, cerca, ninguno y sin datos', () 
   assert.equal(rayoCerca({ latest: null, complete: true, nearest: null, within: null }, NOW, NOW)!.titulo, 'Sin rayos cerca');
   // Con huecos en los datos no se dice que no hay.
   assert.equal(rayoCerca({ latest: null, complete: false, nearest: null, within: null }, NOW, NOW), null);
+});
+
+test('cuentas de la estación: rocío, presión a nivel del mar y Beaufort', () => {
+  // Ida y vuelta con la cuenta de la humedad.
+  assert.equal(humedadDe(26.2, rocioDe(26.2, 81)), 81);
+  assert.ok(Math.abs(rocioDe(20, 100) - 20) < 1e-9);
+  const e = { temp: 20, presion: 960, presionEn: 'est', alt: 470 } as never;
+  assert.ok(Math.abs(presionMar(e)! - 1014) < 2);
+  assert.equal(presionMar({ ...(e as object), alt: 2000 } as never), null);
+  assert.equal(presionMar({ ...(e as object), presionEn: null } as never), null);
+  assert.deepEqual([0, 1, 13, 40, 95, 130].map((v) => beaufort(v).f), [0, 1, 3, 6, 10, 12]);
 });

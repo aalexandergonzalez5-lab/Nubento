@@ -16,7 +16,6 @@ import { activeAt, groupWarnings, warningsAtPoint } from '../warnings/logic.ts';
 import type { ModelsCard } from '../ui/modelos.ts';
 import { esc } from '../ui/panel.ts';
 import { markSvg } from '../ui/marca.ts';
-import { hace } from '../estaciones/ficha.ts';
 import { nubiSvg } from '../asistente/personaje.ts';
 import { animoDe, type Entrada } from '../asistente/respuestas.ts';
 import type { Chat } from '../asistente/chat.ts';
@@ -26,8 +25,9 @@ import { comoHtml } from './como.ts';
 import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraHtml } from './severo.ts';
 import type { MapaRiesgo } from './mapa-riesgo.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
+import { ahoraDatos, cercanasHtml, estacionHtml, porModeloHtml, proximasHtml } from './numeros.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
-import { aire, cambioLuz, contraAyer, duracion, fecha, hora, lecturaEn, n0, n1, nombreDia, nubes, rayoCerca, veredicto, type Veredicto } from './texto.ts';
+import { cambioLuz, contraAyer, duracion, fecha, hora, n0, n1, nombreDia, nubes, rayoCerca, veredicto, type Veredicto } from './texto.ts';
 
 export type Destino = 'satelite' | 'lluvia' | 'rayos' | 'tormentas' | 'alertas' | 'acp' | 'rios' | 'estaciones' | 'sondeos';
 export interface Lugar {
@@ -128,14 +128,22 @@ export class Inicio {
         <section class="nb-in" data-s="nubi" aria-label="Preguntale a Nubi"></section>
         <button type="button" class="ini-com" data-i="comu" hidden></button>
         <div class="ini-tabs" role="tablist" aria-label="Qué ver">${VISTAS.map(([v, t]) => `<button type="button" role="tab" data-v="${v}">${t}</button>`).join('')}</div>
-        <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="medido" class="ini-sec"></section></div><section data-s="alrededor" class="ini-sec"></section></div>
+        <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="proximas" class="ini-sec"></section><section data-s="medido" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div><div><section data-s="alrededor" class="ini-sec"></section><section data-s="cercanas" class="ini-sec"></section></div></div>
         <div class="ini-cols sv-orden" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section><section data-s="sevcomo" class="ini-sec">${comoHtml()}</section></div></div>
-        <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div>
+        <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="modelos" class="ini-sec"></section></div>
         <div class="ini-cols" data-vista="cielo" role="tabpanel"><div><section data-s="sol" class="ini-sec"></section><section data-s="noche" class="ini-sec"></section></div><section data-s="luna" class="ini-sec"></section></div>
         <footer data-s="pie" class="ini-pie"></footer>
       </main>
       <nav class="ini-dock" aria-label="Ir al mapa">${DOCK.map(([d, t]) => `<button type="button" data-ir="${d}">${ICO[d as keyof typeof ICO]}<span>${t}</span></button>`).join('')}</nav>`;
     host.addEventListener('click', (e) => this.click(e));
+    // La barra de abajo se desliza en el celu: el borde se desvanece mientras queden botones para ese lado.
+    const dock = host.querySelector<HTMLElement>('.ini-dock')!;
+    const bordes = () => {
+      dock.classList.toggle('izq', dock.scrollLeft > 4);
+      dock.classList.toggle('der', dock.scrollLeft + dock.clientWidth < dock.scrollWidth - 4);
+    };
+    dock.addEventListener('scroll', bordes, { passive: true });
+    new ResizeObserver(bordes).observe(dock);
     host.querySelector<HTMLElement>('.ini-tabs')!.addEventListener('keydown', (e) => {
       const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
       if (!d) return;
@@ -228,8 +236,12 @@ export class Inicio {
     const p = this.lugar;
     return p && this.datos?.k === clave(p) ? this.datos.d : null;
   }
+  /** Las últimas 24 h de la estación del lugar. */
+  private get historia(): HistorialEstacion | null {
+    return this.hist && this.hist.id === this.dato?.estacion?.id ? this.hist.h : null;
+  }
   private get puntos(): PuntoHist[] {
-    return this.hist && this.hist.id === this.dato?.estacion?.id ? (this.hist.h?.puntos ?? []) : [];
+    return this.historia?.puntos ?? [];
   }
 
   // ---------- dibujo ----------
@@ -259,7 +271,8 @@ export class Inicio {
     this.host.querySelector('[data-i="campana"]')!.classList.toggle('on', this.c.campanaPrendida());
     this.poner('lugares', this.lugaresHtml());
     this.poner('ahora', p ? this.ahoraHtml(d) : this.sinLugarHtml());
-    this.poner('medido', p && d?.estacion ? this.medidoHtml(d.estacion, now) : '');
+    this.poner('medido', p && d?.estacion ? estacionHtml(d.estacion, this.historia, now) : '');
+    this.poner('cercanas', p && d ? cercanasHtml(d.cercanas ?? []) : '');
     const v = p ? veredicto({ now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos, sinRayo: true }) : null;
     this.poner('veredicto', v ? this.veredictoHtml(v) : '');
     const ra = p && d ? rayoCerca(d.rayos, this.datos!.at, now) : null;
@@ -269,6 +282,8 @@ export class Inicio {
     this.poner('tres', this.tresHtml(modelos));
     const fechas = fechasDe(modelos);
     if (this.dia >= fechas.length) this.dia = 0;
+    this.poner('proximas', p ? proximasHtml(modelos, fechas, now) : '');
+    this.poner('modelos', p ? porModeloHtml(modelos, fechas) : '');
     this.poner('tira', p && fechas.length ? tiraHtml(modelos!, fechas[0]) : '');
     this.poner('sevdia', p ? diaSevero(modelos, fechas, this.dia, now) : '');
     this.poner('sevque', p && fechas.length ? ingredientesHtml(modelos!, fechas[this.dia], this.dia === 0 ? (d?.sondeo ?? null) : null, now) + consejosHtml(modelos!, fechas[this.dia]) : '');
@@ -367,7 +382,7 @@ export class Inicio {
     const ay = contraAyer(e.temp!, Date.parse(e.t), this.puntos);
     const st = e.st !== null && Math.abs(e.st - e.temp!) >= 1 ? `Se sienten ${n0(e.st)}°` : '';
     return `<div class="ini-temp"><p class="ini-num">${n0(e.temp!)}<sup>°</sup></p>
-        <div><p class="ini-cie">${esc(e.cielo ? e.cielo.charAt(0).toUpperCase() + e.cielo.slice(1).toLowerCase() : st || 'Temperatura medida')}</p>${e.cielo && st ? `<p>${st}</p>` : ''}${ay ? `<p>${ay}</p>` : ''}</div></div>`;
+        <div><p class="ini-cie">${esc(e.cielo ? e.cielo.charAt(0).toUpperCase() + e.cielo.slice(1).toLowerCase() : st || 'Temperatura medida')}</p>${e.cielo && st ? `<p>${st}</p>` : ''}${ay ? `<p>${ay}</p>` : ''}</div></div>${ahoraDatos(e, this.historia, this.astro?.sol ?? null, Date.now())}`;
   }
 
   private nubiHtml(v: Veredicto | null, dia: boolean) {
@@ -422,21 +437,6 @@ export class Inicio {
         return `<span class="tr-d"><b>${nombreDia(f, i)}</b>${iconoSvg(L.level ? 'tormenta' : mm >= 1 ? 'lluvia' : 'sol', `l${L.level}`)}<span class="tr-t">${t.tmax !== null ? `<b>${n0(t.tmax)}°</b> ` : ''}${t.tmin !== null ? `${n0(t.tmin)}°` : ''}</span><i>${que}</i></span>`;
       })
       .join('')}</button>`;
-  }
-
-  private medidoHtml(e: NonNullable<InicioResponse['estacion']>, now: number) {
-    const p3 = e.presion !== null ? lecturaEn(this.puntos, Date.parse(e.t) - 3 * 3600_000, 6, 50 * 60_000) : null;
-    const dp = p3 !== null ? e.presion! - p3 : null;
-    const fila = (k: string, v: string, x = '') => `<div><dt>${k}</dt><dd><b>${v}</b>${x ? ` <span>${x}</span>` : ''}</dd></div>`;
-    const ll = e.lluvia24 ?? (e.lluvia?.que === 'dia' ? e.lluvia.mm : null);
-    const mas = `${e.rocio !== null ? fila('Punto de rocío', `${n0(e.rocio)}°`, aire(e.rocio)) : ''}${e.presion !== null ? fila('Presión', `${n0(e.presion)} hPa`, dp === null ? '' : Math.abs(dp) < 0.5 ? 'sin cambios en 3 h' : `${dp > 0 ? 'subió' : 'bajó'} ${n1(Math.abs(dp))} en 3 h`) : ''}`;
-    return `<h2>Medido ahora</h2><dl class="ini-med tres">
-        ${e.viento !== null ? fila('Viento', e.viento === 0 ? 'Calma' : `${n0(e.viento)} km/h`, e.viento && e.dir !== null ? `del ${rumbo(e.dir)}${e.rafaga && e.rafaga > e.viento ? `, ráfagas de ${n0(e.rafaga)}` : ''}` : '') : ''}
-        ${e.hum !== null ? fila('Humedad', `${n0(e.hum)} %`) : ''}
-        ${ll !== null && ll !== undefined ? fila('Lluvia', `${n1(ll)} mm`, e.lluvia24 !== null && e.lluvia24 !== undefined ? 'en 24 h' : 'en el día') : ''}
-      </dl>
-      ${mas ? `<details class="pd-d"><summary>Presión y humedad en detalle</summary><dl class="ini-med">${mas}</dl></details>` : ''}
-      <p class="ini-fte">Hora del dato: ${hace(e.t, now)}, en ${esc(e.nombre)}, a ${n0(e.km)} km. <button type="button" class="ini-link" data-i="estacion">Ver su historial</button></p>`;
   }
 
   private veredictoHtml(v: Veredicto) {
@@ -634,6 +634,8 @@ export class Inicio {
     if (v) return this.verTab(v);
     const l = t.closest<HTMLElement>('[data-l]')?.dataset.l;
     if (l !== undefined) return this.c.mirar(l === '-1' ? null : (this.recientes()[Number(l)] ?? null));
+    const es = t.closest<HTMLElement>('[data-est]')?.dataset.est, ec = es && this.dato?.cercanas?.find((x) => x.id === es);
+    if (ec) return this.c.abrirEstacion(ec);
     const b = t.closest<HTMLElement>('[data-i]');
     switch (b?.dataset.i) {
       case 'buscar': return this.c.buscar();
