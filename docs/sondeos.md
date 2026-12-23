@@ -62,6 +62,10 @@ en 45 sondeos.
   siempre con su palabra o una flecha.
 - En el Skew-T, adentro del dibujo solo hay curvas: alturas a la izquierda, LCL, LFC y EL a la derecha y su explicación abajo.
 - `src/sondeos/lamina.ts` dibuja todo en un PNG horizontal de 1920×1490, en el navegador, siempre en claro.
+- `shared/sondeo-tipo.ts`: el cuadro de arriba, «Para qué tormentas daba el aire»: sin tormentas, común, fuerte o severo, y al lado lo más
+  favorable y lo que le sigue (granizo, ráfagas, superceldas o lluvia fuerte). No trata tornados. Es una escala
+  propia de Nubento, sale de los mismos temas del análisis y vale si se forma una tormenta. Severo pide supercelda posible (18 m/s y
+  1000 J/kg), energía cerca del suelo y además granizo grande, ráfagas muy fuertes o mucha rotación. Con más de 200 J/kg de tapa baja un escalón.
 - `src/sondeos/graficos.ts`: un gráfico por pregunta, con la altura (sobre el suelo) para arriba y una frase con los números de ese sondeo.
   Fuerza del aire que sube (temperatura virtual de la parcela menos la del ambiente), humedad cada 500 m, viento con los colores de la
   hodógrafa y theta-e (Bolton 1980). Diseño propio; los cortes de las frases (chorro bajo desde 25 nudos, 20 °C de theta-e) son de Nubento.

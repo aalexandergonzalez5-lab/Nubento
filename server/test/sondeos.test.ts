@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { test } from 'node:test';
+import { tipoDe } from '../../shared/sondeo-tipo.ts';
 import { graficos } from '../../src/sondeos/graficos.ts';
 import { hodografa } from '../../src/sondeos/hodografa.ts';
 import type { PerfilResponse } from '../../shared/sondeos.ts';
@@ -210,7 +211,7 @@ test('Nubi contesta sobre el sondeo que se está mirando', () => {
   assert.match(di('¿a qué altura está el cero grado?').texto!, /sobre el nivel del mar/);
   assert.match(di('¿Hacia dónde irían las tormentas?').texto!, /izquierda/);
   assert.match(di('¿Cuánto cambió desde el anterior?').titulo, /parecida/);
-  assert.equal(di('¿Qué dice este sondeo?').puntos!.length, 8);
+  assert.equal(di('¿Qué dice este sondeo?').puntos!.length, 9);
   assert.match(contestarSondeo('cuanto cambio', q, null, now).titulo, /No tengo uno anterior/);
   // El pronóstico y los tornados no se contestan con el globo.
   for (const s of ['¿Va a llover mañana?', '¿Puede haber tornados?', '¿Llevo paraguas?']) assert.ok(!esDelSondeo(norm(s)), s);
@@ -227,4 +228,19 @@ test('Los gráficos por altura dicen lo mismo que el sondeo y no inventan lo que
   const bajo = p.sondeo.niveles.filter((n) => n.p > 600), cb = cuentas(bajo), g2 = graficos({ ...p, sondeo: { ...p.sondeo, niveles: bajo } }, cb, cb.mez);
   assert.equal(g2.some((g) => g.id === 'fuerza' || g.id === 'carga'), false);
   assert.doesNotMatch(JSON.stringify(g2), /NaN|undefined|Infinity/);
+});
+
+test('El cuadro del sondeo: nivel, lo más favorable y lo segundo, sin tornados', () => {
+  const p = perfilBA(), c = cuentas(p.sondeo.niveles), t = tipoDe(c)!;
+  assert.deepEqual([t.n, t.top.length], [2, 2]);
+  assert.equal(t.top[0], 'Ráfagas');
+  assert.deepEqual(t.trae.slice(0, 2).map((x) => x.nombre), t.top);
+  assert.match(t.texto, /La tapa era fuerte/);
+  const con = (x: object, m: object = {}) => ({ ...c, ...x, sup: { ...c.sup!, ...m }, mez: { ...c.mez!, ...m }, mas: { ...c.mas!, ...m } });
+  const malo = { cape: 3000, cin: -20 }, v = { cort6: 25, hel3: -300 };
+  assert.equal(tipoDe(con(v, malo))!.n, 3);
+  assert.match(tipoDe(con(v, { ...malo, cin: -250 }))!.texto, /no se formen/);
+  assert.deepEqual([tipoDe(con(v, { cape: 0 }))!.n, tipoDe(con(v, { cape: 0 }))!.top], [0, []]);
+  assert.equal(tipoDe(cuentas(p.sondeo.niveles.filter((n) => n.p > 600))), null);
+  assert.doesNotMatch(JSON.stringify([tipoDe(con(v, malo)), contestarSondeo('que dice este sondeo', p, null, now)]), /tornad/i);
 });

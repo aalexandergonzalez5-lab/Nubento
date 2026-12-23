@@ -5,6 +5,7 @@ import { analizar, nubes, resumir } from '../../shared/sondeo-analisis.ts';
 import { esc } from '../ui/panel.ts';
 import { CAPAS, hodografa } from './hodografa.ts';
 import { CLAVE_NIVELES, COLS_NIVEL, datosEstacion, FLECHA, filasNiveles, filasParcelas, grupos, resaltes } from './panel.ts';
+import { TIPOS, tipoDe } from '../../shared/sondeo-tipo.ts';
 import { GH, graficos, GW } from './graficos.ts';
 import { fotoDe, mapita, MH, MW } from './mapita.ts';
 import { dibujar, parcelaElegida } from './skewt.ts';
@@ -53,6 +54,9 @@ export function dibujarLamina(d: PerfilResponse, estilo: string, foto: string | 
   // Encabezado.
   out.push(`<rect width="${W}" height="92" fill="${TINTA}"/>`, tx(32, 44, e.nombre, { t: 34, p: 700, c: '#fff' }), tx(32, 74, datosEstacion(e, d.sondeo.t), { t: 18, c: '#c3cee2' }),
     tx(W - 32, 44, 'nubento.online', { t: 26, p: 700, c: '#fff', a: 'end' }), tx(W - 32, 74, `${new Date(d.sondeo.t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'long' })}, ${new Date(d.sondeo.t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', timeStyle: 'short', hour12: false })} de Argentina`, { t: 18, c: '#c3cee2', a: 'end' }));
+  // Para qué tormentas daba el aire.
+  const tp = tipoDe(c);
+  if (tp) out.push(`<rect x="712" y="14" width="548" height="64" rx="12" fill="#1b2947"/><rect x="730" y="33" width="26" height="26" rx="6" fill="${COLOR_NIVEL[tp.n]}"/>`, tx(772, 38, tp.n ? 'Si se formaban tormentas, el aire daba para' : 'Para qué tormentas daba el aire', { t: 15, c: '#c3cee2' }), tx(772, 65, [TIPOS[tp.n], ...tp.top].join(' · ').toUpperCase(), { t: 21, p: 700, c: '#fff' }));
   // Skew-T.
   out.push(tx(32, 128, 'Temperatura y humedad (Skew-T)', { t: 20, p: 700 }), poner(svg, 22, 138, 666, 888), clave(56, 1044, [['Temperatura', '#d1342b'], ['Rocío', '#0f8a6d'], ['Bulbo húmedo', '#64748b'], ...(nubes(c).length ? ([['Nubes', '#38bdf8']] as [string, string][]) : []), [`Aire que sube (${PARCELA[parcelaElegida()]})`, TINTA, '7 4']]));
   // Hodógrafa.
