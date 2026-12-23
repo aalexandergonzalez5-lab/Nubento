@@ -20,7 +20,7 @@ const F = {
   windex: ['Índice WINDEX', 'McCann, 1994', 'https://www.spc.noaa.gov/publications/mccann/windex.pdf'],
   holleman: ['Estimar ráfagas de tormenta', 'Holleman, KNMI, 2001', 'https://cdn.knmi.nl/system/data_center_publications/files/000/066/635/original/ir_windgust_copy1.pdf'],
   rafagas: ['Ráfagas medidas en 527 tormentas', 'Ajuste de Nubento con aeropuertos argentinos (NOAA)', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/rafagas.md'],
-  radar: ['11.385 tormentas comparadas con el radar', 'Ajuste de Nubento con el radar de Estados Unidos (MRMS, NOAA)', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/calibracion-tormentas.md'],
+  radar: ['6346 tormentas comparadas con el radar', 'Ajuste de Nubento con el radar de Estados Unidos (MRMS, NOAA)', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/calibracion-tormentas.md'],
   severa: ['Desde cuándo es severo', 'SPC, Estados Unidos', 'https://www.spc.noaa.gov/faq/'],
   brasil: ['Granizo y ráfagas en el sur de Brasil', 'dos Santos, Allen y Nascimento, 2025', 'https://par.nsf.gov/servlets/purl/10715339'],
   cordoba: ['Granizo en Córdoba', 'Elkins y Hence, 2024', 'https://par.nsf.gov/servlets/purl/10539954'],

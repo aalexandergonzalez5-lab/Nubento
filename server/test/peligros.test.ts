@@ -12,7 +12,7 @@ const fuerte = { ot: { n: 2, minC: -78, maxDiffK: 11 }, perMin: 20, signals: ['o
 
 test('peligros: hacen falta las dos cosas, señales en la tormenta y ambiente en los modelos', () => {
   const p = peligrosDe(storm(fuerte), day());
-  assert.deepEqual(p.granizo, { c: 3, tam: 3 });
+  assert.deepEqual(p.granizo, { c: 3, tam: 2 });
   assert.ok(p.cmDe! >= 2 && p.cm! > p.cmDe! && p.cm! <= 6);
   assert.equal(p.rafagas.kmh, 100);
   assert.equal(p.supercelda.c, 3);
@@ -34,10 +34,10 @@ test('peligros: hacen falta las dos cosas, señales en la tormenta y ambiente en
 });
 
 test('granizo y supercelda: lo que falta va con lo del medio, y lo que se ve la sube', () => {
-  const b = { sobre: -1.2, rayos: 1.38, ship: 0.4, lapso: 6.13 };
+  const b = { sobre: -1.5, rayos: 1.45, ship: 0.37, lapso: 6.07 };
   assert.equal(proba('granizo', {}), proba('granizo', b));
   for (const [k, v] of [['sobre', 0.5], ['rayos', 3], ['ship', 0.9], ['lapso', 7.5]] as const) assert.ok(proba('granizo', { ...b, [k]: v }) > proba('granizo', b), k);
-  assert.equal(proba('granizo', { ...b, lapso: 20 }), proba('granizo', { ...b, lapso: 8.22 }), 'más allá de lo probado no sigue subiendo');
+  assert.equal(proba('granizo', { ...b, lapso: 20 }), proba('granizo', { ...b, lapso: 8.29 }), 'más allá de lo probado no sigue subiendo');
   // Lento llueve más en un lugar.
   assert.ok(proba('intensa', { vel: 10 }) > proba('intensa', { vel: 60 }));
   // El giro del viento suma para supercelda.
@@ -96,7 +96,7 @@ test('rayos según el viento, ráfagas con viento de altura y lluvia intensa', a
   assert.ok(r({}).vientoDe! < r({}).viento!);
   // 30 mm/h en una zona de 20 km que va a 10 km/h: 2 horas.
   assert.equal(dejaria({ mmh: 40, media: 30, ancho: 20, h1: null }, 10), 60);
-  const ll = (kmh: number, mmh: number) => peligrosDe(storm({ motion: { kmh, heading: 90 } } as never), day({ pwat: 50 }), null, null, { lluvia: { mmh, media: mmh * 0.7, ancho: 20, h1: null } }).intensa!;
+  const ll = (kmh: number, mmh: number) => peligrosDe(storm({ perMin: 15, motion: { kmh, heading: 90 } } as never), day({ pwat: 50 }), null, null, { lluvia: { mmh, media: mmh * 0.7, ancho: 20, h1: null } }).intensa!;
   assert.ok(ll(8, 40).c >= 2);
   assert.ok(ll(8, 40).c > ll(60, 40).c && ll(60, 40).c >= ll(60, 5).c);
   assert.equal(ll(60, 5).c, 0);

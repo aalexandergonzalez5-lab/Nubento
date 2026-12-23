@@ -51,9 +51,9 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   ]),
   t(null, 'Lo propio de cada tormenta', [
     'A cada núcleo se le mira además hacia dónde va. En este hemisferio las superceldas se corren a la izquierda del viento que las empuja: si una lo hace y sus vecinas no, la ficha lo dice.',
-    'Granizo y superceldas: pesan qué tan alta es la nube respecto de la tropopausa, cuántos rayos tiene, cuánto se enfría el aire con la altura, el SHIP y cómo gira el viento. «Alta» pide además una señal en el tope o en los rayos.',
+    'Granizo y superceldas: pesan qué tan alta es la nube respecto de la tropopausa, cuántos rayos tiene, cuánto se enfría el aire con la altura, el SHIP y cómo gira el viento. «Alta» pide además un tope que sobresalga de la nube, y «media», eso o al menos 5 rayos por minuto: un aire muy bueno solo no alcanza.',
     `Lluvia intensa: cuánto llueve según el satélite (fuerte desde ${LLUVIA_MMH[0]} mm por hora), qué tan ancha es esa zona, qué tan lento va, qué tan alta es la nube y cuántos rayos tiene. También cuenta lo que ya midió una estación o sumó en la última hora.`,
-    'Las cuentas de granizo, superceldas y lluvia intensa se ajustaron con 11.385 núcleos de tormenta vistos a la vez por satélite y por radar. Son de Estados Unidos, porque acá no hay un radar público para comparar: de cada 10 que decían «alta», entre 5 y 7 lo tuvieron.',
+    'Las cuentas de granizo, superceldas y lluvia intensa se ajustaron con 6346 núcleos de tormenta vistos a la vez por satélite y por radar. Son de Estados Unidos, porque acá no hay un radar público para comparar: de cada 10 que decían «alta», entre 6 y 7 lo tuvieron.',
   ]),
   t('granizo', 'Granizo grande', [
     'Se usa el índice SHIP. Junta la energía, la humedad cerca del suelo, qué tan rápido se enfría el aire con la altura, el frío a unos 5 km y cómo cambia el viento con la altura.',

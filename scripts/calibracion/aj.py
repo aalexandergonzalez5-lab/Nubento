@@ -1,7 +1,14 @@
 import json,numpy as np,sys
 from scipy.optimize import minimize
 from scipy.stats import rankdata
-R=json.load(open('u.json'));n=len(R);a=lambda f:np.array([f(p) for p in R],float);nn=lambda v,d=np.nan:d if v is None else v
+R=json.load(open('u.json'))
+def propias(R,km=45):
+    # solo la mas fuerte a 45 km: a las otras el radar les cuenta lo de la vecina
+    lo,la,r,sc=(np.array([f(u) for u in R],float) for f in(lambda u:u['p']['lon'],lambda u:u['p']['lat'],lambda u:u['p']['perMin']/(4 if u['p']['big'] else 1),lambda u:u['sc']));ok=np.ones(len(R),bool)
+    for s in set(sc):
+        k=np.where(sc==s)[0];d=np.hypot((lo[k,None]-lo[k])*111*np.cos(np.radians(la[k]))[:,None],(la[k,None]-la[k])*111);np.fill_diagonal(d,999);ok[k]=~((d<km)&(r[k][None]>r[k][:,None])).any(1)
+    return [u for u,o in zip(R,ok) if o]
+R=propias(R);n=len(R);a=lambda f:np.array([f(p) for p in R],float);nn=lambda v,d=np.nan:d if v is None else v
 me,ro,rg,q=(a(lambda p,k=k:p[k]) for k in('mesh','rot','rotg','qpe'));P=[p['p'] for p in R]
 dias={e['i']:e['t'][:10] for e in json.load(open('sel.json'))};dia=np.array([dias[p['sc']] for p in R])
 def des(p):

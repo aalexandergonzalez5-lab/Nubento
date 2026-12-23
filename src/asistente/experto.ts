@@ -3,7 +3,6 @@
  * Reglas propias, sin IA. Los cortes (helada, plan al aire libre) son criterio de Nubento.
  */
 import type { Vivo } from '../../shared/inicio.ts';
-import { TAMANO } from '../../shared/peligros.ts';
 import type { Respuesta } from '../../shared/nubi.ts';
 import { esActual, type EstacionRio } from '../../shared/rios.ts';
 import { CHANCE_TEXT, chanceOf, KT_MS, nivelTexto, consensusDay, dayLevel, dayProbs, dayTemps, type ModelDay } from '../../shared/modelos.ts';
@@ -68,7 +67,7 @@ function linea(t: Tema, d: Dia, v: Vivo | null = null): { s: string; c: number }
   switch (t) {
     case 'lluvia': return { s: may(lluvia), c: p.rain.c };
     case 'tormenta': return { s: `${nivelTexto(L)} (${L.wet} de ${L.of} modelos)`, c: L.level ? Math.max(1, p.storm.c) : 0 };
-    case 'granizo': if (v && v.granizo.c > p.hail.c) return { s: `Probabilidad ${ch(v.granizo.c)} de granizo${v.granizo.tam > 1 ? ` ${TAMANO[v.granizo.tam].corto}` : ''}, por la tormenta que ${v.eta ? 'viene' : 'ya está'}`, c: v.granizo.c };
+    case 'granizo': if (v && v.granizo.c > p.hail.c) return { s: `Probabilidad ${ch(v.granizo.c)} de granizo, por la tormenta que ${v.eta ? 'viene' : 'ya está'}`, c: v.granizo.c };
       return { s: `Probabilidad ${ch(p.hail.c)} de granizo grande${p.storm.c && !p.hail.c ? '. Con cualquier tormenta puede caer granizo chico' : ''}`, c: p.hail.c };
     case 'viento': return { s: `${may(viento)}${p.sgust.c ? `; en una tormenta, hasta ${n0((p.cd.windex ?? 0) * KT_MS * 3.6)} km/h` : ''}`, c: raf >= 60 || p.sgust.c >= 2 ? 3 : raf >= 40 ? 2 : 0 };
     case 'temp': return { s: `${may(temp)}${d.t.tmin !== null && d.t.tmin <= 3 ? '. Puede helar' : ''}`, c: 0 };

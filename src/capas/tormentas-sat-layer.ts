@@ -515,7 +515,7 @@ export function tilesDe(s: SatStorm): { fuerte: Tile[]; alrededor: Tile[] } {
   const chance = (k: string, c: Chance, sub: [string, string, string, string]): Tile => ({ k, v: CHANCE_TEXT[c], sub: sub[c], warn: c === 3, prob: true });
   if (p) {
     f.push(chance('Prob. de granizo', p.granizo.c, ['casi no hay chances', 'poco probable', 'es posible', 'muy posible']));
-    if (p.granizo.c >= 2) f.push(p.cm != null ? { k: 'Tamaño', v: u(p.cmDe && p.cmDe < p.cm ? `${n1(p.cmDe)} a ${n1(p.cm)}` : `~${n1(p.cm)}`, 'cm'), sub: `hasta ${comoEs(p.cm).replace(/^como /, '')}`, est: true, warn: p.granizo.c >= 2 && p.cm >= 5 } : { k: 'Tamaño', v: mayus(TAMANO[p.granizo.tam].corto), sub: TAMANO[p.granizo.tam].cm, est: true });
+    if (p.granizo.c >= 2) f.push(p.cm != null ? { k: 'Tamaño', v: u(`~${n1(p.cmDe ?? p.cm)}`, 'cm'), sub: comoEs(p.cmDe ?? p.cm), est: true, warn: (p.cmDe ?? p.cm) >= 4 } : { k: 'Tamaño', v: mayus(TAMANO[p.granizo.tam].corto), sub: TAMANO[p.granizo.tam].cm, est: true });
     f.push(chance('Prob. de ráfagas', p.rafagas.c, ['poco viento', 'alguna puede haber', 'pueden pasar 70 km/h', 'pueden pasar 70 km/h']));
     if (p.viento && p.vientoDe !== undefined) f.push({ k: 'Ráfaga', v: u(`${p.vientoDe} a ${p.viento}`, 'km/h'), sub: 'lo más común y hasta cuánto', est: true, warn: p.viento >= RAFAGA_PROB[2] });
     if (p.intensa) {
@@ -558,10 +558,10 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse, abierto = false
     p ? `<b>Lo que se ve:</b> ${p.ve.length ? p.ve.join('; ') : 'ninguna señal de tormenta severa por ahora'}.` : '',
     p ? `<b>Lo que dan los modelos hoy ahí:</b> ${p.modelos.length ? p.modelos.join('; ') : 'sin datos'}.` : '',
     p?.suma ? `<b>Además:</b> ${esc(p.suma.join('; '))}.` : '',
-    p?.cm != null ? '<b>Tamaño del granizo:</b> el primer número es el de la mitad de las tormentas parecidas y el segundo lo superó 1 de cada 10, comparadas con el radar. El satélite no ve el granizo: puede ser menor, mayor o no caer.' : '',
+    p?.cm != null ? '<b>Tamaño del granizo:</b> es lo más común en tormentas parecidas, comparadas con el radar; 1 de cada 10 pasó el doble o casi. El satélite no ve el granizo: puede ser menor, mayor o no caer.' : '',
     p?.vientoDe !== undefined ? '<b>Ráfagas:</b> se estiman con la altura de la nube respecto de la tropopausa, los rayos, el aire que puede caer (WINDEX) y el viento de altura. La fórmula se ajustó con 527 tormentas medidas en aeropuertos argentinos: la mitad quedó por debajo del primer número y 9 de cada 10, por debajo del segundo. En un punto justo puede soplar más.' : '',
     p?.intensa?.mm ? '<b>Lluvia:</b> es la que estima el satélite, corregida con las estaciones. Lo que dejaría en un lugar es esa lluvia por lo que tarda en pasar (Doswell y otros 1996).' : '',
-    p?.cmDe !== undefined ? '<b>Granizo, supercelda y lluvia intensa:</b> las cuentas se ajustaron con 11.385 núcleos de tormenta de Estados Unidos vistos a la vez por satélite y por radar, porque acá no hay un radar público para comparar. De los que daban «alta», más o menos la mitad lo tuvo.' : '',
+    p?.cmDe !== undefined ? '<b>Granizo, supercelda y lluvia intensa:</b> las cuentas se ajustaron con 6346 núcleos de tormenta de Estados Unidos vistos a la vez por satélite y por radar, porque acá no hay un radar público para comparar. De los que daban «alta», un poco más de la mitad lo tuvo.' : '',
     'Es un cálculo propio de Nubento, no oficial. Si falta un dato no le baja nada. No reemplaza los avisos del SMN.',
     'Señales con método publicado: topes que sobresalen y U/V fría (Bedka y otros 2010), salto de rayos (Schultz y otros 2009), desvío de las superceldas (Bunkers y otros 2000), rayos según el viento (Cintineo y otros 2018). Satélite GOES-19 de la NOAA.',
   ].filter(Boolean);

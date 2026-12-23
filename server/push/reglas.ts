@@ -28,7 +28,7 @@ import { fenomenoDe } from '../../src/warnings/fenomeno.ts';
 import { medidoNuevo, type MemoriaMedido } from './medido.ts';
 import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import { LLEGA_KM, seguir, type Amenaza, type MemoriaTormenta } from './seguimiento.ts';
-import { CLASE_TEXT, claseDe, esAncha, TAMANO, type Clase } from '../../shared/peligros.ts';
+import { CLASE_TEXT, claseDe, esAncha, type Clase } from '../../shared/peligros.ts';
 import type { Vivo } from '../../shared/inicio.ts';
 import { CHANCE_TEXT, dayLevel, dayProbs, LEVEL_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
 
@@ -218,7 +218,7 @@ export function amenazaRapida(q: LluviaFuerte, x: { lon: number; lat: number }):
  * Lo que puede traer una tormenta, con lo que se observa de ella por satélite (rayos y tope, GOES-19) y la lluvia que
  * estima el satélite (`mmh`: la más fuerte adentro de la nube). El satélite no ve el granizo: si el tope sobresale del yunque
  * (corriente ascendente muy intensa) o los peligros calculados con los modelos (shared/peligros.ts) dan media o alta, se
- * dice «posible» y el tamaño en palabras, sin números. Lo más peligroso primero.
+ * nombra, sin tamaño: el detalle está en la ficha. Lo más peligroso primero.
  * `v`: de una nube ancha, lo que llega a ese lugar (server/nucleos.ts); null: lo fuerte no pasa por ahí.
  */
 export function amenazaDe(h: StormHit, mmh: number | null = null, v?: Vivo | null): Amenaza {
@@ -226,14 +226,14 @@ export function amenazaDe(h: StormHit, mmh: number | null = null, v?: Vivo | nul
   const g = v ? v.granizo : s.pel?.granizo, r = v ? v.rafagas : s.pel?.rafagas, perMin = v ? v.rayosMin : v === null ? 0 : s.perMin;
   // Lo fuerte de la nube no pasa por ahí: es una tormenta común, aunque a 300 km la misma nube sea severa.
   const clase: Clase = v ? v.clase : v === null ? 0 : claseDe(s, s.pel), fuerte = clase >= 2;
-  const km = v ? v.km : h.km, eta = v ? v.eta || null : v === null && s.big ? null : h.eta;
+  const km = v ? v.km : h.km, eta = v ? v.eta || null : v === null ? null : h.eta;
   // Con una tormenta común no se nombra granizo ni ráfagas: sería contradecir el título.
   const granizo = clase > 0 && (g ? g.c >= 2 : s.signals.includes('ot')), llueve = mmh !== null && mmh >= FUERTE_MMH;
   const risks: string[] = [];
-  if (granizo) risks.push(`🧊 posible granizo${g && g.tam > 1 ? ` ${TAMANO[g.tam].corto}` : ''}`);
+  if (granizo) risks.push('🧊 granizo');
   risks.push((v || v === null ? !!v?.salto : s.signals.includes('salto')) ? '⚡ rayos en aumento' : perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
   if (llueve) risks.push('🌧️ lluvia fuerte');
-  if (clase > 0 && (r ? r.c >= 2 : fuerte)) risks.push('💨 posibles ráfagas');
+  if (clase > 0 && (r ? r.c >= 2 : fuerte)) risks.push('💨 ráfagas');
   // Para la notificación: solo la probabilidad, sin tamaños ni valores (asustan y no entran); el detalle está en la web.
   const prob = clase > 0 ? probabilidades([[g ? g.c : granizo ? 2 : 0, 'granizo'], [r ? r.c : fuerte ? 2 : 0, 'ráfagas']], 2) : '';
   const aviso = prob || `Con rayos${llueve ? ' y lluvia fuerte' : ''}`;
@@ -447,9 +447,11 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
     const propios = x.storms ? stormsFor(x.storms, x.lon, x.lat, avisada ? 'todas' : x.prefs.tormentas) : [], { vivo } = x;
     const hits = x.storms && vivo ? conSistemas(propios, x.storms, (s) => vivo(s, x.lon, x.lat)) : propios;
     const am = hits
-      .map((h) => {
+      .flatMap((h) => {
         // De una nube ancha, la lluvia más fuerte puede estar a 300 km: vale la que hay cerca de la persona.
         const v = esAncha(h.s) ? x.vivo?.(h.s, x.lon, x.lat) : undefined;
+        // Viene la nube, pero la parte con rayos pasa por otro lado: no es para avisar.
+        if (v === null && h.km > 1) return [];
         return amenazaDe(h, v === undefined ? (x.lluviaEn?.(h.s) ?? null) : (x.lluvia?.ajustada ?? x.lluvia?.mmh ?? null), v);
       })
       .filter((y) => avisada || x.prefs.tormentas === 'todas' || y.clase > 0);

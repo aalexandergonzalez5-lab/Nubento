@@ -33,8 +33,8 @@ test('clase: de tormenta a severa; con rayos solos no alcanza para severa', () =
 test('núcleos: un sistema enorme se abre en sus celdas y las señales van a la que tiene el tope encima', () => {
   assert.deepEqual(ns.map((n) => n.clase), [3, 0]);
   assert.ok(ns[0].pel.granizo.c === 3 && ns[0].pel.supercelda.c === 3);
-  // La otra, sin señales, queda más abajo. Con este aire no baja de «media» aunque tenga pocos rayos: 46 de cada 100 así tuvieron granizo (docs/calibracion-tormentas.md).
-  assert.ok(ns[1].pel.granizo.c < 3 && ns[1].pel.supercelda.c < 3);
+  // La otra, con pocos rayos y sin topes: el aire solo no la pasa de «baja».
+  assert.ok(ns[1].pel.granizo.c <= 1 && ns[1].pel.supercelda.c <= 1);
 });
 
 test('núcleos: llega a lo que tiene adelante, no a lo de atrás ni al costado', () => {
@@ -47,6 +47,16 @@ test('núcleos: llega a lo que tiene adelante, no a lo de atrás ni al costado',
   // A más de 90 minutos es menos seguro.
   assert.equal(vivoEn(ns, -60.5, -31)!.granizo.c, 2);
   assert.equal(vivoEn(ns, -55, -35), null);
+});
+
+test('nube alargada: la hora de llegada es la de los rayos, no la del borde de la nube; y el aire solo no la hace fuerte', () => {
+  // 23/12/2026, La Matanza: el borde a pocos km y los rayos a 100, con 1,2 por minuto.
+  const s = storm({ lon: -60, lat: -34.8, cx: -59.4, cy: -34.8, hull: [[-60.2, -35], [-58.7, -34.9], [-58.7, -34.7], [-60.2, -34.6]], areaKm2: 3443, big: false, perMin: 1.2, flashes10: 12, minC: -63, ot: null, uv: null, topes: [], signals: [], motion: { kmh: 71, heading: 90 } });
+  const n = nucleosDe([s], [{ lon: -60, lat: -34.8, r: 12, perMin: 1.2, motion: { kmh: 71, heading: 90 } }], pel), [t] = tormentasDe([s], -58.6, -34.8, undefined, n);
+  assert.ok(t.eta! > 70, String(t.eta));
+  assert.equal(t.clase, 0);
+  assert.doesNotMatch(t.riesgos!, /granizo|ráfagas/);
+  assert.ok(n[0].pel.granizo.c <= 1);
 });
 
 test('inicio: con el centro del sistema a 300 km, la parte severa que viene igual cuenta; donde no llega, no se exagera', () => {
@@ -75,6 +85,6 @@ test('riesgo de hoy: vale lo más probable entre los modelos y la tormenta que v
 test('el cartel del inicio nombra la tormenta por lo fuerte que es, también con rayos encima', () => {
   const de = (lon: number) => veredicto({ now: Date.parse('2026-12-23T19:00:00Z'), p: { lon, lat: -31 }, avisos: [], modelos: null, inicio: { vivo: vivoEn(ns, lon, -31), tormentas: { hora: '', lista: tormentasDe([storm()], lon, -31, undefined, ns) }, rayos: { complete: true, nearest: { km: 5, minAgo: 1 }, within: { km: 16, n: 9, lastMin: 1 } } } as never });
   assert.match(de(-61).titulo, /^Viene una tormenta severa/);
-  assert.match(de(-61).texto, /^Llega cerca de las .*granizo muy grande/);
+  assert.match(de(-61).texto, /^Llega cerca de las .*Podría traer granizo, /);
   assert.match(de(-62).titulo, /^Tormenta severa en tu zona/);
 });
