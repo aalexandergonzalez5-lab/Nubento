@@ -9,7 +9,8 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import './styles.css';
 import type { SourceStatus, WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { infoBtn, infoText, installInfo } from './ui/info.ts';
-import { loadBasemap, type BaseId, type Theme } from './map/basemaps.ts';
+import { cambiarFondo } from './map/cambiar.ts';
+import { loadBasemap, type BaseId, type PreparedStyle, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
 import { addWarningLayers, setWarningData, setAcpRelleno, setSimbolos, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
@@ -158,6 +159,9 @@ installInfo();
 // ---------- mapa ----------
 let map: MlMap;
 let beforeId: string | undefined;
+/** El fondo que está puesto (para cambiar solo eso). */
+let fondoPuesto: PreparedStyle | null = null;
+let fondoPedido = 0;
 let ml: typeof import('maplibre-gl');
 let userMarker: Marker | null = null;
 let probeMarker: Marker | null = null;
@@ -172,6 +176,7 @@ async function initMap() {
   ml = mod;
   ml.setWorkerUrl(workerUrl);
   beforeId = prepared.beforeId;
+  fondoPuesto = prepared;
   map = new ml.Map({
     container: 'map',
     style: prepared.style,
@@ -262,14 +267,19 @@ async function switchTheme(to: Theme = state.theme === 'claro' ? 'oscuro' : 'cla
   state.theme = to;
   localStorage.setItem(LS.theme, state.theme);
   document.documentElement.dataset.theme = state.theme;
-  await reloadStyle();
+  await reloadStyle(true);
   renderThemeBtn();
 }
 
-/** Vuelve a cargar el mapa base (cambio de tema o de resaltado) y repone las capas propias. */
-async function reloadStyle() {
+/** Otro fondo, límites o localidades: cambia solo el fondo. Con otro tema (`todo`) también cambian los colores de las capas propias, así que se rearma. */
+async function reloadStyle(todo = false) {
   if (!map) return;
+  const n = ++fondoPedido;
   const prepared = await loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos);
+  if (n !== fondoPedido) return; // ya se eligió otro
+  const viejo = fondoPuesto;
+  fondoPuesto = prepared;
+  if (!todo && mapReady && viejo && cambiarFondo(map, viejo, prepared)) return void capas?.cambiarFondo();
   beforeId = prepared.beforeId;
   map.setStyle(prepared.style, { diff: false });
   map.once('style.load', () => {

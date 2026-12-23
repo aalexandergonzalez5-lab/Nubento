@@ -151,13 +151,58 @@ export interface Cuentas {
   li: number | null;
   /** Diferencia de viento entre el suelo y 1 o 6 km (m/s). */
   cort1: number | null;
+  cort3: number | null;
   cort6: number | null;
   /** Helicidad relativa 0–3 km (m²/s²) para la supercelda que se desvía a la izquierda; negativa favorece rotación acá. */
   hel3: number | null;
+  hel1: number | null;
+  /** Viento medio 0–6 km y hacia dónde irían las superceldas de Bunkers (m/s): la que se desvía a la izquierda y a la derecha. */
+  media: Rumbo | null;
+  izq: Rumbo | null;
+  der: Rumbo | null;
+  /** Energía de la corriente que baja (J/kg): cuánto puede acelerarse el aire enfriado por la lluvia. */
+  dcape: number | null;
+  /** Índices clásicos (°C): K, Total de Totales y Showalter. null si la estación está más alta que 850 hPa. */
+  k: number | null;
+  tt: number | null;
+  sho: number | null;
+  /** Alturas de −10 y −20 °C (m sobre el suelo). */
+  m10: number | null;
+  m20: number | null;
   /** Gradiente 700–500 hPa (°C/km), agua precipitable (mm) e isoterma de 0 °C (m sobre el suelo). */
   grad75: number | null;
   agua: number | null;
   cero: number | null;
+}
+
+export interface Rumbo {
+  u: number;
+  v: number;
+}
+/** Temperatura de bulbo húmedo (°C): se sube hasta saturar y se vuelve a bajar. */
+export function bulbo(tC: number, tdC: number, p: number): number {
+  const L = lcl(tC, tdC, p);
+  return saturado(L.t, L.p, p) - K0;
+}
+/** Índice de levantamiento a 500 hPa de una parcela (°C). */
+export function levantamiento(ps: Punto[], q: Parcela | null): number | null {
+  const a = enP(ps, 500, 't'), i = q ? q.camino.findIndex((c) => c.p <= 500) : -1;
+  return a === null || i < 0 || q!.p0 <= 500 ? null : a - q!.camino[i].t;
+}
+/** Desde el nivel con menos energía entre 700 y 500 hPa, el aire baja saturado hasta el suelo. */
+function bajada(ps: Punto[]): number | null {
+  const capa = ps.filter((q) => q.p <= 700 && q.p >= 500);
+  if (!capa.length || ps[0].p <= 700) return null;
+  const m = capa.reduce((a, b) => (thetaE(b.t, b.td, b.p) < thetaE(a.t, a.td, a.p) ? b : a));
+  let T = bulbo(m.t, m.td, m.p) + K0, pA = m.p, dA: number | null = null, e = 0;
+  for (const q of ps.filter((x) => x.p >= m.p).reverse()) {
+    T = saturado(T, pA, q.p);
+    const d = q.tv - virtual(T - K0, mezcla(T - K0, q.p));
+    if (dA !== null) e += (RD * (d + dA) * Math.log(q.p / pA)) / 2;
+    dA = d;
+    pA = q.p;
+  }
+  return Math.max(0, e);
 }
 
 /** Viento (u, v en m/s) a cada altura, ordenado; `z` sobre el suelo. */
@@ -169,7 +214,7 @@ export function vientos(ns: Nivel[], ps: Punto[]) {
     .sort((a, b) => a.z - b.z);
 }
 type V = { z: number; u: number; v: number };
-function aZ(vs: V[], z: number): V | null {
+export function aZ(vs: V[], z: number): V | null {
   if (vs.length < 2 || vs[0].z > 50 || z > vs.at(-1)!.z) return null;
   if (z <= vs[0].z) return { ...vs[0], z };
   const i = vs.findIndex((q) => q.z >= z), a = vs[i - 1], b = vs[i], f = (z - a.z) / (b.z - a.z || 1);
@@ -177,7 +222,7 @@ function aZ(vs: V[], z: number): V | null {
 }
 
 export function cuentas(ns: Nivel[]): Cuentas {
-  const ps = perfil(ns), vac = { perfil: ps, sup: null, mez: null, mas: null, li: null, cort1: null, cort6: null, hel3: null, grad75: null, agua: null, cero: null };
+  const ps = perfil(ns), vac = { perfil: ps, sup: null, mez: null, mas: null, li: null, cort1: null, cort3: null, cort6: null, hel3: null, hel1: null, media: null, izq: null, der: null, dcape: null, k: null, tt: null, sho: null, m10: null, m20: null, grad75: null, agua: null, cero: null };
   if (!ps.length) return vac;
   const s = ps[0], alto = ps.at(-1)!.p <= 300;
   let sup: Parcela | null = null, mez: Parcela | null = null, mas: Parcela | null = null, li: number | null = null;
@@ -194,23 +239,26 @@ export function cuentas(ns: Nivel[]): Cuentas {
     if (d) mez = parcela(ps, (th / d) * (s.p / 1000) ** KAPPA - K0, Math.min(rocio(w / d, s.p), (th / d) * (s.p / 1000) ** KAPPA - K0), s.p);
     const m = ps.filter((q) => q.p >= s.p - 300).reduce((a, b) => (thetaE(b.t, b.td, b.p) > thetaE(a.t, a.td, a.p) ? b : a));
     mas = parcela(ps, m.t, m.td, m.p);
-    const t5 = enP(ps, 500, 't'), c5 = mez?.camino.find((q) => q.p <= 500)?.t;
-    if (t5 !== null && c5 !== undefined && s.p > 500) li = t5 - c5;
+    li = levantamiento(ps, mez);
   }
-  const vs = vientos(ns, ps), v0 = aZ(vs, 0), v1 = aZ(vs, 1000), v6 = aZ(vs, 6000);
+  const vs = vientos(ns, ps), v0 = aZ(vs, 0), v1 = aZ(vs, 1000), v3 = aZ(vs, 3000), v6 = aZ(vs, 6000);
   const dif = (a: V | null, b: V | null) => (a && b ? Math.hypot(b.u - a.u, b.v - a.v) : null);
-  let hel3: number | null = null;
+  let hel3: number | null = null, hel1: number | null = null, izq: Rumbo | null = null, der: Rumbo | null = null, medio: Rumbo | null = null;
   if (v0 && v6) {
     const media = (z0: number, z1: number) => {
       const q = Array.from({ length: Math.round((z1 - z0) / 100) + 1 }, (_, i) => aZ(vs, z0 + i * 100)!);
       return { u: q.reduce((a, b) => a + b.u, 0) / q.length, v: q.reduce((a, b) => a + b.v, 0) / q.length };
     };
     const m = media(0, 6000), a = media(0, 500), b = media(5500, 6000), du = b.u - a.u, dv = b.v - a.v, l = Math.hypot(du, dv);
+    medio = m;
     if (l > 0) {
       // 7,5 m/s a la izquierda de la cortante.
       const cu = m.u - (7.5 * dv) / l, cv = m.v + (7.5 * du) / l;
+      izq = { u: cu, v: cv };
+      der = { u: 2 * m.u - cu, v: 2 * m.v - cv };
       hel3 = 0;
       for (let z = 0; z < 3000; z += 100) {
+        if (z === 1000) hel1 = hel3;
         const p = aZ(vs, z)!, q = aZ(vs, z + 100)!;
         hel3 += (q.u - cu) * (p.v - cv) - (p.u - cu) * (q.v - cv);
       }
@@ -222,7 +270,14 @@ export function cuentas(ns: Nivel[]): Cuentas {
     agua = 0;
     for (let i = 1; i < ps.length; i++) agua += ((ps[i - 1].p - ps[i].p) * 100 * (mezcla(ps[i - 1].td, ps[i - 1].p) + mezcla(ps[i].td, ps[i].p))) / 2 / G;
   }
-  let cero: number | null = s.t <= 0 ? 0 : null;
-  for (let i = 1; cero === null && i < ps.length; i++) if (ps[i].t <= 0) cero = ps[i - 1].z + ((ps[i].z - ps[i - 1].z) * ps[i - 1].t) / (ps[i - 1].t - ps[i].t);
-  return { perfil: ps, sup, mez, mas, li, cort1: dif(v0, v1), cort6: dif(v0, v6), hel3, grad75: t7 !== null && t5 !== null ? (t7 - t5) / ((z5! - z7!) / 1000) : null, agua, cero };
+  const cruza = (T: number) => {
+    if (s.t <= T) return 0;
+    for (let i = 1; i < ps.length; i++) if (ps[i].t <= T) return ps[i - 1].z + ((ps[i].z - ps[i - 1].z) * (ps[i - 1].t - T)) / (ps[i - 1].t - ps[i].t);
+    return null;
+  };
+  const t8 = enP(ps, 850, 't'), d8 = enP(ps, 850, 'td'), d7 = enP(ps, 700, 'td');
+  const base = t8 !== null && d8 !== null && t5 !== null;
+  const k = base && t7 !== null && d7 !== null ? t8 - t5 + d8 - (t7 - d7) : null, tt = base ? t8 + d8 - 2 * t5 : null;
+  const sho = base ? levantamiento(ps, parcela(ps, t8, d8, 850)) : null;
+  return { perfil: ps, sup, mez, mas, li, cort1: dif(v0, v1), cort3: dif(v0, v3), cort6: dif(v0, v6), hel3, hel1, media: medio, izq, der, dcape: bajada(ps), k, tt, sho, grad75: t7 !== null && t5 !== null ? (t7 - t5) / ((z5! - z7!) / 1000) : null, agua, cero: cruza(0), m10: cruza(-10), m20: cruza(-20) };
 }

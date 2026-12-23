@@ -43,5 +43,11 @@ Comparado con MetPy 1.7.1 en 48 sondeos de diciembre de 2026: el agua precipitab
 0,4 hPa y el CAPE unos 25 J/kg en promedio (hasta 232, en uno de más de 9000). La altura de 500 hPa coincide con la que informa
 el propio parte.
 
+La ficha muestra el Skew-T (con la parcela que se elija), la hodógrafa hasta 9 km, las tres parcelas, el viento, los índices
+clásicos y una tabla de niveles. Lo agregado también se comparó con MetPy en 57 sondeos: K y Total de Totales dan lo mismo,
+Showalter difiere hasta 0,2 °C, la helicidad hasta 4 m²/s² y el DCAPE 14 J/kg en promedio (hasta 111). El movimiento de las
+superceldas difiere hasta 1,9 m/s porque acá el viento medio 0–6 km es el promedio simple en altura del trabajo original de
+Bunkers, y MetPy lo pesa por presión.
+
 Los cortes de «baja», «moderada», «fuerte» y las frases son criterio de Nubento para resumir; el sondeo cuenta cómo estaba el aire
 a esa hora, no es un pronóstico.

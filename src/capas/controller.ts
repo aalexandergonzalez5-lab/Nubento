@@ -189,6 +189,11 @@ export class CapasController {
     this.apply();
   }
 
+  /** Se cambió el fondo del principal: también el de los paneles. */
+  cambiarFondo() {
+    void this.split?.restyle(true);
+  }
+
   private get palette(): Palette {
     return this.paletaDe(this.opts.producto);
   }

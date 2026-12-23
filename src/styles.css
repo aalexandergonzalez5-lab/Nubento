@@ -754,6 +754,7 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 
 /* Desde el botón del mapa: sin oscurecer, para ver cómo queda cada uno. */
 .ropts.fondo { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.bm-ay { min-height: 4.4em; }
 .ropts.fondo .sheet { box-shadow: 0 -4px 28px rgba(2, 6, 23, 0.32); }
 
 /* ---------- resumen de rayos ---------- */
@@ -1187,6 +1188,36 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .sk-ley .p { border-top: 2px dashed var(--fg); }
 .sk-ley .e, .sk-ley .n { height: 10px; border: 0; border-radius: 3px; background: #f9731688; }
 .sk-ley .n { background: #3b82f688; }
+.sk .sk-w { stroke: #64748b; stroke-width: 1.1; opacity: .8; }
+[data-theme='oscuro'] .sk .sk-w { stroke: #a8b6cc; }
+.sk .sk-km path { stroke: var(--muted); }
+.sk .sk-km text { font-size: 9px; paint-order: stroke; stroke: var(--bg); stroke-width: 2.5px; }
+.sk-ley .w { border-top: 1.5px solid #8291a8; }
+.sk-ficha .rio-fh .link { white-space: nowrap; flex: none; }
+.sk-id { display: block; margin-top: 2px; }
+.sk-caja .seg { margin: 8px 0 4px; }
+.sk-ficha h4.sec { font-size: 13.5px; font-weight: 700; margin: 18px 0 6px; color: var(--fg); }
+/* Hodógrafa: un color por capa de altura (probados para daltonismo), y además los km escritos. */
+.ho, .ho-ley { --h0: #c2255c; --h1: #b7791f; --h2: #1c7ed6; --h3: #6d28d9; }
+[data-theme='oscuro'] .ho, [data-theme='oscuro'] .ho-ley { --h0: #e64980; --h1: #b88a1a; --h2: #339af0; --h3: #845ef7; }
+.ho { cursor: default; margin-top: 6px; }
+.ho .ho-a circle, .ho .ho-a path { fill: none; stroke: var(--border); stroke-width: 1; }
+.ho .ho-l { stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.ho .c0 { stroke: var(--h0); } .ho .c1 { stroke: var(--h1); } .ho .c2 { stroke: var(--h2); } .ho .c3 { stroke: var(--h3); }
+.ho-ley .c0 { border-color: var(--h0); } .ho-ley .c1 { border-color: var(--h1); } .ho-ley .c2 { border-color: var(--h2); } .ho-ley .c3 { border-color: var(--h3); }
+.ho .ho-h { fill: var(--muted); opacity: .16; }
+.ho .ho-p { fill: var(--fg); stroke: var(--bg); stroke-width: 1.5; }
+.ho .ho-z, .ho .ho-m text { font-size: 10.5px; font-weight: 700; fill: var(--fg); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.ho .ho-m path { fill: var(--bg); stroke: var(--fg); stroke-width: 1.6; }
+.ho .ho-m.uno path { fill: var(--fg); }
+.sk-tab { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sk-tab th, .sk-tab td { padding: 6px 4px; text-align: right; border-top: 1px solid var(--border); }
+.sk-tab thead th, .sk-tab thead td { border: 0; font-size: 12px; font-weight: 600; color: var(--muted); vertical-align: bottom; }
+.sk-tab tbody th { text-align: left; font-weight: 600; }
+.sk-tab th i { display: block; font-style: normal; font-weight: 400; font-size: 11.5px; color: var(--muted); }
+.sk-tab td b { box-shadow: inset 0 -3px 0 var(--c); padding-bottom: 3px; }
+.sk-niv { margin: 16px 0 10px; }
+.sk-niv summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
 .sk-v2 { list-style: none; margin: 10px 0; padding: 0; }
 .sk-v2 li { display: grid; grid-template-columns: 1fr auto; gap: 0 10px; padding: 6px 0; border-top: 1px solid var(--border); }
 .sk-v2 b { font-variant-numeric: tabular-nums; }

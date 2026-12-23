@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { test } from 'node:test';
+import { hodografa } from '../../src/sondeos/hodografa.ts';
+import type { PerfilResponse } from '../../shared/sondeos.ts';
 import { cuentas, enP, perfil } from '../../shared/sondeo-calc.ts';
 import { sondeoCerca } from '../../src/sondeos/nubi.ts';
 import { abrirZip, leerIgra } from '../providers/sondeos/igra.ts';
@@ -64,6 +66,25 @@ test('CAPE, LCL y agua precipitable contra MetPy', () => {
   cerca(ba.sup!.pLcl, 965, 1, 'LCL BA');
   cerca(as.mas!.cape, 5680, 280, 'MUCAPE Asunción');
   cerca(as.mez!.cape, 1800, 60, 'MLCAPE Asunción');
+});
+
+test('Índices clásicos y movimiento de superceldas contra MetPy', () => {
+  const ns = [[1000, 25, 20, 45], [900, 18, 14, 0], [800, 12, 5, 315], [700, 5, -5, 290], [500, -10, -25, 270], [400, -22, -40, 270], [300, -38, -55, 270], [200, -55, -70, 270]].map(([p, t, td, dir], i) => ({ p, t, td, dir, v: 5 + i * 5 }));
+  const c = cuentas(ns);
+  cerca(c.k!, 24.7, 0.1, 'K');
+  cerca(c.tt!, 44.7, 0.1, 'TT');
+  cerca(c.sho!, 2.0, 0.4, 'Showalter');
+  cerca(c.dcape!, 668.0, 60, 'DCAPE');
+  assert.ok(c.m20! > c.m10! && c.m10! > c.cero!);
+  // La izquierda y la derecha quedan a 7,5 m/s del viento medio, una de cada lado.
+  cerca(Math.hypot(c.izq!.u - c.media!.u, c.izq!.v - c.media!.v), 7.5, 0.01, 'izquierda');
+  cerca(c.izq!.u + c.der!.u, 2 * c.media!.u, 0.01, 'simétricas');
+  assert.ok(c.hel1! < 0);
+  const p = { estacion: { alt: 0 }, sondeo: { niveles: ns } } as unknown as PerfilResponse;
+  assert.match(hodografa(p, c)!, /class="ho-l c0".*class="ho-l c3"/s);
+  // Sin viento hasta los 3 km no se dibuja.
+  const corto = ns.map((n, i) => (i > 1 ? { ...n, dir: null, v: null } : n));
+  assert.equal(hodografa({ ...p, sondeo: { ...p.sondeo, niveles: corto } }, cuentas(corto)), null);
 });
 
 test('El viento de superficie disparatado del parte de Asunción no entra', () => {
