@@ -6,7 +6,7 @@
  *   al día siguiente hay otro. Las actualizaciones del mismo aviso no suenan. Varias alertas juntas van en un aviso.
  * - Tormentas: un hilo por persona (seguimiento.ts): viene, ya llega, y cómo terminó. Solo si el camino de la tormenta
  *   pasa por su zona. Lo que puede traer sale de lo observado de ESA tormenta: rayos (GLM), tope (ABI) y
- *   la lluvia que estima NOAA adentro de la nube.
+ *   la lluvia que estima el satélite adentro de la nube.
  * - Rayos a 16 km o menos (alcance del rayo según el Servicio Meteorológico de EE.UU.) solo si no hay ya un aviso de
  *   tormenta que lo diga, y el «ya pasó» a los 30 min sin rayos (regla del mismo servicio), sin sonido.
  * - Resumen de la mañana (de 8 a 12, hora argentina, una vez por día, sin sonido) del potencial de tormentas de hoy
@@ -177,7 +177,7 @@ export function conSistemas(hits: StormHit[], storms: SatStorm[], vivo: (s: SatS
   return [...hits, ...storms.filter((s) => s.big && s.flashes10 && !ya.has(s.id)).flatMap((s) => { const v = vivo(s); return v && v.eta <= STORM_ETA_MIN ? [{ s, km: v.km, eta: v.eta || null, from: v.hacia }] : []; })];
 }
 
-/** Lluvia más fuerte que estima el satélite en un lugar (NOAA). */
+/** Lluvia más fuerte que estima el satélite en un lugar. */
 export interface LluviaFuerte {
   mmh: number;
   /** La misma, ajustada con lo que midieron las estaciones de la zona: con esta se dice «lluvia fuerte». */
@@ -216,7 +216,7 @@ export function amenazaRapida(q: LluviaFuerte, x: { lon: number; lat: number }):
 
 /**
  * Lo que puede traer una tormenta, con lo que se observa de ella por satélite (rayos y tope, GOES-19) y la lluvia que
- * estima NOAA (`mmh`: la más fuerte adentro de la nube). El satélite no ve el granizo: si el tope sobresale del yunque
+ * estima el satélite (`mmh`: la más fuerte adentro de la nube). El satélite no ve el granizo: si el tope sobresale del yunque
  * (corriente ascendente muy intensa) o los peligros calculados con los modelos (shared/peligros.ts) dan media o alta, se
  * dice «posible» y el tamaño en palabras, sin números. Lo más peligroso primero.
  * `v`: de una nube ancha, lo que llega a ese lugar (server/nucleos.ts); null: lo fuerte no pasa por ahí.

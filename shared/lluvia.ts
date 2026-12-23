@@ -1,13 +1,13 @@
 /**
- * Lluvia estimada por satélite (NOAA «Enterprise Rain Rate», compuesto global de satélites geoestacionarios, cada
- * 10 min y ~2 km). Es una ESTIMACIÓN a partir de las nubes, no una medición: puede errarle a la cantidad y al lugar.
- * Lo comparten el servidor (que la recorta a la región y arma teselas) y el navegador (que las pinta).
+ * Lluvia estimada por satélite: un cálculo propio de Nubento con las nubes y los rayos del GOES-19 (server/providers/lluvia/calculo.ts).
+ * Es una ESTIMACIÓN a partir de las nubes, no una medición: puede errarle a la cantidad y al lugar.
+ * Lo comparten el servidor (que la calcula y arma teselas) y el navegador (que las pinta).
  */
-import { SAT_REGION, type GridSpec } from './satelite.ts';
+import { SAT_GRID, type GridSpec } from './satelite.ts';
 import type { SourceStatus } from './warnings.ts';
 
-/** La región de Nubento con la resolución original (0,02°): sin remuestrear nada. */
-export const RR_GRID: GridSpec = { ...SAT_REGION, step: 0.02, W: Math.round((SAT_REGION.e - SAT_REGION.w) / 0.02), H: Math.round((SAT_REGION.n - SAT_REGION.s) / 0.02) };
+/** La misma grilla que las nubes, de donde sale. */
+export const RR_GRID: GridSpec = SAT_GRID;
 
 /** Un byte por celda: 0 sin dato, 1 no llueve, 2–255 escala logarítmica (mm/h o mm; pasos de ~3 %). */
 export const RR_LO = 0.1;
@@ -47,7 +47,7 @@ export interface RainFramesResponse {
   status: SourceStatus;
 }
 
-export const RAIN_CREDIT = 'NOAA · lluvia estimada por satélite';
+export const RAIN_CREDIT = 'Lluvia estimada por Nubento con GOES-19 (NOAA)';
 
 /** Lluvia por hora en palabras (umbrales de la AMS: débil hasta 2,5; moderada hasta 7,6; fuerte más de eso). */
 export function rainWord(mm: number): string {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createApi } from '../api.ts';
-import { SatRainNoaa } from '../providers/lluvia/index.ts';
+import { SatRain } from '../providers/lluvia/index.ts';
 import { RR_GRID } from '../../shared/lluvia.ts';
 import type { Fetcher } from '../providers/smn/index.ts';
 
@@ -53,12 +53,8 @@ test('API a pedido: si el SMN tarda más que el tope, responde 503 "cargando" y 
 });
 
 test('API: lugar, lluvia y rutas desconocidas', async () => {
-  const id = new Date(Math.floor(Date.now() / 600_000) * 600_000).toISOString().replace(/\D/g, '').slice(0, 12);
-  const rain = new SatRainNoaa({
-    up: { text: async () => `<Key>BLEND/RRQPE_v1_blend_s${id}000_e${id}599_c${id}599.nc</Key>`, bytes: async () => new Uint8Array() },
-    read: async () => new Uint8Array(RR_GRID.W * RR_GRID.H).fill(150),
-    hours: 1,
-  });
+  const t = Math.floor(Date.now() / 600_000) * 600_000;
+  const rain = new SatRain({ imagenes: () => [{ id: 'a', t }], ir: () => new Uint8Array(), rayos: () => [], calcular: async () => new Uint8Array(RR_GRID.W * RR_GRID.H).fill(150), hours: 1 });
   const api = createApi({ fetcher: fakeSmn().fetcher, polling: false, lluvia: { rain } });
   const lugar = await (await api.handle(get('/api/lugar?lat=-31.42&lon=-64.18')))!.json();
   assert.deepEqual(lugar.lugar, { nombre: 'Capital', provincia: 'Córdoba' });

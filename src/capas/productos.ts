@@ -44,7 +44,7 @@ export const PRODUCTOS: Record<LluviaId, Producto> = {
 };
 
 export const LIMITES =
-  'Es una estimación de NOAA a partir de las nubes que ven los satélites (cada 10 min, en cuadros de ~2 km), no una medición: puede errarle a la cantidad y correrse unos km del lugar. Suele quedarse corta con lluvia de nubes bajas y cálidas, y puede marcar lluvia debajo de nubes altas que no llueven. Llega con unos 15 minutos de demora.';
+  'Es una estimación de Nubento con las nubes y los rayos que ve el satélite (cada 10 min, en cuadros de ~2,5 km), no una medición: puede errarle a la cantidad y correrse unos km del lugar. Suele quedarse corta con lluvia de nubes bajas y cálidas, y puede marcar lluvia debajo de nubes altas que no llueven. Llega con unos 15 minutos de demora.';
 
 export const NUBES: Record<NubesId, { name: string; short: string }> = {
   foto: { name: 'Nubes', short: 'Nubes' },

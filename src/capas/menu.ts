@@ -5,7 +5,7 @@ export type Categoria = 'satelite' | 'seguimiento' | 'rayos' | 'severo' | 'sinop
 
 export const CATEGORIAS: { id: Categoria; nombre: string; titulo: string; bajada: string }[] = [
   { id: 'satelite', nombre: 'Satélite', titulo: 'Satélite', bajada: 'Las nubes desde el espacio, cada 10 minutos. Se ve una a la vez.' },
-  { id: 'seguimiento', nombre: 'Seguimiento', titulo: 'Seguimiento', bajada: 'Dónde llueve, dónde están las tormentas y hacia dónde van. La lluvia es una estimación de NOAA con satélites.' },
+  { id: 'seguimiento', nombre: 'Seguimiento', titulo: 'Seguimiento', bajada: 'Dónde llueve, dónde están las tormentas y hacia dónde van. La lluvia es una estimación con las nubes y los rayos del satélite.' },
   { id: 'rayos', nombre: 'Rayos', titulo: 'Rayos', bajada: 'Los detecta el satélite, casi en vivo. Podés prender uno, dos o los tres juntos.' },
   { id: 'severo', nombre: 'Severo', titulo: 'Tiempo severo', bajada: 'Qué puede traer cada tormenta, juntando el satélite con los modelos. Se ve una a la vez, y podés sumarle lluvia y rayos; para comparar dos, dividí la pantalla desde Más. Es información no oficial: el satélite no ve el granizo, el viento ni los tornados.' },
   { id: 'sinoptica', nombre: 'Sinóptica', titulo: 'Sinóptica', bajada: 'El tiempo a lo grande: los frentes y los centros de presión arriba del satélite, y mapas de viento, energía y humedad por altura. Sumale alertas, rayos o lluvia y mové la barra: todo va a la misma hora, hasta 24 horas para atrás. Para adelante sigue 48 horas. Es un análisis automático con el modelo europeo, no una carta oficial.' },

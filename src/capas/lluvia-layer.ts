@@ -45,8 +45,8 @@ export class LluviaLayer {
   private add(k: string, f: RainFrame, p: RainProductId, v: string, o: Opciones) {
     this.map.addSource(srcId(k), {
       type: 'raster',
-      tiles: [`nbval://lluvia/teselas/${p}/${f.id}/{z}/{x}/{y}.png?v=${f.v}&k=${encodeURIComponent(v)}`],
-      // Teselas de 256 px dibujadas a 512. En zoom 6 ya hay un píxel por celda (~2 km): más zoom no agrega detalle.
+      tiles: [`nbval://lluvia/teselas/${p}/${f.id}/{z}/{x}/{y}.png?v=${f.v}${o.smooth ? '&s=1' : ''}&k=${encodeURIComponent(v)}`],
+      // Teselas de 256 px dibujadas a 512. Más zoom que 7 no agrega detalle: una celda mide ~2,5 km.
       tileSize: 512,
       bounds: [SAT_REGION.w, SAT_REGION.s, SAT_REGION.e, SAT_REGION.n],
       maxzoom: 7,

@@ -10,7 +10,7 @@ const F = {
   gfs: ['GFS', 'Modelo de Estados Unidos (NOAA)', 'https://registry.opendata.aws/noaa-gfs-bdp-pds/'],
   icon: ['ICON', 'Modelo alemán (DWD), CC BY 4.0', 'https://opendata.dwd.de/'],
   goes: ['GOES-19: nubes y rayos', 'Satélite de la NOAA. Solo en el mapa de hoy', 'https://registry.opendata.aws/noaa-goes/'],
-  lluvia: ['Lluvia por satélite', 'Enterprise Rain Rate, de la NOAA. Solo hoy', 'https://registry.opendata.aws/noaa-enterprise-rainrate-pds/'],
+  lluvia: ['Lluvia por satélite', 'Cálculo de Nubento con las nubes y los rayos del GOES-19. Solo hoy', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/lluvia-satelite.md'],
   estaciones: ['Estaciones', 'SMN, aeropuertos (METAR) e INA. Solo hoy', 'https://www.smn.gob.ar/'],
   acp: ['Avisos a corto plazo', 'SMN, CC BY 4.0. Solo hoy', 'https://www.smn.gob.ar/alertas'],
   globos: ['Globos sonda', 'Los servicios de cada país, por la NOAA', 'https://www.ncei.noaa.gov/products/weather-balloon/integrated-global-radiosonde-archive'],

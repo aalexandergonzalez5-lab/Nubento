@@ -1,0 +1,99 @@
+/**
+ * Para dónde va cada tormenta. La nube no sirve para saberlo: arriba el viento estira el yunque y la imagen «se mueve» para ese lado
+ * aunque la tormenta vaya para otro. Acá manda la parte activa (los rayos, celdas-rayos.ts), y como una medición sola es ruidosa se
+ * junta con dos cosas:
+ *  - el viento que la empuja: el medio entre 850 y 250 hPa de los modelos, con un desvío a la izquierda de la cortante, como en el
+ *    hemisferio sur (la idea es de Bunkers y otros 2000; acá el desvío es chico porque vale para cualquier tormenta);
+ *  - lo que midieron las tormentas de alrededor, ahora y en los 20 minutos anteriores.
+ * Se promedia lo que cada una se aparta del viento, con la mediana geométrica: una medición disparatada no arrastra al resto.
+ *
+ * Distancias y pesos: criterio de Nubento, elegidos probando cinco días con tormentas en Argentina (docs/seguimiento.md).
+ */
+import { celdasRayos, type CeldaRayos } from './celdas-rayos.ts';
+
+type V = [number, number];
+type P = { lon: number; lat: number };
+/** Viento en 850, 700, 500 y 250 hPa (m/s, este y norte); null: no hay. */
+export type VientoEn = (lon: number, lat: number) => [V, V, V, V] | null;
+const MIN = 60_000, KM = 111.32;
+const PESO_NIVEL = [0.2, 0.3, 0.3, 0.2], IZQUIERDA_MS = 3;
+/** Hasta dónde pesan las vecinas (km, desvío de la campana), y cuánto vale el viento solo frente a la medición propia. */
+const RADIO_KM = 60, PESO_VIENTO = 0.6, OLVIDO_MIN = 20;
+
+const aV = (m: { kmh: number; heading: number }): V => [(m.kmh / 3.6) * Math.sin((m.heading * Math.PI) / 180), (m.kmh / 3.6) * Math.cos((m.heading * Math.PI) / 180)];
+export const deV = ([x, y]: V) => ({ kmh: Math.round(Math.hypot(x, y) * 3.6), heading: Math.round((Math.atan2(x, y) * 180) / Math.PI + 360) % 360 });
+const km = (a: P, b: P) => Math.hypot((a.lon - b.lon) * KM * Math.cos((a.lat * Math.PI) / 180), (a.lat - b.lat) * KM);
+
+/** Lo que el viento solo haría con una tormenta. */
+function empuje(w: ReturnType<VientoEn>): V | null {
+  // En la cordillera los niveles bajos quedan bajo tierra: valen los que hay.
+  const ns = w ? [0, 1, 2, 3].filter((n) => Number.isFinite(w[n][0] + w[n][1])) : [];
+  if (!w || ns.length < 2) return null;
+  const p = ns.reduce((a, n) => a + PESO_NIVEL[n], 0), m = [0, 1].map((i) => ns.reduce((a, n) => a + w[n][i] * PESO_NIVEL[n], 0) / p);
+  const lo = w[ns[0]], hi = w[ns.includes(2) && ns[0] < 2 ? 2 : ns[ns.length - 1]], s = [hi[0] - lo[0], hi[1] - lo[1]], n = Math.hypot(s[0], s[1]) || 1;
+  return [m[0] - (s[1] / n) * IZQUIERDA_MS, m[1] + (s[0] / n) * IZQUIERDA_MS];
+}
+
+/** Rumbo de una tormenta en `p`. `vecinas`: las mediciones que hay, con los minutos que pasaron; `propia`: la suya. null: no hay con qué. */
+export function rumboEn(p: P, vecinas: { c: CeldaRayos; min: number }[], viento: VientoEn, propia: CeldaRayos | null = null): { kmh: number; heading: number } | null {
+  const e = empuje(viento(p.lon, p.lat)), xs: { v: V; w: number }[] = e ? [{ v: [0, 0], w: PESO_VIENTO }] : [];
+  for (const { c, min } of vecinas) {
+    const med = c.medido, d = med ? km(p, c) : Infinity;
+    if (!med || d > 3 * RADIO_KM) continue;
+    const m = aV(med), q = e && (empuje(viento(c.lon, c.lat)) ?? e);
+    xs.push({ v: q ? [m[0] - q[0], m[1] - q[1]] : m, w: c === propia ? 1 : Math.exp((-d * d) / (2 * RADIO_KM ** 2) - min / OLVIDO_MIN) });
+  }
+  if (!xs.length) return null;
+  let v: V = [0, 0];
+  for (let i = 0; i < 12; i++) {
+    let a = 0, b = 0, s = 0;
+    for (const x of xs) {
+      const u = x.w / Math.max(2, Math.hypot(x.v[0] - v[0], x.v[1] - v[1]));
+      a += u * x.v[0];
+      b += u * x.v[1];
+      s += u;
+    }
+    v = [a / s, b / s];
+  }
+  return deV(e ? [e[0] + v[0], e[1] + v[1]] : v);
+}
+
+/** Las celdas con rayos de toda la región a una hora, cada una con su rumbo. */
+export class Celdas {
+  private rayos: (desde: number, hasta: number) => P2[] | null;
+  private viento: VientoEn;
+  private crudas = new Map<number, CeldaRayos[]>();
+  constructor(rayos: (desde: number, hasta: number) => P2[] | null, viento: VientoEn = () => null) {
+    this.rayos = rayos;
+    this.viento = viento;
+  }
+
+  private medir(t: number): CeldaRayos[] | null {
+    const k = Math.round(t / MIN), ya = this.crudas.get(k);
+    if (ya) return ya;
+    const fl = this.rayos(t - 25 * MIN, t) ?? this.rayos(t - 10 * MIN, t);
+    if (!fl) return null;
+    const cs = celdasRayos(fl, t).map((c) => ({ ...c, medido: c.motion }));
+    this.crudas.set(k, cs);
+    while (this.crudas.size > 40) this.crudas.delete(this.crudas.keys().next().value!);
+    return cs;
+  }
+
+  private vecinas(t: number) {
+    return [0, 10, 20].flatMap((min) => (this.medir(t - min * MIN) ?? []).map((c) => ({ c, min })));
+  }
+
+  /** null: faltan los rayos. */
+  en(t: number): CeldaRayos[] | null {
+    const cs = this.medir(t);
+    if (!cs) return null;
+    const vs = this.vecinas(t);
+    return cs.map((c) => ({ ...c, motion: rumboEn(c, vs, this.viento, c) }));
+  }
+
+  /** Una nube sin celda propia: el viento y las de alrededor. */
+  rumbo(p: P, t: number) {
+    return rumboEn(p, this.vecinas(t), this.viento);
+  }
+}
+type P2 = P & { t: number };

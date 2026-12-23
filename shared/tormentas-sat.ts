@@ -33,10 +33,12 @@ export interface SatStorm {
   mega: { n: number; maxKm: number } | null;
   /** Cambio del tope más frío desde la imagen anterior (°C; negativo = se enfría). `merged`: se unió o partió. */
   cool: { dC: number; minutes: number; merged?: boolean } | null;
-  /** Movimiento de la nube (solo si en la imagen anterior era una sola, sin uniones ni divisiones). */
+  /** Para dónde va: sus rayos, el viento de los modelos y las tormentas vecinas (server/rumbo.ts). */
   motion: { kmh: number; heading: number } | null;
   /** El movimiento es el de otro núcleo del sistema: del suyo no hay datos. */
   prestado?: boolean;
+  /** Lo que midieron sus propios rayos, sin juntarlo con el viento ni con las vecinas: para ver si se aparta de ellos. */
+  medido?: { kmh: number; heading: number };
   /** Cómo se mueve, en el medio, el resto de los núcleos del sistema (si hay tres o más con movimiento propio). */
   resto?: { kmh: number; heading: number };
   /** Minutos desde que se la ve (como mucho las últimas 2 h de imágenes). */

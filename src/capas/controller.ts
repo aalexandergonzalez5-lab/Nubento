@@ -1,6 +1,6 @@
 /**
  * Mapa de satélite y lluvia: qué imágenes pedir, actualización periódica, animación, barra de control, panel de opciones
- * y lectura del punto tocado. Lo principal son las nubes del GOES-19 con la lluvia estimada (NOAA), las tormentas y los
+ * y lectura del punto tocado. Lo principal son las nubes del GOES-19 con la lluvia estimada, las tormentas y los
  * rayos encima.
  */
 import type { Map as MlMap } from 'maplibre-gl';
@@ -1376,11 +1376,11 @@ export class CapasController {
       ${this.acumulado ? optCol('r-acum', 'Lluvia de las últimas', '', seg('acumHoras', [['1', '1 hora'], ['3', '3 horas'], ['24', '24 horas']])) : ''}
       <label class="opt col"><span class="ot"><strong>Opacidad</strong> <span class="muted">${Math.round(o.opacity * 100)} %</span></span>
         <input type="range" name="opacity" min="20" max="100" step="5" value="${Math.round(o.opacity * 100)}"></label>
-      ${sw('smooth', 'Suavizado', 'La estimación viene en cuadros de ~2 km. Suavizada se ven bordes redondeados; es solo visual, no agrega información.')}
+      ${sw('smooth', 'Suavizado', 'La estimación viene en cuadros de ~2,5 km. Suavizada se ven bordes redondeados; es solo visual, no agrega información.')}
       ${paletteSection(this.palette)}`)}${grupo('Tiempo y pantalla', `
       ${this.acumulado ? '' : optCol('r-min', 'Hasta dónde llega la barra', 'Cuánto para atrás se puede ver y animar. Con más tiempo, la animación tarda más en cargar.', seg('minutes', [['60', '1 h'], ['120', '2 h'], ['180', '3 h'], ['360', '6 h'], ['720', '12 h'], ['1440', '24 h']], 'segp'))}
       ${optCol('r-split', 'Pantalla dividida', '<p>Ver la misma tormenta de distintas formas a la vez: 2 o 4 paneles, todos con el mismo lugar, zoom y hora. Qué muestra cada panel se elige en su etiqueta.</p><p class="muted">Cada panel es otro mapa: en celulares viejos puede andar más lento.</p>', seg('split', [['1', 'Uno'], ['2', 'Dos'], ['4', 'Cuatro']]))}`)}
-      <p class="muted small">Muestra lo que ya está pasando, no un pronóstico. Fuentes: NOAA (GOES-19 y lluvia estimada). El mapa de fondo se cambia en Ajustes → Mapa.</p>`;
+      <p class="muted small">Muestra lo que ya está pasando, no un pronóstico. Fuente: GOES-19 (NOAA); la lluvia la estima Nubento. El mapa de fondo se cambia en Ajustes → Mapa.</p>`;
   }
 
   private tabTormentas(sw: SwFn, seg: SegFn): string {

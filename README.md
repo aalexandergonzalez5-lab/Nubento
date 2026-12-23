@@ -75,11 +75,12 @@ server/providers/sondeos/   globos meteorológicos medidos: partes TEMP (NWS) + 
 src/warnings/               lógica pura (tiempo, agrupado, punto-en-polígono) + capas MapLibre + sondeo
 src/ui/panel.ts             panel / bottom-sheet
 shared/lluvia.ts            lluvia estimada: grilla, códigos de un byte y productos (ahora, 1, 3 y 24 h)
-server/providers/lluvia/    NOAA Enterprise Rain Rate: baja, guarda 24 h, suma y arma las teselas (docs/lluvia-satelite.md)
+server/providers/lluvia/    la estima con nubes y rayos (cálculo propio), guarda 24 h, suma y arma las teselas (docs/lluvia-satelite.md)
 server/providers/goes/      GOES-19: nubes, rayos (GLM), topes, tormentas e inestabilidad
 src/capas/                  mapa: capas MapLibre, barra de tiempo, menú, opciones, leyenda, pantalla dividida, capturas
 docs/fuentes-smn.md         qué está comprobado y qué es inferencia sobre los feeds del SMN
-docs/lluvia-satelite.md     de dónde sale la lluvia estimada y sus límites
+docs/lluvia-satelite.md     cómo se calcula la lluvia estimada, cuánto acierta y sus límites
+docs/seguimiento.md         cómo se separan los núcleos y para dónde va cada tormenta
 ```
 
 La pantalla de inicio está explicada en `docs/inicio.md`.
