@@ -15,6 +15,8 @@ export interface PointInfo {
   isUser: boolean;
   now: WarningFeature[]; // vigentes en el momento seleccionado
   later: WarningFeature[]; // que empiezan después
+  /** Mirando para atrás en el mapa: los que regían acá a esa hora. */
+  antes: { cuando: string; fs: WarningFeature[] } | null;
 }
 
 export type PanelTab = 'inicio' | 'acp' | 'alertas' | 'rios' | 'sondeos';
@@ -329,6 +331,7 @@ function pointCard(m: PanelModel) {
     ${onlyAcp && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<p class="muted small sub">Sin alerta por zona para ${esc(m.momentLabel)}: el ACP es por una tormenta que ya está activa.</p>` : ''}
     ${m.tab === 'inicio' || m.tab === 'rios' || m.tab === 'sondeos' ? '' : (m.puntoHtml ?? '')}
     ${nowGroups.length > 1 && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<ul class="mini">${list(p.now)}</ul>` : ''}
+    ${p.antes?.fs.length && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<h3>Acá, ${p.antes.cuando}</h3><ul class="mini">${list(p.antes.fs)}</ul>` : ''}
     ${p.later.length && m.tab !== 'rios' && m.tab !== 'sondeos' ? `<h3>Más adelante en este lugar</h3><ul class="mini">${list(p.later)}</ul>` : ''}
   </section>`;
 }

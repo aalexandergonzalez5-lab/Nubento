@@ -9,6 +9,8 @@ export const ICO = {
   bajar: '<path d="M12 4v11m-4.5-4.2L12 15.3l4.5-4.5"/><path d="M5 19.500h14"/>',
   compartir: '<path d="M12 15V4M8 7.5 12 3.700l4 3.8"/><path d="M6.5 11.500H5.500v8h13v-8h-1"/>',
   rayo: '<path d="M13.5 3 6 13.500h5L10 21l8-11h-5.200z"/>',
+  zona: '<path d="M5 7.500 13 4l6.500 5.500L17 19l-9.500-1.500z"/>',
+  alerta: '<path d="M12 4.500 3.500 19h17z"/><path d="M12 10v4M12 16.500v.1"/>',
   camino: '<circle cx="6" cy="18" r="2.3"/><path d="M8 16.3 18 6.500M12.5 6h6v6"/>',
 };
 

@@ -19,7 +19,7 @@ export const rrValue = (c: number): number => (c <= 0 ? NaN : c === 1 ? 0 : RR_L
 /** Una imagen cada 10 min. */
 export const RR_STEP_MIN = 10;
 /** Historia que se puede mirar (min). */
-export const RR_HISTORY = [60, 120, 180, 360] as const;
+export const RR_HISTORY = [60, 120, 180, 360, 720, 1440] as const;
 
 export type RainProductId = 'lluvia' | 'acum1' | 'acum3' | 'acum24';
 export const RAIN_PRODUCTS: RainProductId[] = ['lluvia', 'acum1', 'acum3', 'acum24'];

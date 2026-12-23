@@ -7,6 +7,7 @@
  */
 import type { LightningResponse } from '../../../shared/rayos.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
+import type { HistoriaRayos } from './historia.ts';
 import { parseGlm, type Flash, type GlmData, type Groups } from './parse.ts';
 import { longFlashes, MEGA_KM, type LongFlash } from './largos.ts';
 import { SAFE_KM, type LongFlashesResponse, type NearLightning } from '../../../shared/rayos.ts';
@@ -93,6 +94,8 @@ export class GlmFeed {
   private up: GlmUpstream;
   private parse: (b: Uint8Array) => Promise<GlmData>;
   private lastRefresh = 0;
+  /** Las 24 h en disco (solo en el servidor que anda siempre). */
+  hist: HistoriaRayos | null = null;
   private inflight: Promise<void> | null = null;
   status: SourceStatus = {
     id: 'goes-glm',
@@ -168,6 +171,24 @@ export class GlmFeed {
    * decir «no hubo rayos» si falta un pedazo).
    */
   flashesBetween(from: number, to: number): Flash[] | null {
+    return this.deArchivos(from, to) ?? this.hist?.entre(from, to) ?? null;
+  }
+
+  /** Pasa a la historia los minutos que ya están enteros. */
+  async archivar() {
+    const h = this.hist;
+    if (!h || !this.files.size) return;
+    await h.lista;
+    const ini = Math.ceil(Math.min(...[...this.files.values()].map((f) => f.start)) / 60_000), fin = Math.floor(this.latest() / 60_000) - 2;
+    for (let m = ini; m < fin; m++) {
+      if (h.tiene(m)) continue;
+      const xs = this.deArchivos(m * 60_000, m * 60_000 + 59_999);
+      if (xs) await h.guardar(m, xs);
+    }
+    await h.podar();
+  }
+
+  private deArchivos(from: number, to: number): Flash[] | null {
     const files = [...this.files.values()].filter((f) => f.end >= from && f.start <= to).sort((a, b) => a.start - b.start);
     if (!files.length || files[0].start > from + GAP_MS || files[files.length - 1].end < to - GAP_MS) return null;
     for (let i = 1; i < files.length; i++) if (files[i].start > files[i - 1].end + GAP_MS) return null;

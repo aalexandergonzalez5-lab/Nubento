@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { deflate, inflateSync } from 'node:zlib';
 import { accHours, RR_GRID, RR_STEP_MIN, rrCode, rrValue, type RainFrame, type RainFramesResponse, type RainProductId } from '../../../shared/lluvia.ts';
+import { ralear } from '../../../shared/historia.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { encodePngIndexed } from '../../png.ts';
 import { errorText, httpGlm, listKeys, type GlmUpstream } from '../glm/index.ts';
@@ -293,8 +294,8 @@ export class SatRainNoaa {
       const g = a?.grids[h];
       return { ...base, frames: a && g && g.coverage >= MIN_COVERAGE ? [{ id: a.id, time: new Date(idTime(a.id)).toISOString(), coverage: Math.round(g.coverage * 100) / 100, pluvios: a.pluvios, v: a.n }] : [] };
     }
-    const ids = this.ids(), last = ids.length ? idTime(ids[ids.length - 1]) : 0;
-    const frames: RainFrame[] = ids.filter((id) => last - idTime(id) <= min * 60_000).map((id) => ({ id, time: new Date(idTime(id)).toISOString(), v: 1 }));
+    const ids = this.ids();
+    const frames: RainFrame[] = ralear(ids, idTime, min).map((id) => ({ id, time: new Date(idTime(id)).toISOString(), v: 1 }));
     return { ...base, frames };
   }
 

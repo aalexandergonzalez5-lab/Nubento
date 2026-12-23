@@ -104,6 +104,9 @@ export class Lightning {
   private freshCount = 0;
   private statsCache: { key: string; s: LightningStats } | null = null;
   private version = 0;
+  /** Horas ya pedidas de la historia del servidor (número de hora → cuándo). */
+  private pedidas = new Map<number, number>();
+  private bajandoHist: Promise<void> | null = null;
   private chip: HTMLElement;
 
   constructor(map: MlMap, opts: () => Opciones, onUpdate: () => void) {
@@ -213,6 +216,8 @@ export class Lightning {
   async completar() {
     for (let i = 0; i < 40 && this.fetching; i++) await new Promise((r) => setTimeout(r, 100));
     if (this.active && this.store.firstGap(this.store.latest - this.needMin() * MIN, this.store.latest - MIN) !== null) await this.fetch();
+    // Con la conexión lenta no se espera para siempre: a lo que falte se le pone «sin datos a esta hora».
+    await Promise.race([this.historia(), new Promise((r) => setTimeout(r, 25_000))]);
   }
 
   /** Prende o apaga los rayos (y el pedido cada 30 s). */
@@ -241,6 +246,7 @@ export class Lightning {
     this.timer = undefined;
     if (!this.active || document.hidden) return this.pulse();
     void this.fetch();
+    void this.historia();
     this.timer = window.setInterval(() => void this.fetch(), POLL_MS);
   }
 
@@ -248,6 +254,36 @@ export class Lightning {
   private needMin() {
     const o = this.opts();
     return Math.min(60, Math.max(o.rayosMin, o.rayosTiempo === 'mapa' ? o.minutes : 0));
+  }
+
+  /** Con la barra de tiempo larga hay que tener los rayos de todo ese rato. */
+  private memMs() {
+    const o = this.opts();
+    return Math.max(MEM_MS, o.rayosTiempo === 'mapa' ? (o.minutes + o.rayosMin + 5) * MIN : 0);
+  }
+
+  /** Los rayos de hace más de una hora: los guarda el servidor, de a una hora. */
+  private historia(): Promise<void> {
+    const o = this.opts();
+    if (!this.active || o.rayosTiempo !== 'mapa' || o.minutes <= 60) return Promise.resolve();
+    return (this.bajandoHist ??= (async () => {
+      await this.loaded;
+      const H = 60 * MIN, fin = Date.now() - H, faltan: number[] = [];
+      for (let h = Math.floor(fin / H); (h + 1) * H > Date.now() - this.memMs(); h--)
+        if (Date.now() - (this.pedidas.get(h) ?? 0) > 10 * MIN && this.store.firstGap(Math.max(h * H, Date.now() - this.memMs()), Math.min((h + 1) * H - 1, fin)) !== null) faltan.push(h);
+      await Promise.all([0, 1, 2].map(async () => {
+        for (let h = faltan.shift(); h !== undefined; h = faltan.shift()) {
+          this.pedidas.set(h, Date.now());
+          try {
+            const r = await fetch(`/api/rayos/hora?h=${h}`);
+            if (r.ok) this.store.putHora(h, new Int16Array(await r.arrayBuffer()));
+          } catch {
+            this.pedidas.delete(h);
+          }
+        }
+      }));
+      this.render();
+    })().finally(() => (this.bajandoHist = null)));
   }
 
   private async fetch() {
@@ -265,7 +301,7 @@ export class Lightning {
       if (!this.active) return;
       const changed = this.store.ingest(d);
       const keep = this.keepMs();
-      this.store.prune(Date.now() - Math.max(keep, MEM_MS));
+      this.store.prune(Date.now() - Math.max(keep, this.memMs()));
       if (keep > 0) void this.disk.save(this.store, changed);
       this.render();
     } catch (e) {
@@ -281,7 +317,7 @@ export class Lightning {
     const keep = this.keepMs();
     if (keep === 0) void this.disk.clear();
     else void this.disk.clear(Date.now() - keep);
-    this.store.prune(Date.now() - Math.max(keep, MEM_MS));
+    this.store.prune(Date.now() - Math.max(keep, this.memMs()));
     if (this.histRef !== null) this.renderChip();
     this.onUpdate();
   }

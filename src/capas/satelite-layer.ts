@@ -6,8 +6,11 @@
  * quedan cargadas y se cambia la opacidad.
  */
 import type { Map as MlMap } from 'maplibre-gl';
-import { FOTO_ZMAX, IR_STOPS, irWord, SAT_REGION, SAT_ZMAX, type SatFrame, type SatFramesResponse } from '../../shared/satelite.ts';
+import { FOTO_ZMAX, IR_STOPS, irWord, SAT_REGION, SAT_ZMAX, type SatFrame } from '../../shared/satelite.ts';
 
+import { cuadroDe } from '../../shared/historia.ts';
+import { historia, pedirCuadros } from './cuadros-sat.ts';
+import { ventana } from './logic.ts';
 import { paletteGradient } from './paleta-ui.ts';
 import { ESCALA, posEscala, type Palette } from './paletas.ts';
 import { lutNoche, lutTemp } from './pintar.ts';
@@ -33,8 +36,8 @@ const ANCHOR = 'nb-sat-anchor';
 /** Lo que va debajo de las nubes (el ambiente de «Severo»). */
 export const FONDO = 'nb-fondo-anchor';
 const src = (id: string) => `nb-sat-${id}`;
-/** Más viejo que la primera imagen que tiene el servidor (menos esto): no hay nubes para mostrar. */
-const TOL_MS = 10 * 60_000;
+/** Imágenes cargadas a la vez: con las 24 h (48) no entran en la memoria de un celular; se van cargando las que siguen. */
+const MAX_CARGADAS = 24;
 
 export class SatLayer {
   private map: MlMap;
@@ -44,8 +47,9 @@ export class SatLayer {
   private visibleId: string | null = null;
   private visible = false;
   private time: number | null = null;
-  /** Desde cuándo muestra la barra de tiempo (la animación): las imágenes de antes no se bajan. */
-  private since: number | null = null;
+  /** Las horas de la barra de tiempo (la animación): solo se bajan esas imágenes. */
+  private horas: number[] = [];
+  private hv = historia.v;
   private lastFetch = 0;
   private fetching: Promise<void> | null = null;
   /** Tema y visible con que se armó cada fuente: si cambian, se rehace. */
@@ -82,7 +86,7 @@ export class SatLayer {
   }
 
   /** Prender o apagar; `t`: hora del cuadro que se mira (null = lo último). */
-  show(on: boolean, t: number | null, since: number | null = null, style: SatStyle = this.style, pal = this.pal, opacity = this.opacity) {
+  show(on: boolean, t: number | null, horas: number[] = this.horas, style: SatStyle = this.style, pal = this.pal, opacity = this.opacity) {
     const otraOpacidad = opacity !== this.opacity;
     this.opacity = opacity;
     // Al cambiar de vista o de colores, primero la imagen que se mira; las demás (para animar) después.
@@ -101,8 +105,8 @@ export class SatLayer {
     }
     this.visible = on;
     this.time = t;
-    this.since = since;
-    if (on && Date.now() - this.lastFetch > REFRESH_MS) void this.load();
+    this.horas = horas;
+    if (on && (Date.now() - this.lastFetch > REFRESH_MS || this.hv !== historia.v)) void this.load();
     this.sync();
     if (otraOpacidad && this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', opacity);
   }
@@ -132,12 +136,13 @@ export class SatLayer {
   current(t = this.time): SatFrame | null {
     // Vapor de agua: solo las imágenes que ya lo tienen (la última hora).
     const fs = this.vapor() ? this.frames.filter((f) => f.wv) : this.frames;
-    if (!fs.length) return null;
-    if (t === null) return fs[fs.length - 1];
-    if (t < Date.parse(fs[0].time) - TOL_MS) return null;
-    let best = fs[0];
-    for (const f of fs) if (Date.parse(f.time) <= t + 5 * 60_000) best = f;
-    return best;
+    return cuadroDe(fs, t);
+  }
+
+  /** Para animar: las imágenes de las horas de la barra (si son muchas, la que se ve y las que siguen). */
+  private cargar(cur: SatFrame | null): SatFrame[] {
+    const xs = [...new Set([...this.horas.map((t) => this.current(t)), cur])].filter((f) => f !== null).sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
+    return ventana(xs, cur ? xs.indexOf(cur) : xs.length - 1, MAX_CARGADAS, true);
   }
 
   private vapor(): boolean {
@@ -147,10 +152,9 @@ export class SatLayer {
   private load(): Promise<void> {
     this.fetching ??= (async () => {
       this.lastFetch = Date.now();
+      this.hv = historia.v;
       try {
-        const r = await fetch(`/api/satelite/cuadros${this.vapor() ? '?vapor=1' : ''}`);
-        const j = (await r.json()) as SatFramesResponse;
-        if (!j.frames?.length) throw new Error(j.status?.error ?? `el servidor respondió ${r.status}`);
+        const j = await pedirCuadros(this.vapor());
         this.frames = j.frames;
         this.error = null;
         // Mientras el servidor completa las 2 h, volver a mirar pronto.
@@ -162,17 +166,20 @@ export class SatLayer {
       }
       this.sync();
       this.onUpdate();
-    })().finally(() => (this.fetching = null));
+    })().finally(() => {
+      this.fetching = null;
+      // Cambió hasta dónde llega la barra mientras se pedía.
+      if (this.visible && this.hv !== historia.v) void this.load();
+    });
     return this.fetching;
   }
 
   private sync() {
     if (!this.map.getLayer(ANCHOR)) return;
     const cur = this.visible ? this.current() : null;
-    // Para animar: solo las imágenes del rato que muestra la barra (con 1 h, 7 en vez de 13).
-    const from = this.since === null ? -Infinity : this.since - 10 * 60_000;
-    const want = !this.visible ? [] : this.warm ? this.frames.filter((f) => f === cur || (Date.parse(f.time) >= from && (!this.vapor() || f.wv))) : cur ? [cur] : [];
-    if (cur && !this.warm && !this.warmTimer)
+    const want = this.visible && this.warm ? this.cargar(cur) : cur ? [cur] : [];
+    // Con la historia larga no se baja nada de más: recién al animar.
+    if (cur && !this.warm && !this.warmTimer && this.horas.length <= 40)
       this.warmTimer = setTimeout(() => {
         this.warm = true;
         this.sync();

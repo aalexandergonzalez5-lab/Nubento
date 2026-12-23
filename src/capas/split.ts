@@ -73,7 +73,7 @@ export class SplitView {
   private count: SplitCount = 1;
   private syncing = false;
   private time: number | null = null;
-  private since: number | null = null;
+  private horas: number[] = [];
   private keepAll = false;
   private probe: [number, number] | null = null;
   /** Etiqueta del panel 1 (el mapa principal). */
@@ -231,10 +231,10 @@ export class SplitView {
     );
   }
 
-  /** Hora del cuadro del principal (null: lo último), desde cuándo muestra la barra y si se está animando. */
-  setTime(t: number | null, since: number | null, keepAll: boolean) {
+  /** Hora del cuadro del principal (null: lo último), las horas de la barra y si se está animando. */
+  setTime(t: number | null, horas: number[], keepAll: boolean) {
     this.time = t;
-    this.since = since;
+    this.horas = horas;
     this.keepAll = keepAll;
     this.renderMainChip();
     for (const pane of this.panes) this.showPane(pane);
@@ -253,7 +253,7 @@ export class SplitView {
       pane.lluvia.sync(keep.map((c) => c.f!), pane.cur?.f ?? null, o, rainId(v, o.acumHoras), this.host.variante(v));
     } else {
       pane.lluvia.clear();
-      pane.sat.show(true, this.time, this.keepAll ? this.since : (this.time ?? Date.now()), pel ? o.satEstilo : (v as NubesId), this.host.variante(pel ? o.satEstilo : v), o.satOpacity);
+      pane.sat.show(true, this.time, this.keepAll ? this.horas : [], pel ? o.satEstilo : (v as NubesId), this.host.variante(pel ? o.satEstilo : v), o.satOpacity);
       if (this.keepAll) pane.sat.calentar();
       const f = pane.sat.current();
       pane.cur = f ? { time: Date.parse(f.time), f: null } : null;

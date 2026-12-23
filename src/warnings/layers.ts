@@ -253,6 +253,12 @@ export function setAcpRelleno(map: MlMap, relleno: boolean) {
   if (map.getLayer('nb-acp-fill')) map.setPaintProperty('nb-acp-fill', 'fill-opacity', acpFillOpacity(relleno));
 }
 
+/** Fundidos ya hechos: al animar, las mismas alertas vuelven en cada vuelta. */
+const hechos = new Map<string, LevelFill[]>();
+const HECHOS = 40;
+let enCurso: Promise<void> = Promise.resolve();
+/** Termina cuando el relleno que corresponde está en el mapa (para las capturas). */
+export const avisosListos = () => enCurso;
 let fillKey = '';
 let fillSeq = 0;
 let fillData: LevelFill[] = [];
@@ -293,8 +299,15 @@ export function setWarningData(map: MlMap, features: WarningFeature[], selectedK
   const put = () => (map.getSource(SRC_FILL) as GeoJSONSource | undefined)?.setData({ type: 'FeatureCollection', features: fillData as never });
   if (key === fillKey) return void put();
   fillKey = key;
-  const seq = ++fillSeq;
-  void dissolveAsync(alerts).then((out) => {
+  const seq = ++fillSeq, ya = hechos.get(key);
+  if (ya) {
+    fillData = ya;
+    enCurso = Promise.resolve();
+    return void put();
+  }
+  enCurso = dissolveAsync(alerts).then((out) => {
+    hechos.set(key, out);
+    if (hechos.size > HECHOS) hechos.delete(hechos.keys().next().value!);
     if (seq !== fillSeq) return; // llegó otro pedido mientras tanto
     fillData = out;
     put();

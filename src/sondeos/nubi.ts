@@ -1,12 +1,11 @@
 /** Lo que Nubi sabe de un sondeo: resumen, cada tema, los índices, los niveles y qué cambió desde el globo anterior. */
 import type { Respuesta } from '../../shared/nubi.ts';
 import type { PerfilResponse, SondeosResponse } from '../../shared/sondeos.ts';
-import { analizar, nubes, shipDe, type TemaSondeo } from '../../shared/sondeo-analisis.ts';
+import { analizar, nubes, resumir, shipDe, type TemaSondeo } from '../../shared/sondeo-analisis.ts';
 import { cuentas, enP, type Cuentas } from '../../shared/sondeo-calc.ts';
 import { n0, n1 } from '../inicio/texto.ts';
 import { kmEntre } from '../rios/logic.ts';
 import { cuandoSondeo } from './cuando.ts';
-import { lectura } from './texto.ts';
 
 export const KM_SONDEO = 400;
 type Perfil = (id: string, t: string) => PerfilResponse | null;
@@ -76,7 +75,7 @@ function comparar(c: Cuentas, q: PerfilResponse, antes: PerfilResponse, now: num
 
 /** Contesta sobre un sondeo. `n`: la pregunta sin acentos ni signos. */
 export function contestarSondeo(n: string, q: PerfilResponse, antes: PerfilResponse | null, now: number): Respuesta {
-  const c = cuentas(q.sondeo.niveles), e = q.estacion, alt = e.alt, L = lectura(c), xs = analizar(c);
+  const c = cuentas(q.sondeo.niveles), e = q.estacion, alt = e.alt, xs = analizar(c), R = resumir(c, xs);
   const base = { fuente: MEDIDO, ir: 'sondeos' as const, en: { lat: e.lat, lon: e.lon }, sondeo: { id: e.id, t: q.sondeo.t, nombre: e.nombre } };
   const quien = `Lo midió el globo de ${e.nombre} (${cuandoSondeo(q.sondeo.t, now)}).`;
   if (COMPARA.test(n)) return antes ? { ...comparar(c, q, antes, now), ...base } : { ...base, titulo: 'No tengo uno anterior', texto: `De ${e.nombre} no me quedó guardado un sondeo más viejo para comparar.`, seguir: ['¿Qué dice este sondeo?'] };
@@ -92,11 +91,11 @@ export function contestarSondeo(n: string, q: PerfilResponse, antes: PerfilRespo
   if (d) return { ...base, titulo: v ? d[1] : `${d[1]}: no se pudo calcular`, texto: v ? `${v[0].toUpperCase()}${v.slice(1)}. ${quien}` : `A este sondeo le falta algún dato, o no hay energía para tormentas. ${quien}`, seguir: ['¿Qué dice este sondeo?', '¿Cuánta energía hay?'] };
   const id = TEMAS.find(([r]) => r.test(n))?.[1], x = xs.find((y) => y.id === id);
   if (id) {
-    if (!x) return { ...base, titulo: 'Eso no se puede saber con este sondeo', texto: `${L.titulo}. ${L.texto} ${quien}`, seguir: ['¿Qué dice este sondeo?'] };
+    if (!x) return { ...base, titulo: 'Eso no se puede saber con este sondeo', texto: `${R.texto} ${quien}`, seguir: ['¿Qué dice este sondeo?'] };
     const otros = xs.filter((y) => y.id !== id && ({ granizo: ['energia', 'tapa'], rafagas: ['energia', 'tapa'], organizacion: ['energia', 'giro'], giro: ['organizacion'], energia: ['tapa', 'organizacion'], tapa: ['energia'], lluvia: ['energia'], humedad: [] } as Record<TemaSondeo, TemaSondeo[]>)[id].includes(y.id));
     return { ...base, titulo: `${x.nombre}: ${x.corto}`, texto: `${x.texto} ${quien}`, puntos: otros.map((y) => `${y.nombre}: ${y.corto}. ${y.texto}`), seguir: SIGUE[id] };
   }
-  return { ...base, titulo: L.titulo, texto: `${quien} ${L.texto}`, puntos: xs.map((y) => `${y.nombre}: ${y.corto}. ${y.texto}`), seguir: ['¿Puede haber granizo?', '¿Cuánto cambió desde el anterior?', '¿Hacia dónde irían las tormentas?', '¿Qué es el CAPE?'] };
+  return { ...base, titulo: `Sondeo de ${e.nombre}`, texto: `${quien} ${R.texto}`, puntos: xs.map((y) => `${y.nombre}: ${y.corto}. ${y.texto}`), seguir: ['¿Puede haber granizo?', '¿Cuánto cambió desde el anterior?', '¿Hacia dónde irían las tormentas?', '¿Qué es el CAPE?'] };
 }
 
 /** «¿Qué dice el sondeo?»: el globo más cercano de las últimas 26 horas. */
@@ -119,5 +118,5 @@ export function anterior(d: SondeosResponse | null, q: PerfilResponse, perfil: P
 /** Para la IA: los mismos datos, en renglones. */
 export function datosSondeo(q: PerfilResponse, now: number): string {
   const c = cuentas(q.sondeo.niveles), sh = shipDe(c);
-  return `SONDEO medido en ${q.estacion.nombre} (${cuandoSondeo(q.sondeo.t, now)}; no es pronóstico):\n${analizar(c).map((y) => `- ${y.nombre}: ${y.corto}. ${y.texto}`).join('\n')}${sh === null ? '' : `\n- SHIP ${n1(sh)}`}`;
+  return `SONDEO medido en ${q.estacion.nombre} (${cuandoSondeo(q.sondeo.t, now)}; no es pronóstico):\n- En resumen: ${resumir(c).texto}\n${analizar(c).map((y) => `- ${y.nombre}: ${y.corto}. ${y.texto}`).join('\n')}${sh === null ? '' : `\n- SHIP ${n1(sh)}`}`;
 }

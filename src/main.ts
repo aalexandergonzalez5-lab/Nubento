@@ -13,7 +13,7 @@ import { cambiarFondo } from './map/cambiar.ts';
 import { loadBasemap, type BaseId, type PreparedStyle, type Theme } from './map/basemaps.ts';
 
 const SMN_ATTRIBUTION = 'Avisos: <a href="https://www.smn.gob.ar/" target="_blank" rel="noopener">SMN</a> (CC BY 4.0)';
-import { addWarningLayers, setWarningData, setAcpRelleno, setSimbolos, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
+import { addWarningLayers, avisosListos, setWarningData, setAcpRelleno, setSimbolos, LEVEL_COLORS, ACP_COLORS, WARNING_FILL_LAYERS } from './warnings/layers.ts';
 import { PAISES, type Pais, acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, maxLevel, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { nubiSvg } from './asistente/personaje.ts';
 import { NOMBRE, iconoSvg } from './warnings/iconos.ts';
@@ -39,6 +39,7 @@ import { EstacionesDatos } from './estaciones/datos.ts';
 import { estacionEn, ponerEstaciones } from './estaciones/capa.ts';
 import type { EstacionMeteo, HistorialEstacion, Periodo } from '../shared/estaciones.ts';
 import { historialHtml, leer as leerEstacion, type Medida } from './estaciones/historial.ts';
+import { AvisosDe24h } from './warnings/historia.ts';
 import { corteDe, dichoCorte, filtrar, verHtml, vistaDe, VISTAS, type Grupo } from './estaciones/ver.ts';
 import { fichaEstacion } from './estaciones/ficha.ts';
 import { parseLink } from './capas/enlace.ts';
@@ -145,10 +146,32 @@ const everyFeature = (): WarningFeature[] => state.data?.data.features ?? [];
  * (vigentes o por empezar). Los ACP son siempre de ahora.
  */
 const visibleFeatures = () => enMomento(allFeatures());
+/** Los avisos como estaban a otra hora. */
+const avisos24 = new AvisosDe24h(() => void (horaMapa !== null && ponerAvisosEnMapa()));
 /** Hora del cuadro que se mira en el mapa (null: el último). */
 let horaMapa: number | null = null;
-let acpPuestos = '';
-const acpDe = (t: number | null) => (t === null ? visibleFeatures() : allFeatures()).filter((f) => f.properties.kind === 'acp' && (t === null || activeAt(f, t)));
+/**
+ * Lo que va en el mapa. Mirando para atrás: los avisos que estaban publicados a esa hora, con el mismo criterio (si se ven
+ * los de todo el día, los de aquel día). Quien eligió un momento por venir sigue viendo ese momento.
+ */
+function avisosDelMapa(): WarningFeature[] {
+  const t = horaMapa;
+  if (t === null) return visibleFeatures();
+  const fs = avisos24.en(t, everyFeature()).filter((f) => f.properties.kind === 'acp' || ((!state.pais || (f.properties.pais ?? 'AR') === state.pais) && delFenomeno(f)));
+  const dia = state.day === dayStartOf(Date.now()) ? dayStartOf(t) : state.day;
+  return fs.filter((f) => (f.properties.kind === 'acp' ? activeAt(f, t) : dia !== null ? onDay(f, dia, t) : state.allDays ? notExpired(f, t) : activeAt(f, state.time ?? t)));
+}
+let avisosPuestos = '';
+/** Los interruptores del panel deciden qué se dibuja; la lista del panel no cambia. */
+function ponerAvisosEnMapa(siempre = false) {
+  if (!map?.getSource('nb-warnings')) return;
+  const all = avisosDelMapa(), vis = all.filter((f) => (f.properties.kind === 'acp' ? prefs.mostrarAcp : prefs.mostrarAlertas)), k = vis.map((f) => f.properties.id).join();
+  // Al animar se redibujan solo si cambió cuáles van.
+  if (!siempre && k === avisosPuestos) return;
+  avisosPuestos = k;
+  const keys = new Set(vis.filter((f) => groupKey(f.properties) === state.selectedKey).map((f) => f.properties.id));
+  setWarningData(map, vis, keys, olderAcpIds(all));
+}
 const enMomento = (fs: WarningFeature[]) => {
   const now = Date.now();
   const day = state.day;
@@ -228,8 +251,16 @@ async function initMap() {
       pick: (lng, lat) => pickAt(new ml.LngLat(lng, lat)),
       hora: (t) => {
         horaMapa = t;
-        // Los ACP acompañan a la animación: se redibujan solo cuando cambia cuáles valían a esa hora.
-        if (acpDe(t).map((f) => f.properties.id).join() !== acpPuestos) refreshMapData();
+        ponerAvisosEnMapa();
+      },
+      avisos: {
+        ver: (k) => (k === 'acp' ? prefs.mostrarAcp : prefs.mostrarAlertas),
+        poner: (k, si) => setPref(k === 'acp' ? 'mostrarAcp' : 'mostrarAlertas', si),
+        listos: async () => {
+          await avisos24.traer();
+          await avisosListos();
+        },
+        falta: (t) => horaMapa !== null && avisos24.falta(t),
       },
     });
     // Link compartido (#r=lat,lng,zoom,vista): abrir en ese lugar y con lo mismo.
@@ -302,13 +333,7 @@ async function reloadStyle(todo = false) {
 
 function refreshMapData() {
   if (!map?.isStyleLoaded() && !map?.getSource('nb-warnings')) return;
-  const acp = acpDe(horaMapa);
-  acpPuestos = acp.map((f) => f.properties.id).join();
-  const all = [...visibleFeatures().filter((f) => f.properties.kind !== 'acp'), ...acp];
-  // Los interruptores del panel deciden qué se dibuja; la lista del panel no cambia.
-  const vis = all.filter((f) => (f.properties.kind === 'acp' ? prefs.mostrarAcp : prefs.mostrarAlertas));
-  const keys = new Set(vis.filter((f) => groupKey(f.properties) === state.selectedKey).map((f) => f.properties.id));
-  setWarningData(map, vis, keys, olderAcpIds(all));
+  ponerAvisosEnMapa(true);
   ponerRios(map, riosEnMapa() ? (rios.data?.estaciones ?? null) : null, state.rio, state.theme);
   ponerSondeos(map, state.tab === 'sondeos' ? (sondeos.data?.estaciones ?? null) : null, state.sond.id, state.theme, Date.now());
   ponerEstaciones(map, prefs.mostrarEstaciones ? estacionesVistas().map((f) => f.e) : null, vistaDe(prefs.estVer));
@@ -960,6 +985,7 @@ function pointInfo(): PointInfo | null {
     place: state.places.get(placeKey(p)) ?? null,
     isUser: !state.probe,
     now: here.filter((f) => activeAt(f, t)),
+    antes: horaMapa === null ? null : { cuando: shortWhen(horaMapa, Date.now()).toLowerCase(), fs: warningsAtPoint(avisos24.en(horaMapa, all), p.lon, p.lat).filter((f) => activeAt(f, horaMapa!)) },
     later: here.filter((f) => f.properties.onset && Date.parse(f.properties.onset) > t),
   };
 }

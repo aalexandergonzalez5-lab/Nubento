@@ -8,6 +8,8 @@
  * Se bajan a pedido (nadie mirando = ningún pedido), de a uno, y de cada uno se guarda solo la grilla de Argentina.
  * Al navegador le llegan teselas PNG grises con el valor (él les pone el color de la paleta elegida) y el valor de un punto.
  */
+import { DIA_MIN, enBarra, sirve } from '../../../shared/historia.ts';
+import type { HistoriaSat } from './historia.ts';
 import { SAT_BORDE, SAT_GRID, VIS_GRID, satTemp, visBright, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
 import { cosZenith } from '../../../shared/sol.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
@@ -116,6 +118,9 @@ export function cmiPrefix(ms: number, band: 'C01' | 'C09' | 'C13'): string {
 /** "…_s20263512300213_…" → "20263512300" (año, día, hora, minuto). */
 export const frameId = (key: string) => /_s(\d{11})/.exec(key)?.[1] ?? '';
 
+/** Entre dos imágenes de la historia: sin apuro y sin ahogar al lector. */
+const PAUSA_MS = 1500;
+
 interface Frame {
   time: number;
   ir: Uint8Array;
@@ -138,6 +143,9 @@ export class GoesSat {
   private lastRefresh = 0;
   private inflight: Promise<void> | null = null;
   private backfill: Promise<void> | null = null;
+  /** Las 24 h en disco (solo en el servidor que anda siempre). */
+  hist: HistoriaSat | null = null;
+  private llenando: Promise<void> | null = null;
   status: SourceStatus = {
     id: 'goes-abi',
     label: 'NOAA GOES-19 · Nubes (ABI)',
@@ -227,8 +235,42 @@ export class GoesSat {
 
   private async loadIr(key: string) {
     if (this.data.has(frameId(key))) return;
-    const ir = await this.readIr(`${ABI_BUCKET}/${key}`, fileTimes(key)!.start);
-    this.data.set(frameId(key), { time: fileTimes(key)!.start, ir });
+    const id = frameId(key), time = fileTimes(key)!.start;
+    await this.hist?.lista;
+    const ir = this.hist?.ir(id) ?? (await this.readIr(`${ABI_BUCKET}/${key}`, time));
+    this.data.set(id, { time, ir });
+    await this.hist?.guardar(id, time, ir).catch(() => undefined);
+  }
+
+  /** Baja lo que falte de las últimas 24 h, de lo más nuevo a lo más viejo. Se llama seguido: si no falta nada, no pide nada. */
+  completarDia(now = Date.now()): Promise<void> {
+    return (this.llenando ??= this.llenar(now).catch(() => undefined).finally(() => (this.llenando = null)));
+  }
+  private fallas = new Map<string, number>();
+  private async llenar(now: number) {
+    const h = this.hist;
+    if (!h) return;
+    await h.lista;
+    await h.podar(now);
+    const hay = new Set(h.imagenes().map(([, t]) => Math.floor(t / 600_000)));
+    const faltan = new Set<number>();
+    for (let t = Math.floor(now / 600_000) - 3; t > now / 600_000 - DIA_MIN / 10; t--) if (!hay.has(t) && sirve(t * 600_000, now) && (this.fallas.get(String(t)) ?? 0) < 3) faltan.add(t);
+    const horas = [...new Set([...faltan].map((t) => Math.floor(t / 6)))].sort((a, b) => b - a);
+    for (const hr of horas) {
+      const keys = listKeys(await this.up.text(`${ABI_BUCKET}/?list-type=2&prefix=${cmiPrefix(hr * 3600_000, 'C13')}`)).filter((k) => fileTimes(k));
+      for (const k of keys.sort().reverse()) {
+        const t = fileTimes(k)!.start, turno = Math.floor(t / 600_000), id = frameId(k);
+        if (!faltan.has(turno) || h.tiene(id)) continue;
+        try {
+          await h.guardar(id, t, this.data.get(id)?.ir ?? (await this.readIr(`${ABI_BUCKET}/${k}`, t)));
+        } catch {
+          this.fallas.set(String(turno), (this.fallas.get(String(turno)) ?? 0) + 1);
+        }
+        await new Promise((r) => setTimeout(r, PAUSA_MS));
+      }
+      // Lo que NOAA no publicó no va a aparecer: se prueba un par de veces y listo.
+      for (const t of faltan) if (Math.floor(t / 6) === hr && !h.imagenes().some(([, x]) => Math.floor(x / 600_000) === t)) this.fallas.set(String(t), (this.fallas.get(String(t)) ?? 0) + 1);
+    }
   }
 
   /** El visible de una imagen, si hay archivo, todavía no se bajó y es de día en alguna parte de la zona. */
@@ -292,18 +334,27 @@ export class GoesSat {
     return v ? Math.round((satTemp(v) - 273.15) * 10) / 10 : null;
   }
 
-  frames(): SatFramesResponse {
-    const frames: SatFrame[] = [...this.data.entries()]
+  /** Las últimas 2 h; con `min`, además la historia separada como pide esa barra de tiempo. */
+  frames(min = 120): SatFramesResponse {
+    const ultimas: SatFrame[] = [...this.data.entries()]
       .sort((a, b) => a[1].time - b[1].time)
       .map(([id, f]) => ({ id, time: new Date(f.time).toISOString(), vis: !!f.vis, wv: !!f.wv }));
-    this.status.items = frames.length;
+    this.status.items = ultimas.length;
+    const desde = ultimas.length ? Date.parse(ultimas[0].time) : Infinity, fin = ultimas.length ? Date.parse(ultimas[ultimas.length - 1].time) : 0;
+    const viejas = min > 120 && this.hist ? this.hist.imagenes().filter(([id, t]) => t < desde && !this.data.has(id) && fin - t <= (min + 10) * 60_000 && enBarra(t, min)) : [];
+    const frames: SatFrame[] = [...viejas.map(([id, t]) => ({ id, time: new Date(t).toISOString(), vis: false, wv: false })), ...ultimas];
     return { generatedAt: new Date().toISOString(), frames, status: this.status };
   }
 
   /** El infrarrojo de una imagen (códigos de satCode en SAT_GRID) y su hora. */
   irFrame(id: string): { time: number; ir: Uint8Array } | null {
-    const f = this.data.get(id);
+    const f = this.imagen(id);
     return f ? { time: f.time, ir: f.ir } : null;
+  }
+
+  private imagen(id: string): Frame | null {
+    const f = this.data.get(id), ir = f ? null : this.hist?.ir(id);
+    return f ?? (ir ? { time: this.hist!.hora(id)!, ir } : null);
   }
 
   /** La imagen más nueva que ya está bajada. */
@@ -315,7 +366,7 @@ export class GoesSat {
 
   /** Temperatura del tope (°C) en un punto, o null fuera de la zona o sin dato. */
   value(id: string, lon: number, lat: number): number | null {
-    const g = this.data.get(id)?.ir;
+    const g = this.imagen(id)?.ir;
     if (!g) return null;
     const v = sample(g, SAT_GRID, lon, lat);
     return v ? Math.round((satTemp(v) - 273.15) * 10) / 10 : null;
@@ -327,11 +378,11 @@ export class GoesSat {
    * de noche, según la altura del sol). 404: no hay esa imagen; 204: fuera de la zona.
    */
   tile(kind: SatLayerKind, id: string, z: number, x: number, y: number): { status: number; body: Buffer | null } {
-    const f = this.data.get(id);
-    if (!f) return { status: 404, body: null };
     const key = `${kind}/${id}/${z}/${x}/${y}`;
     const hit = this.tiles.get(key);
     if (hit) return { status: 200, body: hit };
+    const f = this.imagen(id);
+    if (!f) return { status: 404, body: null };
     const S = 256, n = 2 ** z, R = SAT_GRID;
     const lonOf = (px: number) => ((x + px / S) / n) * 360 - 180;
     const latOf = (py: number) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI;

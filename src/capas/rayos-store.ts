@@ -56,6 +56,20 @@ export class LightningStore {
     if (!this.mins.has(m)) this.mins.set(m, pts);
   }
 
+  /** Una hora de la historia del servidor (formato: server/providers/glm/historia.ts). */
+  putHora(h: number, a: Int16Array) {
+    for (let i = 0; i + 1 < a.length; ) {
+      const n = a[i + 1], p = new Float32Array(n * 3);
+      for (let k = 0; k < n; k++) {
+        p[k * 3] = a[i + 2 + k * 3] / 100;
+        p[k * 3 + 1] = a[i + 3 + k * 3] / 100;
+        p[k * 3 + 2] = a[i + 4 + k * 3] / 100;
+      }
+      this.put(h * 60 + a[i], p);
+      i += 2 + n * 3;
+    }
+  }
+
   get(m: number): Float32Array | undefined {
     return this.mins.get(m);
   }

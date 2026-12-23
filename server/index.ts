@@ -46,6 +46,8 @@ const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: f
   enciclopedia: process.env.NUBENTO_WIKIPEDIA === 'si' ? fetch : undefined,
   // Historia de la lluvia estimada (24 h, ~20 MB; no va a git).
   lluvia: { dir: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones'), 'lluvia') },
+  // Últimas 24 h de nubes, tormentas y rayos (~60 MB; no va a git).
+  historia: fixtures ? null : resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos'), 'historia'),
   polling: true, respaldo: fixtures ? null : archivoDatos('smn/respaldo.json'),
   // Pronóstico de tormentas de los modelos (en segundo plano). Sin datos de prueba: se apaga con fixtures.
   modelos: fixtures
