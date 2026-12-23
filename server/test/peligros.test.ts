@@ -34,9 +34,14 @@ test('peligros: hacen falta las dos cosas, señales en la tormenta y ambiente en
 });
 
 test('granizo y supercelda: lo que falta va con lo del medio, y lo que se ve la sube', () => {
-  const b = { sobre: -1.5, rayos: 1.45, ship: 0.37, lapso: 6.07 };
+  const b = { sobre: -1.5, rayos: 1.45, ship: 0.37, lapso: 6.07, cero: 4.28 };
   assert.equal(proba('granizo', {}), proba('granizo', b));
   for (const [k, v] of [['sobre', 0.5], ['rayos', 3], ['ship', 0.9], ['lapso', 7.5]] as const) assert.ok(proba('granizo', { ...b, [k]: v }) > proba('granizo', b), k);
+  // El mismo tope con el 0 °C más abajo tiene más nube donde crece la piedra.
+  assert.ok(proba('granizo', { ...b, cero: 3.2 }) > proba('granizo', b) && proba('granizo', { ...b, cero: 4.8 }) < proba('granizo', b));
+  // En el grande, el tope pesa más.
+  const sube = (q: 'granizo' | 'grande') => { const l = (p: number) => Math.log(p / (1 - p)); return l(proba(q, { ...b, sobre: 0.5 })) - l(proba(q, b)); };
+  assert.ok(sube('grande') > 1.8 * sube('granizo'));
   assert.equal(proba('granizo', { ...b, lapso: 20 }), proba('granizo', { ...b, lapso: 8.29 }), 'más allá de lo probado no sigue subiendo');
   // Lento llueve más en un lugar.
   assert.ok(proba('intensa', { vel: 10 }) > proba('intensa', { vel: 60 }));

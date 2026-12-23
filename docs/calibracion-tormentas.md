@@ -35,7 +35,7 @@ Esta tabla usa los pesos finales sobre los mismos casos. En días que el ajuste 
 
 ## Qué pesa
 
-- **Granizo:** rayos, altura del tope respecto de la tropopausa, SHIP y cuánto se enfría el aire entre 700 y 500 hPa.
+- **Granizo:** rayos, altura del tope respecto de la tropopausa, altura del 0 °C sobre el suelo, SHIP y cuánto se enfría el aire entre 700 y 500 hPa.
 - **Supercelda:** lo mismo, con el índice de giro y la cortante en lugar de SHIP.
 - **Lluvia intensa:** qué tan lento va, los rayos, la altura del tope, la lluvia del satélite y el ancho de esa zona.
 - **Manda la tormenta, no el aire.** «Alta» de granizo o supercelda pide un tope que sobresale o la U/V fría (en granizo: 61 % con eso, 38 % sin eso). «Media» pide eso o 5 rayos por minuto (sin ninguna de las dos, 24 %).
@@ -43,14 +43,14 @@ Esta tabla usa los pesos finales sobre los mismos casos. En días que el ajuste 
 - **El desvío a la izquierda no mejoró nada** en los pocos núcleos con el dato: se nombra en la ficha, pero ya no suma.
 - Lo que falta va con el valor del medio. Fuera del rango probado, la cuenta no sigue subiendo.
 
-**Tamaño:** la ficha da el más común en tormentas parecidas; 1 de cada 10 pasó más o menos el doble. Del tamaño exacto se sabe poco desde el satélite: aun entre las que daban lo máximo, solo 1 de cada 10 llegó a 5 cm. Los textos y avisos no lo nombran.
+**Tamaño:** la ficha da el más común en tormentas parecidas; 1 de cada 10 pasó más o menos el doble. Del tamaño exacto se sabe poco desde el satélite: aun entre las que daban lo máximo, solo 1 de cada 10 llegó a 5 cm. Los textos y avisos no lo nombran. Que se la nombre chica, grande o muy grande sale de la cuenta de 4 cm o más (abajo).
 
 ## Límites
 
 - **Son tormentas de otro país.** Para que viajen mejor, el ajuste separa lo propio de cada región. Ajustado solo con una mitad del país y probado en la otra, ordena igual de bien, pero el nivel puede errar hasta el doble. Con aire parecido al de la pampa, los porcentajes se cumplieron.
 - **El radar también estima:** MESH y la rotación no son piedras medidas ni superceldas confirmadas.
 - ERA5 tiene 1,5° de detalle y los modelos de la web, 0,25°.
-- Repitiendo el 22 y 23 de diciembre de 2026, los núcleos de Santa Fe donde cayó granizo dan «media» y «alta»; de toda la región, 6 % da «alta» de granizo y 28 %, «media». Falta comparar con denuncias de acá.
+- Repitiendo el 22 y 23 de diciembre de 2026, los núcleos de Santa Fe donde cayó granizo dan «media» y «alta»; de toda la región, 6 % da «alta» de granizo y 28 %, «media». La comparación con granizo informado acá está abajo.
 
 ## Una tormenta, un punto; y la supercelda clara (23/12/2026)
 
@@ -61,3 +61,30 @@ La supercelda de La Rioja del 23/12/2026 salía como cuatro o cinco tormentas a 
 - **Supercelda clara** (`shared/peligros.ts`, `CORTANTE_CLARA`): con tope que sobresale o U/V fría, 5 rayos por minuto, SHIP de 0,3, índice de supercelda de 1 y cortante 0–6 km de 25 m/s, la probabilidad es alta aunque la cuenta quede corta. El radar vio rotación en 14 de 20 (70 %); las que ya daban alta, 66 % de 41. Son pocos casos. Con menos cortante no alcanza: con 20 m/s, menos de la mitad.
 - **Tipo**: una zona con menos de la quinta parte de los rayos de la más activa no cuenta para decir «línea» o «multicelda».
 - En la región, de 20:17 a 21:27 UTC: 7 de 797 puntos en «alta», todos de dos tormentas (La Rioja y una de Uruguay).
+
+## El tope y el granizo, con casos de acá (23/12/2026)
+
+**Con qué se comparó.** Los informes horarios de las estaciones argentinas (NOAA Global Hourly, 2018–2022): 232 episodios con granizo al norte de 42° S y a menos de 1600 m, y 480 tormentas sin granizo elegidas al azar en las mismas 61 estaciones. Cada uno pasó por el programa de Nubento con las nubes y rayos del GOES-16 y el aire de ERA5; quedaron 455 con una tormenta a menos de 45 km (182 con granizo). Es granizo de cualquier tamaño: el informe no lo mide.
+
+**Qué salió.**
+
+- **La altura del 0 °C faltaba en la cuenta.** Con el mismo tope, si está más abajo hay más nube donde crece la piedra y menos camino para derretirse. En las dos bases por separado resta: 0,6 por km en Estados Unidos y 0,7–0,9 acá. Se usa la de esa hora, no la más baja del día.
+- **El tope pesa el doble en el granizo grande.** Para 2,5 cm o más, cada km suma 0,3; para 4 cm o más, 0,66. De eso sale ahora si se la nombra grande.
+- **Solo, el tope dice poco acá:** el granizo informado cayó con topes de todas las alturas (AUC 0,56). Con más de 1,2 km sobre la tropopausa, 9 de 14.
+- Cuántos grados sobresale, cuántas veces se repite, la U/V fría, la temperatura del tope y cuánto se enfría no mejoraron nada en ninguna de las dos bases.
+- El agua en el aire ordenaba un poco mejor, pero no se usa: en el aire muy húmedo del Litoral no hay casos parecidos para probarla (con 45–55 mm y buen SHIP daba 37 % y pasó el 46 %; la del 0 °C da 46 %).
+
+| | Orden (AUC), EE. UU. | Orden (AUC), Argentina |
+|---|---|---|
+| Antes | 0,856 | 0,645 |
+| **Con el 0 °C** | **0,861** | **0,669** |
+
+De cada nivel de granizo (muy baja, baja, media, alta) lo tuvo el 3, 20, 39 y 55 % en Estados Unidos (antes 3, 19, 37 y 58 %).
+
+La mejora es chica. En los de acá, el porcentaje solo sirve para ordenar: se eligieron muchos más casos con granizo de los que hay. Los pesos son los de Estados Unidos, donde el radar da el tamaño; los de acá solo comprobaron.
+
+**Tamaño, en las 460 que dan «media» o «alta»:** se la nombra grande si esa cuenta da 10 % o más, o si el tamaño más común pasa los 2 cm. Pasaron los 4 cm el 17 % de esas y el 11 % de las otras: del tamaño se sigue sabiendo poco. «Muy grande» queda para «alta» con la mitad o más en esa cuenta: 4 de 7.
+
+**Estudios:** Bang y otros (2025, https://ntrs.nasa.gov/citations/20250010299): de lo que se ve en el infrarrojo, la diferencia entre el tope y la tropopausa fue lo que más se relacionó con el granizo grande. Bruick y otros (2019, https://pmc.ncbi.nlm.nih.gov/articles/PMC7241597): en el centro de Argentina, las tormentas con más chance de granizo son 1 a 2 km más altas que las otras.
+
+Las cuentas están en `scripts/calibracion/argentina/`.

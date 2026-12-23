@@ -183,16 +183,17 @@ test('viento de cada hora: se guarda, se interpola y falta sin romper', async ()
   const { encodeRun, decodeRun } = await import('../providers/modelos/guardado.ts');
   const f = (v: number) => new Float32Array(N).fill(v), run = new Date('2026-12-18T12:00:00Z');
   const src = { id: 'gfs', name: 'GFS', capeKind: 'MU', steps: [3, 6], everyH: 12, latestRun: async () => run,
-    step: async (_: Date, h: number): Promise<StepFields> => ({ cape: f(0), gust: f(10), precip: f(0), t2: f(20), shear: f(5), fzl: f(4000), ship: null, lr75: null, shear01: null, pwat: null, windex: null, viento: { mu: f(h), mv: f(-h), cu: f(20), cv: f(0), v5: f(25), h3: f(120), wi: f(40), sh: f(h / 6), ro: f(1), lr: f(7) } }) } as ModelSource;
+    step: async (_: Date, h: number): Promise<StepFields> => ({ cape: f(0), gust: f(10), precip: f(0), t2: f(20), shear: f(5), fzl: f(4000), ship: null, lr75: null, shear01: null, pwat: null, windex: null, viento: { mu: f(h), mv: f(-h), cu: f(20), cv: f(0), v5: f(25), h3: f(120), wi: f(40), sh: f(h / 6), ro: f(1), lr: f(7), fz: f(4000 - 100 * h) } }) } as ModelSource;
   const g = decodeRun(encodeRun({ run, days: await computeRun(src, run, 0) }))!;
   const store = new ModelStore([src], () => {}, undefined, () => ({ load: async () => g, save: async () => {} }));
   await store.loadSaved();
-  assert.deepEqual(store.viento(-60.6, -32.9, Date.parse('2026-12-18T16:30:00Z')), { mu: 4.5, mv: -4.5, cu: 20, cv: 0, v5: 25, h3: 120, wi: 40, sh: 0.75, ro: 1, lr: 7, shMin: 0.75, roMin: 1 });
+  assert.deepEqual(store.viento(-60.6, -32.9, Date.parse('2026-12-18T16:30:00Z')), { mu: 4.5, mv: -4.5, cu: 20, cv: 0, v5: 25, h3: 120, wi: 40, sh: 0.75, ro: 1, lr: 7, fz: 3550, shMin: 0.75, roMin: 1 });
   // Lo guardado por una versión anterior no trae el ambiente de cada hora: el viento sirve igual.
-  for (const d of g.days) for (const h of d.vientos ?? []) for (const k of ['sh', 'ro', 'lr'] as const) delete (h.c as Partial<typeof h.c>)[k];
+  for (const d of g.days) for (const h of d.vientos ?? []) for (const k of ['sh', 'ro', 'lr', 'fz'] as const) delete (h.c as Partial<typeof h.c>)[k];
   const viejo = decodeRun(encodeRun(g))!;
   assert.equal(viejo.days[0].vientos![0].c.mu[0], 3);
   assert.equal(viejo.days[0].vientos![0].c.sh, undefined);
+  assert.equal(viejo.days[0].vientos![0].c.fz, undefined);
   assert.equal(store.viento(-60.6, -32.9, Date.parse('2026-12-19T16:30:00Z')), null);
 });
 
