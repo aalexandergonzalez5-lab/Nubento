@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MEZCLADA, potencialDe, severa, type Aire } from '../../shared/potencial.ts';
-import { enParte, partesVivas, peligrosEn, quedan } from '../../shared/riesgo.ts';
+import { enParte, partesDe, partesVivas, peligrosDia, peligrosEn, quedan } from '../../shared/riesgo.ts';
 import { AYUDAS } from '../../shared/potencial.ts';
 import { Potenciales, potencialEn, type FuentePot } from '../potencial.ts';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { RiesgoHistoria } from '../riesgo-historia.ts';
 import { nucleoCerca, type Nucleo } from '../nucleos.ts';
-import { resumenZonas, probEn, N as NR, casilla, type Datos } from '../../src/inicio/riesgo-cuentas.ts';
+import { acertadas, leer, resumenZonas, probEn, N as NR, casilla, type Datos } from '../../src/inicio/riesgo-cuentas.ts';
 import { CAPAS } from '../../shared/riesgo.ts';
 import { diaSevero, tiraHtml } from '../../src/inicio/severo.ts';
 import type { ModelDay, ModelsPointResponse } from '../../shared/modelos.ts';
@@ -27,6 +31,7 @@ test('potencial: pide energía, viento y algo que dispare; lo que falta medir no
   assert.equal(c({ frente: Infinity, rota: 0, cape: 1000 }), 1);
   assert.equal(c({ rota: 0 }), 2);
   assert.equal(c({ rota: NaN }), 3);
+  assert.equal(c({ frente: Infinity, rota: 0, cape: 3500 }), 3, 'extremo: alcanza solo');
   assert.equal(c({ frente: NaN }), 3);
   assert.equal(potencialDe(aire({ cape: NaN })), null);
   assert.deepEqual(potencialDe(aire())!.a, ['frente', 'rota']);
@@ -34,8 +39,9 @@ test('potencial: pide energía, viento y algo que dispare; lo que falta medir no
 });
 
 test('peligro por horas: sin tormenta no hay nada; el potencial sube hasta media y baja un escalón', () => {
-  assert.deepEqual([enParte('granizo', 3, 0, 3), enParte('granizo', 3, 3, null), enParte('granizo', 3, 3, 0), enParte('granizo', 1, 3, 3), enParte('granizo', 2, 3, 3), enParte('granizo', 1, 2, 3)], [0, 3, 2, 2, 2, 1]);
-  // Las ráfagas, la lluvia y el tornado no cambian.
+  assert.deepEqual([enParte('granizo', 3, 0, 3), enParte('granizo', 3, 3, null), enParte('granizo', 3, 3, 0), enParte('granizo', 1, 3, 3), enParte('granizo', 2, 3, 3), enParte('granizo', 1, 2, 3), enParte('granizo', 0, 2, 3), enParte('granizo', 0, 3, 3)], [0, 3, 2, 2, 2, 2, 0, 1]);
+  // Las ráfagas solo dejan de ser «muy baja»; la lluvia y el tornado no cambian.
+  assert.deepEqual([enParte('rafagas', 0, 1, 3), enParte('rafagas', 0, 0, 3), enParte('rafagas', 0, 3, 2), enParte('rafagas', 1, 3, 3)], [1, 0, 0, 1]);
   assert.deepEqual([enParte('rafagas', 3, 3, 0), enParte('lluvia', 1, 3, 3), enParte('tornado', 1, 3, 3)], [3, 1, 1]);
 });
 
@@ -93,4 +99,36 @@ test('mapa: el total de hoy cuenta desde ahora y el potencial no se mezcla con �
   assert.deepEqual([probEn(d, 'todo', null, k), probEn({ ...d, desde: 2 }, 'todo', null, k), probEn(d, 'todo', 2, k)], [2, 0, 0]);
   assert.deepEqual([probEn(d, 'potencial', null, k), probEn({ ...d, desde: 3 }, 'potencial', null, k)], [3, 0]);
   assert.deepEqual(resumenZonas({ ...d, desde: 2 }, 'potencial', null, new Uint8Array(NR).fill(0), []), []);
+});
+
+test('las superceldas suman ráfagas un escalón abajo, y la hora de los modelos tiene margen', () => {
+  const m = (partes: ModelDay['partes']) => dia({ windex: 20, partes }), a = [q(0, 0), q(0, 0), q(5, 2000), q(0, 0)], b = [q(0, 0), q(0, 0), q(0, 0), q(5, 2000)];
+  const ds = [m(a), m(b)];
+  assert.deepEqual([peligrosDia(ds).supercelda.c, peligrosDia(ds).rafagas.c], [3, 2]);
+  assert.equal(peligrosDia(ds.map((d) => ({ ...d, shearStorm: 10 }))).rafagas.c, 0);
+  assert.deepEqual(partesDe(ds).map((x) => x!.c), [0, 0, 2, 2]);
+  // Seis horas en el medio ya no es la misma tormenta.
+  assert.deepEqual(partesDe([m(a), m([q(5, 2000), q(0, 0), q(0, 0), q(0, 0)])]).map((x) => x!.c), [1, 0, 1, 0]);
+});
+
+test('el mapa de ayer: queda el primero, cuenta las severas y se borra al día siguiente', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'riesgo-')), h = new RiesgoHistoria(dir), t = Date.parse('2026-12-23T12:00:00Z'), DIA = 24 * 3600_000;
+  const g = Object.fromEntries(CAPAS.map((k) => [k, Buffer.alloc(NR)])), k = casilla(-64, -31);
+  g.granizo[k] = 3; g.p2[k] = 3;
+  const r = (nombre: string) => JSON.stringify({ fecha: '2026-12-23', modelos: [{ nombre, run: '' }], partes: [true, true, true, true], capas: Object.fromEntries(CAPAS.map((c) => [c, g[c].toString('base64')])) });
+  const n = (lon: number, clase: number) => ({ lon, lat: -31, clase }) as unknown as Nucleo, tarde = Date.parse('2026-12-23T19:00:00Z');
+  await h.guardar(r('uno'), t);
+  await h.guardar(r('dos'), t + 3600_000);
+  await h.guardar(r('otro día'), t + DIA);
+  await h.ver([n(-64, 3), n(-60, 3), n(-58, 2)], tarde);
+  await h.ver([n(-62, 3)], tarde + 60_000);
+  await h.ver([n(-63.9, 3)], tarde + 600_000);
+  assert.equal(await h.ayer(t), null);
+  const a = (await h.ayer(t + DIA))!;
+  assert.deepEqual([a.riesgo.modelos[0].nombre, a.severas.map((s) => s.lon), acertadas(leer(a.riesgo), a.severas)], ['uno', [-64, -60], 1]);
+  await h.limpiar(t + DIA);
+  assert.equal((await readdir(dir)).length, 2);
+  await h.limpiar(t + 2 * DIA);
+  assert.equal((await readdir(dir)).length, 0);
+  await rm(dir, { recursive: true });
 });

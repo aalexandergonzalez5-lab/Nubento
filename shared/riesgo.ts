@@ -25,14 +25,16 @@ export interface PeligrosDia {
   /** Entre cuánto y cuánto llueve según el modelo; null: ninguno lo da. */
   lluvia: P & { lo: number | null; hi: number | null };
 }
+const conSupercelda = (r: P, s: P): P => (s.c - 1 > r.c ? { ...s, c: (s.c - 1) as Chance } : r);
 export function peligrosDia(ds: ModelDay[]): PeligrosDia {
   const p = dayProbs(ds), cd = p.cd, ship = cd.ship ?? 0;
   const mms = ds.flatMap((d) => (d.precip === null ? [] : [d.precip])), nl = mms.filter((x) => x >= LLUVIA_FUERTE_MM).length;
   return {
     tormenta: p.storm,
     granizo: { ...p.hail, tam: ship >= SHIP_CINCO_CM ? 3 : ship >= SHIP_CON_SUP ? 2 : 1 },
-    // La ráfaga puede ser de tormenta (WINDEX) o de viento que da el modelo: vale la más probable.
-    rafagas: p.gust.c > p.sgust.c ? p.gust : p.sgust,
+    // La ráfaga puede ser de una nube que se desploma (WINDEX) o de viento que da el modelo: vale la más probable. Las
+    // superceldas también las dan y ningún modelo de estos las resuelve: cuentan un escalón menos.
+    rafagas: conSupercelda(p.gust.c > p.sgust.c ? p.gust : p.sgust, p.sup),
     supercelda: p.sup,
     tornado: p.tor,
     lluvia: { n: nl, of: mms.length, c: chanceOf(nl, mms.length), lo: mms.length ? Math.min(...mms) : null, hi: mms.length ? Math.max(...mms) : null },
@@ -40,12 +42,17 @@ export function peligrosDia(ds: ModelDay[]): PeligrosDia {
 }
 
 export const PARTES = ['Madrugada', 'Mañana', 'Tarde', 'Noche'], HORAS = ['0 a 6', '6 a 12', '12 a 18', '18 a 24'];
-/** Tormenta en cada parte del día: cuántos modelos dan ahí lluvia con aire inestable. null: esa parte no la da ninguno. */
+/**
+ * Tormenta en cada parte del día: cuántos modelos dan ahí lluvia con aire inestable. Los modelos aciertan más el día que la
+ * hora: si uno la da en esa parte y los demás justo antes o después, es «media». null: esa parte no la da ninguno.
+ */
 export function partesDe(ds: ModelDay[], dia: Chance = dayProbs(ds).storm.c): ({ c: Chance; mm: number } | null)[] {
   return PARTES.map((_, k) => {
-    const xs = ds.flatMap((d) => { const q = d.partes?.[k]; return q && q.mm !== null && typeof q.cape === 'number' ? [{ mm: q.mm, cape: q.cape }] : []; });
+    const hay = (d: ModelDay, h: number) => { const q = d.partes?.[h]; return !!q && (q.mm ?? 0) >= STORM_MM && (q.cape ?? 0) >= WET_CAPE; };
+    const xs = ds.flatMap((d) => { const q = d.partes?.[k]; return q && q.mm !== null && typeof q.cape === 'number' ? [{ mm: q.mm, aca: hay(d, k), cerca: hay(d, k - 1) || hay(d, k) || hay(d, k + 1) }] : []; });
+    const n = xs.filter((q) => q.aca).length;
     // Una parte no puede ser más probable que el día entero (pasa si a un modelo le falta esa parte).
-    return xs.length ? { c: Math.min(dia, chanceOf(xs.filter((q) => q.mm >= STORM_MM && q.cape >= WET_CAPE).length, xs.length)) as Chance, mm: consensus(xs.map((q) => q.mm))! } : null;
+    return xs.length ? { c: Math.min(dia, n && xs.every((q) => q.cerca) ? Math.max(2, chanceOf(n, xs.length)) : chanceOf(n, xs.length)) as Chance, mm: consensus(xs.map((q) => q.mm))! } : null;
   });
 }
 
@@ -62,12 +69,14 @@ export const quedan = (hoy: boolean, now: number) => [0, 1, 2, 3].filter((k) => 
 /**
  * Un peligro en una parte del día: no más probable que la tormenta en esas horas. El granizo grande y las superceldas miran
  * además el potencial de esas horas (los índices de los modelos son lo más alto del día): sin potencial bajan un escalón, y
- * con potencial alto donde todos los modelos dan tormenta suben uno, hasta «media». `pot` null: no se sabe, no cambia nada.
+ * con potencial alto suben uno, hasta «media», si algún modelo ya lo mostraba o si todos dan tormenta. `pot` null: no se sabe, no cambia nada.
  */
 export function enParte(id: RiesgoId, c: number, tormenta: number, pot: number | null): Chance {
   const x = Math.min(c, tormenta);
+  // El potencial sale de una cuenta hecha con granizo y con ráfagas: si es alto y puede haber tormenta, el viento no es «muy bajo».
+  if (id === 'rafagas') return (pot === 3 && tormenta && !x ? 1 : x) as Chance;
   if (pot === null || (id !== 'granizo' && id !== 'supercelda')) return x as Chance;
-  return (pot === 0 ? Math.max(0, x - 1) : pot === 3 && tormenta === 3 && x < 2 ? x + 1 : x) as Chance;
+  return (pot === 0 ? Math.max(0, x - 1) : pot === 3 && x < 2 && (x || tormenta === 3) ? x + 1 : x) as Chance;
 }
 /** Los peligros de un punto en esas partes (lo más probable de cada una). null: falta alguna, vale lo del día. */
 export function peligrosEn(ds: ModelDay[], pots: (Potencial | null)[] | undefined, ks: number[]): (Record<RiesgoId, Chance> & { tormenta: Chance }) | null {
@@ -78,6 +87,11 @@ export function peligrosEn(ds: ModelDay[], pots: (Potencial | null)[] | undefine
 }
 /** El mayor potencial de esas partes. */
 export const potencialDe = (pots: (Potencial | null)[] | undefined, ks: number[]): Potencial | null => ks.reduce<Potencial | null>((a, k) => { const q = pots?.[k]; return q && (!a || q.c > a.c) ? q : a; }, null);
+
+/** Una tormenta severa vista por satélite y rayos (estimada, no un reporte confirmado). */
+export interface SeveraVista { t: number; lon: number; lat: number }
+/** El primer mapa que se armó ayer y las severas que se vieron ese día. */
+export interface RiesgoAyerResponse { hecho: string; riesgo: RiesgoResponse; severas: SeveraVista[] }
 
 /** Lo que cubre el mapa, cada 0,25°. */
 export const CAJA = { oeste: -76, norte: -20, paso: 0.25, ni: 121, nj: 145 };
