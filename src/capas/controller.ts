@@ -25,6 +25,7 @@ import { avisarFallas, conFalla, recargarFallas, registrarProtocolo } from './pi
 import { ponerHistoria } from './cuadros-sat.ts';
 import { ralear } from '../../shared/historia.ts';
 import { ago, cuadrosDe, hhmm, hhmmDia, ventana, type Cuadro } from './logic.ts';
+import { LAPIZ } from '../dibujo/icono.ts';
 import { CAPAS, CATEGORIAS, JUNTO, SUB, type Categoria } from './menu.ts';
 import { acumHeadline, exagera, lluviaHeadline, satHeadline, stormClass, type PointCtx } from './mezcla.ts';
 import { DEFAULT_OPTIONS, FRAME_MS, GUARDADAS, loadOptions, saveOptions, type Opciones } from './options.ts';
@@ -122,7 +123,7 @@ export class CapasController {
   /** Sube cada vez que se guarda una paleta propia: obliga a repintar aunque el id sea el mismo. */
   private palVersion = 0;
   private split: SplitView | null = null;
-  private splitHooks: (Pick<SplitHost, 'basemap' | 'pick'> & { hora(t: number | null): void; avisos: AvisosMapa; lugar(): { lon: number; lat: number } | null }) | null = null;
+  private splitHooks: (Pick<SplitHost, 'basemap' | 'pick' | 'dibujo'> & { conDibujos(): boolean; hora(t: number | null): void; avisos: AvisosMapa; lugar(): { lon: number; lat: number } | null }) | null = null;
   private trayectorias: TrayectoriasLayer | null = null;
   private rayos: Lightning | null = null;
   private sat: SatLayer | null = null;
@@ -184,6 +185,11 @@ export class CapasController {
     this.largos = new LongFlashLayer(this.map, llego);
     this.peligro = new PeligroLayer(this.map);
     this.tsat = new SatStormsLayer(this.map, llego);
+    // Al ponerse a dibujar, el menú abierto taparía el mapa.
+    document.addEventListener('nb-analizar', () => {
+      this.tray = null;
+      this.render();
+    });
     // Las cartas llegan después de prenderla: ahí la barra gana las horas que vienen.
     this.sinop = new SinopticaLayer(this.map, () => (this.rebuild(this.cuadros), this.updated()));
     this.attach();
@@ -394,6 +400,7 @@ export class CapasController {
       variante: (p) => this.varianteDe(p),
       basemap: () => this.splitHooks!.basemap(),
       pick: (lng, lat) => this.splitHooks!.pick(lng, lat),
+      dibujo: (m, si) => this.splitHooks!.dibujo(m, si),
       main: () => ({ vista: this.principal ?? 'color', time: this.slots[this.index]?.time ?? null }),
       storms: () => this.tsat?.current() ?? null,
     });
@@ -595,6 +602,7 @@ export class CapasController {
         title: this.conCarta && !(v && (esPeligro(v) || esLluvia(v))) ? (this.futuro ? 'Sinóptica · pronóstico' : 'Sinóptica') : v && esPeligro(v) ? `${PEL_NOMBRE[v]} (estimado, no oficial)` : v === 'acumulado' ? `Lluvia en ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : v ? nombreDe(v).name : 'Mapa',
         time,
         linea: this.futuro ? 'Frentes: cálculo de Nubento, no oficial · Datos: ECMWF' : `${this.conCarta ? 'Frentes: Nubento con ECMWF, no oficial · ' : ''}${p ? 'Lluvia estimada por satélite' : 'Satélite GOES-19'}${this.opts.nowcast ? ' · Seguimiento estimado' : ''}`,
+        dibujos: this.splitHooks?.conDibujos(),
         unit: pal ? ESCALA[pal.family].unit : '',
         pal: v && v !== 'foto' && !esPeligro(v) ? pal : null,
         range: pal ? ESCALA[pal.family].range : [0, 1],
@@ -823,6 +831,7 @@ export class CapasController {
   private elegir(q: string) {
     const o = this.opts;
     if (q === 'guardar') return this.openSave();
+    if (q === 'analizar') return void document.dispatchEvent(new CustomEvent('nb-analizar'));
     if (q === 'galeria' || q === 'opts') {
       this.tab = q === 'galeria' ? 'elegir' : 'mapa';
       return this.openDialog(true);
@@ -1186,7 +1195,7 @@ export class CapasController {
     host.innerHTML = this.tray
       ? `<div class="rb-tiles" role="group">${CAPAS[this.tray]
           .map((t) => `<button type="button" class="rt" data-q="${t.q}" aria-pressed="${this.prendido(t.q)}" title="${esc(t.frase)}">${escenaImg(t.esc, true)}<span>${esc(t.nombre)}</span></button>`)
-          .join('')}${this.tray === 'mas' ? `<button type="button" class="rt rt-ico" data-q="opts">${ICO.opciones}<span>Opciones</span></button>` : ''}</div>${this.tray === 'sinoptica' ? this.tiraCarta() : this.tiraFondo()}${this.tiraPaletas()}`
+          .join('')}${this.tray === 'mas' ? `<button type="button" class="rt rt-ico" data-q="analizar">${LAPIZ}<span>Analizar</span></button><button type="button" class="rt rt-ico" data-q="opts">${ICO.opciones}<span>Opciones</span></button>` : ''}</div>${this.tray === 'sinoptica' ? this.tiraCarta() : this.tiraFondo()}${this.tiraPaletas()}`
       : '';
     if (host.firstElementChild) host.firstElementChild.scrollLeft = x;
     const tira = host.querySelector<HTMLElement>('.pm-t'), el = tira?.querySelector<HTMLElement>('[aria-pressed="true"]');

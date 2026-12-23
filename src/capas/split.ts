@@ -32,6 +32,8 @@ export interface SplitHost {
   basemap(): Promise<PreparedStyle>;
   /** Se tocó un punto en un panel: lo mismo que tocar el mapa principal. */
   pick(lng: number, lat: number): void;
+  /** Se armó (o cambió de estilo) el mapa de un panel, o se va a cerrar: para el modo análisis. */
+  dibujo(map: MlMap, si: boolean): void;
   /** Qué muestra el mapa principal y a qué hora (para su etiqueta). */
   main(): { vista: VistaId; time: number | null };
   /** Las tormentas de la hora que se mira (para los paneles de «Severo»). */
@@ -166,6 +168,7 @@ export class SplitView {
       pane.caminos = new TrayectoriasLayer(map);
       pane.caminos.attach(beforeId);
       this.ponerCaminos(pane);
+      this.host.dibujo(map, true);
       pane.ready = true;
       this.placeCross(pane);
       this.showPane(pane);
@@ -189,6 +192,7 @@ export class SplitView {
   private destroy(pane: Pane) {
     pane.sat?.show(false, null);
     pane.peligro?.soltar();
+    if (pane.map) this.host.dibujo(pane.map, false);
     pane.map?.remove();
     pane.map = null;
     pane.ready = false;
@@ -364,6 +368,7 @@ export class SplitView {
         pane.lluvia?.attach(beforeId);
         pane.peligro?.attach(beforeId);
         pane.caminos?.attach(beforeId);
+        this.host.dibujo(map, true);
         pane.ready = true;
         this.showPane(pane);
       });

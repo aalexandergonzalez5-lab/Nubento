@@ -1457,3 +1457,52 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 :root[data-modo='celu'].ref-min .rl-bar { height: 6px; }
 :root[data-modo='celu'].ref-min .lg-toggle { top: 2px; right: 3px; width: 19px; height: 19px; background: none; }
 :root[data-modo='celu'] .mh-acp { margin-top: 8px; }
+
+/* ---------- modo análisis: dibujar sobre el mapa ---------- */
+.lapiz-btn { position: relative; }
+.lapiz-btn.con::after { content: ''; position: absolute; top: 5px; right: 5px; width: 8px; height: 8px; border-radius: 50%; background: var(--naranja); box-shadow: 0 0 0 2px var(--bg); }
+:root[data-analisis] { --sheet-h: calc(var(--dib-h, 150px) + 6px) !important; --sheet-peek: calc(var(--dib-h, 150px) + 6px) !important; }
+/* Pantalla limpia para filmar: quedan el mapa, la barra de tiempo, las referencias y las herramientas. */
+:root[data-analisis] :is(.topbar, .panel, .ray-chip), :root[data-analisis] .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group:not(:has(.maplibregl-ctrl-zoom-in)) { display: none; }
+:root[data-analisis] :is(.maplibregl-ctrl-bottom-left, .maplibregl-ctrl-bottom-right) { visibility: visible; }
+:root[data-analisis][data-modo='compu'] .maplibregl-ctrl-bottom-right { right: 0; }
+:root[data-analisis][data-split][data-modo='compu'] { --sp-r: 12px; --sp-b: calc(var(--dib-h, 100px) + 8px); }
+:root[data-analisis] .est-card { bottom: calc(var(--dib-h, 150px) + 8px); }
+.dib-cab {
+  position: fixed; z-index: 3; top: 0; left: 0; right: 0; height: calc(var(--top-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 12px 0 14px;
+  display: flex; align-items: center; justify-content: space-between; pointer-events: none;
+}
+.dib-cab b { padding: 5px 12px; border-radius: 999px; background: var(--bg); box-shadow: var(--shadow); font-size: 14px; letter-spacing: -.01em; }
+.dib-cab button { pointer-events: auto; min-height: 38px; padding: 0 18px; border: 0; border-radius: 19px; background: var(--accent); color: var(--on-accent); box-shadow: var(--shadow); font-size: 14px; font-weight: 700; cursor: pointer; }
+.dib {
+  position: fixed; z-index: 5; bottom: calc(8px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); width: min(600px, calc(100% - 16px));
+  padding: 7px 8px 8px; border-radius: 18px; background: var(--bg); color: var(--fg); box-shadow: var(--shadow); user-select: none; -webkit-user-select: none;
+}
+:is(.dib, .dib-cab, .dib-texto)[hidden] { display: none; }
+.dib button { cursor: pointer; }
+.dib-ay { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; margin: 0 4px 5px; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
+.dib-ay button { flex: none; min-height: 32px; padding: 0 13px; border: 0; border-radius: 16px; background: var(--accent); color: var(--on-accent); font-size: 12.5px; font-weight: 700; }
+.dib-h { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.dib-h::-webkit-scrollbar { display: none; }
+.dib-h button { flex: 1 0 60px; display: grid; justify-items: center; align-content: center; gap: 2px; height: 50px; padding: 0; border: 0; border-radius: 12px; background: var(--bg-2); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.dib-h button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
+.dib-h button[aria-pressed='true'] svg { color: inherit !important; }
+.dib-c { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
+.dib-c button { flex: none; display: grid; place-items: center; width: 36px; height: 40px; padding: 0; border: 0; border-radius: 11px; background: none; }
+.dib-c button:disabled { opacity: .3; cursor: default; }
+.dib-col { display: flex; }
+.dib-col button { width: 31px; }
+.dib-col i { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgb(120 130 150 / .6); }
+.dib-col button[aria-pressed='true'] i { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4.5px var(--accent); }
+.dib-c [data-d='grosor'] i { width: 22px; border-radius: 4px; background: currentColor; }
+.dib :focus-visible, .dib-cab :focus-visible, .dib-texto :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.dib-texto {
+  position: fixed; z-index: 6; top: calc(var(--rbar-b, 120px) + 10px); left: 50%; transform: translateX(-50%); width: min(400px, calc(100% - 20px));
+  display: flex; gap: 6px; padding: 7px; border-radius: 16px; background: var(--bg); color: var(--fg); box-shadow: var(--shadow);
+}
+.dib-texto input { flex: 1; min-width: 0; height: 42px; padding: 0 12px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-2); color: inherit; font: inherit; font-size: 16px; }
+.dib-texto button { flex: none; min-width: 42px; padding: 0 12px; border: 0; border-radius: 11px; background: var(--bg-2); font-weight: 700; cursor: pointer; }
+.dib-texto button[type='submit'] { background: var(--accent); color: var(--on-accent); }
+.dib-on, .dib-on .maplibregl-canvas { cursor: crosshair !important; touch-action: none !important; }
+.dib-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.dib-svg path { stroke-linecap: round; stroke-linejoin: round; }

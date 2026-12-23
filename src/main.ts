@@ -16,6 +16,8 @@ import { addWarningLayers, avisosListos, setWarningData, setAcpRelleno, setSimbo
 import { PAISES, type Pais, acpRelations, activeAt, dayOptions, dayStartOf, groupKey, groupWarnings, maxLevel, notExpired, onDay, olderAcpIds, relativeAgo, shortWhen, timeOptions, warningsAtPoint } from './warnings/logic.ts';
 import { nubiSvg } from './asistente/personaje.ts';
 import { NOMBRE, iconoSvg } from './warnings/iconos.ts';
+import { LAPIZ } from './dibujo/icono.ts';
+import type { ModoAnalisis } from './dibujo/modo.ts';
 import { FENOMENOS, fenomenoDe, type Fenomeno } from './warnings/fenomeno.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
@@ -247,6 +249,7 @@ async function initMap() {
   map.addControl(estacionesBtn, 'bottom-right');
   map.addControl(new FondoControl(), 'bottom-right');
   map.addControl(new NubiControl(), 'bottom-right');
+  map.addControl(lapizBtn, 'bottom-right');
   map.addControl(new ml.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new ml.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
   map.addControl(legends, 'bottom-left');
@@ -261,11 +264,24 @@ async function initMap() {
     if (isMobile()) map.getContainer().querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno, prefs.avisoSimbolos);
     refreshMapData();
+    conDibujo.add(map);
+    // Lo dibujado antes de recargar la página sigue ahí.
+    if (sessionStorage.getItem('nb.dibujo')?.length! > 2) void cargarAnalisis();
     capas = new CapasController(map, () => beforeId, render, legends.capasHost);
     capas.setAlertsShown(prefs.mostrarAlertas);
     capas.setSplitHooks({
       basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos),
-      pick: (lng, lat) => capas?.tap(lng, lat, map.project([lng, lat])) || pickAt(new ml.LngLat(lng, lat)),
+      pick: (lng, lat) => {
+        if (analisis?.dibujando || capas?.tap(lng, lat, map.project([lng, lat])) || analisis?.activo) return;
+        pickAt(new ml.LngLat(lng, lat));
+      },
+      dibujo: (m, si) => {
+        if (si) conDibujo.add(m);
+        else conDibujo.delete(m);
+        if (si) analisis?.mapa(m);
+        else analisis?.sacar(m);
+      },
+      conDibujos: () => analisis?.hay ?? false,
       lugar: () => state.probe ?? state.user,
       hora: (t) => {
         horaMapa = t;
@@ -300,15 +316,17 @@ async function initMap() {
   });
 
   map.on('click', (e) => {
-    if (clickHook?.(e)) return;
-    const rio = riosEnMapa() ? rioEn(map, e.point) : null;
+    if (analisis?.dibujando || clickHook?.(e)) return;
+    // Analizando el panel está cerrado: solo se abren las fichas que van sobre el mapa.
+    const enPanel = !analisis?.activo;
+    const rio = enPanel && riosEnMapa() ? rioEn(map, e.point) : null;
     if (rio) return abrirRio(rio, false);
-    const sd = state.tab === 'sondeos' ? sondeoEn(map, e.point) : null;
+    const sd = enPanel && state.tab === 'sondeos' ? sondeoEn(map, e.point) : null;
     if (sd) return abrirSondeo(sd, false);
     const est = prefs.mostrarEstaciones ? estaciones.una(estacionEn(map, e.point)) : null;
     if (est) return abrirEstacion(est);
     cerrarEstacion();
-    if (capas?.tap(e.lngLat.lng, e.lngLat.lat, e.point)) return;
+    if (capas?.tap(e.lngLat.lng, e.lngLat.lat, e.point) || !enPanel) return;
     pickAt(e.lngLat);
   });
   map.on('moveend', mirarEstaciones);
@@ -346,6 +364,7 @@ async function reloadStyle(todo = false) {
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno, prefs.avisoSimbolos);
     refreshMapData();
     capas?.reattach();
+    analisis?.mapa(map);
   });
 }
 
@@ -750,6 +769,46 @@ document.addEventListener('nb-nubi', (e) => {
   const { q, sondeo, lat, lon } = (e as CustomEvent).detail;
   void inicio?.charlar(q, { ...sondeo, lat, lon });
 });
+
+// ---------- modo análisis: dibujar sobre el mapa ----------
+let analisis: ModoAnalisis | null = null;
+/** El mapa principal y los paneles de la pantalla dividida. */
+const conDibujo = new Set<MlMap>();
+async function cargarAnalisis() {
+  const { ModoAnalisis } = await import('./dibujo/modo.ts');
+  if (!analisis) {
+    analisis = new ModoAnalisis(() => lapizBtn.sync());
+    for (const m of conDibujo) analisis.mapa(m);
+    lapizBtn.sync();
+  }
+  return analisis;
+}
+async function analizar() {
+  cerrarEstacion();
+  abrirVer(false);
+  (await cargarAnalisis()).abrir();
+}
+document.addEventListener('nb-analizar', () => void analizar());
+
+class LapizControl implements IControl {
+  private el = document.createElement('div');
+  constructor() {
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    this.el.innerHTML = `<button type="button" class="locate-btn lapiz-btn" title="Modo análisis" aria-label="Modo análisis: dibujar en el mapa">${LAPIZ}</button>`;
+    this.el.querySelector('button')!.addEventListener('click', () => document.dispatchEvent(new CustomEvent('nb-analizar')));
+  }
+  /** Un puntito si quedó algo dibujado. */
+  sync() {
+    this.el.querySelector('button')!.classList.toggle('con', analisis?.hay ?? false);
+  }
+  onAdd() {
+    return this.el;
+  }
+  onRemove() {
+    this.el.remove();
+  }
+}
+const lapizBtn = new LapizControl();
 
 /** Nubi también está en el mapa. */
 class NubiControl implements IControl {
