@@ -39,6 +39,7 @@ Esta tabla usa los pesos finales sobre los mismos casos. En días que el ajuste 
 - **Supercelda:** lo mismo, con el índice de giro y la cortante en lugar de SHIP.
 - **Lluvia intensa:** qué tan lento va, los rayos, la altura del tope, la lluvia del satélite y el ancho de esa zona.
 - **Manda la tormenta, no el aire.** «Alta» de granizo o supercelda pide un tope que sobresale o la U/V fría (en granizo: 61 % con eso, 38 % sin eso). «Media» pide eso o 5 rayos por minuto (sin ninguna de las dos, 24 %).
+- **El aire también tiene que acompañar.** El 23/12/2026 una tormenta de AMBA salía «media» de granizo con SHIP de 0,1 en ECMWF: se usaba el índice más alto de todo el día y nada lo frenaba. Ahora vale el de esa hora, y «media» pide que los modelos coincidan en SHIP de 0,2 o más (0,1 con 7 °C/km o más arriba) y «alta», 0,3. La supercelda pide además índice de giro de 1 y cortante de 12,5 m/s («alta», 2,3 y 18). En los mismos casos, «media» y «alta» se cumplieron el 37 y el 58 % en granizo y el 43 y el 54 % en supercelda; a cambio, de las que lo tuvieron quedan ahí el 32 y el 27 % (antes, 40 y 40 %). Si las estaciones o el globo miden más energía que los modelos, el freno no corre; lo medido abajo y los avisos del SMN siguen subiendo el nivel.
 - **El desvío a la izquierda no mejoró nada** en los pocos núcleos con el dato: se nombra en la ficha, pero ya no suma.
 - Lo que falta va con el valor del medio. Fuera del rango probado, la cuenta no sigue subiendo.
 

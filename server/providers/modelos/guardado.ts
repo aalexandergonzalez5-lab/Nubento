@@ -9,7 +9,7 @@
 import { brotliCompressSync, brotliDecompressSync, constants as zc } from 'node:zlib';
 import type { TextFile } from '../../github-file.ts';
 import { N } from './region.ts';
-import { CLAVES_VIENTO, type ClaveViento } from './fuentes.ts';
+import { CLAVES_AMBIENTE, CLAVES_VIENTO, type ClaveViento } from './fuentes.ts';
 import { CLAVES_HORA, type DayGrid, type Hora } from './index.ts';
 
 type FieldKey = Exclude<keyof DayGrid, 'date' | 'steps' | 'cubre' | 'horas' | 'vientos'>;
@@ -20,7 +20,7 @@ const SCALE: Record<FieldKey, number> = {
   ca0: 1, ca1: 1, ca2: 1, ca3: 1, capeStorm: 1, rota: 100, shipDia: 100, rotaDia: 100, ro0: 100, ro1: 100, ro2: 100, ro3: 100,
 };
 const SCALE_HORA: Record<(typeof CLAVES_HORA)[number], number> = { te: 10, hu: 10, pr: 10, u: 10, v: 10, nu: 10, ra: 10, mm: 10 };
-const SCALE_VIENTO: Record<ClaveViento, number> = { mu: 10, mv: 10, cu: 10, cv: 10, v5: 10, h3: 1, wi: 10 };
+const SCALE_VIENTO: Record<ClaveViento, number> = { mu: 10, mv: 10, cu: 10, cv: 10, v5: 10, h3: 1, wi: 10, sh: 100, ro: 100, lr: 100 };
 const KEYS = Object.keys(SCALE) as FieldKey[];
 const NONE = -32768;
 const VERSION = 2;
@@ -31,7 +31,7 @@ export interface SavedRun {
 }
 
 export function encodeRun(r: SavedRun): Buffer {
-  const head = { v: VERSION, n: N, run: r.run.toISOString(), days: r.days.map((d) => ({ date: d.date, steps: d.steps, has: KEYS.filter((k) => d[k]), horas: d.horas?.map((h) => [h.t, h.dt]), vientos: d.vientos?.map((h) => h.t) })) };
+  const head = { v: VERSION, n: N, run: r.run.toISOString(), days: r.days.map((d) => ({ date: d.date, steps: d.steps, has: KEYS.filter((k) => d[k]), horas: d.horas?.map((h) => [h.t, h.dt]), vientos: d.vientos?.map((h) => h.t), ambiente: !!d.vientos?.every((h) => h.c.sh) })) };
   const parts: Buffer[] = [];
   const poner = (a: Float32Array | Uint8Array, s: number) => {
     const q = new Int16Array(N);
@@ -49,6 +49,7 @@ export function encodeRun(r: SavedRun): Buffer {
   // Al final: una versión anterior lee los días igual y no se entera.
   for (const d of r.days) for (const h of d.horas ?? []) for (const k of CLAVES_HORA) poner(h.c[k], SCALE_HORA[k]);
   for (const d of r.days) for (const h of d.vientos ?? []) for (const k of CLAVES_VIENTO) poner(h.c[k], SCALE_VIENTO[k]);
+  for (const [i, d] of r.days.entries()) if (head.days[i].ambiente) for (const h of d.vientos ?? []) for (const k of CLAVES_AMBIENTE) poner(h.c[k], SCALE_VIENTO[k]);
   const h = Buffer.from(JSON.stringify(head));
   const len = Buffer.alloc(4);
   len.writeUInt32LE(h.length);
@@ -58,7 +59,7 @@ export function encodeRun(r: SavedRun): Buffer {
 export function decodeRun(b: Buffer): SavedRun | null {
   const raw = brotliDecompressSync(b);
   const hl = raw.readUInt32LE(0);
-  const head = JSON.parse(raw.subarray(4, 4 + hl).toString()) as { v: number; n: number; run: string; days: { date: string; steps: number; has: string[]; horas?: [number, number][]; vientos?: number[] }[] };
+  const head = JSON.parse(raw.subarray(4, 4 + hl).toString()) as { v: number; n: number; run: string; days: { date: string; steps: number; has: string[]; horas?: [number, number][]; vientos?: number[]; ambiente?: boolean }[] };
   // Otra versión o la grilla cambió: no sirve, se recalcula.
   if (head.v !== VERSION || head.n !== N) return null;
   let off = 4 + hl;
@@ -88,6 +89,9 @@ export function decodeRun(b: Buffer): SavedRun | null {
   });
   head.days.forEach((dh, i) => {
     if (dh.vientos) days[i].vientos = dh.vientos.map((t) => ({ t, c: Object.fromEntries(CLAVES_VIENTO.map((k) => [k, sacar(SCALE_VIENTO[k], new Float32Array(N))])) as Record<ClaveViento, Float32Array> }));
+  });
+  head.days.forEach((dh, i) => {
+    if (dh.ambiente) for (const h of days[i].vientos ?? []) for (const k of CLAVES_AMBIENTE) h.c[k] = sacar(SCALE_VIENTO[k], new Float32Array(N)) as Float32Array;
   });
   return { run: new Date(head.run), days };
 }

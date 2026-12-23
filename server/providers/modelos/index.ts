@@ -6,7 +6,7 @@
 import type { SuperficieModelo } from '../../../shared/inicio.ts';
 import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
 import { cellOf, N } from './region.ts';
-import { CLAVES_VIENTO, type ClaveViento, type ModelSource, type StepFields } from './fuentes.ts';
+import { CLAVES_AMBIENTE, CLAVES_VIENTO, type ClaveViento, type ModelSource, type StepFields } from './fuentes.ts';
 import type { VientoAhora } from '../../../shared/peligros.ts';
 import { STORM_MM, SUP_CAPE, WET_CAPE, WET_MM, WINDEX_CAPE } from '../../../shared/modelos.ts';
 import { availableParallelism } from 'node:os';
@@ -337,7 +337,7 @@ export class ModelStore {
     if (this.busy.has(src.id)) return;
     const have = this.data.get(src.id);
     // Guardada por una versión anterior, sin todos los días o sin el dato por horas: se completa sin dejar de mostrarla.
-    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2 && d.shipDia && d.vientos)) || (!!have.days[0]?.shipDia && !have.days[0].rotaDia) || (src.sup && !have.days.some((d) => d.horas)));
+    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2 && d.shipDia && d.vientos?.[0]?.c.sh)) || (!!have.days[0]?.shipDia && !have.days[0].rotaDia) || (src.sup && !have.days.some((d) => d.horas)));
     if (have && !corta && now - have.run.getTime() < src.everyH * 3600_000) return;
     if (now - (this.lastCheck.get(src.id) ?? 0) < CHECK_MS - 1000) return;
     this.lastCheck.set(src.id, now);
@@ -410,9 +410,17 @@ export class ModelStore {
       if (!b || b.t - now > 3.5 * 3600_000) continue;
       const f = b === a ? 0 : (now - a.t) / (b.t - a.t);
       const x = Object.fromEntries(CLAVES_VIENTO.map((q) => [q, a.c[q][c] + f * (b.c[q][c] - a.c[q][c])])) as unknown as VientoAhora;
-      if (Object.values(x).every(Number.isFinite)) xs.push(x);
+      if (!Object.values(x).every(Number.isFinite)) continue;
+      for (const q of CLAVES_AMBIENTE) {
+        const e = a.c[q] && b.c[q] ? a.c[q][c] + f * (b.c[q][c] - a.c[q][c]) : NaN;
+        if (Number.isFinite(e)) x[q] = e;
+      }
+      xs.push(x);
     }
-    return xs.length ? (Object.fromEntries(CLAVES_VIENTO.map((q) => [q, xs.reduce((s, x) => s + x[q], 0) / xs.length])) as unknown as VientoAhora) : null;
+    const junta = CLAVES_AMBIENTE.flatMap((q) => { const v = xs.flatMap((x) => x[q] ?? []); return v.length ? [[q, v.reduce((s, y) => s + y, 0) / v.length] as const] : []; });
+    // Lo que da el modelo que menos ve: para decir «media» tienen que coincidir.
+    const menor = (['sh', 'ro'] as const).flatMap((q) => { const v = xs.flatMap((x) => x[q] ?? []); return v.length ? [[`${q}Min`, Math.min(...v)] as const] : []; });
+    return xs.length ? (Object.fromEntries([...CLAVES_VIENTO.map((q) => [q, xs.reduce((s, x) => s + x[q], 0) / xs.length]), ...junta, ...menor]) as unknown as VientoAhora) : null;
   }
 
   /** `max`: cuántos días. Los primeros 3 tienen todo; de ahí en adelante, solo lo básico. */

@@ -5,7 +5,7 @@
 import { FUERZA, GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, SUP_CAPE, SUP_SHEAR_MS, SUP_SUR, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
 import { AYUDA_TEXT, FRENTE_KM, FRIO_C, GIRO, NORTE_MS, ROTA } from '../../shared/potencial.ts';
-import { LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
+import { AMBIENTE, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import { n0, n1 } from './texto.ts';
 
@@ -53,6 +53,7 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   ]),
   t(null, 'Lo propio de cada tormenta', [
     'A cada núcleo se le mira además hacia dónde va. En este hemisferio las superceldas se corren a la izquierda del viento que las empuja: si una lo hace y sus vecinas no, la ficha lo dice.',
+    `Una tormenta sola no alcanza: el aire también tiene que acompañar a esa hora. Si no coinciden los modelos en un SHIP de ${n1(AMBIENTE.ship[1])} o más, el granizo y la supercelda quedan en «baja», aunque la tormenta tenga muchos rayos. Lo que ya se midió abajo o avisó el SMN sí lo sube.`,
     'Granizo y superceldas: pesan qué tan alta es la nube respecto de la tropopausa, cuántos rayos tiene, cuánto se enfría el aire con la altura, el SHIP y cómo gira el viento. «Alta» pide además un tope que sobresalga de la nube, y «media», eso o al menos 5 rayos por minuto: un aire muy bueno solo no alcanza.',
     `Lluvia intensa: cuánto llueve según el satélite (fuerte desde ${LLUVIA_MMH[0]} mm por hora), qué tan ancha es esa zona, qué tan lento va, qué tan alta es la nube y cuántos rayos tiene. También cuenta lo que ya midió una estación o sumó en la última hora.`,
     'Las cuentas de granizo, superceldas y lluvia intensa se ajustaron con 6346 núcleos de tormenta vistos a la vez por satélite y por radar. Son de Estados Unidos, porque acá no hay un radar público para comparar: de cada 10 que decían «alta», entre 6 y 7 lo tuvieron.',

@@ -9,10 +9,10 @@ import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, Layer
 import { CAJA, latDe, lonDe } from '../../shared/riesgo.ts';
 
 /** Tormenta común y los seis niveles. */
-export const COL = ['#4a80e8', '#fbf0b4', '#f5c828', '#f68220', '#dc1e3e', '#96104a', '#7a2be0'];
+export const COL = ['#4a80e8', '#fbf0b4', '#f5c828', '#f68220', '#dc1e3e', '#96104a', '#7a2be0', '#a9c8f5', '#5b93e8', '#1f56c4'];
 /** El corredor y los tornados que ya pasaron: ningún nivel de riesgo usa este color. */
 const VIOLETA = '#c8a8ff';
-const FILO = ['#7aa5f5', '#fffbe0', '#fff0a8', '#ffd0a0', '#ffb0ba', '#f08ab4', '#d9bcff'];
+const FILO = ['#7aa5f5', '#fffbe0', '#fff0a8', '#ffd0a0', '#ffb0ba', '#f08ab4', '#d9bcff', '#d6e5fb', '#a5c4f4', '#7aa5f5'];
 const TIERRA = '#1b2850', AGUA = '#081230', HALO = 'rgba(7,16,41,.88)';
 const VACIO: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const porC = (cs: string[]) => ['match', ['get', 'c'], ...cs.slice(0, -1).flatMap((x, i) => [i, x]), cs.at(-1)] as unknown as ExpressionSpecification;

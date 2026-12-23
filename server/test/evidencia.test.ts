@@ -64,3 +64,11 @@ test('evidencia: en un sistema enorme va a la celda que tiene la estación, y de
   assert.deepEqual(ns.map((n) => n.clase), [3, 0]);
   assert.deepEqual(vivoEn(ns, -60, -34)!.abajo, ['ráfagas muy fuertes en Junín']);
 });
+
+test('ACP con «ocasional caída de granizo»: sube a baja, no a media', () => {
+  const acp = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...caja(-60, -34, 0.5), [-60.5, -34.5]]] }, properties: { kind: 'acp', event: 'TORMENTAS FUERTES', description: 'CON GRANIZO', onset: null, expires: new Date(T + 60 * MIN).toISOString() } } as never;
+  const de = (description: string) => evidenciaDe({ ...con([]), avisos: [{ ...(acp as object), properties: { ...(acp as { properties: object }).properties, description } } as never] }, storm(), dia(), T)?.acp?.granizo;
+  assert.equal(de('CON RAFAGAS Y OCASIONAL CAIDA DE GRANIZO'), 1);
+  assert.equal(de('CON RAFAGAS Y GRANIZO'), 2);
+  assert.equal(de('CON RAFAGAS'), 0);
+});
