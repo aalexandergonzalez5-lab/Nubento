@@ -752,6 +752,10 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .bmap[aria-pressed='true'] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); font-weight: 600; }
 .bm-sw { height: 30px; border-radius: 7px; border: 1px solid rgba(0, 0, 0, 0.12); }
 
+/* Desde el botón del mapa: sin oscurecer, para ver cómo queda cada uno. */
+.ropts.fondo { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.ropts.fondo .sheet { box-shadow: 0 -4px 28px rgba(2, 6, 23, 0.32); }
+
 /* ---------- resumen de rayos ---------- */
 .ray-sum { margin: 10px 0 4px; padding: 10px 12px; border-radius: 12px; background: var(--bg-2); font-size: 13px; }
 .rs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; font-size: 12.5px; }

@@ -21,7 +21,7 @@ import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { ModelsCard } from './ui/modelos.ts';
 import type { CapasController, CapaInicio } from './capas/controller.ts';
-import { ajustesView, applyPrefs, loadPrefs, savePrefs, type Prefs } from './ui/ajustes.ts';
+import { ajustesView, applyPrefs, fondoView, loadPrefs, savePrefs, type Prefs } from './ui/ajustes.ts';
 import { LS_BIENVENIDA, showAviso, showBienvenida } from './ui/bienvenida.ts';
 import { showTour } from './ui/tour.ts';
 import { showComentarios } from './ui/comentarios.ts';
@@ -196,6 +196,7 @@ async function initMap() {
   map.addControl(new ml.AttributionControl({ compact: true, customAttribution: SMN_ATTRIBUTION }), 'bottom-right');
   map.addControl(new LocateControl(), 'bottom-right');
   map.addControl(estacionesBtn, 'bottom-right');
+  map.addControl(new FondoControl(), 'bottom-right');
   map.addControl(new NubiControl(), 'bottom-right');
   map.addControl(new ml.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new ml.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
@@ -629,6 +630,20 @@ class LocateControl implements IControl {
   }
 }
 
+/** Botón de las capas: elegir el mapa de fondo (topográfico, relieve, foto…). */
+class FondoControl implements IControl {
+  private el = document.createElement('div');
+  onAdd() {
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    this.el.innerHTML = `<button type="button" class="locate-btn fondo-btn" title="Mapa de fondo" aria-label="Elegir el mapa de fondo" aria-haspopup="dialog"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m3.5 12.2 8.5 4.7 8.5-4.7M3.5 16.2l8.5 4.7 8.5-4.7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`;
+    this.el.querySelector('button')!.addEventListener('click', () => openAjustes(true, true));
+    return this.el;
+  }
+  onRemove() {
+    this.el.remove();
+  }
+}
+
 /** Botón del termómetro: estaciones en el mapa, con un toque. */
 class EstacionesControl implements IControl {
   private el = document.createElement('div');
@@ -759,16 +774,19 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
 // Botón «Alertas» de los accesos rápidos del mapa.
 document.addEventListener('nb-alertas', (e) => setPref('mostrarAlertas', Boolean((e as CustomEvent<boolean>).detail)));
 
-function openAjustes(open: boolean) {
+/** `fondo`: solo la hoja para elegir el mapa de fondo. */
+function openAjustes(open: boolean, fondo = false) {
+  const deFondo = ajustesDlg.classList.contains('fondo');
   ajustesDlg.hidden = !open;
+  ajustesDlg.classList.toggle('fondo', open && fondo);
   if (open) {
     renderAjustes();
     ajustesDlg.querySelector<HTMLElement>('[data-aj="close"]')?.focus();
-  } else ajustesBtn.focus();
+  } else (deFondo ? document.querySelector<HTMLElement>('.fondo-btn') : ajustesBtn)?.focus();
 }
 
 function renderAjustes() {
-  if (!ajustesDlg.hidden) ajustesDlg.innerHTML = ajustesView(prefs, state.theme);
+  if (!ajustesDlg.hidden) ajustesDlg.innerHTML = (ajustesDlg.classList.contains('fondo') ? fondoView : ajustesView)(prefs, state.theme);
 }
 
 /** La lupa de arriba: ir a cualquier localidad y ver todo lo de ahí, sin cambiar tu ubicación. */
