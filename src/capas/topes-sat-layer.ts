@@ -7,7 +7,9 @@
  * menos de unos píxeles, para que se vea alejado.
  */
 import type { Map as MlMap } from 'maplibre-gl';
-import type { SatFrame, SatFramesResponse } from '../../shared/satelite.ts';
+import { cuadroDe } from '../../shared/historia.ts';
+import type { SatFrame } from '../../shared/satelite.ts';
+import { historia, pedirCuadros } from './cuadros-sat.ts';
 import { otHeightKm, type OtMark, type OtResponse } from '../../shared/topes.ts';
 
 const SRC = 'nb-ot';
@@ -29,6 +31,7 @@ export class SatTopsLayer {
   private visible = false;
   private time: number | null = null;
   private lastFrames = 0;
+  private hv = historia.v;
   private pending = new Set<string>();
   error: string | null = null;
 
@@ -85,11 +88,7 @@ export class SatTopsLayer {
 
   /** La imagen que corresponde a la hora pedida (la última que empezó hasta 5 min después). */
   private frame(): SatFrame | null {
-    if (!this.frames.length) return null;
-    if (this.time === null) return this.frames[this.frames.length - 1];
-    let best = this.frames[0];
-    for (const f of this.frames) if (Date.parse(f.time) <= this.time + 5 * 60_000) best = f;
-    return best;
+    return cuadroDe(this.frames, this.time);
   }
 
   /** Hora de inicio de la imagen que se muestra (como en la referencia de nubes). */
@@ -105,10 +104,10 @@ export class SatTopsLayer {
 
   private async load(force: boolean) {
     try {
-      if (force || Date.now() - this.lastFrames > REFRESH_MS) {
+      if (force || Date.now() - this.lastFrames > REFRESH_MS || this.hv !== historia.v) {
         this.lastFrames = Date.now();
-        const j = (await (await fetch('/api/satelite/cuadros')).json()) as SatFramesResponse;
-        if (j.frames?.length) this.frames = j.frames;
+        this.hv = historia.v;
+        this.frames = (await pedirCuadros()).frames;
       }
       const f = this.frame();
       if (!f) return;
@@ -119,7 +118,7 @@ export class SatTopsLayer {
       try {
         const r = (await (await fetch(`/api/satelite/topes?id=${f.id}`)).json()) as OtResponse;
         this.byFrame.set(f.id, r);
-        while (this.byFrame.size > 20) this.byFrame.delete(this.byFrame.keys().next().value!);
+        while (this.byFrame.size > 90) this.byFrame.delete(this.byFrame.keys().next().value!);
         this.error = null;
       } finally {
         this.pending.delete(f.id);

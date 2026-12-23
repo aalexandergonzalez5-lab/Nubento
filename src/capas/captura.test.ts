@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { fmtTimes, reparto, suave, videoFrames } from './captura.ts';
 import { parseLink } from './enlace.ts';
 
-test('video: solo cuadros con dato en todos los paneles, los últimos', () => {
+test('video: solo cuadros con dato en todos los paneles; si son muchos, salteados parejo', () => {
   assert.deepEqual(videoFrames(6, (i) => i >= 2 && i !== 4), [2, 3, 5]);
-  assert.deepEqual(videoFrames(20, () => true, 3), [17, 18, 19]);
+  assert.deepEqual(videoFrames(21, () => true, 3), [0, 10, 20]);
 });
 
 test('video: si casi ninguno está completo, igual sale con los que haya', () => {

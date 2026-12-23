@@ -1,9 +1,11 @@
 /** Diagrama Skew-T: temperatura, punto de rocío, la parcela y el viento, de 1050 a 100 hPa. */
+import { nubes } from '../../shared/sondeo-analisis.ts';
 import { bulbo, cuentas, enP, saturado, type Cuentas } from '../../shared/sondeo-calc.ts';
 import type { PerfilResponse } from '../../shared/sondeos.ts';
 import { n0, n1 } from '../inicio/texto.ts';
 
-const W = 360, H = 480, L = 30, R = 38, T = 8, B = 22;
+/** Márgenes: a la izquierda, alturas y presiones; a la derecha, LCL/LFC/EL y el viento. Adentro, solo las curvas. */
+const W = 414, H = 520, L = 52, R = 74, T = 8, B = 22;
 const P0 = 1050, P1 = 100, T0 = -40, T1 = 45;
 const y = (p: number) => T + ((H - T - B) * Math.log(p / P1)) / Math.log(P0 / P1);
 /** Inclinación: a 100 hPa las isotermas quedan corridas casi un ancho entero. */
@@ -85,21 +87,27 @@ export function dibujar(d: PerfilResponse): { c: Cuentas; svg: string } {
     return barba(W - 19, ant, n.dir!, n.v!);
   }).join('');
   const presiones = [1000, 850, 700, 500, 400, 300, 200, 150, 100];
-  const marca = (p: number | null, t: string) => (p === null || p < P1 ? '' : `<g class="sk-m"><path d="M${W - R - 9} ${f(y(p))}h9"/><text x="${W - R - 11}" y="${f(y(p) + 3)}" text-anchor="end">${t}</text></g>`);
-  const rot = (k: 't' | 'td', p: number, dx: number, anc: string, cls: string, tx: string) => { const v = enP(ps, p, k); return v === null ? '' : `<text x="${f(x(v, p) + dx)}" y="${f(y(p) + 3)}" text-anchor="${anc}" class="${cls}">${tx}</text>`; };
-  // Alturas sobre el suelo, del lado de adentro.
-  const kms = [1, 3, 6, 9, 12, 15].map((k) => { const q = ps.find((a) => a.z >= k * 1000); return q ? `<g class="sk-km"><path d="M${L} ${f(y(q.p))}h5"/><text x="${L + 7}" y="${f(y(q.p) + 3)}">${k} km</text></g>` : ''; }).join('');
+  // Las marcas van afuera del dibujo. Si dos quedan pegadas, se separan los nombres y una rayita dice de cuál es cada uno.
+  const ms = pa && pa.cape >= 100 ? ([['EL', pa.pEl], ['LFC', pa.pLfc], ['LCL', pa.pLcl]] as [string, number | null][]).flatMap(([t, p]) => (p === null || p < P1 ? [] : [{ t, y: y(p), ty: y(p) }])) : [];
+  for (let i = 1; i < ms.length; i++) ms[i].ty = Math.max(ms[i].ty, ms[i - 1].ty + 11);
+  const sobra = (ms.at(-1)?.ty ?? 0) - (H - B - 2);
+  if (sobra > 0) for (let i = ms.length - 1, tope = H - B - 2; i >= 0; i--, tope -= 11) ms[i].ty = Math.min(ms[i].ty, tope);
+  const marcas = ms.map((m) => `<g class="sk-m"><path d="M${W - R - 5} ${f(m.y)}H${W - R + 2}L${W - R + 5} ${f(m.ty)}"/><text x="${W - R + 7}" y="${f(m.ty + 3.4)}">${m.t}</text></g>`).join('');
+  // Donde el aire estaba casi saturado: un borde celeste, de abajo a arriba de cada capa.
+  const enZ = (z: number) => ps.find((q) => q.z >= z)?.p;
+  const capas = nubes(c).map(([a, b]) => { const p0 = enZ(a * 1000), p1 = enZ(b * 1000 - 1); return p0 && p1 ? `<rect x="${L + 1}" y="${f(y(p1))}" width="5" height="${f(Math.max(2, y(p0) - y(p1)))}" class="sk-nb"/>` : ''; }).join('');
+  // Alturas sobre el suelo.
+  const kms = [1, 3, 6, 9, 12, 15].map((k) => { const q = ps.find((a) => a.z >= k * 1000); return q ? `<g class="sk-km"><path d="M${L - 4} ${f(y(q.p))}h4"/><text x="1" y="${f(y(q.p) + 3)}">${k} km</text></g>` : ''; }).join('');
   const ini = ps[0], alt = ini ? `Skew-T: en superficie ${n1(ini.t)} °C y punto de rocío ${n1(ini.td)} °C` : 'Skew-T';
   const svg = `<svg viewBox="0 0 ${W} ${H}" class="sk" data-sk="" role="img" aria-label="${alt}">
     <defs><clipPath id="sk-c"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/></clipPath></defs>
     <g clip-path="url(#sk-c)">${fondo}<path d="${area(1)}" class="sk-e"/><path d="${area(-1)}" class="sk-n"/>
-      <path d="${linea(ps.filter((q) => q.p >= 300).map((q) => ({ p: q.p, t: bulbo(q.t, q.td, q.p) })))}" class="sk-w"/><path d="${linea(cam)}" class="sk-p"/><path d="${linea(ps.map((q) => ({ p: q.p, t: q.td })))}" class="sk-d"/><path d="${linea(ps)}" class="sk-t"/></g>
-    ${presiones.map((p) => `<path d="M${L} ${f(y(p))}H${W - R}" class="sk-l"/><text x="${L - 4}" y="${f(y(p) + 3)}" text-anchor="end">${p}</text>`).join('')}
+      <path d="${linea(ps.filter((q) => q.p >= 300).map((q) => ({ p: q.p, t: bulbo(q.t, q.td, q.p) })))}" class="sk-w"/><path d="${linea(cam)}" class="sk-p"/><path d="${linea(ps.map((q) => ({ p: q.p, t: q.td })))}" class="sk-d"/><path d="${linea(ps)}" class="sk-t"/>${capas}</g>
+    ${presiones.map((p) => `<path d="M${L} ${f(y(p))}H${W - R}" class="sk-l"/><text x="${L - 6}" y="${f(y(p) + 3)}" text-anchor="end">${p}</text>`).join('')}
     ${[-40, -20, 0, 20, 40].map((t) => `<text x="${f(x(t, P0))}" y="${H - 8}" text-anchor="middle">${t}°</text>`).join('')}
     <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" class="sk-b"/>
-    ${rot('t', 600, 6, 'start', 'sk-rt', 'Temperatura')}${rot('td', 430, -6, 'end', 'sk-rd', 'Rocío')}
     ${kms}
-    ${pa && pa.cape >= 100 ? marca(pa.pEl, 'techo (EL)') + marca(pa.pLfc, pa.pLfc !== null && y(pa.pLcl) - y(pa.pLfc) < 12 ? 'LFC y LCL' : 'arranque (LFC)') + (pa.pLfc !== null && y(pa.pLcl) - y(pa.pLfc) >= 12 ? marca(pa.pLcl, 'base (LCL)') : '') : ''}
+    ${marcas}
     <g class="sk-v">${barbas}</g>
     <g data-sk-cur="" hidden=""><path class="sk-cl"/><circle r="4" class="sk-ct"/><circle r="4" class="sk-cd"/></g></svg>`;
   const out = { c, svg, q: cual };

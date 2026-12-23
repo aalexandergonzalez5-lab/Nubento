@@ -55,6 +55,8 @@ export interface CaptureSource {
   panels(): CapturePanel[];
   product(): string;
   rayos(): CaptureRayos | null;
+  /** ¿Se dibujan avisos y a esa hora puede faltar alguno? */
+  faltanAvisos(t: number): boolean;
   /** Hora hasta la que se dibujan los rayos en una foto (ms). */
   horaRayos(): number;
   /** Lo que se ve del mapa principal sin el menú ni el panel encima (px de su contenedor). */
@@ -121,6 +123,8 @@ export const FORMATOS: Record<Formato, { nombre: string; para: string; w: number
 export type Velocidad = 'lenta' | 'normal' | 'rapida';
 /** Lo que dura el paso de una imagen a la siguiente (ms). */
 const PASO_MS: Record<Velocidad, number> = { lenta: 1100, normal: 700, rapida: 400 };
+/** Con más imágenes que estas (12 o 24 h) cada paso dura menos: el video no se hace eterno. */
+const CUADROS_LARGO = 24;
 export interface Pedido {
   formato: Formato;
   animacion: boolean;
@@ -296,11 +300,13 @@ function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: 
 
 const conRayos = (R: CaptureRayos | null, t: number) => (!R ? '' : R.falta(t) ? ' · Rayos: sin datos a esta hora' : ` · Rayos de los últimos ${R.ventana} min`);
 
-/** Cuadros del video: los que tienen dato en todos los paneles (si no alcanza, los que haya); como mucho los últimos `max`. */
-export function videoFrames(n: number, complete: (i: number) => boolean, max = 40): number[] {
+const SIN_AVISOS = ' · Avisos: pueden faltar a esta hora';
+/** Cuadros del video: los que tienen dato en todos los paneles (si no alcanza, los que haya); si pasan de `max`, salteados parejo. */
+export function videoFrames(n: number, complete: (i: number) => boolean, max = 50): number[] {
   const all = Array.from({ length: n }, (_, i) => i);
   const full = all.filter(complete);
-  return (full.length >= 2 ? full : all).slice(-max);
+  const xs = full.length >= 2 ? full : all;
+  return xs.length <= max ? xs : Array.from({ length: max }, (_, k) => xs[Math.round((k * (xs.length - 1)) / (max - 1))]!);
 }
 
 function stamp() {
@@ -321,7 +327,7 @@ export async function crear(src: CaptureSource, q: Pedido, avance: (f: number) =
         if (!(await src.go(volver))) throw new Error(FALTAN);
         const ps = src.panels(), out = mapas(ps, rs, w, h), g = out.getContext('2d')!, t = src.horaRayos(), R = src.rayos();
         rayosEn(R, ps, rs, t, t)(g, t, false);
-        g.drawImage(rotulos(ps, rs, w, h, conRayos(R, t)), 0, 0);
+        g.drawImage(rotulos(ps, rs, w, h, conRayos(R, t) + (src.faltanAvisos(t) ? SIN_AVISOS : '')), 0, 0);
         const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/png'));
         if (!blob) throw new Error('el navegador no pudo armar la imagen');
         return { blob, nombre: `${nombre}.png` };
@@ -348,7 +354,7 @@ export const suave = (f: number) => f * f * (3 - 2 * f);
 
 async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: number, sal: Salida, avance: (f: number) => void, corte: Corte) {
   const idx = videoFrames(src.count(), (i) => src.complete(i)), R = src.rayos();
-  const out = lienzo(w, h), g = out.getContext('2d')!, n = Math.max(2, Math.round((PASO_MS[q.velocidad] / 1000) * sal.fps));
+  const out = lienzo(w, h), g = out.getContext('2d')!, n = Math.max(2, Math.round((PASO_MS[q.velocidad] / 1000) * Math.min(1, CUADROS_LARGO / idx.length) * sal.fps));
   let hechos = 0, faltan = 0, a: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number } | null = null, rayos: ReturnType<typeof rayosEn> = () => {};
   const pintar = (b: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number }, f: number, total: number) => {
     const de = a ?? b;
@@ -378,7 +384,7 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
     hechos++;
     const ps = src.panels(), t = src.time(i);
     if (hechos === 1) rayos = rayosEn(R, ps, rs, t, src.time(idx.at(-1)!));
-    const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t)), t };
+    const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t) + (src.faltanAvisos(t) ? SIN_AVISOS : '')), t };
     if (!a) {
       pintar(b, 0, 0);
       await sal.cuadro(out, Math.round(sal.fps * 0.4));

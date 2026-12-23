@@ -1,4 +1,5 @@
 /** Lógica pura del mapa de satélite y lluvia (sin DOM ni mapa): testeable en Node. */
+import { ralear } from '../../shared/historia.ts';
 import type { RainFrame } from '../../shared/lluvia.ts';
 
 export type Bounds = [number, number, number, number]; // oeste, sur, este, norte
@@ -12,8 +13,7 @@ export interface Cuadro {
 /** Los cuadros de los últimos `minutes` minutos, del más viejo al más nuevo (0: solo el último). */
 export function cuadrosDe(frames: RainFrame[], minutes: number): Cuadro[] {
   const l = frames.map((f) => ({ time: Date.parse(f.time), f })).sort((a, b) => a.time - b.time);
-  const last = l.at(-1);
-  return last ? l.filter((c) => c.time >= last.time - minutes * 60_000) : [];
+  return ralear(l, (c) => c.time, minutes);
 }
 
 /**
@@ -40,6 +40,13 @@ export function cercano<T extends { time: number }>(xs: T[], t: number, tol: num
 /** "21:40" en hora argentina. */
 export function hhmm(t: number): string {
   return new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' }).format(t);
+}
+
+const DIA = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' });
+/** Como hhmm, pero si no es de hoy dice de qué día: "ayer 21:40". */
+export function hhmmDia(t: number, now = Date.now()): string {
+  const d = DIA.format(t);
+  return d === DIA.format(now) ? hhmm(t) : `${d === DIA.format(now - 86_400_000) ? 'ayer' : d} ${hhmm(t)}`;
 }
 
 /** Antigüedad en palabras: "recién", "hace 12 min", "hace 2 h". */

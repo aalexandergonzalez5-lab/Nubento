@@ -1,17 +1,17 @@
 /** El sondeo entero en una imagen horizontal de 1920×1080: los dos diagramas, las tablas y el análisis. */
 import fuente from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
 import type { PerfilResponse } from '../../shared/sondeos.ts';
-import { analizar } from '../../shared/sondeo-analisis.ts';
+import { analizar, nubes, resumir } from '../../shared/sondeo-analisis.ts';
 import { esc } from '../ui/panel.ts';
 import { CAPAS, hodografa } from './hodografa.ts';
-import { COLS_NIVEL, datosEstacion, filasNiveles, filasParcelas, grupos } from './panel.ts';
+import { CLAVE_NIVELES, COLS_NIVEL, datosEstacion, FLECHA, filasNiveles, filasParcelas, grupos, resaltes } from './panel.ts';
 import { dibujar, parcelaElegida } from './skewt.ts';
-import { capeColorSondeo, lectura } from './texto.ts';
+import { COLOR_NIVEL } from './texto.ts';
 
 const W = 1920, H = 1080;
 /** Siempre en claro: se lee mejor impresa y en los chats. */
 const TINTA = '#101a30', GRIS = '#56637a', LINEA = '#d5dcea';
-const NOTAS = ['#8a97ad', '#c98a06', '#e2660c', '#d02424'];
+const FONDO_RS = { hum: '#cfe6fb', seco: '#fdeeb8', viento: '#ffdcc2' } as const;
 const PARCELA = { sup: 'del suelo', mez: 'mezclado', mas: 'más inestable' };
 
 type O = { t?: number; p?: number; c?: string; a?: 'start' | 'middle' | 'end' };
@@ -39,55 +39,63 @@ async function letra() {
 }
 
 export function dibujarLamina(d: PerfilResponse, estilo: string): string {
-  const { c, svg } = dibujar(d), L = lectura(c), e = d.estacion, ho = hodografa(d, c), out: string[] = [];
+  const { c, svg } = dibujar(d), e = d.estacion, ho = hodografa(d, c), out: string[] = [];
   const clave = (x: number, y: number, xs: [string, string, string?][]) => { let q = x; return xs.map(([n, col, dash]) => { const r = `<path d="M${q} ${y - 6}h22" stroke="${col}" stroke-width="4"${dash ? ` stroke-dasharray="${dash}"` : ''}/>${tx(q + 28, y, n, { t: 16, c: GRIS })}`; q += 42 + n.length * 8.4; return r; }).join(''); };
   // Encabezado.
   out.push(`<rect width="${W}" height="92" fill="${TINTA}"/>`, tx(32, 44, e.nombre, { t: 34, p: 700, c: '#fff' }), tx(32, 74, datosEstacion(e, d.sondeo.t), { t: 18, c: '#c3cee2' }),
-    tx(W - 32, 44, 'nubento.online', { t: 26, p: 700, c: '#fff', a: 'end' }), tx(W - 32, 74, `${new Date(d.sondeo.t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'long' })}, ${new Date(d.sondeo.t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', timeStyle: 'short', hour12: false })} de Argentina`, { t: 18, c: '#c3cee2', a: 'end' }),
-    tx(W / 2 + 60, 58, L.titulo, { t: 26, p: 700, c: '#fff', a: 'middle' }));
+    tx(W - 32, 44, 'nubento.online', { t: 26, p: 700, c: '#fff', a: 'end' }), tx(W - 32, 74, `${new Date(d.sondeo.t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'long' })}, ${new Date(d.sondeo.t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', timeStyle: 'short', hour12: false })} de Argentina`, { t: 18, c: '#c3cee2', a: 'end' }));
   // Skew-T.
-  out.push(tx(32, 128, 'Temperatura y humedad (Skew-T)', { t: 20, p: 700 }), poner(svg, 22, 138, 666, 888), clave(56, 1044, [['Temperatura', '#d1342b'], ['Rocío', '#0f8a6d'], ['Bulbo húmedo', '#64748b'], [`Aire que sube (${PARCELA[parcelaElegida()]})`, TINTA, '7 4']]));
+  out.push(tx(32, 128, 'Temperatura y humedad (Skew-T)', { t: 20, p: 700 }), poner(svg, 22, 138, 666, 888), clave(56, 1044, [['Temperatura', '#d1342b'], ['Rocío', '#0f8a6d'], ['Bulbo húmedo', '#64748b'], ...(nubes(c).length ? ([['Nubes', '#38bdf8']] as [string, string][]) : []), [`Aire que sube (${PARCELA[parcelaElegida()]})`, TINTA, '7 4']]));
   // Hodógrafa.
-  const hx = 712, hw = 548, hh = Math.round((hw * 330) / 360);
+  const hx = 712, hw = 548, hh = 446;
   out.push(tx(hx, 128, 'Viento con la altura (hodógrafa, nudos)', { t: 20, p: 700 }), ho ? poner(ho, hx, 142, hw, hh) : tx(hx, 190, 'Este globo no mandó viento suficiente para dibujarla.', { c: GRIS }), clave(hx, 142 + hh + 26, CAPAS.map((n, i) => [n, ['#c2255c', '#b7791f', '#1c7ed6', '#6d28d9'][i]!])));
   // Parcelas.
   let y = 142 + hh + 66;
-  const ps = [c.sup, c.mez, c.mas], fp = filasParcelas(c, e.alt), cx = [330, 440, 548];
+  const fp = filasParcelas(c, e.alt), cx = [330, 440, 548];
   if (fp.length) {
     out.push(...['Del suelo', 'Mezclada', 'Más inestable'].map((n, i) => tx(hx + cx[i]!, y, n, { t: 16, p: 600, c: GRIS, a: 'end' })));
-    fp.forEach((f, i) => {
-      out.push(raya(hx, y + 8, hw), tx(hx, y + 29, f.n, { p: 700 }), tx(hx + 58, y + 29, f.q, { t: 15, c: GRIS }), ...f.v.map((v, j) => `${i ? '' : `<path d="M${hx + cx[j]! - 52} ${y + 35}h52" stroke="${capeColorSondeo(ps[j]?.cape ?? null)}" stroke-width="4"/>`}${tx(hx + cx[j]!, y + 29, v, { p: i ? 500 : 700, a: 'end' })}`));
+    fp.forEach((f) => {
+      out.push(raya(hx, y + 8, hw), tx(hx, y + 29, f.n, { p: 700 }), tx(hx + 58, y + 29, f.q, { t: 15, c: GRIS }), ...f.v.map((v, j) => `${f.nv[j] ? `<rect x="${hx + cx[j]! - 74}" y="${y + 17}" width="12" height="12" rx="3" fill="${COLOR_NIVEL[f.nv[j]!.n]}"/>` : ''}${tx(hx + cx[j]!, y + 29, v, { p: f.nv[j] ? 700 : 500, a: 'end' })}`));
       y += 30;
     });
   }
   // Análisis, en dos columnas.
   y += 40;
-  out.push(tx(hx, y, 'Qué se puede esperar de ese aire', { t: 20, p: 700 }));
-  analizar(c).forEach((q, i) => {
+  const xs = analizar(c), r = resumir(c, xs);
+  out.push(tx(hx, y, 'Análisis', { t: 20, p: 700 }));
+  xs.forEach((q, i) => {
     const x = hx + (i % 2) * 284, yy = y + 28 + Math.floor(i / 2) * 27;
-    out.push(`<rect x="${x}" y="${yy - 13}" width="13" height="13" rx="3" fill="${NOTAS[q.id === 'humedad' ? 0 : q.n]}"/>`, `<text x="${x + 20}" y="${yy}" style="font-size:16px;fill:${TINTA}"><tspan style="font-weight:700">${q.nombre}:</tspan> ${q.corto}</text>`);
+    out.push(`<rect x="${x}" y="${yy - 13}" width="13" height="13" rx="3" fill="${q.id === 'humedad' ? '#8a97ad' : COLOR_NIVEL[q.n]}"/>`, `<text x="${x + 20}" y="${yy}" style="font-size:16px;fill:${TINTA}"><tspan style="font-weight:700">${q.nombre}:</tspan> ${q.corto}</text>`);
   });
+  y += 28 + Math.ceil(xs.length / 2) * 27 + 4;
+  for (const [t, ys] of [['A favor', r.favor], ['En contra', r.contra]] as const)
+    if (ys.length) {
+      out.push(`<text x="${hx}" y="${y}" style="font-size:16px;fill:${TINTA}"><tspan style="font-weight:700">${t}:</tspan> ${esc(ys.join(', '))}</text>`);
+      y += 24;
+    }
   // Valores y niveles.
   const vx = 1290, vw = W - 32 - vx;
   y = 128;
   for (const g of grupos(c, e.alt)) {
     out.push(tx(vx, y, g.t, { t: 20, p: 700 }));
     y += 6;
-    for (const [k, v] of g.xs) {
-      out.push(raya(vx, y, vw), tx(vx, y + 18, k, { t: 16 }), tx(vx + vw, y + 18, v, { t: 16, p: 600, a: 'end' }));
+    for (const [k, v, , nv] of g.xs) {
+      out.push(raya(vx, y, vw), tx(vx, y + 18, k, { t: 16 }), nv ? `<rect x="${vx + 300}" y="${y + 6}" width="12" height="12" rx="3" fill="${COLOR_NIVEL[nv.n]}"/>${tx(vx + 320, y + 18, nv.w, { t: 15, c: GRIS })}` : '', tx(vx + vw, y + 18, v, { t: 16, p: 600, a: 'end' }));
       y += 24;
     }
     y += 26;
   }
-  const nx = [48, 150, 250, 350, 440, vw], fs = filasNiveles(d, c), paso = Math.min(23, (1048 - y - 26) / Math.max(1, fs.length));
+  const nx = [48, 150, 250, 350, 440, vw], fs = filasNiveles(d, c), paso = Math.min(23, (1030 - y - 26) / Math.max(1, fs.length));
   out.push(tx(vx, y, 'Niveles', { t: 20, p: 700 }));
   y += 22;
   out.push(...COLS_NIVEL.map((n, i) => tx(vx + nx[i]!, y, n, { t: 14, p: 600, c: GRIS, a: 'end' })));
   for (const f of fs) {
-    out.push(raya(vx, y + 5, vw), ...f.map((v, i) => tx(vx + nx[i]!, y + paso - 1, v, { t: 15, p: i ? 400 : 700, a: 'end' })));
+    const rs = resaltes(f);
+    out.push(raya(vx, y + 5, vw), ...f.map((v, i) => { const q = rs[i]; return q ? `<rect x="${vx + nx[i]! - (i === 5 ? 96 : 40)}" y="${y + 7}" width="${i === 5 ? 98 : 58}" height="${paso - 4}" rx="4" fill="${FONDO_RS[q]}"/>${i === 5 ? '' : tx(vx + nx[i]! + 4, y + paso - 1, FLECHA[q], { t: 11 })}` : ''; }), ...f.map((v, i) => tx(vx + nx[i]!, y + paso - 1, v, { t: 15, p: i ? 400 : 700, a: 'end' })));
     y += paso;
   }
-  out.push(tx(W - 32, 1070, 'Medido por el globo; índices calculados por Nubento. Alturas sobre el nivel del mar. No es un pronóstico.', { t: 14, c: GRIS, a: 'end' }));
+  out.push(tx(vx, 1050, `En las tablas: ${CLAVE_NIVELES.map(([k, n]) => `${FLECHA[k]} ${n}`).join(' · ')}`, { t: 13, c: GRIS }));
+  out.push(tx(W - 32, 1070, 'Medido por el globo; índices calculados por Nubento. Alturas sobre el mar. No es un pronóstico.', { t: 13, c: GRIS, a: 'end' }));
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><style>${estilo}svg{--fg:${TINTA};--muted:${GRIS};--bg:#fff;--border:${LINEA}}[data-sk-cur]{display:none}text{font-family:Archivo,system-ui,sans-serif}</style><rect width="${W}" height="${H}" fill="#fff"/>${out.join('')}</svg>`;
 }
 

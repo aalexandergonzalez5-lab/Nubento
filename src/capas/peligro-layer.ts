@@ -100,7 +100,7 @@ export class PeligroLayer {
       const x = await fetch(`/api/satelite/traza?id=${id}`);
       if (!x.ok) return;
       this.traza.set(id, (await x.json()) as TrazaResponse);
-      while (this.traza.size > 14) this.traza.delete(this.traza.keys().next().value!);
+      while (this.traza.size > 60) this.traza.delete(this.traza.keys().next().value!);
       this.pintar();
     } catch {
       /* sin el recorrido se ve igual lo de ahora */

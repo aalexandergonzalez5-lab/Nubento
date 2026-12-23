@@ -56,6 +56,11 @@ en 45 sondeos.
 
 - `shared/sondeo-analisis.ts` arma el análisis tema por tema (energía, tapa, organización, rotación, granizo, ráfagas, agua, humedad).
   Lo usan la ficha, la imagen y Nubi: dicen siempre lo mismo. El granizo sale del SHIP del SPC con lo medido. No trata tornados.
+  Va en tres grupos (que se formen, que se organicen, qué podrían traer), con un resumen de qué había a favor y en contra, y cada tema con
+  su número en una barra de cuatro tramos.
+- `shared/sondeo-niveles.ts` dice qué tan alto es cada valor (bajo, medio, alto, muy alto) para la ficha, las tablas y la imagen. El color va
+  siempre con su palabra o una flecha.
+- En el Skew-T, adentro del dibujo solo hay curvas: alturas a la izquierda, LCL, LFC y EL a la derecha y su explicación abajo.
 - `src/sondeos/lamina.ts` dibuja todo en un PNG horizontal de 1920×1080, en el navegador, siempre en claro.
 - «Preguntarle a Nubi» manda qué sondeo se mira (`antes.sondeo`) y el servidor contesta con ese (`src/sondeos/nubi.ts`): cada tema, cada
   índice, un nivel («en 500 hPa») o qué cambió desde el anterior. Lo del pronóstico sigue saliendo de los modelos. Si está prendida la IA, para

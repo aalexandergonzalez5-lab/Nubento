@@ -120,9 +120,11 @@ export class SatStorms {
   private deps: StormsDeps;
   private labeled = new Map<string, Labeled>();
   private cache = new Map<string, SatStormsResponse>();
-  private nextTrack = 1;
+  private nextTrack: number;
 
-  constructor(sat: StormsSat, deps: StormsDeps) {
+  /** `primero`: desde qué número se cuentan las tormentas (que no se repitan con las guardadas antes de reiniciar). */
+  constructor(sat: StormsSat, deps: StormsDeps, primero = 1) {
+    this.nextTrack = primero;
     this.sat = sat;
     this.deps = deps;
   }

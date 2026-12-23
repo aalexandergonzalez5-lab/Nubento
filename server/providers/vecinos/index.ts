@@ -214,6 +214,9 @@ export class VecinoFeed {
     return this.all.filter((f) => vigente(f, now));
   }
 
+  /** También los vencidos que el índice todavía conserva (para el historial). */
+  todos = () => this.all;
+
   private esCap(link: string): boolean {
     try {
       const u = new URL(link);

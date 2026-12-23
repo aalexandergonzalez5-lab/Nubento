@@ -5,7 +5,9 @@
  */
 import { claimPanel, releasePanel } from './panel.ts';
 import type { Map as MlMap } from 'maplibre-gl';
-import type { SatFrame, SatFramesResponse } from '../../shared/satelite.ts';
+import { cuadroDe } from '../../shared/historia.ts';
+import type { SatFrame } from '../../shared/satelite.ts';
+import { historia, pedirCuadros } from './cuadros-sat.ts';
 import type { SatSignal, SatStorm, SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { hhmm } from './logic.ts';
 import { colorAltura, colorPeligro, etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
@@ -57,6 +59,7 @@ export class SatStormsLayer {
   private tracked = new Set<number>();
   private time: number | null = null;
   private lastFrames = 0;
+  private hv = historia.v;
   private pending = new Set<string>();
   /** Tormenta elegida (id de seguimiento: se mantiene al pasar de imagen). */
   private sel: number | null = null;
@@ -190,7 +193,7 @@ export class SatStormsLayer {
   /** Baja de una vez las tormentas de toda la animación (de a dos, para no ahogar al servidor). */
   async precargar(horas: number[]) {
     if (!this.visible && !this.tracking) return;
-    if (!this.frames.length) await this.load(true);
+    if (!this.frames.length || this.hv !== historia.v) await this.load(true);
     const desde = Math.min(...horas) - 31 * 60_000, faltan = this.frames.filter((f) => Date.parse(f.time) >= desde && !this.byFrame.has(f.id) && !this.pending.has(f.id));
     await Promise.all([0, 1].map(async () => {
       for (let f = faltan.shift(); f; f = faltan.shift()) await this.bajar(f.id);
@@ -234,11 +237,7 @@ export class SatStormsLayer {
   }
 
   private frame(): SatFrame | null {
-    if (!this.frames.length) return null;
-    if (this.time === null) return this.frames[this.frames.length - 1];
-    let best = this.frames[0];
-    for (const f of this.frames) if (Date.parse(f.time) <= this.time + 5 * 60_000) best = f;
-    return best;
+    return cuadroDe(this.frames, this.time);
   }
 
   current(): SatStormsResponse | null {
@@ -248,10 +247,10 @@ export class SatStormsLayer {
 
   private async load(force: boolean) {
     try {
-      if (force || Date.now() - this.lastFrames > REFRESH_MS) {
+      if (force || Date.now() - this.lastFrames > REFRESH_MS || this.hv !== historia.v) {
         this.lastFrames = Date.now();
-        const j = (await (await fetch('/api/satelite/cuadros')).json()) as SatFramesResponse;
-        if (j.frames?.length) this.frames = j.frames;
+        this.hv = historia.v;
+        this.frames = (await pedirCuadros()).frames;
       }
       const f = this.frame();
       if (!f) return;
@@ -261,7 +260,7 @@ export class SatStormsLayer {
       try {
         const r = (await (await fetch(`/api/satelite/tormentas?id=${f.id}`)).json()) as SatStormsResponse;
         this.byFrame.set(f.id, r);
-        while (this.byFrame.size > 24) this.byFrame.delete(this.byFrame.keys().next().value!);
+        while (this.byFrame.size > 90) this.byFrame.delete(this.byFrame.keys().next().value!);
         this.error = null;
       } finally {
         this.pending.delete(f.id);
