@@ -1,20 +1,17 @@
 /**
  * Mapa de riesgo de Nubento: dónde y a qué hora puede haber tiempo severo. Color: qué tan probable (cuántos modelos lo
- * muestran). Se mueve y se acerca con los dedos, se toca en cualquier lugar para ver el detalle, se recorre por horas y se
- * comparte. Encima de los colores va lo mínimo: nada los tapa.
+ * muestran). Se mueve y se acerca con los dedos, se recorre por horas y se comparte. Encima de los colores va lo mínimo, y no
+ * se nombra ningún lugar: abajo solo dice qué es cada cosa.
  * Diseño y criterio propios; no es un producto oficial (docs/severo-inicio.md).
  */
 import type { TormentaSevera } from '../../shared/inicio.ts';
-import { CHANCE_TEXT, TORNADO_TEXT, type ModelsPointResponse } from '../../shared/modelos.ts';
-import { CAJA, HORAS, latDe, lonDe, PARTES, partesDe, type RiesgoResponse } from '../../shared/riesgo.ts';
+import { CHANCE_TEXT, TORNADO_TEXT } from '../../shared/modelos.ts';
+import { HORAS, PARTES, type RiesgoResponse } from '../../shared/riesgo.ts';
 import { deliver } from '../ui/entregar.ts';
 import { markSvg } from '../ui/marca.ts';
-import { esc } from '../ui/panel.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
-import { casilla, dichoZona, leer, manchas, nombreZona, resumenZonas, zonasDe, type Datos, type Que } from './riesgo-cuentas.ts';
+import { leer, manchas, type Datos, type Que } from './riesgo-cuentas.ts';
 import { COL, FondoRiesgo, foto, type Marca } from './riesgo-mapa.ts';
-import { riesgosDe } from './severo.ts';
-import { ZONAS, ZONAS_EN } from './zonas.ts';
 import { nombreDia } from './texto.ts';
 
 const QUE: [Que, string, Icono | null][] = [['todo', 'Todo', null], ['granizo', 'Granizo', 'granizo'], ['rafagas', 'Ráfagas', 'viento'], ['supercelda', 'Superceldas', 'tormenta'], ['tornado', 'Tornados', 'tornado'], ['lluvia', 'Lluvia fuerte', 'lluvia']];
@@ -23,10 +20,17 @@ const LETRA = "'Archivo Variable', system-ui, sans-serif";
 
 const NADA: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const sinAnim = () => document.documentElement.classList.contains('no-anim') || matchMedia('(prefers-reduced-motion: reduce)').matches;
-const zonas = zonasDe(ZONAS_EN);
+/** Qué es cada cosa, sin números ni lugares (las cuentas están en como.ts). */
+const ES: Record<Exclude<Que, 'todo'>, string> = {
+  granizo: 'Piedras de hielo que crecen dentro de la tormenta. Las grandes rompen vidrios, autos y techos.',
+  rafagas: 'Viento muy fuerte que baja de golpe de la tormenta. Puede voltear árboles, cables y chapas.',
+  supercelda: 'Tormentas que giran y duran horas. Son las que más granizo grande y viento fuerte pueden traer.',
+  tornado: 'Una columna de aire que gira y toca el suelo. El color dice qué tan favorable es el ambiente, no dónde va a haber uno.',
+  lluvia: 'Mucha agua en el día. Puede inundar calles y zonas bajas.',
+};
 
 export interface EstadoRiesgo { dia: number; fechas: string[]; lugar: { lon: number; lat: number } | null; severas: TormentaSevera[] }
-export interface RiesgoCtx { mirar(l: { lon: number; lat: number; nombre: string }): void; /** Abre la explicación de cómo se calcula. */ como(): void }
+export interface RiesgoCtx { /** Abre la explicación de cómo se calcula. */ como(): void }
 
 export class MapaRiesgo {
   private host: HTMLElement;
@@ -35,8 +39,6 @@ export class MapaRiesgo {
   private que: Que = 'todo';
   private parte: number | null = null;
   private grande = false;
-  private punto: { lon: number; lat: number } | null = null;
-  private fichaHtml = '';
   private datos = new Map<number, { at: number; d: Datos }>();
   private pidiendo = new Set<number>();
   private error = false;
@@ -51,7 +53,7 @@ export class MapaRiesgo {
   constructor(host: HTMLElement, c: RiesgoCtx) {
     this.host = host;
     this.c = c;
-    host.innerHTML = '<h2>Mapa de riesgo</h2><p class="ini-sub" data-r="sub"></p><div class="mr-todo"><div data-r="dias"></div><div data-r="que"></div><div class="mr-caja"><div class="mr-map" role="img"></div><span class="mr-no">Estimación no oficial</span><span class="mr-osm"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, datos de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></span><div class="mr-bot"><button type="button" data-rc="mas" aria-label="Acercar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" data-rc="menos" aria-label="Alejar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></button><button type="button" data-rc="yo" aria-label="Ir a mi zona"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button><button type="button" data-rc="grande"></button></div></div><div data-r="ficha" aria-live="polite"></div><div data-r="horas"></div><p class="sv-ley" data-r="ley"></p></div><div data-r="zonas"></div>';
+    host.innerHTML = '<h2>Mapa de riesgo</h2><p class="ini-sub" data-r="sub"></p><div class="mr-todo"><div data-r="dias"></div><div data-r="que"></div><div class="mr-caja"><div class="mr-map" role="img"></div><span class="mr-no">Estimación no oficial</span><span class="mr-osm"><a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a>, datos de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></span><div class="mr-bot"><button type="button" data-rc="mas" aria-label="Acercar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg></button><button type="button" data-rc="menos" aria-label="Alejar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/></svg></button><button type="button" data-rc="yo" aria-label="Ir a mi zona"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button><button type="button" data-rc="grande"></button></div></div><div data-r="horas"></div><p class="sv-ley" data-r="ley"></p></div><div data-r="es"></div>';
     host.addEventListener('click', (e) => this.click(e));
     addEventListener('popstate', () => this.agrandar(false));
     addEventListener('keydown', (e) => e.key === 'Escape' && this.agrandar(false));
@@ -60,9 +62,7 @@ export class MapaRiesgo {
   estado(s: EstadoRiesgo) {
     if (s.dia !== this.s.dia) {
       this.parar();
-      this.fichaHtml = '';
       this.parte = null;
-      if (this.punto) void this.tocar(this.punto, s);
     }
     this.s = s;
     void this.pedir(s.dia);
@@ -103,7 +103,7 @@ export class MapaRiesgo {
 
   private pintar() {
     const d = this.d;
-    this.poner('sub', d ? 'Tocá cualquier lugar para ver qué puede pasar ahí. Con dos dedos lo movés y lo acercás.' : this.error ? 'No se pudo cargar el mapa. Se vuelve a intentar solo.' : 'Armando el mapa…');
+    this.poner('sub', d ? 'Dónde puede haber tiempo severo. Con dos dedos lo movés y lo acercás.' : this.error ? 'No se pudo cargar el mapa. Se vuelve a intentar solo.' : 'Armando el mapa…');
     this.poner('dias', `<div class="sv-seg" role="group" aria-label="Día">${this.s.fechas.map((f, k) => `<button type="button" data-sd="${k}" aria-pressed="${k === this.s.dia}">${nombreDia(f, k)}</button>`).join('')}</div>`);
     this.poner('que', `<div class="mr-que" role="group" aria-label="Qué peligro mirar">${QUE.map(([q, n, i]) => `<button type="button" data-rq="${q}" aria-pressed="${q === this.que}">${i ? iconoSvg(i) : ''}${n}</button>`).join('')}</div>`);
     const b = this.host.querySelector<HTMLElement>('[data-rc="grande"]')!;
@@ -113,18 +113,22 @@ export class MapaRiesgo {
     const hay = !!d?.partes.some(Boolean);
     this.poner('horas', hay ? `<div class="mr-horas" role="group" aria-label="Hora del día"><button type="button" class="mr-play" data-rp aria-label="${this.reloj ? 'Parar' : 'Ver cómo cambia en el día'}">${this.reloj ? '<svg viewBox="0 0 24 24"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>' : '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>'}</button><button type="button" data-rh="-1" aria-pressed="${this.parte === null}"><b>Todo</b>el día</button>${PARTES.map((n, k) => `<button type="button" data-rh="${k}" aria-pressed="${this.parte === k}"${d!.partes[k] && !this.pasada(k) ? '' : ' disabled'}><b>${n}</b>${this.pasada(k) ? 'ya pasó' : `${HORAS[k]} h`}</button>`).join('')}</div>` : '');
     this.poner('ley', `<b>${this.que === 'tornado' ? 'Ambiente' : 'Probabilidad'}</b>${([3, 2, 1] as const).map((c) => `<span class="p${c}"><i></i>${(this.que === 'tornado' ? TORNADO_TEXT : CHANCE_TEXT)[c]}</span>`).join('')}<span><i class="co"></i>Tormentas comunes</span>${this.s.dia === 0 && this.s.severas.length ? '<span><i class="to"></i>Severa ahora</span>' : ''}<button type="button" class="ini-link" data-como>¿Qué quiere decir?</button>`);
-    this.poner('ficha', this.fichaHtml);
-    this.poner('zonas', d ? this.zonasHtml(d) : '');
+    this.poner('es', d ? this.esHtml(d) : '');
     this.mapa();
   }
 
-  private zonasHtml(d: Datos): string {
-    const zs = resumenZonas(d, this.que, this.parte, zonas, ZONAS), max = 6;
-    const fila = (z: (typeof zs)[number]) => `<button type="button" class="sv-t p${z.c}" data-rz="${lonDe(z.k % CAJA.ni)},${latDe(Math.floor(z.k / CAJA.ni))}"><b>${esc(nombreZona(z))}</b><span>${this.que === 'todo' ? `${CHANCE_TEXT[z.c]}: ${dichoZona(z)}` : this.que === 'tornado' ? `Ambiente ${TORNADO_TEXT[z.c].toLowerCase()}` : `Probabilidad ${CHANCE_TEXT[z.c].toLowerCase()}`}${z.cuando ? `, más que nada ${z.cuando}` : ''}.</span></button>`;
+  /** Debajo del mapa: qué es lo que se está mirando y qué dice cada color. */
+  private esHtml(d: Datos): string {
+    const tor = this.que === 'tornado';
+    const fila = (i: string, n: string, t: string, c = '') => `<li${c}>${i}<span><b>${n}</b>${t}</span></li>`;
+    const color = (c: number, n: string, t: string) => fila('<i></i>', n, t, ` class="${c ? `p${c}` : 'co'}"`);
     const hoy = this.s.dia === 0 && this.que !== 'lluvia' ? `<button type="button" class="ini-sg" data-pel="${this.que === 'todo' ? 'granizo' : this.que}">Ver con el satélite</button>` : '';
-    return `<h3>${this.que === 'todo' ? 'Las zonas más comprometidas' : this.que === 'tornado' ? 'Dónde el ambiente ayuda a los tornados' : `Dónde es más probable: ${DICHO[this.que].toLowerCase()}`}</h3>${
-      zs.length ? zs.slice(0, max).map(fila).join('') + (zs.length > max ? `<details><summary>Ver ${zs.length - max} más</summary>${zs.slice(max).map(fila).join('')}</details>` : '') : `<p class="ini-sub">${this.que === 'tornado' ? 'Ninguna zona tiene ambiente favorable' : 'Ninguna zona llega a probabilidad media'}${this.parte === null ? ' este día' : ' en esas horas'}.</p>`
-    }<div class="ini-acc">${this.que === 'tornado' ? '' : '<button type="button" class="ini-pri" data-rs>Compartir el mapa</button>'}${hoy}</div>
+    return `<h3>Qué es cada cosa</h3><ul class="mr-es">${QUE.filter(([q]) => (this.que === 'todo' ? q !== 'todo' && q !== 'tornado' : q === this.que)).map(([q, n, i]) => fila(iconoSvg(i!), n, ES[q as keyof typeof ES])).join('')}</ul>
+      <h3>Qué dice cada color</h3><ul class="mr-es">${
+        tor ? color(3, TORNADO_TEXT[3], 'El ambiente más favorable.') + color(2, TORNADO_TEXT[2], 'El ambiente ayuda.') + color(1, TORNADO_TEXT[1], 'El ambiente ayuda poco.')
+        : color(3, CHANCE_TEXT[3], 'Todos los modelos lo muestran.') + color(2, CHANCE_TEXT[2], 'La mayoría lo muestra.') + color(1, CHANCE_TEXT[1], 'Lo muestra uno solo.')
+      }${color(0, 'Tormentas comunes', 'Puede haber tormenta, sin nada severo.')}</ul>
+      <div class="ini-acc">${tor ? '' : '<button type="button" class="ini-pri" data-rs>Compartir el mapa</button>'}${hoy}</div>
     <p class="ini-fte">Hecho con ${d.modelos.map((m) => m.nombre).join(', ')}. Es una estimación de Nubento, no un aviso oficial: para eso está el SMN.</p>`;
   }
 
@@ -147,13 +151,9 @@ export class MapaRiesgo {
       this.fondo = new FondoRiesgo(el, this.inicial, sinAnim() ? 0 : 320);
     } catch {
       this.sinMapa = true;
-      el.innerHTML = '<p>Este navegador no puede mostrar el mapa. Abajo están las zonas.</p>';
+      el.innerHTML = '<p>Este navegador no puede mostrar el mapa.</p>';
       return null;
     }
-    this.fondo.map.on('click', (e) => {
-      this.parar();
-      void this.tocar({ lon: e.lngLat.lng, lat: e.lngLat.lat });
-    });
     return this.fondo;
   }
 
@@ -177,11 +177,11 @@ export class MapaRiesgo {
   }
   private mapa() {
     const f = this.armar(), d = this.d;
-    this.host.querySelector('.mr-map')!.setAttribute('aria-label', d ? `${DICHO[this.que]}, ${nombreDia(d.fecha, this.s.dia).toLowerCase()}. Las zonas están en la lista de abajo.` : 'Mapa cargando');
+    this.host.querySelector('.mr-map')!.setAttribute('aria-label', d ? `${DICHO[this.que]}, ${nombreDia(d.fecha, this.s.dia).toLowerCase()}. Los colores se explican abajo.` : 'Mapa cargando');
     if (!f) return;
     f.poner(d ? this.de(d, this.que, this.parte) : NADA);
     const { lugar: l } = this.s, ts = this.s.dia === 0 && this.parte === null ? this.s.severas : [];
-    const ms: Marca[] = [...ts.map((t) => ({ q: 'to' as const, lon: t.lon, lat: t.lat })), ...(l ? [{ q: 'yo' as const, lon: l.lon, lat: l.lat }] : []), ...(this.punto ? [{ q: 'punto' as const, ...this.punto }] : [])];
+    const ms: Marca[] = [...ts.map((t) => ({ q: 'to' as const, lon: t.lon, lat: t.lat })), ...(l ? [{ q: 'yo' as const, lon: l.lon, lat: l.lat }] : [])];
     const k = JSON.stringify(ms);
     if (k !== this.marcado) f.marcas(ms);
     this.marcado = k;
@@ -211,66 +211,29 @@ export class MapaRiesgo {
     this.pintar();
   }
 
-  private async tocar(p: { lon: number; lat: number }, s = this.s) {
-    this.punto = p;
-    const dia = s.dia, f = s.fechas[dia], lon = Math.round(p.lon * 100) / 100, lat = Math.round(p.lat * 100) / 100;
-    this.fichaHtml = '<div class="mr-f"><p>Mirando ese lugar…</p></div>';
-    this.pintar();
-    let html = '<div class="mr-f"><p>No se pudo ver ese lugar. Probá de nuevo.</p></div>';
-    try {
-      const [m, l] = await Promise.all([
-        fetch(`/api/modelos/punto?lon=${lon}&lat=${lat}`).then((r) => r.json() as Promise<ModelsPointResponse>),
-        fetch(`/api/lugar?lat=${lat}&lon=${lon}`).then((r) => r.json() as Promise<{ lugar: { nombre: string; provincia: string } | null }>).catch(() => ({ lugar: null })),
-      ]);
-      const ds = m.models.flatMap((x) => x.days.filter((q) => q.date === f)), k = casilla(lon, lat), z = k < 0 ? 0 : zonas[k];
-      const nombre = l.lugar ? (l.lugar.nombre === l.lugar.provincia || l.lugar.provincia === 'Ciudad Autónoma de Buenos Aires' ? l.lugar.nombre : `${l.lugar.nombre}, ${l.lugar.provincia}`) : z ? ZONAS[z - 1] : '';
-      if (ds.length) {
-        const ps = partesDe(ds), top = Math.max(0, ...ps.map((q) => q?.c ?? 0)), hs = top ? ps.flatMap((q, i) => (q?.c === top ? [PARTES[i].toLowerCase()] : [])) : [];
-        html = `<div class="mr-f"><button type="button" class="mr-x" data-rx aria-label="Cerrar">×</button><b>${esc(nombre || 'Mar o fuera de la zona')}</b><p>${nombreDia(f, dia)}${hs.length && hs.length < 4 ? `, con más chance de tormenta a la ${hs.join(' y la ')}` : ''}</p><ul>${riesgosDe(ds, this.que === 'tornado')
-          .map((x) => `<li class="p${x.c}">${iconoSvg(x.ico)}<span><b>${x.nombre}</b>${x.texto}</span><em>${x.pal}</em></li>`)
-          .join('')}</ul>${nombre ? `<button type="button" class="ini-link" data-rm="${lon}|${lat}|${esc(nombre)}">Ver todo el tiempo de este lugar</button>` : ''}</div>`;
-      }
-    } catch { /* queda el mensaje */ }
-    // Mientras tanto pudo tocar otro lugar u otro día.
-    if (this.punto !== p || this.s.dia !== dia) return;
-    this.fichaHtml = html;
-    this.pintar();
-  }
-
   private click(e: Event) {
     const t = e.target as HTMLElement, de = (a: string) => t.closest<HTMLElement>(`[data-${a}]`)?.dataset[a];
     const c = de('rc');
     if (c === 'grande') return this.agrandar(!this.grande);
     if (c === 'yo' && this.s.lugar) return void this.fondo?.map.easeTo({ center: [this.s.lugar.lon, this.s.lugar.lat], zoom: 5.6, duration: sinAnim() ? 0 : 500 });
     if (c) return void this.fondo?.map.easeTo({ zoom: this.fondo.map.getZoom() + (c === 'mas' ? 1 : -1), duration: sinAnim() ? 0 : 280 });
-    const q = de('rq') as Que | undefined, h = de('rh'), z = de('rz'), m = de('rm');
-    if (q) {
-      const cambia = (q === 'tornado') !== (this.que === 'tornado');
-      this.que = q;
-      // La ficha nombra el tornado solo en su mapa.
-      if (cambia && this.punto) return void this.tocar(this.punto);
-    }
+    const q = de('rq') as Que | undefined, h = de('rh');
+    if (q) this.que = q;
     else if (h !== undefined) { this.parar(); this.parte = h === '-1' ? null : Number(h); }
     else if (de('rp') !== undefined) return this.play();
-    else if (de('rx') !== undefined) { this.punto = null; this.fichaHtml = ''; }
-    else if (z) {
-      const [lon, lat] = z.split(',').map(Number);
-      void this.tocar({ lon, lat });
-      return this.host.querySelector('.mr-caja')!.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    } else if (m) { this.agrandar(false); const [lon, lat, nombre] = m.split('|'); return this.c.mirar({ lon: +lon, lat: +lat, nombre }); }
     else if (de('como') !== undefined) { this.agrandar(false); return this.c.como(); }
     else if (de('rs') !== undefined) return void this.compartir(t.closest('button')!);
     else return;
     this.pintar();
   }
 
-  /** Imagen vertical para redes: el mapa como está, con título, colores, zonas y fuente. Sin la ubicación de la persona. El de tornado no se comparte: una captura suelta se malinterpreta. */
+  /** Imagen vertical para redes: el mapa como está, con título, colores y fuente. Sin la ubicación de la persona. El de tornado no se comparte: una captura suelta se malinterpreta. */
   private async compartir(b: HTMLButtonElement) {
     const d = this.d;
     if (!d || this.que === 'tornado') return;
     b.disabled = true;
     try {
-      const cv = document.createElement('canvas'), g = cv.getContext('2d')!, W = 1080, H = 1350, alto = 930;
+      const cv = document.createElement('canvas'), g = cv.getContext('2d')!, W = 1080, H = 1350, alto = 1020;
       cv.width = W;
       cv.height = H;
       await Promise.all(['600', '700', '800'].map((p) => document.fonts.load(`${p} 40px ${LETRA}`)));
@@ -290,19 +253,10 @@ export class MapaRiesgo {
       for (const [n, c] of [...([3, 2, 1] as const).map((c) => [CHANCE_TEXT[c], c] as const), ['Comunes', 0]] as [string, number][]) {
         g.fillStyle = COL[c];
         g.beginPath();
-        g.roundRect(x, 1124, 28, 28, 8);
+        g.roundRect(x, 1214, 28, 28, 8);
         g.fill();
-        x += 40 + txt(n, x + 40, 1148, 29) + 34;
+        x += 40 + txt(n, x + 40, 1238, 29) + 34;
       }
-      const zs = resumenZonas(d, this.que, this.parte, zonas, ZONAS).slice(0, 2);
-      zs.forEach((z, i) => {
-        g.fillStyle = COL[z.c];
-        g.beginPath();
-        g.arc(54, 1190 + i * 44, 10, 0, 7);
-        g.fill();
-        txt(`${nombreZona(z)}: ${dichoZona(z)}`, 78, 1200 + i * 44, 30, 600, '#fff', W - 118);
-      });
-      if (!zs.length) txt('Ninguna zona llega a probabilidad media.', 40, 1200, 30);
       txt('nubento.online', 40, 1312, 38, 800);
       g.textAlign = 'right';
       txt(`Estimación con ${d.modelos.map((m) => m.nombre).join(', ')}.`, W - 40, 1290, 24, 600, '#b9c6ea');

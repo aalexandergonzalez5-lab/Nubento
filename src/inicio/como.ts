@@ -1,6 +1,6 @@
 /**
- * «Cómo se calcula»: el único lugar de la pestaña Severo con números. El mapa, las zonas y las fichas dicen el lugar, el
- * peligro y qué tan probable es; acá está de dónde sale cada cosa, con los mismos valores que usa la cuenta.
+ * «Cómo se calcula»: el único lugar de la pestaña Severo con números. El mapa muestra dónde y qué tan
+ * probable es; acá está de dónde sale cada cosa, con los mismos valores que usa la cuenta.
  */
 import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, STP_FAVORABLE, STP_MUY, SUP_CAPE, SUP_SHEAR_MS, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
