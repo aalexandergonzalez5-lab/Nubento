@@ -19,6 +19,7 @@
  *  - a pedido: sin procesos de fondo (funciones serverless); cada pedido actualiza
  *    los feeds vencidos, con un tope de espera para no pasarse del tiempo de la función.
  */
+import { limpiarSiempre } from './limpieza.ts';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { buscar, cercaDe, ciudadesGrandes } from './geo/buscar.ts';
@@ -172,6 +173,7 @@ export function createApi(opts: ApiOptions): Api {
   // Lluvia estimada (NOAA). Sin proceso persistente alcanza con las últimas 3 h.
   const rain = opts.lluvia?.rain ?? new SatRainNoaa({ up: opts.glmUpstream, read: abiProcess().rr, dir: opts.lluvia?.dir, hours: opts.polling ? 24 : 3, pluvios: () => estaciones?.pluvios() ?? [] });
   if (opts.polling) rain.start();
+  if (opts.polling && opts.historia) limpiarSiempre([join(opts.historia, 'nubes'), join(opts.historia, 'rayos'), ...(opts.lluvia?.dir ? [opts.lluvia.dir] : [])]);
   /** Tipo de precipitación (lluvia, nieve…) según el perfil de temperatura del GFS. */
   const tipoEn = (lon: number, lat: number) => {
     const g = gfs.current(), a = g ? ptypeAt(g, lon, lat) : null;
@@ -207,7 +209,8 @@ export function createApi(opts: ApiOptions): Api {
   const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames, contexto: contextoAhora });
   const riesgo = crearRiesgo(() => opts.modelos ?? null);
   const satStorms = new SatStorms(sat, {
-    peligros: (s, k, t) => peligros.de(s, k, t),
+    peligros: (s, k, t, r) => peligros.de(s, k, t, r),
+    ambiente: (lon, lat) => peligros.vientoEn(lon, lat),
     tops: (id) => satTops.get(id),
     flashesBetween: (a, b) => glm.flashesBetween(a, b),
     longFlashes: () => (glm.latest() ? glm.longFlashes(30) : null),

@@ -23,6 +23,9 @@ import { BIN_MIN, BINS, lightningJump } from '../../../shared/salto-rayos.ts';
 import type { OtResponse } from '../../../shared/topes.ts';
 import type { LongFlashesResponse } from '../../../shared/rayos.ts';
 import type { Peligros } from '../../../shared/peligros.ts';
+import { medir, tipoDe } from '../../../shared/tipo-tormenta.ts';
+import { celdasRayos } from '../../celdas-rayos.ts';
+import { nucleosDe } from '../../nucleos.ts';
 import type { SatStorm, SatStormsResponse } from '../../../shared/tormentas-sat.ts';
 import type { Flash } from '../glm/parse.ts';
 import { placeAt } from '../../geo/zonas.ts';
@@ -53,7 +56,9 @@ export interface StormsDeps {
   longFlashes(): LongFlashesResponse | null;
   dsi(lon: number, lat: number): { cape: number; li: number; time: string } | null;
   /** Qué puede traer, juntando la tormenta con los modelos. `topK`: su tope más frío (K). */
-  peligros?(s: SatStorm, topK: number, t: number): Peligros;
+  peligros?(s: SatStorm, topK: number, t: number, r?: number): Peligros;
+  /** El ambiente de los modelos donde está: cortante 0–6 km y viento en 250 hPa (m/s). */
+  ambiente?(lon: number, lat: number): { shear: number | null; alto: { u: number; v: number } | null };
 }
 
 interface Comp {
@@ -238,10 +243,14 @@ export class SatStorms {
     // Rayos por tormenta, en tramos de 2 min.
     const bins = new Map<number, number[]>();
     const n10 = new Map<number, number>();
+    const suyos = new Map<number, Flash[]>();
     for (const x of flashes ?? recent ?? []) {
       const c = compAt(x.lon, x.lat, FLASH_PAD);
       if (c < 0 || L.comps[c].n < MIN_CELLS) continue;
       if (x.t >= scan - 10 * MIN) n10.set(c, (n10.get(c) ?? 0) + 1);
+      const v = suyos.get(c);
+      if (v) v.push(x);
+      else suyos.set(c, [x]);
       if (!flashes) continue;
       let b = bins.get(c);
       if (!b) bins.set(c, (b = new Array(BINS).fill(0)));
@@ -346,6 +355,7 @@ export class SatStorms {
         topes: o.slice().sort((a, b) => b.anvilK - b.btK - (a.anvilK - a.btK)).slice(0, 10).map((t) => [round3(t.lon), round3(t.lat), Math.round(t.anvilK - t.btK)]),
       };
       st.pel = this.deps.peligros?.(st, comp.minK, scan) ?? null;
+      st.tipo = this.tipo(st, suyos.get(c) ?? [], comp.minK, scan);
       storms.push(st);
     }
     storms.sort((a, b) => b.signals.length - a.signals.length || b.flashes10 - a.flashes10);
@@ -353,6 +363,16 @@ export class SatStorms {
     this.cache.set(key, body);
     while (this.cache.size > 8) this.cache.delete(this.cache.keys().next().value!);
     return body;
+  }
+
+  private tipo(s: SatStorm, fl: Flash[], minK: number, scan: number): SatStorm['tipo'] {
+    const cs = celdasRayos(fl, scan), amb = this.deps.ambiente?.(s.lon, s.lat) ?? { shear: null, alto: null };
+    const ns = cs.length > 1 && this.deps.peligros ? nucleosDe([s], cs, (x, r) => this.deps.peligros!(x, minK, scan, r)) : [];
+    const top = ns.sort((a, b) => b.pel.supercelda.c - a.pel.supercelda.c || b.perMin - a.perMin)[0];
+    const m = top ? top.motion : (cs[0]?.motion ?? s.motion);
+    const g = m && m.kmh >= 10 && amb.alto ? { u: (m.kmh / 3.6) * Math.sin((m.heading * Math.PI) / 180), v: (m.kmh / 3.6) * Math.cos((m.heading * Math.PI) / 180) } : null;
+    return tipoDe(s, { zona: medir(fl.filter((x) => x.t >= scan - 10 * MIN)), celdas: cs.length, sup: (top?.pel ?? s.pel)?.supercelda.c ?? 0 },
+      { shear: amb.shear, arriba: g ? Math.hypot(amb.alto!.u - g.u, amb.alto!.v - g.v) : null });
   }
 }
 

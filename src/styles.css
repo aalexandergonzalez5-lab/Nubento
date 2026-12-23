@@ -993,6 +993,13 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .ts-st span { font-size: 10.5px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
 .ts-st b { font-size: 15px; }
 .ts-st small { font-size: 11px; color: var(--muted); line-height: 1.3; }
+.ts-tipo { margin: 8px 0; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; font-size: 12.5px; line-height: 1.4; }
+.ts-tipo > p { margin: 0 0 3px; color: var(--muted); }
+.ts-tipo > .ts-tn { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; color: var(--fg); }
+.ts-tn b { font-size: 16px; }
+.ts-tn em { font-style: normal; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.ts-tipo .tr-p { margin: 0; }
+.ts-tipo .tr-p summary { padding: 6px 0 2px; }
 .ts-foot { font-size: 11px; margin-top: 6px; }
 .ts-list { list-style: none; padding-left: 0; }
 .ts-list .lf-li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 4px; width: 100%; padding: 2px 0; }

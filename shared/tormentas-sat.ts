@@ -1,6 +1,7 @@
 /** Tormentas vistas por satélite (server/providers/goes/tormentas.ts). Tipos compartidos entre servidor y web. */
 
 import type { Peligros } from './peligros.ts';
+import type { TipoTormenta } from './tipo-tormenta.ts';
 
 /** Señales de tormenta severa con método publicado: tope que sobresale, U/V fría, salto de rayos. */
 export type SatSignal = 'ot' | 'uv' | 'salto';
@@ -47,6 +48,8 @@ export interface SatStorm {
   topes?: [number, number, number][];
   /** Qué puede traer (shared/peligros.ts). */
   pel?: Peligros | null;
+  /** Qué tipo de tormenta es lo más probable. Ausente en lo guardado antes de que existiera. */
+  tipo?: TipoTormenta;
 }
 
 export interface SatStormsResponse {
