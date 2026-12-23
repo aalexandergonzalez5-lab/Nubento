@@ -240,7 +240,16 @@ export class CapasController {
   /** Las nubes: el estilo elegido, también con «Severo» (son marcas encima). Con la lluvia o la inestabilidad, en grises: dos escalas de colores juntas no se entienden. */
   private get nubes(): NubesId {
     const o = this.opts;
-    return o.lluvia || o.capeSat ? 'foto' : o.satEstilo;
+    return o.lluvia || o.capeSat || this.pintado ? 'foto' : o.satEstilo;
+  }
+  /** El mapa está pintado con los datos de las estaciones: las nubes quedan de fondo, en grises. */
+  private pintado = false;
+  /** Eligieron un color de nubes: el pintado de las estaciones se apaga. */
+  alElegirNubes?: () => void;
+  setPintado(on: boolean) {
+    if (on === this.pintado) return;
+    this.pintado = on;
+    if (this.opts.satelite) this.apply();
   }
   /** La lluvia o las nubes que se están viendo (null: ninguna). */
   private get vista(): LluviaId | NubesId | null {
@@ -832,6 +841,7 @@ export class CapasController {
     if (q.startsWith('lluvia:')) return this.cambiar({ ...SOLO, lluvia: true, producto: 'acumulado', acumHoras: Number(q.slice(7)) as Opciones['acumHoras'] });
     if (q.startsWith('split:')) return this.setOption('split', Number(q.slice(6)) as Opciones['split']);
     // Cambiar las nubes no saca lo de «Severo» que esté encima.
+    if (q.startsWith('estilo:') && this.pintado) this.alElegirNubes?.();
     if (q.startsWith('estilo:')) return this.cambiar({ lluvia: false, capeSat: false, satelite: true, satEstilo: q.slice(7) as NubesId });
     if (q === 'capeSat') return this.cambiar({ ...SOLO, capeSat: true });
     if (q === 'alertas') return void document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));

@@ -1,11 +1,12 @@
 /** Pestaña Ríos: altura de los ríos, crecidas y sudestada. */
-import { cambioTexto, estadoTexto, metros, rioTexto, esActual, esRioDeLaPlata, type CurvaRio, type EstacionRio, type RiosResponse } from '../../shared/rios.ts';
+import { DIAS_CURVA, type DiasCurva, cambioTexto, estadoTexto, metros, rioTexto, esActual, esRioDeLaPlata, type CurvaRio, type EstacionRio, type RiosResponse } from '../../shared/rios.ts';
 import { esc } from '../ui/panel.ts';
 import { infoBtn, infoText } from '../ui/info.ts';
 import { PAISES, relativeAgo, whenWord } from '../warnings/logic.ts';
 import { alertaPrevista, altaCerca, cercanas, enAlerta, listar, sudestada, type FiltroRios } from './logic.ts';
-import { rioColor } from './capa.ts';
-import { curvaSvg } from './curva.ts';
+import { diasHastaAlerta, rioColor, verRiosHtml } from './ver.ts';
+import { perfilHtml, type RioPerfil } from './perfil.ts';
+import { curvaSvg, miniSvg, reglaHtml } from './curva.ts';
 
 export interface RiosModel {
   data: RiosResponse | null;
@@ -19,6 +20,10 @@ export interface RiosModel {
   /** Cuántas se muestran de la lista. */
   tope: number;
   enMapa: boolean;
+  /** Qué muestra el mapa (id de ver.ts), el río abierto entero y los días de la curva. */
+  ver: string;
+  perfil: RioPerfil | null;
+  dias: DiasCurva;
 }
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -35,7 +40,20 @@ function fila(e: EstacionRio, now: number, km?: number) {
     <span class="rio-n"><strong>${esc(e.nombre)}</strong><span class="muted">${PAISES[e.pais].bandera} ${esc(e.rio ? cap(rioTexto(e.rio)) : PAISES[e.pais].nombre)}${km !== undefined ? ` · a ${Math.round(km)} km` : ''}</span>
     ${alertaPrevista(e) ? `<span class="rio-prev">Llegaría a nivel de alerta: ${esc(whenWord(Date.parse(e.pr!.alerta!), now))}</span>` : ''}
     ${vieja ? `<span class="muted">Dato viejo: ${esc(medido(e, now))}</span>` : ''}</span>
-    <span class="rio-v">${e.h !== null ? `<b>${metros(e.h)}</b>` : ''}${flecha(e)}${e.estado !== null ? chip(e) : ''}</span></button></li>`;
+    ${e.mini && !vieja ? miniSvg(e.mini) : ''}<span class="rio-v">${e.h !== null ? `<b>${metros(e.h)}</b>` : ''}${flecha(e)}${e.estado !== null ? chip(e) : ''}</span></button></li>`;
+}
+
+/** Lo que dicen los números, en palabras. */
+function quiere(e: EstacionRio, h: number | null, now: number): string {
+  if (h === null || !esActual(e, now)) return '';
+  const xs: string[] = [], d = e.d24, plata = esRioDeLaPlata(e);
+  if (e.alerta !== null) xs.push(h >= e.alerta ? `Está ${metros(h - e.alerta)} arriba de su nivel de alerta${e.evac !== null ? (h >= e.evac ? ' y ya pasó el de evacuación' : `; para el de evacuación faltan ${metros(e.evac - h)}`) : ''}.` : `Le faltan ${metros(e.alerta - h)} para el nivel de alerta.`);
+  if (plata) xs.push('Acá el agua sube y baja con la marea; las crecidas grandes las trae el viento del sudeste.');
+  else if (d !== null) xs.push(d >= 0.3 ? 'Está creciendo rápido.' : d >= 0.03 ? 'Sigue subiendo, de a poco.' : d <= -0.03 ? 'Está bajando.' : 'Está estable.');
+  const t = e.pr ? null : diasHastaAlerta(e, now);
+  if (t !== null) xs.push(`Si sigue subiendo igual llegaría a la alerta en ${t < 1.5 ? 'un día' : `unos ${Math.round(t)} días`} (cuenta de Nubento).`);
+  if ((e.mm72 ?? 0) >= 30) xs.push(`Cerca cayeron hasta ${Math.round(e.mm72!)} mm en 72 h${!plata && (d ?? 0) < 0.05 ? ': puede subir en los próximos días' : ''}.`);
+  return xs.length ? `<ul class="est-lee">${xs.map((x) => `<li>${x}</li>`).join('')}</ul>` : '';
 }
 
 function ficha(m: RiosModel) {
@@ -61,7 +79,10 @@ function ficha(m: RiosModel) {
     <p class="rio-big">${h !== null ? `<b>${metros(h)}</b>` : ''}${chip(e)}</p>
     ${t !== null ? `<p class="muted small">${e.dia ? cap(medido(e, m.now)) : `Medido ${esc(relativeAgo(t, m.now))}`}</p>` : ''}
     ${esActual(e, m.now) ? '' : '<p class="warn small">Es un dato de hace más de 2 días: no dice cómo está hoy.</p>'}
+    ${quiere(e, h, m.now)}
+    ${h !== null ? reglaHtml(h, e.alerta, e.evac, e.max?.h ?? null, e.pr?.max ?? null) : ''}
     ${filas.map((f) => `<p>${f}</p>`).join('')}
+    ${e.fuente === 'INA' ? `<div class="est-per" role="group" aria-label="Período">${DIAS_CURVA.map((d) => `<button type="button" data-rdias="${d}" aria-pressed="${d === m.dias}">${d} días</button>`).join('')}</div>` : ''}
     ${graf}
     <p class="muted small">Altura sobre el cero de esta escala: no se compara con la de otro lugar.${e.estado === null && esActual(e, m.now) ? ' Esta estación no tiene nivel de alerta publicado.' : ''}${e.fuente === 'DMH' && e.alerta !== null ? ' Los niveles de alerta y evacuación son los que tiene cargados el INA.' : ''} Fuente: <a href="${fuente[1]}" target="_blank" rel="noopener">${fuente[0]}</a>.</p>
   </section>`;
@@ -99,6 +120,8 @@ export function riosTab(m: RiosModel): string {
   )}
   ${m.elegida ? ficha(m) : ''}
   ${sudestadaHtml(plata, m.now)}
+  ${verRiosHtml(m.ver, es, m.now)}
+  ${perfilHtml(es, m.perfil, m.now)}
   ${n3 || n2 ? `<p class="rio-res">${[n3 ? `<b style="--c:${rioColor(3)}">${n3} en evacuación${paises.includes('BR') && (!m.pais || m.pais === 'BR') ? ' o inundación' : ''}</b>` : '', n2 ? `<b style="--c:${rioColor(2)}">${n2} en alerta</b>` : ''].filter(Boolean).join('')}</p>` : ''}
   ${cerca.length ? `<h3 class="rio-h">Las más cercanas</h3><ul class="rio-l">${cerca.map((x) => fila(x.e, m.now, x.km)).join('')}</ul>` : ''}
   <nav class="times rio-f" aria-label="Qué estaciones">${f('altos', 'Alerta o más')}${f('suben', 'Las que más suben')}${f('todas', 'Todas')}</nav>

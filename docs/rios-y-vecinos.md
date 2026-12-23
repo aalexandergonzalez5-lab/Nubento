@@ -27,6 +27,16 @@ Se consultan cada 5 min. No se traduce ni se cambia el texto. Los vencidos y los
   No es el aviso oficial, que es del Servicio de Hidrografía Naval: su sitio no respondió desde el servidor de desarrollo.
 - **Sin datos abiertos confirmados:** Chile (DGA) y ríos interiores de Uruguay (DINAGUA).
 
+### Mapas de los ríos (`src/rios/ver.ts`) y río entero (`src/rios/perfil.ts`)
+- **En 24 h y en 3 h:** cuánto cambió. Sin el Río de la Plata (marea). Lo de 3 h llega con demora: no es aviso de crecida repentina.
+- **Para la alerta:** altura menos nivel de alerta; así sí se comparan los puertos.
+- **Cuándo llegaría:** el pronóstico del INA si lo hay; si no, lo que falta dividido lo que subió en 24 h (cuenta de Nubento, desde
+  3 cm por día y hasta 10 días). No sale en el Río de la Plata.
+- **Lluvia cerca:** el pluviómetro que más sumó en 72 h a menos de 50 km. Puede ser de otra cuenca.
+- **Puerto por puerto:** solo lecturas al día de puertos con nivel de alerta. El orden va de norte a sur, salvo el Paraná entre
+  Posadas y Corrientes, que va de este a oeste.
+- La curva se puede ver a 10, 30 o 90 días en los puertos del INA.
+
 ## Notificaciones de ríos
 Solo a quien está a 3 km o menos de la orilla (mapa de OpenFreeMap / OpenStreetMap, `server/providers/rios/orilla.ts`) y
 tiene a 25 km o menos una estación que llega a alerta o evacuación, o que el INA prevé que llegue a alerta. Un solo hilo

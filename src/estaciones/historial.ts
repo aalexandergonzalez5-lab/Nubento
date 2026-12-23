@@ -1,6 +1,8 @@
 /** Historial de una estación: extremas del período y gráfico (SVG, sin librerías). */
 import type { DiaHist, Extremo, HistorialEstacion, Periodo, PuntoHist } from '../../shared/estaciones.ts';
 import { esc } from '../ui/panel.ts';
+import { rocioDe } from './calculos.ts';
+import { LLUVIA, TEMPS, banda } from './ver.ts';
 
 export type Medida = 'temp' | 'viento' | 'lluvia' | 'hum' | 'presion';
 export const MEDIDAS: Record<Medida, string> = { temp: 'Temperatura', viento: 'Viento', lluvia: 'Lluvia', hum: 'Humedad', presion: 'Presión' };
@@ -29,6 +31,8 @@ interface Marca {
   v: number | null;
   v0?: number | null;
   raf?: number | null;
+  /** Punto de rocío, junto con la temperatura. */
+  ro?: number | null;
   dice: string;
 }
 
@@ -46,7 +50,10 @@ export function marcas(h: HistorialEstacion, m: Medida): Marca[] {
     const q = cuando(t);
     if (m === 'viento') return vi === null && ra === null ? [] : [{ t, v: vi, raf: ra, dice: `${q} · ${dichoViento(vi, ra)}` }];
     const v = m === 'temp' ? te : m === 'hum' ? hu : m === 'lluvia' ? mm : pr;
-    return v === null ? [] : [{ t, v, dice: `${q} · ${n1(v)} ${UNI[m]}` }];
+    if (v === null) return [];
+    if (m !== 'temp') return [{ t, v, dice: `${q} · ${n1(v)} ${UNI[m]}` }];
+    const ro = rocioDe({ temp: te, hum: hu, rocio: null });
+    return [{ t, v, ro, dice: `${q} · ${n1(v)} °C${ro === null ? '' : `, rocío ${n1(ro)} °C`}` }];
   });
 }
 const UNI: Record<Medida, string> = { temp: '°C', viento: 'km/h', lluvia: 'mm', hum: '%', presion: 'hPa' };
@@ -59,7 +66,7 @@ function escala(h: HistorialEstacion, m: Medida, xs: Marca[]) {
   const t1 = Math.max(...xs.map((x) => x.t)) + (largo ? DIA / 2 : m === 'lluvia' ? HORA / 2 : 0);
   // El eje arranca donde hay datos: con poco guardado, no queda medio gráfico vacío.
   const t0 = Math.min(...xs.map((x) => x.t)) - (largo ? DIA / 2 : m === 'lluvia' ? HORA / 2 : 0);
-  const vs = xs.flatMap((x) => [x.v, x.v0, x.raf]).filter((v): v is number => v !== null && v !== undefined);
+  const vs = xs.flatMap((x) => [x.v, x.v0, x.raf, x.ro]).filter((v): v is number => v !== null && v !== undefined);
   let y0 = Math.min(...vs), y1 = Math.max(...vs);
   if (m === 'lluvia' || m === 'viento') {
     y0 = 0;
@@ -104,29 +111,57 @@ export function grafico(h: HistorialEstacion, m: Medida): string {
     const cada = Math.ceil(dur / (30 * DIA) / 6);
     for (let k = 1, t = 0; (t = Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + k, 1) + AR) <= s.t1; k += cada) g += marca(t, MES[new Date(t - AR).getUTCMonth()]);
   }
+  // Medianoches: para no perderse en qué día se está.
+  if (dur > 1.2 * HORA * 12 && dur <= 9 * DIA)
+    for (let t = Math.ceil((s.t0 - AR) / DIA) * DIA + AR; t < s.t1; t += DIA) g += `<line x1="${f(s.x(t))}" x2="${f(s.x(t))}" y1="${T}" y2="${H - B}" class="rg v"/>`;
   let d = '';
+  const suelo = H - B;
+  const cota = (x: Marca, v: number, abajo = false) => {
+    const px = s.x(x.t), py = s.y(v), an = px < L + 24 ? 'start' : px > W - 26 ? 'end' : 'middle';
+    return `<circle cx="${f(px)}" cy="${f(py)}" r="3" class="rk"/><text x="${f(px)}" y="${f(abajo ? (py > suelo - 14 ? py - 7 : py + 14) : py < T + 14 ? py + 14 : py - 7)}" text-anchor="${an}" class="rnt">${n1(v)}</text>`;
+  };
+  const con = xs.filter((x) => x.v !== null);
+  const hi = con.reduce((a, x) => (x.v! > a.v! ? x : a), con[0]), lo = con.reduce((a, x) => ((x.v0 ?? x.v)! < (a.v0 ?? a.v)! ? x : a), con[0]);
   const paso = h.dias > 7 ? DIA : HORA;
   const ancho = Math.max(0.8, Math.min(18, (paso / (s.t1 - s.t0)) * (W - L - R) * 0.78));
   if (m === 'lluvia') {
-    for (const x of xs) if (x.v) d += `<rect x="${f(s.x(x.t) - ancho / 2)}" width="${f(ancho)}" y="${f(s.y(x.v))}" height="${f(s.y(0) - s.y(x.v))}" rx="${f(Math.min(2, ancho / 3))}" class="eb"/>`;
+    for (const x of xs) if (x.v) d += `<rect x="${f(s.x(x.t) - ancho / 2)}" width="${f(ancho)}" y="${f(s.y(x.v))}" height="${f(s.y(0) - s.y(x.v))}" rx="${f(Math.min(2, ancho / 3))}" fill="${LLUVIA[banda(x.v, LLUVIA)][1]}"/>`;
+    if (hi?.v) d += cota(hi, hi.v);
   } else if (m === 'temp' && h.dias > 7) {
-    for (const x of xs) d += `<rect x="${f(s.x(x.t) - ancho / 2)}" width="${f(ancho)}" y="${f(s.y(x.v!))}" height="${f(Math.max(1, s.y(x.v0!) - s.y(x.v!)))}" rx="${f(Math.min(3, ancho / 2))}" class="eb"/>`;
+    for (const x of xs) d += `<rect x="${f(s.x(x.t) - ancho / 2)}" width="${f(ancho)}" y="${f(s.y(x.v!))}" height="${f(Math.max(1, s.y(x.v0!) - s.y(x.v!)))}" rx="${f(Math.min(3, ancho / 2))}" fill="url(#est-g)"/>`;
+    d += cota(hi, hi.v!) + cota(lo, lo.v0!, true);
   } else {
     // La línea se corta donde faltan datos: no se inventa el tramo.
-    let p = '';
-    let prev = 0;
-    for (const x of xs) {
-      if (x.v === null) continue;
-      p += `${p && x.t - prev <= 3.1 * paso ? 'L' : 'M'}${f(s.x(x.t))} ${f(s.y(x.v))}`;
-      prev = x.t;
-    }
-    d += `<path d="${p}" class="rm"/>`;
+    const linea = (de: (x: Marca) => number | null | undefined) => {
+      const tr: [number, number][][] = [];
+      let prev = -Infinity;
+      for (const x of xs) {
+        const v = de(x);
+        if (v === null || v === undefined) continue;
+        if (x.t - prev > 3.1 * paso) tr.push([]);
+        tr.at(-1)!.push([s.x(x.t), s.y(v)]);
+        prev = x.t;
+      }
+      return tr.map((q) => q.map((c, i) => `${i ? 'L' : 'M'}${f(c[0])} ${f(c[1])}`).join('') + (q.length === 1 ? 'h.1' : ''));
+    };
+    const ls = linea((x) => x.v), area = ls.map((q) => `${q}V${suelo}H${/^M([\d.]+)/.exec(q)![1]}Z`).join('');
+    const te = m === 'temp';
+    d += `<path d="${area}" class="ar"${te ? ' style="fill:url(#est-g)"' : ''}/>`;
+    if (te) d += `<path d="${linea((x) => x.ro).join('')}" class="ro"/>`;
+    d += `<path d="${ls.join('')}" class="rm"${te ? ' style="stroke:url(#est-g)"' : ''}/>`;
     for (const x of xs) if (x.raf) d += `<circle cx="${f(s.x(x.t))}" cy="${f(s.y(x.raf))}" r="${xs.length > 100 ? 2 : 3}" class="ef"/>`;
+    if (con.length) d += cota(hi, hi.v!) + (m === 'viento' || hi.v === lo.v ? '' : cota(lo, lo.v!, true));
+  }
+  // La temperatura lleva los mismos colores que el mapa.
+  if (m === 'temp') {
+    const p = (v: number) => (((v - s.y0) / (s.y1 - s.y0)) * 100).toFixed(1);
+    const cs = TEMPS.filter(([v], i) => v < s.y1 && (TEMPS[i + 1]?.[0] ?? 99) > s.y0).map(([v, c], i, a) => [Math.max(0, Math.min(100, Number(p(i === a.length - 1 ? v : (v + a[i + 1][0]) / 2)))), c]);
+    g = `<defs><linearGradient id="est-g" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${suelo}" y2="${T}">${cs.map(([o, c]) => `<stop offset="${o}%" stop-color="${c}"/>`).join('')}</linearGradient></defs>${g}`;
   }
   const rafagas = m === 'viento' && xs.some((x) => x.raf);
   const que = m === 'temp' && h.dias > 7 ? 'De la mínima a la máxima de cada día' : m === 'lluvia' ? (h.dias > 7 ? 'mm por día' : 'mm por hora') : UNI[m];
   return `<div class="est-graf">
-    <p class="est-leg">${rafagas ? '<span><i></i>Viento</span><span><i class="r"></i>Ráfaga</span>' : `<span>${que}</span>`}<b data-est-lee></b></p>
+    <p class="est-leg">${rafagas ? '<span><i></i>Viento</span><span><i class="r"></i>Ráfaga</span>' : m === 'temp' && xs.some((x) => x.ro != null) ? '<span><i class="t"></i>Temperatura</span><span><i class="d"></i>Punto de rocío</span>' : `<span>${que}</span>`}<b data-est-lee></b></p>
     <svg viewBox="0 0 ${W} ${H}" class="rio-svg est-svg" data-est-graf role="img" aria-label="${MEDIDAS[m]}: ${esc(PERIODO[h.dias])}">${g}${d}<line data-est-cur class="ra" y1="${T}" y2="${H - B}" hidden/></svg>
   </div>`;
 }

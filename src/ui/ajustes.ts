@@ -31,6 +31,10 @@ export interface Prefs {
   /** Qué valor muestran (id de src/estaciones/ver.ts) y el filtro ('>=60', '<=0' o '' = todas). */
   estVer: string;
   estCorte: string;
+  /** Pintar el mapa entre estaciones. */
+  estColor: boolean;
+  /** Qué muestran los ríos (id de src/rios/ver.ts). */
+  rioVer: string;
   /** ACP con relleno de color (apagado: solo el borde, para ver la lluvia debajo). */
   acpRelleno: boolean;
   /** Símbolos (tormenta, lluvia, viento…) sobre las zonas con aviso. */
@@ -41,7 +45,7 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: suggestedModo() === 'celu', mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', acpRelleno: false, avisoSimbolos: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: suggestedModo() === 'celu', mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', estColor: true, rioVer: 'estado', acpRelleno: false, avisoSimbolos: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -58,6 +62,8 @@ export function loadPrefs(): Prefs {
       mostrarEstaciones: d.mostrarEstaciones,
       estVer: typeof v.estVer === 'string' ? v.estVer : 'temp',
       estCorte: d.estCorte,
+      estColor: v.estColor !== false,
+      rioVer: d.rioVer,
       acpRelleno: v.acpRelleno === true,
       avisoSimbolos: v.avisoSimbolos === true,
     };

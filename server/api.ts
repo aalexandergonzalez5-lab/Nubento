@@ -30,6 +30,7 @@ import { PushService } from './push/index.ts';
 import { distKm, distToHull } from './push/reglas.ts';
 import { LLEGA_KM } from './push/seguimiento.ts';
 import type { EstacionMeteo } from '../shared/estaciones.ts';
+import { DIAS_CURVA } from '../shared/rios.ts';
 import { estacionesDe, rayosDe, severasDe, sondeoDe, tormentasDe } from './inicio.ts';
 import type { InicioResponse } from '../shared/inicio.ts';
 import { esActual } from '../shared/rios.ts';
@@ -278,7 +279,7 @@ export function createApi(opts: ApiOptions): Api {
   rios?.start();
   const sondeos = opts.sondeos && opts.polling ? new Sondeos(opts.sondeos.bajar, opts.sondeos.archivo) : null;
   void sondeos?.start();
-  const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.dir ?? null) : null;
+  const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.dir ?? null, (lon, lat, t) => opts.modelos?.superficie(lon, lat, t)?.temp ?? null) : null;
   estaciones?.start();
   let estSnap: { at: number; json: string; etag: string } | null = null;
   async function estacionesRoute(req: Request, url: URL): Promise<Response> {
@@ -322,7 +323,7 @@ export function createApi(opts: ApiOptions): Api {
     if (!rios) return json({ error: 'La altura de los ríos no está disponible en este servidor' }, 404);
     if (url.pathname === '/api/rios/curva') {
       try {
-        const c = await rios.curva(url.searchParams.get('id') ?? '');
+        const c = await rios.curva(url.searchParams.get('id') ?? '', DIAS_CURVA.find((d) => String(d) === url.searchParams.get('dias')) ?? 10);
         return c ? json(c, 200, { 'cache-control': 'public, max-age=300' }) : json({ error: 'Esa estación no tiene curva' }, 404);
       } catch (e) {
         return json({ error: (e as Error).message }, 502, { 'cache-control': 'no-store' });
@@ -330,7 +331,7 @@ export function createApi(opts: ApiOptions): Api {
     }
     if (url.pathname !== '/api/rios') return json({ error: 'no existe' }, 404);
     if (!riosSnap || Date.now() - riosSnap.at > 60_000) {
-      const r = rios.response();
+      const r = rios.response((estaciones?.response()?.estaciones ?? []).flatMap((e) => (e.r?.mm72 ? [{ lon: e.lon, lat: e.lat, mm: e.r.mm72[0] }] : [])));
       if (!r) return json({ error: 'cargando' }, 503, { 'retry-after': '10', 'cache-control': 'no-store' });
       const s = JSON.stringify(r);
       riosSnap = { at: Date.now(), json: s, etag: '"r' + createHash('sha1').update(s).digest('base64url').slice(0, 20) + '"' };

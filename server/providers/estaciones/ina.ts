@@ -114,8 +114,8 @@ export class InaMeteo {
     const resto: number[] = [];
     for (const f of this.fichas.values()) for (const [k, id] of Object.entries(f.series)) (k === 'mm' ? lluvia : resto).push(id);
     this.deLluvia = new Set(lluvia);
-    // La primera vez, 7 días de lluvia (para los acumulados) y un día de lo demás; después alcanza lo último.
-    const jobs = [...partes(lluvia, 100).map((ids) => ({ ids, desde: now - (primera ? 170 : 6) * HORA })), ...partes(resto, 100).map((ids) => ({ ids, desde: now - (primera ? 25 : 5) * HORA }))];
+    // La primera vez, 7 días de lluvia (para los acumulados) y 32 h de lo demás (para comparar con ayer); después alcanza lo último.
+    const jobs = [...partes(lluvia, 100).map((ids) => ({ ids, desde: now - (primera ? 170 : 6) * HORA })), ...partes(resto, 100).map((ids) => ({ ids, desde: now - (primera ? 32 : 5) * HORA }))];
     let bien = 0;
     let err = '';
     // De a 2, para no cargar al INA.
@@ -124,7 +124,7 @@ export class InaMeteo {
         jobs.slice(i, i + 2).map(async ({ ids, desde }) => {
           try {
             const nuevas = await this.pedir(ids, desde, now + HORA);
-            for (const id of ids) this.obs.set(id, [...(this.obs.get(id) ?? []).filter((p) => p[0] < desde && now - p[0] < (this.deLluvia.has(id) ? 170 : 25) * HORA), ...(nuevas.get(id) ?? [])]);
+            for (const id of ids) this.obs.set(id, [...(this.obs.get(id) ?? []).filter((p) => p[0] < desde && now - p[0] < (this.deLluvia.has(id) ? 170 : 32) * HORA), ...(nuevas.get(id) ?? [])]);
             bien++;
           } catch (e) {
             err = (e as Error).message;
