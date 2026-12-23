@@ -7,6 +7,7 @@ import { PAISES } from '../warnings/logic.ts';
 import { kmEntre } from '../rios/logic.ts';
 import { bulbo, enP, es, levantamiento, type Parcela } from '../../shared/sondeo-calc.ts';
 import { analizar, GRUPOS_ANALISIS, nubes, resumir, shipDe, type Punto } from '../../shared/sondeo-analisis.ts';
+import { TIPOS, tipoDe } from '../../shared/sondeo-tipo.ts';
 import { HUM_ALTA, HUM_BAJA, lugarEnBarra, nivelDe, VIENTO_FUERTE_KT, type Medida, type Nivel4 } from '../../shared/sondeo-niveles.ts';
 import { ICO, trazo } from '../ui/salida.ts';
 import { CAPAS, hodografa } from './hodografa.ts';
@@ -112,6 +113,16 @@ function analisis(c: C): string {
       <div class="sk-preg">${PREGUNTAS.map((p) => `<button type="button" data-sk-nubi="${p}">${p}</button>`).join('')}</div></details>`;
 }
 
+/** El cuadrito de arriba: para qué tipo de tormentas daba el aire. */
+function cuadro(c: C): string {
+  const t = tipoDe(c);
+  if (!t) return '';
+  return `<section class="sk-tipo n${t.n}"><h4 class="sec"><span class="ot">Para qué tormentas daba el aire${infoBtn('p-tipo', 'este cuadro')}</span></h4>
+    ${infoText('p-tipo', `<p>Junta la energía, la tapa, el viento en altura, el granizo y las ráfagas en una sola palabra. Es la escala de Nubento, <strong>no un pronóstico ni un aviso</strong>: dice cómo podían ser las tormentas si se formaban con ese aire.</p><p>Al lado va <strong>lo más favorable</strong> que tenía ese aire y después lo segundo. Si no dice nada, ninguna cosa se destacaba.</p><p><strong>Común:</strong> lluvia, rayos y algo de viento. <strong>Fuerte:</strong> alguna con granizo o ráfagas fuertes. <strong>Severo:</strong> el aire daba para superceldas, con granizo o ráfagas fuertes.</p>`)}
+    <p class="tp-t"><b>${TIPOS[t.n]}</b>${t.top.map((x, i) => `<span${i ? ' class="dos"' : ''}>${x}</span>`).join('')}</p><ol class="tp-e" aria-hidden="true">${TIPOS.map((x, i) => `<li class="n${i}${i === t.n ? ' si' : ''}">${x}</li>`).join('')}</ol>
+    <p>${t.texto}</p>${t.trae.length ? `<ul>${t.trae.map((x) => `<li><span>${x.nombre}</span><i class="nv n${x.n}">${x.w}</i></li>`).join('')}</ul>` : ''}</section>`;
+}
+
 const PREGUNTAS = ['¿Puede haber granizo?', '¿Hay tapa?', '¿Cuánto cambió desde el anterior?'];
 
 /** Qué son las marcas del costado del dibujo, y a qué altura. */
@@ -130,6 +141,7 @@ function ficha(m: SondeosModel, e: SondeosResponse['estaciones'][0], t: string) 
   const op = (k: string, n: string) => `<button type="button" data-sk-parc="${k}" aria-pressed="${k === q}">${n}</button>`;
   return `<section class="rio-ficha sk-ficha" style="--c:${capeColorSondeo(c.mez?.cape ?? null)}">${cab}${horas}
     <div class="sk-acc"><button type="button" data-sk-bajar>${trazo(ICO.bajar)}Descargar imagen</button><button type="button" data-sk-nubi="¿Qué dice este sondeo?">${trazo('<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7L8 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>')}Preguntarle a Nubi</button></div>
+    ${cuadro(c)}
     <figure class="gr-fig"><h4 class="sec">De dónde es este sondeo</h4>${mapita(r.d, c)}<figcaption>${NOTA_MAPA}</figcaption></figure>
     <div class="sk-caja"><h4 class="sec">Temperatura y humedad (Skew-T)</h4>
       ${g ? `<div class="seg" role="group" aria-label="Aire que sube">${op('sup', 'Del suelo')}${op('mez', 'Mezclado')}${op('mas', 'Más inestable')}</div>` : ''}

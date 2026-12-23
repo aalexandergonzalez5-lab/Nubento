@@ -109,7 +109,7 @@ export interface Resumen {
 }
 /** Lo de arriba, junto: qué ingredientes había, qué faltaba y qué da la suma. */
 export function resumir(c: Cuentas, xs = analizar(c)): Resumen {
-  const n = (id: TemaSondeo) => xs.find((x) => x.id === id)?.n, e = n('energia'), t = n('tapa'), o = n('organizacion'), g = n('giro'), h = n('humedad');
+  const n = (id: TemaSondeo) => xs.find((x) => x.id === id)?.n, e = n('energia'), t = n('tapa') ?? (e && c.mas ? nivelDe('cin', c.mas.cin)?.n : undefined), o = n('organizacion'), g = n('giro'), h = n('humedad');
   const favor: string[] = [], contra: string[] = [];
   if (e !== undefined) e >= 2 ? favor.push('energía') : contra.push(e ? 'poca energía' : 'sin energía');
   if (h === 0) contra.push('aire seco abajo');
