@@ -1,0 +1,49 @@
+/** Al costado del mapa de riesgo: cada mapa con sus colores, los datos que usa y los estudios de donde salen las cuentas. */
+import { CHANCE_TEXT, TORNADO_TEXT } from '../../shared/modelos.ts';
+import { POTENCIAL_TEXT } from '../../shared/potencial.ts';
+import { iconoSvg, type Icono } from '../warnings/iconos.ts';
+import type { Que } from './riesgo-cuentas.ts';
+
+/** Nombre, de quién es, enlace. */
+type Fuente = [nombre: string, que: string, url: string];
+const F = {
+  ecmwf: ['ECMWF', 'Modelo europeo. Datos abiertos, CC BY 4.0', 'https://www.ecmwf.int/en/forecasts/datasets/open-data'],
+  gfs: ['GFS', 'Modelo de Estados Unidos (NOAA)', 'https://registry.opendata.aws/noaa-gfs-bdp-pds/'],
+  icon: ['ICON', 'Modelo alemán (DWD), CC BY 4.0', 'https://opendata.dwd.de/'],
+  goes: ['GOES-19: nubes y rayos', 'Satélite de la NOAA. Solo en el mapa de hoy', 'https://registry.opendata.aws/noaa-goes/'],
+  lluvia: ['Lluvia por satélite', 'Enterprise Rain Rate, de la NOAA. Solo hoy', 'https://registry.opendata.aws/noaa-enterprise-rainrate-pds/'],
+  estaciones: ['Estaciones', 'SMN, aeropuertos (METAR) e INA. Solo hoy', 'https://www.smn.gob.ar/'],
+  acp: ['Avisos a corto plazo', 'SMN, CC BY 4.0. Solo hoy', 'https://www.smn.gob.ar/alertas'],
+  globos: ['Globos sonda', 'Los servicios de cada país, por la NOAA', 'https://www.ncei.noaa.gov/products/weather-balloon/integrated-global-radiosonde-archive'],
+  ship: ['Índice SHIP', 'SPC, Estados Unidos', 'https://www.spc.noaa.gov/exper/mesoanalysis/help/help_sigh.html'],
+  windex: ['Índice WINDEX', 'McCann, 1994', 'https://www.spc.noaa.gov/publications/mccann/windex.pdf'],
+  severa: ['Desde cuándo es severo', 'SPC, Estados Unidos', 'https://www.spc.noaa.gov/faq/'],
+  brasil: ['Granizo y ráfagas en el sur de Brasil', 'dos Santos, Allen y Nascimento, 2025', 'https://par.nsf.gov/servlets/purl/10715339'],
+  cordoba: ['Granizo en Córdoba', 'Elkins y Hence, 2024', 'https://par.nsf.gov/servlets/purl/10539954'],
+  relampago: ['Campaña RELAMPAGO en Córdoba', 'Schumacher y otros, 2021', 'https://par.nsf.gov/servlets/purl/10275464'],
+  tornados: ['74 tornados de Sudamérica', 'Veloso-Aguila y otros, 2024', 'https://par.nsf.gov/servlets/purl/10495056'],
+  tornadosBr: ['Tornados del sur de Brasil', 'dos Santos y otros, 2023', 'https://par.nsf.gov/servlets/purl/10510960'],
+  lista: ['Lista de tornados registrados', 'Veloso-Aguila, 2024, CC BY 4.0', 'https://doi.org/10.5281/zenodo.10476311'],
+  era5: ['ERA5', '30 años de clima (Copernicus)', 'https://cds.climate.copernicus.eu'],
+  osm: ['OpenStreetMap', 'Fondo del mapa, con OpenFreeMap y OpenMapTiles', 'https://www.openstreetmap.org/copyright'],
+  limites: ['Zonas', 'Países de Natural Earth y provincias del IGN', 'https://www.naturalearthdata.com/'],
+} satisfies Record<string, Fuente>;
+type Id = keyof typeof F;
+
+const AHORA: Id[] = ['goes', 'lluvia', 'estaciones', 'acp', 'globos'];
+const MAPAS: { q: Que; ico: Icono | null; nombre: string; corto: string; datos: Id[]; estudios: Id[] }[] = [
+  { q: 'todo', ico: null, nombre: 'Todo', corto: 'Lo más probable entre granizo, ráfagas, superceldas y lluvia', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['severa'] },
+  { q: 'granizo', ico: 'granizo', nombre: 'Granizo', corto: 'ECMWF, GFS y tormentas de ahora', datos: ['ecmwf', 'gfs', ...AHORA], estudios: ['ship', 'cordoba'] },
+  { q: 'rafagas', ico: 'viento', nombre: 'Ráfagas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['windex', 'severa'] },
+  { q: 'supercelda', ico: 'tormenta', nombre: 'Superceldas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['cordoba'] },
+  { q: 'tornado', ico: 'tornado', nombre: 'Tornados', corto: 'ECMWF y GFS, con tornados de Sudamérica', datos: ['ecmwf', 'gfs', 'lista', 'era5'], estudios: ['tornados', 'tornadosBr'] },
+  { q: 'lluvia', ico: 'lluvia', nombre: 'Lluvia fuerte', corto: 'ECMWF, GFS, ICON y lluvia por satélite', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: [] },
+  { q: 'potencial', ico: 'potencial', nombre: 'Potencial', corto: 'ECMWF y los frentes de la sinóptica', datos: ['ecmwf', 'globos'], estudios: ['brasil', 'cordoba', 'relampago'] },
+];
+const colores = (q: Que) => (q === 'tornado' ? TORNADO_TEXT : q === 'potencial' ? POTENCIAL_TEXT : CHANCE_TEXT);
+const lista = (titulo: string, ids: Id[]) => (ids.length ? `<h4>${titulo}</h4><ul>${ids.map((k) => { const [n, d, u] = F[k]; return `<li><a href="${u}" target="_blank" rel="noopener">${n}</a><span>${d}</span></li>`; }).join('')}</ul>` : '');
+
+export const fuentesHtml = (): string => `<h2>Fuentes de los mapas</h2><p class="ini-sub">Tocá un mapa para ver sus colores y de dónde sale.</p><div class="sv-como mr-fu">${MAPAS.map((m) => `<details data-fq="${m.q}"><summary>${m.ico ? iconoSvg(m.ico) : ''}<span>${m.nombre}<small>${m.corto}</small></span></summary>
+<p class="sv-ley">${([3, 2, 1] as const).map((c) => `<span class="p${c}"><i></i>${colores(m.q)[c]}</span>`).join('')}${m.q === 'potencial' ? '' : '<span><i class="co"></i>Tormentas comunes</span>'}</p>${lista('Datos', m.datos)}${lista('Estudios e índices', m.estudios)}</details>`).join('')}
+<details><summary><span>Fondo del mapa<small>OpenStreetMap, Natural Earth e IGN</small></span></summary>${lista('Datos', ['osm', 'limites'])}</details></div>
+<p class="ini-fte">Las cuentas y los colores son de Nubento: ninguna de estas fuentes hizo ni revisó estos mapas.</p>`;

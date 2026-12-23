@@ -132,3 +132,11 @@ test('mapa de riesgo: la grilla dice lo mismo que el punto, y las zonas salen de
   assert.ok(manchas(d, 'todo', 0).features.every((f) => !(f.geometry as GeoJSON.MultiPolygon).coordinates.length));
   assert.doesNotMatch(dichoZona(c), /\d/);
 });
+
+test('fuentes de los mapas: están todos los mapas, con enlaces y sin repetir ninguna en un mismo mapa', async () => {
+  const { fuentesHtml } = await import('../../src/inicio/fuentes-mapas.ts');
+  const h = fuentesHtml(), partes = h.split('<details').slice(1);
+  assert.deepEqual(partes.map((x) => /data-fq="(\w+)"/.exec(x)?.[1]), ['todo', 'granizo', 'rafagas', 'supercelda', 'tornado', 'lluvia', 'potencial', undefined]);
+  for (const x of partes) { const u = [...x.matchAll(/href="(https:[^"]+)"/g)].map((m) => m[1]); assert.ok(u.length > 1); assert.equal(new Set(u).size, u.length); }
+  assert.doesNotMatch(h, /undefined/);
+});

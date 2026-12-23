@@ -22,6 +22,7 @@ import type { Chat } from '../asistente/chat.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import type { PeligroId } from '../../shared/peligros.ts';
 import { comoHtml } from './como.ts';
+import { fuentesHtml } from './fuentes-mapas.ts';
 import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraHtml } from './severo.ts';
 import type { MapaRiesgo } from './mapa-riesgo.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
@@ -132,7 +133,7 @@ export class Inicio {
         <button type="button" class="ini-com" data-i="comu" hidden></button>
         <div class="ini-tabs" role="tablist" aria-label="Qué ver">${VISTAS.map(([v, t]) => `<button type="button" role="tab" data-v="${v}">${t}</button>`).join('')}</div>
         <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="proximas" class="ini-sec"></section><section data-s="medido" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div><div><section data-s="alrededor" class="ini-sec"></section><section data-s="cercanas" class="ini-sec"></section></div></div>
-        <div class="ini-cols sv-orden" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section><section data-s="sevcomo" class="ini-sec">${comoHtml()}</section></div></div>
+        <div class="ini-cols sv-orden" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevfuentes" class="ini-sec">${fuentesHtml()}</section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section><section data-s="sevcomo" class="ini-sec">${comoHtml()}</section></div></div>
         <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="modelos" class="ini-sec"></section></div>
         <section class="ini-sec tp" data-vista="tops" data-s="tops" role="tabpanel"></section>
         <div class="ini-cols" data-vista="cielo" role="tabpanel"><div><section data-s="sol" class="ini-sec"></section><section data-s="noche" class="ini-sec"></section></div><section data-s="luna" class="ini-sec"></section></div>
@@ -338,9 +339,13 @@ export class Inicio {
     if (this.cargandoRiesgo) return;
     this.cargandoRiesgo = true;
     void import('./mapa-riesgo.ts').then((m) => {
-      this.riesgo = new m.MapaRiesgo(this.host.querySelector<HTMLElement>('[data-s="sevmapa"]')!, { mirar: (l) => { this.c.mirar(l); this.verTab('ahora'); this.host.scrollTo({ top: 0 }); }, como: () => this.verComo() });
+      this.riesgo = new m.MapaRiesgo(this.host.querySelector<HTMLElement>('[data-s="sevmapa"]')!, { mirar: (l) => { this.c.mirar(l); this.verTab('ahora'); this.host.scrollTo({ top: 0 }); }, como: () => this.verComo(), elige: (q) => this.verFuentes(q) });
       this.verRiesgo();
     }).catch(() => (this.cargandoRiesgo = false));
+  }
+  /** Las fuentes del mapa elegido quedan abiertas y las demás, cerradas. */
+  private verFuentes(q: string) {
+    for (const x of this.host.querySelectorAll<HTMLDetailsElement>('[data-s="sevfuentes"] details')) x.open = x.dataset.fq === q;
   }
   /** La explicación de los colores y las cuentas, con lo primero ya abierto. */
   private verComo() {

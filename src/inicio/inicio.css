@@ -308,6 +308,14 @@ button.ini-ver { cursor: pointer; }
 .mr-f li em { font-style: normal; font-weight: 700; color: var(--pt); }
 .mr-x { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border: 0; background: none; font-size: 24px; color: var(--muted); cursor: pointer; }
 [data-s='sevmapa'] summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 14.5px; font-weight: 600; cursor: pointer; }
+/* Fuentes de cada mapa. */
+.mr-fu summary { padding: 8px 0; }
+.mr-fu small { display: block; margin-top: 1px; font-size: 13.5px; font-weight: 400; line-height: 1.35; color: var(--muted); }
+.mr-fu h4 { margin: 12px 0 2px; font-size: 14px; }
+.mr-fu ul { list-style: none; margin: 0 0 12px; padding: 0; }
+.mr-fu li a { display: block; padding-top: 8px; font-size: 15px; font-weight: 600; }
+.mr-fu li span { display: block; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
+.mr-cor { margin: 12px 0 14px; }
 /* Corredor de tornados: los que ya pasaron, violeta como en el mapa. */
 .mr-f .mr-real { grid-template-columns: 12px 1fr auto; }
 .mr-real i { width: 12px; height: 12px; border-radius: 50%; background: #9b6cf0; }
@@ -340,7 +348,8 @@ button.ini-ver { cursor: pointer; }
   .mr-horas button:disabled { display: none; }
   .sv-orden:not([hidden]) { display: flex; flex-direction: column; }
   .sv-orden > div { display: contents; }
-  .sv-orden [data-s='sevmapa'] { order: -1; }
+  .sv-orden [data-s='sevmapa'] { order: -2; }
+  .sv-orden [data-s='sevfuentes'] { order: -1; }
   .sv-orden [data-s='sevque'] { order: 2; }
   .sv-orden [data-s='sevahora'] { order: 1; }
 }
