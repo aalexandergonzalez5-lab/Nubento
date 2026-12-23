@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calcular, nombreFase } from '../../src/inicio/astro.ts';
-import { beaufort, presionMar, rocioDe } from '../../src/inicio/numeros.ts';
+import { ahoraDatos, beaufort, estacionHtml, presionMar, rocioDe, SIN_ESTACION } from '../../src/inicio/numeros.ts';
 import { humedadDe } from '../../shared/estaciones.ts';
 import { cambioLuz, contraAyer, duracion, nubes, rayoCerca, veredicto } from '../../src/inicio/texto.ts';
 import { estacionesDe, rayosDe, tormentasDe } from '../inicio.ts';
@@ -116,4 +116,17 @@ test('cuentas de la estación: rocío, presión a nivel del mar y Beaufort', () 
   assert.equal(presionMar({ ...(e as object), alt: 2000 } as never), null);
   assert.equal(presionMar({ ...(e as object), presionEn: null } as never), null);
   assert.deepEqual([0, 1, 13, 40, 95, 130].map((v) => beaufort(v).f), [0, 1, 3, 6, 10, 12]);
+});
+
+test('lo que la estación no informa se completa con el modelo y se dice; lo medido no se toca', () => {
+  const m = { nombre: 'ECMWF', run: '', temp: 25, hum: 60, presion: 1009.4, viento: 12, dir: 90, rafaga: 30, mm: 1.5, horas: 3, nubes: 90 };
+  const e = { ...SIN_ESTACION, id: 'X', nombre: 'Prueba', km: 5, t: new Date(0).toISOString(), temp: 24, viento: 40 };
+  const h = ahoraDatos(e, m, null, null, 0);
+  assert.match(h, /40 km\/h/);
+  assert.doesNotMatch(h, /12 km\/h/);
+  assert.match(h, /1009 hPa<\/b><span>según modelo/);
+  assert.match(h, /no lo informa la estación/);
+  assert.match(estacionHtml(e, m, null, 0), /Lo que esa estación no informa/);
+  // Sin modelo: nada inventado.
+  assert.doesNotMatch(ahoraDatos(e, null, null, null, 0), /modelo|Humedad/);
 });

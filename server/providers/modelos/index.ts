@@ -3,6 +3,7 @@
  * por paso, y se resume por día (hora de Argentina) en la grilla común: CAPE, SHIP, cortante y ráfaga máximos,
  * isoterma de 0 °C más baja y lluvia del día. Mientras baja una corrida nueva se sigue mostrando la anterior.
  */
+import type { SuperficieModelo } from '../../../shared/inicio.ts';
 import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
 import { cellOf, N } from './region.ts';
 import type { ModelSource, StepFields } from './fuentes.ts';
@@ -17,6 +18,16 @@ const CHECK_MS = 10 * 60_000;
 const ADELANTE = 3;
 /** Después de arrancar se espera un poco: primero, atender a quien entró. */
 const START_DELAY_MS = 10_000;
+
+/** Lo que se guarda de cada paso para el «ahora»: temperatura, humedad, presión al mar, viento, nubes, ráfaga y lluvia de las `dt` horas anteriores. */
+export const CLAVES_HORA = ['te', 'hu', 'pr', 'u', 'v', 'nu', 'ra', 'mm'] as const;
+export interface Hora {
+  t: number;
+  dt: number;
+  c: Record<(typeof CLAVES_HORA)[number], Float32Array>;
+}
+/** Hasta cuántas horas de la corrida: llega de sobra a la corrida siguiente, aunque se atrase. */
+const HORAS_MAX = 36;
 
 export interface DayGrid {
   date: string;
@@ -60,6 +71,8 @@ export interface DayGrid {
   te0?: Float32Array | null; te1?: Float32Array | null; te2?: Float32Array | null; te3?: Float32Array | null;
   /** CAPE más alto de esa parte (J/kg). */
   ca0?: Float32Array | null; ca1?: Float32Array | null; ca2?: Float32Array | null; ca3?: Float32Array | null;
+  /** Superficie paso a paso, solo las primeras horas de la corrida (ver `ModelSource.sup`). */
+  horas?: Hora[];
   /** Mientras se arma: horas cubiertas de cada parte. */
   cubre?: number[];
 }
@@ -192,7 +205,12 @@ export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Pro
       cola.push(p);
     }
     const { h } = pasos[n], f = await cola.shift()!;
-    addStep(days, run.getTime() + h * 3600_000, f, prevAcc, prev, h - prevH);
+    const t = run.getTime() + h * 3600_000, ant = prevAcc;
+    addStep(days, t, f, prevAcc, prev, h - prevH);
+    if (f.sup && h <= HORAS_MAX) {
+      const d = days.find((x) => x.date === localDate(t))!;
+      (d.horas ??= []).push({ t, dt: h - prevH, c: { te: f.t2, ...f.sup, ra: f.gust, mm: f.precip.map((x, i) => Math.max(0, x - ant[i])) } });
+    }
     prevH = h;
     prevAcc = f.precip;
     prev = f;
@@ -300,7 +318,7 @@ export class ModelStore {
     if (this.busy.has(src.id)) return;
     const have = this.data.get(src.id);
     // Guardada por una versión anterior, sin todos los días o sin el dato por horas: se completa sin dejar de mostrarla.
-    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2 && d.shipDia)));
+    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2 && d.shipDia)) || (src.sup && !have.days.some((d) => d.horas)));
     if (have && !corta && now - have.run.getTime() < src.everyH * 3600_000) return;
     if (now - (this.lastCheck.get(src.id) ?? 0) < CHECK_MS - 1000) return;
     this.lastCheck.set(src.id, now);
@@ -363,6 +381,24 @@ export class ModelStore {
       // Para saltear rápido las casillas donde no pasa nada: sin lluvia ni viento fuerte en ningún modelo.
       llueve: (c) => xs.some(({ d }) => d.accEnd[c] - d.accStart[c] >= WET_MM / 2 || d.gust[c] >= 20),
     };
+  }
+
+  /** Lo que mediría una estación ahora en ese lugar, según el modelo que da la superficie: entre los dos pasos que rodean la hora. */
+  superficie(lon: number, lat: number, now = Date.now()): SuperficieModelo | null {
+    const c = cellOf(lon, lat);
+    if (c < 0) return null;
+    for (const s of this.sources) {
+      const d = s.sup ? this.data.get(s.id) : null, hs = d?.days.flatMap((x) => x.horas ?? []) ?? [];
+      const k = hs.findIndex((h) => h.t >= now), b = hs[k], a = hs[k - 1];
+      if (!d || !a) continue;
+      const f = (now - a.t) / (b.t - a.t), en = (q: keyof Hora['c']) => a.c[q][c] + f * (b.c[q][c] - a.c[q][c]);
+      const u = en('u'), v = en('v'), v10 = Math.hypot(u, v) * 3.6;
+      const r = { temp: en('te'), hum: Math.min(100, en('hu')), presion: en('pr'), viento: v10, rafaga: Math.max(v10, b.c.ra[c] * 3.6), nubes: Math.min(100, Math.max(0, en('nu'))), mm: b.c.mm[c] };
+      if (!Object.values(r).every(Number.isFinite)) continue;
+      const r1 = (x: number) => Math.round(x * 10) / 10;
+      return { nombre: s.name, run: d.run.toISOString(), temp: r1(r.temp), hum: Math.round(r.hum), presion: r1(r.presion), viento: Math.round(v10), dir: (Math.round((Math.atan2(-u, -v) * 180) / Math.PI) + 360) % 360, rafaga: Math.round(r.rafaga), nubes: Math.round(r.nubes), mm: r1(r.mm), horas: b.dt };
+    }
+    return null;
   }
 
   /** `max`: cuántos días. Los primeros 3 tienen todo; de ahí en adelante, solo lo básico. */

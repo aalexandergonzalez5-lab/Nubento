@@ -56,11 +56,30 @@ export interface SondeoCerca {
   cape: number | null;
 }
 
+/** Lo que da un modelo para este momento en el lugar: completa lo que la estación no informa. Es una estimación, no una medición. */
+export interface SuperficieModelo {
+  nombre: string;
+  run: string;
+  temp: number;
+  hum: number;
+  /** Al nivel del mar (hPa). */
+  presion: number;
+  viento: number;
+  dir: number;
+  /** La más fuerte y la lluvia (mm) del paso en curso, de `horas` horas. */
+  rafaga: number;
+  mm: number;
+  horas: number;
+  /** % de cielo cubierto. */
+  nubes: number;
+}
+
 export interface InicioResponse {
   generado: string;
   /** Se le pueden hacer preguntas libres a Nubi. */
   ia: boolean;
   estacion: EstacionCerca | null;
+  modelo?: SuperficieModelo | null;
   /** Otras oficiales alrededor, repartidas para que no se amontonen en el dibujo. */
   vecinas: EstacionCerca[];
   /** Las que siguen en distancia a la principal, sin repartir. */

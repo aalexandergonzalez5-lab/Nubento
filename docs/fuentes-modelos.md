@@ -60,6 +60,9 @@ del ICON vienen comprimidos con CCSDS/AEC: el decodificador (`server/providers/g
 - **Hora de más energía**: la hora (de Argentina) del paso con más CAPE en el día.
 - **Temperatura máxima y mínima** (ECMWF `2t`, GFS `TMP:2 m`, ICON `T_2M`): la más alta y la más baja de los pasos
   del día (cada 3 h, o 6 h en ICON), así que son aproximadas: la máxima real puede ser algo mayor.
+- **Lo que la estación no informa** (Inicio): del ECMWF, `2t`, `2d`, `msl`, `10u`/`10v`, `tcc`, `10fg` y `tp` de los pasos de 3 a
+  36 h. Se interpola entre los dos pasos que rodean la hora (ráfaga y lluvia: las del paso en curso). Siempre dice «modelo»
+  y nunca reemplaza un dato medido.
 
 Valores: los de la **casilla del punto** (el máximo de los pasos del día). Antes se tomaba el máximo de las casillas
 vecinas y eso inflaba el SHIP; se cambió.

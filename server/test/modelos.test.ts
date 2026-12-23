@@ -152,6 +152,25 @@ test('por parte del día: solo las que los pasos cubren enteras, y se guardan', 
   assert.deepEqual([a.ca1, a.ca2![0], a.ca3![0]], [null, 900, 1500]);
 });
 
+test('superficie del modelo: entre los dos pasos que rodean la hora, y sobrevive al guardado', async () => {
+  const { computeRun } = await import('../providers/modelos/index.ts');
+  const { encodeRun, decodeRun } = await import('../providers/modelos/guardado.ts');
+  const f = (v: number) => new Float32Array(N).fill(v);
+  const run = new Date('2026-12-18T12:00:00Z');
+  const src = { id: 'ecmwf', name: 'ECMWF', capeKind: 'MU', steps: [3, 6, 9, 12, 39], sup: true, everyH: 12, latestRun: async () => run,
+    step: async (_: Date, h: number): Promise<StepFields> => ({ cape: f(0), gust: f(10), precip: f(h * 2), t2: f(h), shear: f(5), fzl: f(4000), ship: null, lr75: null, shear01: null, pwat: null, windex: null, sup: { hu: f(50 + h), pr: f(1010 + h), u: f(0), v: f(-5), nu: f(80) } }) } as ModelSource;
+  const g = decodeRun(encodeRun({ run, days: await computeRun(src, run, 0) }))!;
+  assert.deepEqual(g.days.flatMap((d) => d.horas ?? []).map((h) => h.dt), [3, 3, 3, 3]);
+  const store = new ModelStore([src], () => {}, undefined, () => ({ load: async () => g, save: async () => {} }));
+  await store.loadSaved();
+  const a = Date.parse('2026-12-18T16:30:00Z');
+  const { run: _r, ...m } = store.superficie(-60.6, -32.9, a)!;
+  // Viento del norte de 5 m/s: 18 km/h y dirección 0.
+  assert.deepEqual(m, { nombre: 'ECMWF', temp: 4.5, hum: 55, presion: 1014.5, viento: 18, dir: 0, rafaga: 36, nubes: 80, mm: 6, horas: 3 });
+  assert.equal(store.superficie(-60.6, -32.9, run.getTime() + 13 * 3600_000), null);
+  assert.equal(store.superficie(10, -32.9, a), null);
+});
+
 test('modelos: un pedido que falla se repite solo; un «no existe» no', async () => {
   const { insistir } = await import('../providers/modelos/fuentes.ts');
   let n = 0;

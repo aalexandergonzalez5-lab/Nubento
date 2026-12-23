@@ -357,6 +357,7 @@ export function createApi(opts: ApiOptions): Api {
       ia: nubi.activo(),
       generado: new Date(now).toISOString(),
       ...estacionesDe(oficiales, lon, lat, now),
+      modelo: modelos?.superficie(lon, lat, now) ?? null,
       tormentas: st.time ? { hora: st.time, lista: tormentasDe(st.storms, lon, lat, (s) => lluviaEn(s.hull, s.cx, s.cy)) } : null,
       rayos: hasta ? glm.near(lon, lat) : null,
       severas: st.time && now - Date.parse(st.time) < 45 * 60_000 ? { hora: st.time, ...severasDe(st.storms, lon, lat, (x, y) => lugarTormenta(x, y, oficiales)) } : null,
