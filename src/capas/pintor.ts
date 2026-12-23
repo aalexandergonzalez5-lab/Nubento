@@ -1,5 +1,5 @@
 /**
- * Pinta las teselas que llegan con valores (lluvia, temperatura, vapor y foto) con la paleta elegida, en 1 o 2 workers
+ * Pinta las teselas que llegan con valores (lluvia, temperatura, vapor y foto) con la paleta elegida, en 1 a 4 workers
  * para que el mapa no se trabe. Cada variante (paleta, tema, modo) tiene su tabla de colores y su nombre, que va en la
  * dirección de la tesela: así MapLibre no reutiliza las pintadas de antes (el PNG original lo guarda el navegador).
  */
@@ -16,7 +16,8 @@ function armar(): Pintor {
   const aca: Pintor = (url, k, modo, signal) => teselaPintada(url, luts.get(k)!.lut, modo, signal);
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') return aca;
   try {
-    const n = (navigator.hardwareConcurrency || 2) > 2 ? 2 : 1;
+    // En los celus de 8 núcleos, cuatro: al animar 24 h son cientos de teselas.
+    const c = navigator.hardwareConcurrency || 2, n = c >= 8 ? 4 : c >= 6 ? 3 : c > 2 ? 2 : 1;
     workers = Array.from({ length: n }, () => new Worker(new URL('./pintar.worker.ts', import.meta.url), { type: 'module' }));
   } catch {
     return aca;

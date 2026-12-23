@@ -189,14 +189,16 @@ export class SatStormsLayer {
     return { time, storms: r.storms, past };
   }
 
-  /** Baja de una vez las tormentas de toda la animación (de a dos, para no ahogar al servidor). */
+  /** Baja de una vez las tormentas de toda la animación (de a cuatro, para no ahogar al servidor). */
   async precargar(horas: number[]) {
     if (!this.visible && !this.tracking) return;
     if (!this.frames.length || this.hv !== historia.v) await this.load(true);
     const desde = Math.min(...horas) - 31 * 60_000, faltan = this.frames.filter((f) => Date.parse(f.time) >= desde && !this.byFrame.has(f.id) && !this.pending.has(f.id));
-    await Promise.all([0, 1].map(async () => {
+    await Promise.all([0, 1, 2, 3].map(async () => {
       for (let f = faltan.shift(); f; f = faltan.shift()) await this.bajar(f.id);
     }));
+    // Lo que ya estaba pedido de antes también tiene que llegar.
+    for (let i = 0; i < 200 && this.pending.size; i++) await new Promise((r) => setTimeout(r, 50));
     this.onUpdate();
   }
 
