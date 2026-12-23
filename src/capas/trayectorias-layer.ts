@@ -3,7 +3,8 @@
  *  - el recorrido observado de los últimos ~20 min (línea llena gris: dónde estuvo en cada imagen),
  *  - hacia dónde iría si sigue igual (zona sombreada, línea punteada con marcas cada 15 min y una flecha en la punta).
  */
-import type { GeoJSONSource, Map as MlMap } from 'maplibre-gl';
+import type { Map as MlMap } from 'maplibre-gl';
+import { ponerDatos } from '../map/datos.ts';
 import type { Uncertainty } from './trayectorias.ts';
 
 const SRC = 'nb-nowcast';
@@ -284,7 +285,7 @@ export class TrayectoriasLayer {
   }
 
   private redraw() {
-    (this.map.getSource(SRC) as GeoJSONSource | undefined)?.setData(this.geojson());
+    ponerDatos(this.map, SRC, this.geojson());
   }
 
   setVisible(on: boolean) {

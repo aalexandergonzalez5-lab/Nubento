@@ -8,6 +8,7 @@
 import type { Map as MlMap } from 'maplibre-gl';
 import { FOTO_ZMAX, IR_STOPS, irWord, SAT_REGION, SAT_ZMAX, type SatFrame } from '../../shared/satelite.ts';
 
+import { liviano } from '../map/fluidez.ts';
 import { cuadroDe } from '../../shared/historia.ts';
 import { historia, pedirCuadros } from './cuadros-sat.ts';
 import { ventana } from './logic.ts';
@@ -37,7 +38,7 @@ const ANCHOR = 'nb-sat-anchor';
 export const FONDO = 'nb-fondo-anchor';
 const src = (id: string) => `nb-sat-${id}`;
 /** Imágenes cargadas a la vez: con las 24 h (48) no entran en la memoria de un celular; se van cargando las que siguen. */
-const MAX_CARGADAS = 24;
+const maxCargadas = () => (liviano() ? 12 : 24);
 
 export class SatLayer {
   private map: MlMap;
@@ -46,6 +47,7 @@ export class SatLayer {
   private shown = new Set<string>();
   private visibleId: string | null = null;
   private visible = false;
+  private quieta = false;
   private time: number | null = null;
   /** Las horas de la barra de tiempo (la animación): solo se bajan esas imágenes. */
   private horas: number[] = [];
@@ -127,6 +129,16 @@ export class SatLayer {
     return !f || (this.shown.has(f.id) && this.map.isSourceLoaded(src(f.id)));
   }
 
+  /** Mientras se mueve el mapa las imágenes que no se ven no bajan ni acomodan teselas: solo trabaja la que se ve. */
+  congelar(si: boolean) {
+    if (si === this.quieta) return;
+    this.quieta = si;
+    this.ocultas(this.visibleId);
+  }
+  private ocultas(menos: string | null) {
+    for (const id of this.shown) if (this.map.getLayer(src(id))) this.map.setLayoutProperty(src(id), 'visibility', this.quieta && id !== menos ? 'none' : 'visible');
+  }
+
   /** Espera a tener la lista de imágenes de toda la barra (al alargarla se pide de nuevo). */
   async lista() {
     for (let i = 0; i < 3 && this.visible && (this.fetching || this.hv !== historia.v); i++) await this.load();
@@ -147,7 +159,7 @@ export class SatLayer {
   /** Para animar: las imágenes de las horas de la barra (si son muchas, la que se ve y las que siguen). */
   private cargar(cur: SatFrame | null): SatFrame[] {
     const xs = [...new Set([...this.horas.map((t) => this.current(t)), cur])].filter((f) => f !== null).sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-    return ventana(xs, cur ? xs.indexOf(cur) : xs.length - 1, MAX_CARGADAS, true);
+    return ventana(xs, cur ? xs.indexOf(cur) : xs.length - 1, maxCargadas(), true);
   }
 
   private vapor(): boolean {
@@ -184,7 +196,8 @@ export class SatLayer {
     const cur = this.visible ? this.current() : null;
     const want = this.visible && this.warm ? this.cargar(cur) : cur ? [cur] : [];
     // Con la historia larga no se baja nada de más: recién al animar.
-    if (cur && !this.warm && !this.warmTimer && this.horas.length <= 40)
+    // Tampoco en un equipo modesto.
+    if (cur && !this.warm && !this.warmTimer && this.horas.length <= 40 && !liviano())
       this.warmTimer = setTimeout(() => {
         this.warm = true;
         this.sync();
@@ -218,6 +231,7 @@ export class SatLayer {
       this.keyOf.set(f.id, keyFor(f));
     }
     const id = cur?.id ?? null;
+    if (this.quieta) this.ocultas(id);
     if (id === this.visibleId) return;
     if (this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', 0);
     if (id) this.map.setPaintProperty(src(id), 'raster-opacity', this.opacity);

@@ -4,6 +4,7 @@
  * el mapa de riesgo del inicio. En lila, por dónde pasó en las últimas 2 h. El color de la línea de hacia dónde va lo pone trayectorias-layer.ts.
  */
 import type { Map as MlMap } from 'maplibre-gl';
+import { ponerDatos } from '../map/datos.ts';
 import { ALT_STOPS, colorPeligro, etiqueta, PEL_COLORS, PEL_NOMBRE, ZONA_KM, type PeligroId, type TrazaResponse } from '../../shared/peligros.ts';
 import { TORNADO_TEXT } from '../../shared/modelos.ts';
 import { porNucleo, type SatStormsResponse } from '../../shared/tormentas-sat.ts';
@@ -93,8 +94,7 @@ export class PeligroLayer {
   }
 
   private pintar() {
-    const s = this.map.getSource(SRC) as { setData(d: unknown): void } | undefined;
-    if (!s) return;
+    if (!this.map.getSource(SRC)) return;
     const q = this.que, fs: unknown[] = [];
     if (q) {
       for (const t of this.traza.get(this.storms?.frame ?? '')?.topes ?? []) fs.push({ type: 'Feature', properties: { k: 'traza', min: t.min }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
@@ -105,7 +105,7 @@ export class PeligroLayer {
         if (this.solo) fs.push({ type: 'Feature', properties: { k: 'punto', c: c || PEL_COLORS[0], t: etiqueta(st.pel, q) }, geometry: { type: 'Point', coordinates: [st.lon, st.lat] } });
       }
     }
-    s.setData({ type: 'FeatureCollection', features: fs });
+    ponerDatos(this.map, SRC, { type: 'FeatureCollection', features: fs });
   }
 }
 

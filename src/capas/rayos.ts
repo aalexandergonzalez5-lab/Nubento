@@ -6,6 +6,7 @@
  * El GLM ve el destello desde arriba: todos los rayos (entre nubes y a tierra) y sin polaridad. Ubicación aproximada
  * (~8-14 km sobre Argentina, por el tamaño del píxel del sensor).
  */
+import { numero } from '../../shared/formato.ts';
 import type { GeoJSONSource, Map as MlMap } from 'maplibre-gl';
 import type { LightningResponse } from '../../shared/rayos.ts';
 import type { SourceStatus } from '../../shared/warnings.ts';
@@ -585,7 +586,7 @@ export class Lightning {
   }
 }
 
-export const fmt = (n: number) => n.toLocaleString('es-AR');
+export const fmt = (n: number) => numero(n);
 
 /** Rayo en zigzag (SDF: el color lo pone el mapa según la antigüedad). 2× para pantallas densas. */
 function boltImage() {

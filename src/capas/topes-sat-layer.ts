@@ -6,7 +6,9 @@
  * El anillo mide ~10 km de radio cuando se acerca el mapa (la distancia con que se cuentan los rayos) y nunca
  * menos de unos píxeles, para que se vea alejado.
  */
+import { numero } from '../../shared/formato.ts';
 import type { Map as MlMap } from 'maplibre-gl';
+import { ponerDatos } from '../map/datos.ts';
 import { cuadroDe } from '../../shared/historia.ts';
 import type { SatFrame } from '../../shared/satelite.ts';
 import { historia, pedirCuadros } from './cuadros-sat.ts';
@@ -148,9 +150,8 @@ export class SatTopsLayer {
   }
 
   private sync() {
-    const src = this.map.getSource(SRC) as { setData(d: unknown): void } | undefined;
-    if (!src) return;
-    src.setData(this.geojson());
+    if (!this.map.getSource(SRC)) return;
+    ponerDatos(this.map, SRC, this.geojson());
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible ? 'visible' : 'none');
     // Si cambió la hora y esa imagen no está, pedirla.
     const f = this.visible ? this.frame() : null;
@@ -171,7 +172,7 @@ export class SatTopsLayer {
 }
 
 const C = (k: number) => Math.round(k - 273.15);
-const km1 = (x: number) => x.toLocaleString('es-AR', { maximumFractionDigits: 1 });
+const km1 = (x: number) => numero(x, 1);
 
 /** Texto corto de un tope: temperatura, cuánto sobresale y sus rayos. */
 export function otText(t: OtMark): { v: string; sub: string } {

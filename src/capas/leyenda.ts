@@ -1,4 +1,5 @@
 /** Referencias del mapa: la escala de la lluvia (la misma paleta con la que se pinta) y las de cada capa prendida. */
+import { numero } from '../../shared/formato.ts';
 import type { DsiInfo } from '../../shared/inestabilidad.ts';
 import { infoBtn, infoText } from '../ui/info.ts';
 import { esc } from '../ui/panel.ts';
@@ -44,6 +45,7 @@ export class Leyenda {
     this.el.addEventListener('toggle', (e) => (e.target as Element).classList.contains('rl-mas') && (this.mas = (e.target as HTMLDetailsElement).open), true);
   }
 
+  private puesta = '';
   update(r: Referencias) {
     const { opts: o } = r;
     const queAbierta = Boolean(this.el.querySelector<HTMLDetailsElement>('.rl-sin .rl-que')?.open);
@@ -56,7 +58,7 @@ export class Leyenda {
       r.ot ? otLegendHtml(r.ot.r, r.ot.when) : '',
       nubesAparte ? '' : nubes,
     ].join('');
-    this.el.innerHTML = [
+    const html = [
       r.sinoptica,
       o.lluvia ? lluviaHtml(o, r.pal) : '',
       o.rayos || o.rayosDensidad ? rayosHtml(o, r.rayos) : '',
@@ -66,6 +68,11 @@ export class Leyenda {
       nubesAparte ? nubes : '',
       resto ? `<details class="rl-mas"${this.mas ? ' open' : ''}><summary>${r.tsat ? 'Lista de tormentas y más' : 'Más referencias'}</summary>${resto}</details>` : '',
     ].join('');
+    // Al animar se llama en cada paso y casi siempre dice lo mismo: rearmarla costaba más que el resto del paso.
+    const clave = `${html}|${o.producto}|${r.pal.id}`;
+    if (clave === this.puesta) return;
+    this.puesta = clave;
+    this.el.innerHTML = html;
     const que = this.el.querySelector<HTMLDetailsElement>('.rl-sin .rl-que');
     if (que) que.open = queAbierta;
     this.el.hidden = !this.el.innerHTML.trim();
@@ -90,10 +97,10 @@ function lluviaHtml(o: Opciones, pal: Palette): string {
   return `
     <div class="rl-title"><span class="rl-t">${p.short} · ${p.unit}${o.producto === 'acumulado' ? ` en ${o.acumHoras === 1 ? '1 hora' : `${o.acumHoras} horas`}` : ''} <span class="muted">(estimada)${propia ? ` · ${esc(pal.name)}` : ''}</span></span>${infoBtn('l-lluvia', 'la escala')}</div>${infoText(
       'l-lluvia',
-      `<p><strong>${p.name}.</strong> ${p.help}</p><p>${LIMITES}</p><p class="muted">Fuente: NOAA, «Enterprise Rain Rate», datos abiertos.</p>`,
+      `<p><strong>${p.name}.</strong> ${p.help}</p><p>${LIMITES}</p><p class="muted">Cálculo de Nubento con nubes y rayos del satélite GOES-19 (datos abiertos de la NOAA).</p>`,
     )}
     <div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div>
-    <div class="rl-ticks">${ticks.map((d) => `<span style="left:${pos(d)}">${d.toLocaleString('es-AR')}</span>`).join('')}</div>
+    <div class="rl-ticks">${ticks.map((d) => `<span style="left:${pos(d)}">${numero(d)}</span>`).join('')}</div>
     <div class="rl-words">${words.map((w) => `<span style="left:${pos(w.at)}">${w.text}</span>`).join('')}</div>`;
 }
 

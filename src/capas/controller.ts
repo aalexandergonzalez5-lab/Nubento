@@ -3,6 +3,7 @@
  * y lectura del punto tocado. Lo principal son las nubes del GOES-19 con la lluvia estimada, las tormentas y los
  * rayos encima.
  */
+import { liviano } from '../map/fluidez.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import { liWord } from '../../shared/inestabilidad.ts';
 import { RR_HISTORY, rainWord, type RainFrame, type RainFramesResponse } from '../../shared/lluvia.ts';
@@ -53,7 +54,7 @@ const NUMERICAS: SegKey[] = ['acumHoras', 'minutes', 'nowcastMin', 'rayosMin', '
 /** Las capas que prenden los botones de la pantalla de inicio. */
 export type CapaInicio = 'seguimiento' | 'satelite' | 'rayos' | 'sinoptica';
 /** Tope de imágenes de lluvia cargadas a la vez: cuida la memoria de los celulares. */
-const MAX_LAYERS = 24;
+const maxCuadros = () => (liviano() ? 12 : 24);
 
 /** Lo que se apaga al entrar a una vista desde el inicio, un link o la etiqueta de un panel. */
 /** La escala de un mapa por nivel, para la foto y el video. */
@@ -203,8 +204,20 @@ export class CapasController {
       this.tray = null;
       this.renderQuick();
     });
-    // Al mover el mapa cambia lo que se cuenta «en pantalla».
-    this.map.on('moveend', () => (this.conRayos || this.trackOn) && this.updated());
+    this.map.on('movestart', () => {
+      clearTimeout(this.quietoTimer);
+      if (!this.capturing) this.congelar(true);
+    });
+    this.map.on('moveend', () => {
+      clearTimeout(this.quietoTimer);
+      this.quietoTimer = window.setTimeout(() => {
+        if (this.map.isMoving()) return;
+        // Al mover el mapa cambia lo que se cuenta «en pantalla».
+        if (this.conRayos || this.trackOn) this.updated();
+        // Si no se está animando, los otros cuadros recién se acomodan cuando hacen falta.
+        if (this.playing) this.congelar(false);
+      }, 250);
+    });
     setInterval(() => {
       if (!document.hidden) void this.refresh(true);
     }, REFRESH_MS);
@@ -351,7 +364,7 @@ export class CapasController {
   private syncLluvia() {
     const o = this.opts, cur = this.slots[this.index];
     if (!this.lluvia) return;
-    const cs = !o.lluvia || !cur ? [] : this.animated ? ventana(this.slots, this.index, MAX_LAYERS, this.playing) : [cur];
+    const cs = !o.lluvia || !cur ? [] : this.animated ? ventana(this.slots, this.index, maxCuadros(), this.playing) : [cur];
     this.lluvia.sync(cs.flatMap((c) => c.f ?? []), o.lluvia ? (cur?.f ?? null) : null, o, rainId(o.producto, o.acumHoras), this.varianteDe(o.producto));
   }
 
@@ -644,6 +657,7 @@ export class CapasController {
       },
       begin: async () => {
         this.capturing = true;
+        this.congelar(false);
         this.pause();
         for (let t = 0; t < 40 && this.loading; t++) await new Promise((r) => setTimeout(r, 150));
         await Promise.all([this.sat?.lista(), this.split?.prepared(), this.tsat?.precargar(this.horas), this.sinop?.precargar(this.slots.map((c) => c.time)), this.conRayos && this.rayos?.completar(), this.splitHooks?.avisos.listos()]);
@@ -763,6 +777,7 @@ export class CapasController {
 
   private play() {
     if (this.slots.length < 2) return;
+    this.congelar(false);
     this.playing = true;
     this.animated = true;
     this.sinop?.precargar(this.slots.map((c) => c.time));
@@ -775,6 +790,8 @@ export class CapasController {
       if (!this.playing) return;
       // Volvió al inicio: el mapa tapado no se anima.
       if (document.documentElement.classList.contains('en-inicio')) return this.pause();
+      // Con el dedo en el mapa la animación espera: mover y animar a la vez traba.
+      if (this.map.isMoving()) return void (this.timer = window.setTimeout(tick, 150));
       const step = FRAME_MS;
       const last = this.index >= this.slots.length - 1;
       // Pausa en el último cuadro (el más reciente) antes de volver a empezar.
@@ -816,6 +833,12 @@ export class CapasController {
 
   private setLoadingHint(on: boolean) {
     this.bar.classList.toggle('waiting', on);
+  }
+
+  private quietoTimer = 0;
+  private congelar(si: boolean) {
+    this.sat?.congelar(si);
+    this.lluvia?.congelar(si);
   }
 
   private pause() {

@@ -3,6 +3,7 @@
  * GOES-19 (server/providers/goes/tormentas.ts) en una trayectoria. El rumbo lo calcula el servidor con los rayos, el
  * viento y las tormentas vecinas (server/rumbo.ts); acá solo se proyecta. Funciones puras, sin mapa.
  */
+import { numero } from '../../shared/formato.ts';
 import { colorPeligro, etiqueta, type PeligroId } from '../../shared/peligros.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { Trayecto } from './trayectorias-layer.ts';
@@ -20,7 +21,7 @@ const PAST_TOL_KM = 20;
 const CORE_KM = 8;
 const MAX_HALF_KM = 25;
 
-const n1 = (x: number) => x.toLocaleString('es-AR', { maximumFractionDigits: x < 10 ? 1 : 0 });
+const n1 = (x: number) => numero(x, x < 10 ? 1 : 0);
 
 /** `past`: las imágenes anteriores, de la más nueva a la más vieja, con los minutos que pasaron hasta la actual. */
 export function satTracks(storms: SatStorm[], past: { min: number; storms: SatStorm[] }[], horizon: number, que: PeligroId | null = null): Trayecto[] {

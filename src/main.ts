@@ -1,6 +1,7 @@
 import { AvisosCelu } from './ui/avisos-celu.ts';
 // MapLibre (≈1 MB) se carga de forma dinámica: el panel con los avisos aparece
 // sin esperar a que el navegador descargue y compile el motor del mapa.
+import { densidad, liviano, marcarLiviano, vigilar } from './map/fluidez.ts';
 import type { IControl, LngLat, Map as MlMap, MapMouseEvent, Marker } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 // MapLibre 6 busca su worker junto a su propio módulo; con Vite hay que indicarlo explícitamente.
@@ -212,6 +213,7 @@ let ml: typeof import('maplibre-gl');
 let userMarker: Marker | null = null;
 let probeMarker: Marker | null = null;
 let capas: CapasController | null = null;
+marcarLiviano();
 /** Mientras el editor de alertas elige departamentos, los toques en el mapa son suyos. */
 let clickHook: ((e: MapMouseEvent) => boolean) | null = null;
 
@@ -236,10 +238,11 @@ async function initMap() {
     pitchWithRotate: false,
     touchPitch: false,
     // Limitar la densidad de píxeles ahorra GPU/memoria en celulares con pantallas 3x.
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-    fadeDuration: 150,
+    pixelRatio: densidad(),
+    fadeDuration: liviano() ? 0 : 150,
     attributionControl: false,
   });
+  vigilar(map);
   map.touchZoomRotate.disableRotation();
   map.keyboard.disableRotation();
 

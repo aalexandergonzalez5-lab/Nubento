@@ -3,8 +3,10 @@
  * tormenta severa tiene (tope que sobresale, U/V fría, salto de rayos), con una flecha de hacia dónde va. Tocar una
  * (o una de la lista de la leyenda) abre su ficha y marca el contorno de su nube fría.
  */
+import { numero } from '../../shared/formato.ts';
 import { claimPanel, releasePanel } from './panel.ts';
 import type { Map as MlMap } from 'maplibre-gl';
+import { ponerDatos } from '../map/datos.ts';
 import { cuadroDe } from '../../shared/historia.ts';
 import type { SatFrame } from '../../shared/satelite.ts';
 import { historia, pedirCuadros } from './cuadros-sat.ts';
@@ -43,7 +45,7 @@ export const SIGNAL_TEXT: Record<SatSignal, string> = {
 
 const RUMBOS = ['norte', 'noreste', 'este', 'sudeste', 'sur', 'sudoeste', 'oeste', 'noroeste'];
 const rumbo = (deg: number) => RUMBOS[Math.round(deg / 45) % 8];
-const n1 = (x: number) => x.toLocaleString('es-AR', { maximumFractionDigits: 1 });
+const n1 = (x: number) => numero(x, 1);
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
 export class SatStormsLayer {
@@ -327,9 +329,8 @@ export class SatStormsLayer {
   }
 
   private sync() {
-    const src = this.map.getSource(SRC) as { setData(d: unknown): void } | undefined;
-    if (!src) return;
-    src.setData(this.geojson());
+    if (!this.map.getSource(SRC)) return;
+    ponerDatos(this.map, SRC, this.geojson());
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible ? 'visible' : 'none');
     const f = this.usada ? this.frame() : null;
     if (f && !this.byFrame.has(f.id) && !this.pending.has(f.id)) void this.load(false);
@@ -441,6 +442,22 @@ function adentro(x: number, y: number, z: [number, number][]): boolean {
   return si;
 }
 
+type Lugar = { lon: number; lat: number; name: string };
+/** Ciudades y pueblos del mapa de fondo. Juntarlos es caro (se leen todas las teselas): se reusa la lista unos segundos. */
+const LUGARES_MS = 8000;
+let lugares: { map: MlMap; t: number; xs: Lugar[] } | null = null;
+function lugaresDe(map: MlMap): Lugar[] {
+  if (lugares?.map === map && performance.now() - lugares.t < LUGARES_MS) return lugares.xs;
+  const xs = new Map<string, Lugar>();
+  for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'place', filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]] as never })) {
+    const g = f.geometry as { type: string; coordinates: [number, number] };
+    const name = (f.properties?.['name:es'] ?? f.properties?.name) as string | undefined;
+    if (g.type === 'Point' && name) xs.set(`${name}|${g.coordinates[0].toFixed(1)}`, { lon: g.coordinates[0], lat: g.coordinates[1], name });
+  }
+  lugares = { map, t: performance.now(), xs: [...xs.values()] };
+  return lugares.xs;
+}
+
 /** Nombres de lugares fuera de Argentina: la ciudad o pueblo más cercano del mapa de fondo (lo ya cargado). */
 const placeCache = new Map<string, string | null>();
 export function nearPlace(map: MlMap, lon: number, lat: number): string | null {
@@ -449,14 +466,9 @@ export function nearPlace(map: MlMap, lon: number, lat: number): string | null {
   let best: string | null = null, bd = 60;
   try {
     const cos = Math.cos((lat * Math.PI) / 180);
-    for (const f of map.querySourceFeatures('openmaptiles', { sourceLayer: 'place' })) {
-      const cls = f.properties?.class;
-      if (cls !== 'city' && cls !== 'town') continue;
-      const g = f.geometry as { type: string; coordinates: [number, number] };
-      if (g.type !== 'Point') continue;
-      const d = Math.hypot((g.coordinates[0] - lon) * 111.32 * cos, (g.coordinates[1] - lat) * 111.32);
-      const name = (f.properties?.['name:es'] ?? f.properties?.name) as string | undefined;
-      if (name && d < bd) (bd = d), (best = `cerca de ${name}`);
+    for (const p of lugaresDe(map)) {
+      const d = Math.hypot((p.lon - lon) * 111.32 * cos, (p.lat - lat) * 111.32);
+      if (d < bd) (bd = d), (best = `cerca de ${p.name}`);
     }
   } catch {
     /* sin mapa de fondo */

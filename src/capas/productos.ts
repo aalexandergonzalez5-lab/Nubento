@@ -1,4 +1,5 @@
 /** Lo que se puede poner en un panel del mapa: la lluvia estimada (con su escala) y las vistas del satélite. */
+import { numero } from '../../shared/formato.ts';
 import type { RainProductId } from '../../shared/lluvia.ts';
 import { PEL_NOMBRE, PELIGROS, type PeligroId } from '../../shared/peligros.ts';
 
@@ -65,7 +66,7 @@ export const rainId = (p: LluviaId, horas: Horas): RainProductId => (p === 'lluv
 export const logPos = (v: number, lo: number, hi: number) => Math.log(v / lo) / Math.log(hi / lo);
 
 /** Texto corto de milímetros: "0,4", "12", "85". */
-export const fmtMm = (v: number) => (v < 10 ? v.toLocaleString('es-AR', { maximumFractionDigits: 1 }) : String(Math.round(v)));
+export const fmtMm = (v: number) => (v < 10 ? numero(v, 1) : String(Math.round(v)));
 
 /** Palabras del acumulado (las de la escala): poco < 5 mm ≤ moderado < 20 ≤ mucho < 50 ≤ extremo. */
 export const accWord = (v: number) => (v < 5 ? 'poco' : v < 20 ? 'moderado' : v < 50 ? 'mucho' : 'extremo');

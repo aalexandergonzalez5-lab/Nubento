@@ -480,3 +480,5 @@ button.ini-ver { cursor: pointer; }
 .tp-c { margin-top: 24px; border-top: 1px solid var(--border); }
 .tp-c summary { padding: 13px 0; font-size: 15.5px; font-weight: 650; cursor: pointer; }
 .tp-c p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
+/* Equipos modestos (map/fluidez.ts): los adornos quietos, que el procesador quede para el mapa. */
+.liviano .nu *, .liviano .ci-molino { animation: none !important; }

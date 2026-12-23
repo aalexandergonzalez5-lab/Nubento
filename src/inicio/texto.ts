@@ -1,4 +1,5 @@
 /** Lo que dice la pantalla de inicio, en palabras (sin DOM: se prueba solo). */
+import { horaMinuto, numero } from '../../shared/formato.ts';
 import { CLASE_TEXT, SISTEMA_TEXT } from '../../shared/peligros.ts';
 import { TZ, LEVEL_LABEL, acpType, endMs, groupWarnings, activeAt, sentenceCase, warningsAtPoint, whenWord } from '../warnings/logic.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
@@ -7,9 +8,9 @@ import { ALREDEDOR_KM, type InicioResponse, type TormentaCerca } from '../../sha
 import { rumbo, type PuntoHist } from '../../shared/estaciones.ts';
 import { nivelTexto, dayLevel, consensusDay, type ModelsPointResponse } from '../../shared/modelos.ts';
 
-export const n0 = (x: number) => Math.round(x).toLocaleString('es-AR').replace('-', '−');
+export const n0 = (x: number) => numero(Math.round(x)).replace('-', '−');
 export const n1 = (x: number) => (Math.round(x * 10) / 10).toString().replace('.', ',').replace('-', '−');
-export const hora = (t: number) => new Date(t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: TZ });
+export const hora = (t: number) => horaMinuto(t);
 export const fecha = (t: number) => new Date(t).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short', timeZone: TZ }).replace(/\./g, '').replace(',', '');
 const HORA = 3600_000;
 
