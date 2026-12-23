@@ -18,9 +18,9 @@ const STEPS: Step[] = [
   { sel: '#ajustes-btn', title: 'Ajustes', text: 'Tema claro u oscuro, límites, localidades y más.' },
   { sel: '.fondo-btn', title: 'Mapa de fondo', text: 'Topográfico, relieve, foto satelital, calles… Elegís y ves al toque cómo queda.' },
   { sel: '.rb-prod', title: 'Qué estás viendo', text: 'El nombre y la hora de lo que hay en el mapa. Tocalo y elegís con fotos: intensidad, viento, granizo, satélite, rayos…' },
-  { sel: '.rseek', title: 'Para atrás en el tiempo', text: '▶ anima los últimos barridos. También podés arrastrar la barra, y con «Ahora» volvés al último.' },
-  { sel: '.rtabs', title: 'Cambiar rápido', text: 'Cada botón muestra sus opciones con una foto. Un toque la prende, otro la apaga. En «Más» está la pantalla dividida y todas las opciones.' },
-  { sel: '.tabs', title: 'Lugar, ACP, Alertas y Ríos', text: 'Lugar: el pronóstico simple de tu zona con la probabilidad de cada cosa (tocá cada fila para ver más). ACP y Alertas: los avisos oficiales, también los de Uruguay, Paraguay, Brasil y Chile. Ríos: altura, crecidas y sudestada.' },
+  { sel: '.rb-line', title: 'Para atrás en el tiempo', text: '▶ anima los últimos barridos. También podés arrastrar la barra, y con «Ahora» volvés al último.' },
+  { sel: ':root[data-modo="celu"] .rb-capas, :root[data-modo="compu"] .rtabs', title: 'Cambiar rápido', text: 'Satélite, Seguimiento, Rayos, Severo y Más: cada uno muestra sus opciones con una foto. Un toque la prende, otro la apaga. En «Más» está la pantalla dividida y todas las opciones.' },
+  { sel: '.tabs', title: 'Lugar, ACP, Alertas y Ríos', text: 'Lugar: el pronóstico simple de tu zona con la probabilidad de cada cosa (tocá cada fila para ver más). ACP y Alertas: los avisos oficiales, también los de Uruguay, Paraguay, Brasil y Chile. Ríos: altura, crecidas y sudestada. En el celu el panel arranca bajado: tocá una pestaña o arrastralo para subirlo, y bajalo igual.' },
   { sel: null, title: '📱 Un consejo', text: 'En el celu, probá el «modo escritorio» del navegador (menú ⋮ → «Sitio de escritorio»): se ve más mapa y más detalle. Y agregá Nubento a la pantalla de inicio para que abra más rápido.' },
 ];
 

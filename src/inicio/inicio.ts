@@ -27,7 +27,7 @@ import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraH
 import type { MapaRiesgo } from './mapa-riesgo.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
-import { aire, cambioLuz, contraAyer, duracion, fecha, hora, lecturaEn, n0, n1, nombreDia, nubes, veredicto, type Veredicto } from './texto.ts';
+import { aire, cambioLuz, contraAyer, duracion, fecha, hora, lecturaEn, n0, n1, nombreDia, nubes, rayoCerca, veredicto, type Veredicto } from './texto.ts';
 
 export type Destino = 'satelite' | 'lluvia' | 'rayos' | 'tormentas' | 'alertas' | 'acp' | 'rios' | 'estaciones' | 'sondeos';
 export interface Lugar {
@@ -122,6 +122,7 @@ export class Inicio {
         <div data-s="lugares"></div>
         <div data-s="ahora" class="ini-ahora"></div>
         <div data-s="veredicto"></div>
+        <div data-s="rayo"></div>
         <div data-s="tira"></div>
         <div data-s="rio"></div>
         <section class="nb-in" data-s="nubi" aria-label="Preguntale a Nubi"></section>
@@ -259,8 +260,10 @@ export class Inicio {
     this.poner('lugares', this.lugaresHtml());
     this.poner('ahora', p ? this.ahoraHtml(d) : this.sinLugarHtml());
     this.poner('medido', p && d?.estacion ? this.medidoHtml(d.estacion, now) : '');
-    const v = p ? veredicto({ now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos }) : null;
+    const v = p ? veredicto({ now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos, sinRayo: true }) : null;
     this.poner('veredicto', v ? this.veredictoHtml(v) : '');
+    const ra = p && d ? rayoCerca(d.rayos, this.datos!.at, now) : null;
+    this.poner('rayo', ra ? `<button type="button" class="ini-ray${ra.cerca ? ' cerca' : ''}" data-ir="rayos">${ICO.rayos}<span><b>${ra.titulo}</b><small>${ra.texto}</small></span><i aria-hidden="true">›</i></button>` : '');
     this.poner('rio', p ? this.c.rio(p) : '');
     this.poner('nubi', p ? this.nubiHtml(v, cosZenith(p.lat, p.lon, now) > 0) : '');
     this.poner('tres', this.tresHtml(modelos));

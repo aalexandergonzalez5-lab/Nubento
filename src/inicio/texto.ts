@@ -1,7 +1,7 @@
 /** Lo que dice la pantalla de inicio, en palabras (sin DOM: se prueba solo). */
 import { TZ, LEVEL_LABEL, acpType, endMs, groupWarnings, activeAt, sentenceCase, warningsAtPoint, whenWord } from '../warnings/logic.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
-import { SAFE_KM, SAFE_WAIT_MIN } from '../../shared/rayos.ts';
+import { SAFE_KM, SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
 import { ALREDEDOR_KM, type InicioResponse, type TormentaCerca } from '../../shared/inicio.ts';
 import { rumbo, type PuntoHist } from '../../shared/estaciones.ts';
 import { LEVEL_TEXT, dayLevel, consensusDay, type ModelsPointResponse } from '../../shared/modelos.ts';
@@ -27,12 +27,14 @@ export interface EntradaVeredicto {
   inicio: InicioResponse | null;
   avisos: WarningFeature[] | null;
   modelos: ModelsPointResponse | null;
+  /** El rayo más cercano ya se muestra aparte: no se repite en el texto. */
+  sinRayo?: boolean;
 }
 
 export const nombreTormenta = (t: Pick<TormentaCerca, 'fuerte' | 'grande'>) => (t.grande ? 'Sistema grande de tormentas' : t.fuerte ? 'Tormenta fuerte' : 'Tormenta');
 
 /** De lo más urgente a lo menos: aviso del SMN a corto plazo, rayos encima, tormenta que viene, alerta, y lo que puede pasar hoy. */
-export function veredicto({ now, p, inicio, avisos, modelos }: EntradaVeredicto): Veredicto {
+export function veredicto({ now, p, inicio, avisos, modelos, sinRayo }: EntradaVeredicto): Veredicto {
   const acaTodos = avisos ? warningsAtPoint(avisos, p.lon, p.lat) : [];
   const aca = acaTodos.filter((f) => activeAt(f, now));
   const gs = groupWarnings(aca);
@@ -57,7 +59,7 @@ export function veredicto({ now, p, inicio, avisos, modelos }: EntradaVeredicto)
   if (viene) return { tono: viene.fuerte ? 'rojo' : 'naranja', ir: 'tormentas', titulo: `Viene una ${viene.fuerte ? 'tormenta fuerte' : 'tormenta'}`, texto: vieneTxt };
   const encima = inicio?.tormentas?.lista.find((t) => t.km === 0) ?? null;
   const alerta = gs.filter((g) => g.kind !== 'acp').sort((a, b) => NIV[b.level] - NIV[a.level])[0];
-  const rayoTxt = r?.nearest && r.nearest.km <= ALREDEDOR_KM ? `El rayo más cercano cayó a ${n0(r.nearest.km)} km, hace ${n0(Math.max(1, r.nearest.minAgo))} min.` : '';
+  const rayoTxt = !sinRayo && r?.nearest && r.nearest.km <= ALREDEDOR_KM ? `El rayo más cercano cayó a ${n0(r.nearest.km)} km, hace ${n0(Math.max(1, r.nearest.minAgo))} min.` : '';
   if (alerta)
     return {
       tono: alerta.level === 'rojo' ? 'rojo' : alerta.level === 'naranja' ? 'naranja' : 'amarillo', ir: 'alertas',
@@ -65,7 +67,7 @@ export function veredicto({ now, p, inicio, avisos, modelos }: EntradaVeredicto)
       texto: `${alerta.expires ? `Vale hasta ${whenWord(endMs(alerta.expires), now)}. ` : ''}${rayoTxt || (inicio?.tormentas ? 'Por ahora no hay tormentas viniendo hacia tu zona.' : '')}`.trim(),
     };
   if (encima)
-    return { tono: 'amarillo', ir: 'tormentas', titulo: 'Estás debajo de la nube de una tormenta', texto: `${rayoTxt || 'No hubo rayos a menos de 150 km en la última media hora.'} Puede llover o acercarse: miralo en el satélite.` };
+    return { tono: 'amarillo', ir: 'tormentas', titulo: 'Estás debajo de la nube de una tormenta', texto: `${rayoTxt || (sinRayo ? '' : 'No hubo rayos a menos de 150 km en la última media hora.')} Puede llover o acercarse: miralo en el satélite.`.trim() };
   const luego = groupWarnings(acaTodos.filter((f) => f.properties.onset && Date.parse(f.properties.onset) > now && Date.parse(f.properties.onset) - now < 36 * HORA))[0];
   if (luego)
     return {
@@ -138,3 +140,14 @@ export function cambioLuz(ms: number): string {
 
 /** «Hoy», «Mañana» o el día de la semana. */
 export const nombreDia = (f: string, i: number) => (i === 0 ? 'Hoy' : i === 1 ? 'Mañana' : new Date(`${f}T12:00:00-03:00`).toLocaleDateString('es-AR', { weekday: 'long', timeZone: 'America/Argentina/Buenos_Aires' }).replace(/^./, (x) => x.toUpperCase()));
+
+/** El renglón «Rayo más cercano» del inicio; null: todavía no se sabe. */
+export function rayoCerca(r: NearLightning | null, at: number, now: number): { titulo: string; texto: string; cerca: boolean } | null {
+  if (!r || (!r.nearest && !r.complete)) return null;
+  // Lo que pasó desde que llegó el dato.
+  const extra = Math.max(0, now - at) / 60_000;
+  const n = r.nearest && r.nearest.km <= ALREDEDOR_KM ? r.nearest : null;
+  if (!n) return { titulo: 'Sin rayos cerca', texto: `Ninguno a menos de ${ALREDEDOR_KM} km en 30 min${r.complete ? '' : ' (faltan datos)'}`, cerca: false };
+  const zona = r.within ? `${r.within.n} a menos de ${SAFE_KM} km en 30 min` : `Ninguno a menos de ${SAFE_KM} km en 30 min`;
+  return { titulo: `Rayo más cercano: ${n0(n.km)} km`, texto: `Hace ${n0(Math.max(1, n.minAgo + extra))} min · ${zona}${r.complete ? '' : ' (faltan datos)'}`, cerca: !!r.within };
+}
