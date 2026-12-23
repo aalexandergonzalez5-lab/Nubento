@@ -20,7 +20,7 @@ import { FENOMENOS, fenomenoDe, type Fenomeno } from './warnings/fenomeno.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
 import { ModelsCard } from './ui/modelos.ts';
-import { CapasController, type CapaInicio } from './capas/controller.ts';
+import type { CapasController, CapaInicio } from './capas/controller.ts';
 import { ajustesView, applyPrefs, loadPrefs, savePrefs, type Prefs } from './ui/ajustes.ts';
 import { LS_BIENVENIDA, showAviso, showBienvenida } from './ui/bienvenida.ts';
 import { showTour } from './ui/tour.ts';
@@ -40,7 +40,7 @@ import type { EstacionMeteo, HistorialEstacion, Periodo } from '../shared/estaci
 import { historialHtml, leer as leerEstacion, type Medida } from './estaciones/historial.ts';
 import { corteDe, dichoCorte, filtrar, verHtml, vistaDe, VISTAS, type Grupo } from './estaciones/ver.ts';
 import { fichaEstacion } from './estaciones/ficha.ts';
-import { parseLink } from './capas/captura.ts';
+import { parseLink } from './capas/enlace.ts';
 import { Inicio, type Destino, type Lugar } from './inicio/inicio.ts';
 
 // ---------- estado ----------
@@ -168,7 +168,7 @@ let clickHook: ((e: MapMouseEvent) => boolean) | null = null;
 async function initMap() {
   const saved = readSavedLoc();
   // Motor del mapa y estilo base en paralelo.
-  const [mod, prepared] = await Promise.all([import('maplibre-gl'), loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos)]);
+  const [mod, { CapasController }, prepared] = await Promise.all([import('maplibre-gl'), import('./capas/controller.ts'), loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos)]);
   ml = mod;
   ml.setWorkerUrl(workerUrl);
   beforeId = prepared.beforeId;
@@ -201,7 +201,8 @@ async function initMap() {
   map.addControl(new ml.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
   map.addControl(legends, 'bottom-left');
 
-  map.on('load', () => {
+  // No 'load': ese espera a que baje todo el mapa base, y recién ahí se pedían las nubes. Así van a la par.
+  map.once('style.load', () => {
     mapReady = true;
     if (state.user) ponerUsuario(state.user, false);
     placeProbe();
@@ -271,6 +272,8 @@ async function reloadStyle() {
   beforeId = prepared.beforeId;
   map.setStyle(prepared.style, { diff: false });
   map.once('style.load', () => {
+    // Se cambió el tema mientras el mapa se abría: ya puso todo la primera carga.
+    if (map!.getSource('nb-warnings')) return;
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno, prefs.avisoSimbolos);
     refreshMapData();
     capas?.reattach();
@@ -1243,6 +1246,12 @@ let pendiente: (() => void) | null = null;
 let capaDelInicio: CapaInicio | null = null;
 const CAPA: Partial<Record<Destino, CapaInicio>> = { lluvia: 'seguimiento', satelite: 'satelite', rayos: 'rayos', tormentas: 'seguimiento' };
 
+/** Con el inicio ya a la vista, baja lo que va a pedir el mapa. No lo arma: eso ocuparía la placa gráfica y pediría datos sin que nadie lo mire. */
+function precargarMapa() {
+  if (mapaPedido || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return;
+  void Promise.all([import('maplibre-gl'), import('./capas/controller.ts'), import('./inicio/mapa-riesgo.ts'), fetch(workerUrl), loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos)]).catch(() => {});
+}
+
 function cargarMapa() {
   if (mapaPedido) return;
   mapaPedido = true;
@@ -1363,6 +1372,7 @@ if (directo) irAlMapa();
 else {
   if ((history.state as { nb?: string } | null)?.nb === 'mapa') history.replaceState(null, '');
   inicio.mostrar(true);
+  setTimeout(precargarMapa, 3000);
 }
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if ((e.data as { nb?: string } | null)?.nb === 'mapa') irAlMapa();

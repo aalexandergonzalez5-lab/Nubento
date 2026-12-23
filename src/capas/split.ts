@@ -151,7 +151,7 @@ export class SplitView {
       if ((e as { originalEvent?: unknown }).originalEvent) this.follow(map);
     });
     map.on('click', (e) => this.host.pick(e.lngLat.lng, e.lngLat.lat));
-    map.on('load', () => {
+    map.once('style.load', () => {
       pane.sat = new SatLayer(map, () => this.showPane(pane));
       pane.sat.attach(beforeId);
       pane.lluvia = new LluviaLayer(map);
@@ -232,7 +232,7 @@ export class SplitView {
       pane.lluvia.sync(keep.map((c) => c.f!), pane.cur?.f ?? null, o, rainId(v, o.acumHoras), this.host.variante(v));
     } else {
       pane.lluvia.clear();
-      pane.sat.show(true, this.time, this.keepAll ? this.since : (this.time ?? Date.now()), pel ? 'foto' : (v as NubesId), this.host.variante(pel ? 'foto' : v), o.satOpacity);
+      pane.sat.show(true, this.time, this.keepAll ? this.since : (this.time ?? Date.now()), pel ? o.satEstilo : (v as NubesId), this.host.variante(pel ? o.satEstilo : v), o.satOpacity);
       if (this.keepAll) pane.sat.calentar();
       const f = pane.sat.current();
       pane.cur = f ? { time: Date.parse(f.time), f: null } : null;

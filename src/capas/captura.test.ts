@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLink, videoFrames } from './captura.ts';
+import { videoFrames } from './captura.ts';
+import { parseLink } from './enlace.ts';
 
 test('video: solo cuadros con dato en todos los paneles, los últimos', () => {
   assert.deepEqual(videoFrames(6, (i) => i >= 2 && i !== 4), [2, 3, 5]);
