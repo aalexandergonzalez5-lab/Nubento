@@ -11,9 +11,12 @@ export interface Cuadro {
   f: RainFrame | null;
 }
 
-/** Los cuadros de los últimos `minutes` minutos, del más viejo al más nuevo (0: solo el último). */
-export function cuadrosDe(frames: RainFrame[], minutes: number): Cuadro[] {
-  const l = frames.map((f) => ({ time: Date.parse(f.time), f })).sort((a, b) => a.time - b.time);
+/** Los cuadros de los últimos `minutes` minutos, del más viejo al más nuevo (0: solo el último). `nubes`: horas de las imágenes del satélite. */
+export function cuadrosDe(frames: RainFrame[], minutes: number, nubes: number[] = []): Cuadro[] {
+  const l: Cuadro[] = frames.map((f) => ({ time: Date.parse(f.time), f })), turno = (t: number) => Math.floor(t / 600_000), hay = new Set(l.map((c) => turno(c.time))), fin = Math.max(...l.map((c) => c.time));
+  // Las horas con imagen de nubes y sin lluvia calculada van igual (la más nueva la marca la lluvia, que sale un ratito después).
+  for (const t of nubes) if ((!l.length || t < fin || t > fin + 30 * 60_000) && !hay.has(turno(t))) l.push({ time: t, f: null });
+  l.sort((a, b) => a.time - b.time);
   return ralear(l, (c) => c.time, minutes);
 }
 

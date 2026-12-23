@@ -51,3 +51,13 @@ Esta tabla usa los pesos finales sobre los mismos casos. En días que el ajuste 
 - **El radar también estima:** MESH y la rotación no son piedras medidas ni superceldas confirmadas.
 - ERA5 tiene 1,5° de detalle y los modelos de la web, 0,25°.
 - Repitiendo el 22 y 23 de diciembre de 2026, los núcleos de Santa Fe donde cayó granizo dan «media» y «alta»; de toda la región, 6 % da «alta» de granizo y 28 %, «media». Falta comparar con denuncias de acá.
+
+## Una tormenta, un punto; y la supercelda clara (23/12/2026)
+
+La supercelda de La Rioja del 23/12/2026 salía como cuatro o cinco tormentas a 7–20 km y con supercelda «media».
+
+- **Juntar** (`juntar` y `unir`, `server/rumbo.ts`): las zonas de rayos a menos de 25 km de la más activa son la misma tormenta (el GLM ubica cada rayo con unos 10 km de error). Cada rayo se cuenta una vez. En las 1583 de Estados Unidos que quedan con dos zonas o más, la cuenta sigue bien: donde da 50 % o más, rotó el 62 %.
+- **El mismo tope** (`server/providers/goes/partes.ts`): dos zonas a menos de 40 km que en 20 minutos tuvieron los mismos topes y ningún otro, también son una. Un tope sin ningún rayo cerca, con el resto de la nube activo y sin rayos faltantes, no es otra tormenta. Criterio de Nubento.
+- **Supercelda clara** (`shared/peligros.ts`, `CORTANTE_CLARA`): con tope que sobresale o U/V fría, 5 rayos por minuto, SHIP de 0,3, índice de supercelda de 1 y cortante 0–6 km de 25 m/s, la probabilidad es alta aunque la cuenta quede corta. El radar vio rotación en 14 de 20 (70 %); las que ya daban alta, 66 % de 41. Son pocos casos. Con menos cortante no alcanza: con 20 m/s, menos de la mitad.
+- **Tipo**: una zona con menos de la quinta parte de los rayos de la más activa no cuenta para decir «línea» o «multicelda».
+- En la región, de 20:17 a 21:27 UTC: 7 de 797 puntos en «alta», todos de dos tormentas (La Rioja y una de Uruguay).

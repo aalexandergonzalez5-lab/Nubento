@@ -10,6 +10,10 @@ test('cuadros: ordenados y solo los de la ventana elegida', () => {
   assert.deepEqual(hh(20), ['21:00', '21:10', '21:20']);
   assert.deepEqual(hh(0), ['21:20']);
   assert.deepEqual(cuadrosDe([], 60), []);
+  // Donde falta la lluvia van las horas de las nubes; la más nueva la marca la lluvia.
+  const T = (h: string) => Date.parse(`2026-12-16T${h}Z`), nubes = ['20:50:20', '21:00:20', '21:10:20', '21:30:20'].map(T);
+  assert.deepEqual(cuadrosDe(fs, 40, nubes).map((c) => [new Date(c.time).toISOString().slice(11, 16), !!c.f]), [['20:50', false], ['21:00', true], ['21:10', true], ['21:20', true]]);
+  assert.equal(cuadrosDe([], 60, nubes).length, 4);
 });
 
 test('ventana de cuadros cargados: alrededor, o hacia adelante dando la vuelta', () => {

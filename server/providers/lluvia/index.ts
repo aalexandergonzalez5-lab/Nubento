@@ -337,6 +337,7 @@ export class SatRain {
       const g = a?.grids[h];
       return { ...base, frames: a && g && g.coverage >= MIN_COVERAGE ? [{ id: a.id, time: new Date(idTime(a.id)).toISOString(), coverage: Math.round(g.coverage * 100) / 100, pluvios: a.pluvios, v: a.n }] : [] };
     }
+    await (this.loaded ??= this.fromDisk().catch(() => undefined));
     const ids = this.ids();
     const frames: RainFrame[] = ralear(ids, idTime, min).map((id) => ({ id, time: new Date(idTime(id)).toISOString(), ...(this.tipos.get(id)?.zonas.length ? { tipos: this.tipos.get(id)!.zonas, v: 2 } : { v: 1 }) }));
     return { ...base, frames };

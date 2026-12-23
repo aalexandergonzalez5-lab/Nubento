@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CeldaRayos } from '../celdas-rayos.ts';
-import { Celdas, rumboEn, type VientoEn } from '../rumbo.ts';
+import { Celdas, rumboEn, type VientoEn, juntar } from '../rumbo.ts';
 
 const viento: VientoEn = () => [[5, 0], [10, 0], [15, 0], [30, 0]];
 const c = (lon: number, lat: number, m: [number, number] | null): CeldaRayos => ({ lon, lat, r: 10, perMin: 5, motion: null, medido: m && { kmh: m[0], heading: m[1] } });
@@ -40,4 +40,14 @@ test('celdas: dos tormentas a 32 km son dos, y ninguna de las muchas que hay que
   assert.equal(cs.filter((x) => x.lat > -33).length, 2);
   assert.equal(cs.length, 62);
   assert.equal(new Celdas(() => null).en(t), null);
+});
+
+test('celdas: las zonas de rayos de una misma tormenta se juntan, y cada rayo cuenta una sola vez', () => {
+  const t = Date.UTC(2026, 11, 23, 21), z = (lon: number, lat: number, perMin: number) => ({ lon, lat, r: 12, perMin, motion: null });
+  // Las de la supercelda de La Rioja del 23/12/2026, y otra tormenta a 100 km.
+  const cs = [z(-66.304, -30.635, 40.7), z(-66.133, -30.593, 7.6), z(-66.495, -30.59, 14.4), z(-66.207, -30.78, 5.8), z(-65.2, -30.6, 9)];
+  const fl = Array.from({ length: 500 }, (_, i) => ({ lon: -66.3 + Math.sin(i) * 0.1, lat: -30.63, t: t - i * 1000 }));
+  const js = juntar(cs, fl, t);
+  assert.deepEqual(js.map((c) => c.perMin), [50, 9]);
+  assert.ok(Math.abs(js[0].lon + 66.3) < 0.1 && js[0].r <= 35);
 });

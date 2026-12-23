@@ -28,7 +28,12 @@ test('un sistema enorme se abre en núcleos: cada uno con su lugar y solo con lo
 });
 
 test('una tormenta sola no se parte, y un tope lejos de los rayos no se pierde', () => {
-  assert.deepEqual(partesDe({ ...madre, big: false }, datos({ celdas: [celda(-60.7, -31.6, 45)] })), []);
+  assert.deepEqual(partesDe({ ...madre, big: false, lon: -60.6, lat: -31.6 }, datos({ celdas: [celda(-60.7, -31.6, 45)] })), []);
+  // El punto más frío está lejos (el yunque): la tormenta va donde están los rayos.
+  assert.deepEqual(partesDe({ ...madre, big: false }, datos({ celdas: [celda(-60.7, -31.6, 45)] })).map((p) => p.lon), [-60.7]);
+  // Se sabe que ahí no cayó ningún rayo mientras el resto no para: ese tope no es otra tormenta.
+  const rayos = [{ lon: -60.7, lat: -31.6, t: 1e12 - 1000 }];
+  assert.equal(partesDe(madre, datos({ rayos, topes: [tope(-64, -34)] })).length, 2);
   assert.equal(partesDe(madre, datos({ topes: [tope(-64, -34)] })).length, 3);
 });
 
@@ -60,4 +65,12 @@ test('tamaño: crece con los rayos, la altura y el aire; no se va de lo que hubo
 test('granizo «alta» pide señales y ambiente', () => {
   const s = (perMin: number) => ({ ...madre, big: false, perMin, ot: null, uv: null, signals: [] }) as SatStorm;
   assert.equal(peligrosDe(s(60), dia).granizo.c, 2);
+});
+
+test('dos zonas de rayos vecinas con el mismo tope son una sola tormenta; con topes distintos, dos', () => {
+  const celdas = [celda(-60.7, -31.6, 24), celda(-60.38, -31.6, 21)], t = tope(-60.54, -31.6);
+  const ps = partesDe(madre, datos({ celdas, topes: [t] }));
+  assert.equal(ps.length, 1);
+  assert.ok(Math.abs(ps[0].lon + 60.55) < 0.02);
+  assert.equal(partesDe(madre, datos({ celdas, topes: [tope(-60.85, -31.6), tope(-60.2, -31.6)] })).length, 2);
 });

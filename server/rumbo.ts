@@ -58,42 +58,67 @@ export function rumboEn(p: P, vecinas: { c: CeldaRayos; min: number }[], viento:
   return deV(e ? [e[0] + v[0], e[1] + v[1]] : v);
 }
 
+/** Dos zonas de rayos más cerca que esto son la misma tormenta: el GLM ubica cada rayo con unos 10 km de error. */
+export const JUNTAR_KM = 25;
+/** Hasta dónde cuenta un rayo para una zona (km), como en celdas-rayos.ts. */
+const CUENTA_KM = 22;
+/** Junta las zonas pegadas alrededor de la que más rayos tiene. Los rayos se cuentan de nuevo, una sola vez cada uno. */
+export function juntar(cs: CeldaRayos[], fl: P2[], t: number): CeldaRayos[] {
+  const gs: CeldaRayos[][] = [];
+  for (const c of [...cs].sort((a, b) => b.perMin - a.perMin)) {
+    const g = gs.map((x) => ({ x, d: km(x[0], c) })).filter((x) => x.d < JUNTAR_KM).sort((a, b) => a.d - b.d)[0];
+    if (g) g.x.push(c);
+    else gs.push([c]);
+  }
+  return gs.map((g) => unir(g, fl, t));
+}
+/** Varias zonas de rayos hechas una sola tormenta; la primera es la de más rayos. */
+export function unir<C extends CeldaRayos>(g: C[], fl: P2[], t: number): C {
+  if (g.length < 2) return g[0];
+  const w = g.reduce((a, c) => a + c.perMin, 0) || 1, de = (f: (c: C) => number) => g.reduce((a, c) => a + f(c) * c.perMin, 0) / w;
+  const p = { lon: de((c) => c.lon), lat: de((c) => c.lat) };
+  const n = fl.filter((f) => f.t > t - 10 * MIN && f.t <= t && Math.abs(f.lat - p.lat) < 0.8 && g.some((c) => km(c, f) <= CUENTA_KM)).length;
+  return { ...g[0], ...p, r: Math.min(35, Math.max(...g.map((c) => km(p, c) + c.r * 0.7), g[0].r)), perMin: Math.max(g[0].perMin, n / 10), tend: de((c) => c.tend ?? 0), motion: g.find((c) => c.motion)?.motion ?? null, medido: g.find((c) => c.medido)?.medido ?? null };
+}
+
 /** Las celdas con rayos de toda la región a una hora, cada una con su rumbo. */
 export class Celdas {
   private rayos: (desde: number, hasta: number) => P2[] | null;
   private viento: VientoEn;
-  private crudas = new Map<number, CeldaRayos[]>();
+  /** `cs`: las zonas sueltas, con las que se mide el rumbo. `js`: las tormentas, con las pegadas ya juntas. */
+  private crudas = new Map<number, { cs: CeldaRayos[]; js: CeldaRayos[] }>();
   constructor(rayos: (desde: number, hasta: number) => P2[] | null, viento: VientoEn = () => null) {
     this.rayos = rayos;
     this.viento = viento;
   }
 
-  private medir(t: number): CeldaRayos[] | null {
+  private medir(t: number): { cs: CeldaRayos[]; js: CeldaRayos[] } | null {
     const k = Math.round(t / MIN), ya = this.crudas.get(k);
     if (ya) return ya;
     const fl = this.rayos(t - 25 * MIN, t) ?? this.rayos(t - 10 * MIN, t);
     if (!fl) return null;
     const cs = celdasRayos(fl, t).map((c) => ({ ...c, medido: c.motion }));
-    this.crudas.set(k, cs);
+    const r = { cs, js: juntar(cs, fl, t) };
+    this.crudas.set(k, r);
     while (this.crudas.size > 40) this.crudas.delete(this.crudas.keys().next().value!);
-    return cs;
+    return r;
   }
 
   private vecinas(t: number) {
-    return [0, 10, 20].flatMap((min) => (this.medir(t - min * MIN) ?? []).map((c) => ({ c, min })));
+    return [0, 10, 20].flatMap((min) => (this.medir(t - min * MIN)?.cs ?? []).map((c) => ({ c, min })));
   }
 
   /** null: faltan los rayos. */
   en(t: number): CeldaRayos[] | null {
-    const cs = this.medir(t);
+    const cs = this.medir(t)?.js;
     if (!cs) return null;
-    const vs = this.vecinas(t), hace10 = vs.filter((v) => v.min === 10);
+    const vs = this.vecinas(t), hace10 = this.medir(t - 10 * MIN)?.js ?? [];
     return cs.map((c) => {
       const motion = rumboEn(c, vs, this.viento, c), [x, y] = motion ? aV(motion) : [0, 0];
       // Dónde estaba hace 10 minutos.
       const p = { lon: c.lon - (x * 0.6) / (KM * Math.cos((c.lat * Math.PI) / 180)), lat: c.lat - (y * 0.6) / KM };
-      const a = hace10.map((v) => ({ v, d: km(p, v.c) })).sort((q, r) => q.d - r.d)[0];
-      return { ...c, motion, antes: a && a.d < 25 ? a.v.c.perMin : null };
+      const a = hace10.map((v) => ({ v, d: km(p, v) })).sort((q, r) => q.d - r.d)[0];
+      return { ...c, motion, antes: a && a.d < 25 ? a.v.perMin : null };
     });
   }
 
