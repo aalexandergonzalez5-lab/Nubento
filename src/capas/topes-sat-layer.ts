@@ -102,6 +102,12 @@ export class SatTopsLayer {
     return f ? (this.byFrame.get(f.id) ?? null) : null;
   }
 
+  /** ¿Ya están los topes de la hora que se mira? (Si el pedido falló, se sigue sin ellos.) */
+  listo(): boolean {
+    const f = this.visible ? this.frame() : null;
+    return !f || !this.pending.has(f.id);
+  }
+
   private async load(force: boolean) {
     try {
       if (force || Date.now() - this.lastFrames > REFRESH_MS || this.hv !== historia.v) {

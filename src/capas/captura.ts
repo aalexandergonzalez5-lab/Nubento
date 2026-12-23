@@ -45,6 +45,8 @@ export interface CaptureSource {
   time(i: number): number;
   /** Espera a que los paneles estén listos y frena la actualización automática (no puede cambiar la lista de cuadros a mitad del video). */
   begin(): Promise<void>;
+  /** Se eligió «Animación»: ir bajando los datos mientras se termina de elegir. */
+  adelantar(): void;
   end(): void;
   /** ¿Hay dato de esa hora en todos los paneles? */
   complete(i: number): boolean;
@@ -63,16 +65,33 @@ export interface CaptureSource {
   libre(): { x: number; y: number; w: number; h: number };
 }
 
-/** Lo que dibujó el mapa, copiado justo después de dibujar (sin preserveDrawingBuffer, que gasta memoria). */
-function grab(map: MlMap): HTMLCanvasElement {
-  // Dibuja ya mismo y copia en el mismo paso: después el navegador puede vaciar el lienzo (saldría en blanco).
-  map.redraw();
-  const src = map.getCanvas();
-  const c = document.createElement('canvas');
-  c.width = src.width;
-  c.height = src.height;
-  c.getContext('2d')!.drawImage(src, 0, 0);
-  return c;
+/** ¿Está entero lo que se ve en el mapa? No espera a las imágenes que se van bajando para los próximos cuadros (transparentes). */
+export function entero(map: MlMap): boolean {
+  if (!map.isStyleLoaded() && !map.getLayersOrder().length) return false;
+  const ver = new Map<string, boolean>();
+  for (const id of map.getLayersOrder()) {
+    const l = map.getLayer(id);
+    if (!l?.source || ver.get(l.source)) continue;
+    ver.set(l.source, l.type !== 'raster' || map.getPaintProperty(id, 'raster-opacity') !== 0);
+  }
+  for (const [s, si] of ver) if (si && !map.isSourceLoaded(s)) return false;
+  return true;
+}
+
+/** Sin fundidos mientras se graba: cada imagen queda como va a salir apenas se dibuja. Devuelve cómo dejarlo igual que antes. */
+function sinFundidos(maps: MlMap[]): () => void {
+  const antes = maps.map((m) => ({ m, f: m._fadeDuration, s: m.style.stylesheet, t: m.style.stylesheet.transition }));
+  for (const x of antes) {
+    x.m._fadeDuration = 0;
+    x.s.transition = { duration: 0, delay: 0 };
+  }
+  return () => {
+    for (const x of antes) {
+      x.m._fadeDuration = x.f;
+      if (x.t) x.s.transition = x.t;
+      else delete x.s.transition;
+    }
+  };
 }
 
 const EN_ARG = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' });
@@ -160,7 +179,7 @@ async function conMedida<T>(src: CaptureSource, f: Formato, fn: (rs: Rect[]) => 
   // Píxeles por punto: con un solo mapa los nombres salen más grandes.
   const k = maps.length > 1 ? 1.5 : 2, main = maps[0]!, L = src.libre();
   const a = main.unproject([L.x, L.y]), b = main.unproject([L.x + L.w, L.y + L.h]);
-  const cam = { center: main.getCenter(), zoom: main.getZoom() };
+  const cam = { center: main.getCenter(), zoom: main.getZoom() }, fundidos = sinFundidos(maps);
   const antes = maps.map((m) => ({ m, css: m.getContainer().style.cssText, pr: m.getPixelRatio(), pad: m.getPadding() }));
   try {
     maps.forEach((m, i) => {
@@ -175,6 +194,7 @@ async function conMedida<T>(src: CaptureSource, f: Formato, fn: (rs: Rect[]) => 
     if (c?.center !== undefined && c.zoom !== undefined) for (const m of maps) m.jumpTo({ center: c.center, zoom: c.zoom });
     return await fn(rs);
   } finally {
+    fundidos();
     for (const x of antes) {
       x.m.getContainer().style.cssText = x.css;
       x.m.setPixelRatio(x.pr);
@@ -190,7 +210,11 @@ const lienzo = (w: number, h: number) => Object.assign(document.createElement('c
 /** Los mapas de este momento, cada uno en su lugar (sin textos ni rayos). */
 function mapas(ps: CapturePanel[], rs: Rect[], w: number, h: number): HTMLCanvasElement {
   const c = lienzo(w, h), g = c.getContext('2d')!;
-  ps.forEach((p, i) => g.drawImage(grab(p.map), rs[i]!.x, rs[i]!.y, rs[i]!.w, rs[i]!.h));
+  ps.forEach((p, i) => {
+    // Dibuja ya mismo y copia en el mismo paso: después el navegador puede vaciar el lienzo (saldría en blanco).
+    p.map.redraw();
+    g.drawImage(p.map.getCanvas(), rs[i]!.x, rs[i]!.y, rs[i]!.w, rs[i]!.h);
+  });
   return c;
 }
 
@@ -333,8 +357,12 @@ export async function crear(src: CaptureSource, q: Pedido, avance: (f: number) =
         return { blob, nombre: `${nombre}.png` };
       }
       const salida = q.gif ? await gif(w, h) : await mp4(w, h);
-      await grabar(src, q, rs, w, h, salida, avance, corte);
-      return { blob: await salida.fin(), nombre: `${nombre}.${q.gif ? 'gif' : 'mp4'}` };
+      try {
+        await grabar(src, q, rs, w, h, salida, avance, corte);
+        return { blob: await salida.fin(), nombre: `${nombre}.${q.gif ? 'gif' : 'mp4'}` };
+      } finally {
+        salida.cortar?.();
+      }
     });
   } finally {
     await src.go(volver).catch(() => {});
@@ -347,6 +375,8 @@ interface Salida {
   /** Agrega un cuadro que dura `n` pasos. */
   cuadro(c: HTMLCanvasElement, n: number): Promise<void>;
   fin(): Promise<Blob>;
+  /** Se cortó o falló: soltar lo que esté usando. */
+  cortar?(): void;
 }
 
 /** Suave al salir y al llegar. */
@@ -373,29 +403,39 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
     g.fillStyle = '#38bdf8';
     g.fillRect(0, h - 6, w * total, 6);
   };
-  for (const [j, i] of idx.entries()) {
-    if (corte.cancelado) throw new Cancelado();
-    // Una imagen que no terminó de bajar se saltea: mejor un cuadro menos que uno vacío.
-    if (!(await src.go(i))) {
-      if (++faltan >= 3 && hechos < 2) throw new Error(FALTAN);
-      avance((j + 1) / idx.length);
-      continue;
-    }
-    hechos++;
-    const ps = src.panels(), t = src.time(i);
-    if (hechos === 1) rayos = rayosEn(R, ps, rs, t, src.time(idx.at(-1)!));
-    const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t) + (src.faltanAvisos(t) ? SIN_AVISOS : '')), t };
-    if (!a) {
-      pintar(b, 0, 0);
-      await sal.cuadro(out, Math.round(sal.fps * 0.4));
-    } else
-      for (let k = 1; k <= n; k++) {
-        if (corte.cancelado) throw new Cancelado();
-        pintar(b, k / n, (j - 1 + k / n) / (idx.length - 1));
-        await sal.cuadro(out, 1);
+  // Mientras se arma el paso de una imagen a la otra, el mapa ya va poniendo la que sigue.
+  let sigue: Promise<boolean> | null = null;
+  try {
+    for (const [j, i] of idx.entries()) {
+      if (corte.cancelado) throw new Cancelado();
+      const lista: boolean = await (sigue ?? src.go(i));
+      sigue = null;
+      // Una imagen que no terminó de bajar se saltea: mejor un cuadro menos que uno vacío.
+      if (!lista) {
+        if (++faltan >= 3 && hechos < 2) throw new Error(FALTAN);
+        avance((j + 1) / idx.length);
+        continue;
       }
-    a = b;
-    avance((j + 1) / idx.length);
+      hechos++;
+      const ps = src.panels(), t = src.time(i);
+      if (hechos === 1) rayos = rayosEn(R, ps, rs, t, src.time(idx.at(-1)!));
+      const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t) + (src.faltanAvisos(t) ? SIN_AVISOS : '')), t };
+      if (j + 1 < idx.length) sigue = src.go(idx[j + 1]!);
+      if (!a) {
+        pintar(b, 0, 0);
+        await sal.cuadro(out, Math.round(sal.fps * 0.4));
+      } else
+        for (let k = 1; k <= n; k++) {
+          if (corte.cancelado) throw new Cancelado();
+          pintar(b, k / n, (j - 1 + k / n) / (idx.length - 1));
+          await sal.cuadro(out, 1);
+        }
+      a = b;
+      avance((j + 1) / idx.length);
+    }
+  } finally {
+    // Que no quede un cuadro a medio poner si se corta.
+    await (sigue as Promise<boolean> | null)?.catch(() => false);
   }
   if (hechos < 2) throw new Error(FALTAN);
   await sal.cuadro(out, Math.round(sal.fps * 1.6));
@@ -441,22 +481,46 @@ async function mp4(w: number, h: number): Promise<Salida> {
 
 /** GIF: anda en todos lados, pero pesa más y tiene 256 colores; por eso va más chico y con menos cuadros. */
 async function gif(w: number, h: number): Promise<Salida> {
-  const { GIFEncoder, quantize, applyPalette } = await import('gifenc');
   const FPS = 8, k = 720 / Math.max(w, h), W = Math.round(w * k), H = Math.round(h * k);
-  const c2 = lienzo(W, H), g = c2.getContext('2d', { willReadFrequently: true })!, enc = GIFEncoder();
+  const c2 = lienzo(W, H), g = c2.getContext('2d', { willReadFrequently: true })!;
   g.imageSmoothingQuality = 'high';
+  // Comprimir es lo más lento: se reparte entre varios núcleos, dejando uno para la pantalla.
+  const partes: Uint8Array<ArrayBuffer>[] = [], obreros: Worker[] = [], libres: Worker[] = [];
+  let id = 0, falla: Error | null = null, avisar: () => void = () => {};
+  const suelta = (o: Worker, e: string) => {
+    if (e) falla ??= new Error(e);
+    libres.push(o);
+    avisar();
+  };
+  for (let i = Math.min(6, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)); i > 0; i--) {
+    const o = new Worker(new URL('./gif.worker.ts', import.meta.url), { type: 'module' });
+    o.onmessage = (e: MessageEvent<{ id: number; r: Uint8Array<ArrayBuffer> | null; error: string }>) => {
+      if (e.data.r) partes[e.data.id] = e.data.r;
+      suelta(o, e.data.error);
+    };
+    o.onerror = () => suelta(o, 'el navegador no pudo armar el GIF');
+    obreros.push(o);
+    libres.push(o);
+  }
+  /** Espera a que queden libres `n`. */
+  const esperar = async (n: number) => {
+    while (libres.length < n && !falla) await new Promise<void>((r) => (avisar = r));
+    if (falla) throw falla;
+  };
   return {
     fps: FPS,
     async cuadro(c, n) {
+      await esperar(1);
       g.drawImage(c, 0, 0, W, H);
-      const { data } = g.getImageData(0, 0, W, H), pal = quantize(data, 256);
-      enc.writeFrame(applyPalette(data, pal), W, H, { palette: pal, delay: (n * 1000) / FPS });
-      // Deja respirar a la página entre cuadro y cuadro.
-      await new Promise((r) => setTimeout(r));
+      const px = g.getImageData(0, 0, W, H).data;
+      libres.pop()!.postMessage({ id: id++, px, w: W, h: H, delay: (n * 1000) / FPS }, [px.buffer]);
     },
     async fin() {
-      enc.finish();
-      return new Blob([enc.bytes() as Uint8Array<ArrayBuffer>], { type: 'image/gif' });
+      await esperar(obreros.length);
+      return new Blob([...partes, new Uint8Array([0x3b])], { type: 'image/gif' });
+    },
+    cortar() {
+      for (const o of obreros) o.terminate();
     },
   };
 }

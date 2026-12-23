@@ -14,3 +14,11 @@ todo en el navegador.
 - **Nada vacío**: si una imagen no baja, se pide de nuevo; si igual no llega, esa hora se saltea, y si faltan casi todas, avisa en vez de
   guardar un mapa sin nubes. En el mapa también se vuelven a pedir solas (`src/capas/pintor.ts`).
 - MP4 con [mediabunny](https://mediabunny.dev) (WebCodecs); GIF con [gifenc](https://github.com/mattdesl/gifenc) (MIT, `docs/licencias/`).
+
+## Velocidad
+Lo que más tardaba era esperar cada imagen, no codificar el video. Por eso:
+- Se espera solo a lo que se ve (`entero`), no a las imágenes que se bajan para los cuadros que siguen, y sin fundidos del mapa (`sinFundidos`).
+- Mientras se codifica el paso entre dos imágenes, el mapa ya pone la que sigue.
+- Al elegir «Animación» se empiezan a bajar tormentas, rayos y avisos (`adelantar`).
+- El GIF se comprime en varios workers (`gif.worker.ts`): cada cuadro es independiente y se pegan en orden.
+- Antes de empezar se espera la lista de nubes de toda la barra (`SatLayer.lista`); una hora sin imagen de nubes se saltea.

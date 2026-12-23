@@ -39,6 +39,7 @@ export function abrirGuardado(G: Guardado) {
       <p class="cap-msg" aria-live="polite"></p>`;
     if (!per) v.el.querySelector<HTMLButtonElement>('[data-tipo="anim"]')!.disabled = true;
     v.el.onclick = click;
+    if (q.animacion) G.src.adelantar();
   };
   const decir = (t: string) => { const m = v.el.querySelector('.cap-msg'); if (m) m.textContent = t; };
   /** Cambia cuánto tiempo abarca: hay que esperar la lista de imágenes nueva. */

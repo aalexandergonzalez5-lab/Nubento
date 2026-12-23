@@ -576,22 +576,19 @@ export class CapasController {
   private captureSource(): CaptureSource {
     /** Espera el cuadro entero; si algo no bajó, lo pide otra vez. false: no se pudo. */
     const wait = async (otra = true): Promise<boolean> => {
-      const t0 = Date.now();
-      const maps = this.mapas();
-      const slot = this.slots[this.index];
-      // Un cuadro recién puesto dice «cargado» hasta que el mapa dibuja y pide sus teselas: se dibuja antes de cada
-      // consulta y vale recién con tres «cargado» seguidos en todos los paneles.
-      let ok = 0;
-      while (ok < 3 && Date.now() - t0 < 12_000) {
-        for (const m of maps) m.redraw();
-        await new Promise((r) => setTimeout(r, 100));
-        ok = (this.lluvia?.isLoaded(slot?.f ?? null) ?? true) && this.map.areTilesLoaded() && (this.split?.loaded() ?? true) && (this.tsat?.listo() ?? true) && (this.sinop?.listo(this.hora) ?? true) ? ok + 1 : 0;
-      }
+      const t0 = Date.now(), maps = this.mapas(), { entero } = await import('./captura.ts');
+      const listo = () => (this.tsat?.listo() ?? true) && (this.satOt?.listo() ?? true) && (this.sinop?.listo(this.hora) ?? true) && maps.every(entero);
+      const dibujar = () => { for (const m of maps) m.redraw(); };
       await this.splitHooks?.avisos.listos();
-      if (!this.map.loaded()) await new Promise<void>((r) => { const to = setTimeout(r, 3000); this.map.once('idle', () => { clearTimeout(to); r(); }); });
-      // El mapa pasa de un cuadro al otro con un fundido de 300 ms: antes de eso se verían dos imágenes mezcladas.
-      await new Promise((r) => setTimeout(r, Math.max(50, 400 - (Date.now() - t0))));
-      if (!maps.some(conFalla)) return ok >= 3;
+      // Un cuadro recién puesto dice «cargado» hasta que el mapa lo dibuja y pide sus teselas: vale si sigue listo después de dibujar otra vez.
+      let ok = false;
+      for (dibujar(); !ok && Date.now() - t0 < 12_000; ) {
+        await new Promise((r) => setTimeout(r, 16));
+        if (!listo()) continue;
+        dibujar();
+        ok = listo();
+      }
+      if (!maps.some(conFalla)) return ok;
       if (!otra) return false;
       recargarFallas(maps);
       return wait(false);
@@ -614,11 +611,17 @@ export class CapasController {
       count: () => (adelante ? this.slots.length : this.pasados) - de(),
       index: () => this.index - de(),
       time: (i) => this.slots[de() + i]!.time,
+      adelantar: () => {
+        this.sinop?.precargar(this.slots.map((c) => c.time));
+        void this.tsat?.precargar(this.horas);
+        if (this.opts.rayos) void this.rayos?.completar();
+        void this.splitHooks?.avisos.listos();
+      },
       begin: async () => {
         this.capturing = true;
         this.pause();
         for (let t = 0; t < 40 && this.loading; t++) await new Promise((r) => setTimeout(r, 150));
-        await Promise.all([this.split?.prepared(), this.tsat?.precargar(this.horas), this.sinop?.precargar(this.slots.map((c) => c.time)), this.opts.rayos && this.rayos?.completar(), this.splitHooks?.avisos.listos()]);
+        await Promise.all([this.sat?.lista(), this.split?.prepared(), this.tsat?.precargar(this.horas), this.sinop?.precargar(this.slots.map((c) => c.time)), this.opts.rayos && this.rayos?.completar(), this.splitHooks?.avisos.listos()]);
         this.rayos?.ocultar(true);
       },
       end: () => {
@@ -626,7 +629,7 @@ export class CapasController {
         this.rayos?.ocultar(false);
         void this.refresh();
       },
-      complete: (i) => (adelante || !this.opts.lluvia || this.slots[i]!.f !== null) && (this.split?.hasAll(this.slots[de() + i]!.time) ?? true),
+      complete: (i) => (adelante || ((!this.opts.lluvia || this.slots[i]!.f !== null) && (!this.opts.satelite || !this.sat || this.sat.current(this.slots[i]!.time) !== null))) && (this.split?.hasAll(this.slots[de() + i]!.time) ?? true),
       go: async (i) => {
         this.stepTo(de() + i);
         return wait();

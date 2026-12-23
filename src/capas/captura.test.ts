@@ -30,3 +30,13 @@ test('captura: la hora va en la de Argentina y en UTC, y el fundido empieza y te
   assert.deepEqual([suave(0), suave(0.5), suave(1)], [0, 0.5, 1]);
   assert.ok(suave(0.1) < 0.1);
 });
+
+test('GIF: los cuadros hechos por separado y pegados dan un archivo válido', async () => {
+  const { cuadroGif } = await import('./gif-cuadro.ts'), lib = ((await import('gifenc')) as unknown as { default: Parameters<typeof cuadroGif>[0] }).default;
+  const px = (c: number) => { const d = new Uint8ClampedArray(8 * 6 * 4); for (let i = 0; i < d.length; i += 4) d.set([c, i % 256, 0, 255], i); return d; };
+  const a = cuadroGif(lib, px(200), 8, 6, 100, true), b = cuadroGif(lib, px(10), 8, 6, 250, false);
+  assert.equal(new TextDecoder().decode(a.slice(0, 6)), 'GIF89a');
+  assert.deepEqual([a[6], a[8]], [8, 6]);
+  // El segundo empieza con su control (cuánto dura), sin repetir el encabezado.
+  assert.deepEqual([...b.slice(0, 6)], [0x21, 0xf9, 4, b[3], 25, 0]);
+});

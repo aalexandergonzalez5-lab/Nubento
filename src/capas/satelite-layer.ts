@@ -127,6 +127,11 @@ export class SatLayer {
     return !f || (this.shown.has(f.id) && this.map.isSourceLoaded(src(f.id)));
   }
 
+  /** Espera a tener la lista de imágenes de toda la barra (al alargarla se pide de nuevo). */
+  async lista() {
+    for (let i = 0; i < 3 && this.visible && (this.fetching || this.hv !== historia.v); i++) await this.load();
+  }
+
   /** Las horas de las imágenes que hay (para la barra de tiempo si falta la lluvia). */
   times(): number[] {
     return this.frames.map((f) => Date.parse(f.time));
