@@ -4,10 +4,10 @@
  * Criterio de Nubento (docs/peligros.md): una estimación por satélite, no un aviso oficial.
  */
 import type { SatStorm } from '../shared/tormentas-sat.ts';
-import { claseDe, type Clase, type Peligros } from '../shared/peligros.ts';
+import { claseDe, gradosVivos, type Clase, type Peligros } from '../shared/peligros.ts';
 import type { Vivo } from '../shared/inicio.ts';
 import { CAJA, CERCA_KM, latDe, lonDe, VIVAS, type CercaResponse, type RiesgoVivoResponse } from '../shared/riesgo.ts';
-import type { Chance } from '../shared/modelos.ts';
+import type { Chance, Grado } from '../shared/modelos.ts';
 import type { CeldaRayos } from './celdas-rayos.ts';
 import { bearing, distKm, distToHull } from './push/reglas.ts';
 
@@ -23,7 +23,10 @@ export interface Nucleo {
   salto: boolean;
   clase: Clase;
   pel: Peligros;
+  /** Cada peligro en los seis niveles del mapa. */
+  rg: ReturnType<typeof gradosVivos>;
 }
+const CON_GRADO = ['granizo', 'rafagas', 'supercelda', 'lluvia'] as const;
 /** Hasta cuándo se proyecta, y desde cuándo se baja un escalón porque ya es menos seguro (minutos). */
 export const VIENE_MIN = 120;
 const SEGURO_MIN = 90;
@@ -65,8 +68,8 @@ export function nucleosDe(storms: SatStorm[], celdas: CeldaRayos[], pel: (s: Sat
   });
 }
 const nucleo = (s: SatStorm, r: number, motion: Nucleo['motion'], pel: (s: SatStorm, r: number) => Peligros): Nucleo => {
-  const p = pel(s, r);
-  return { id: s.id, lon: s.lon, lat: s.lat, r, motion, perMin: s.perMin, salto: s.signals.includes('salto'), clase: claseDe(s, p), pel: p };
+  const p = pel(s, r), clase = claseDe(s, p), salto = s.signals.includes('salto');
+  return { id: s.id, lon: s.lon, lat: s.lat, r, motion, perMin: s.perMin, salto, clase, pel: p, rg: gradosVivos(p, clase, salto) };
 };
 
 /** Minutos que tarda en llegar a un lugar si sigue igual (0: ya está ahí). null: no pasa por ahí. */
@@ -79,7 +82,7 @@ export function llegaEn(n: Pick<Nucleo, 'lon' | 'lat' | 'r' | 'motion'>, lon: nu
   const min = Math.max(1, Math.round(((along - r) / n.motion.kmh) * 60));
   return min <= VIENE_MIN ? min : null;
 }
-const menos = (c: Chance, min: number): Chance => (min > SEGURO_MIN && c ? c - 1 : c) as Chance;
+const menos = <T extends Chance | Grado>(c: T, min: number): T => (min > SEGURO_MIN && c ? c - 1 : c) as T;
 
 /** Lo que traen las tormentas que ya están o llegan a un lugar. `id`: solo las de esa nube. */
 export function vivoEn(ns: Nucleo[], lon: number, lat: number, id?: number): Vivo | null {
@@ -94,6 +97,7 @@ export function vivoEn(ns: Nucleo[], lon: number, lat: number, id?: number): Viv
     id: n.id, clase: n.clase, eta, km: Math.max(0, Math.round(distKm(n.lon, n.lat, lon, lat) - n.r)), hacia: Math.round(bearing(lon, lat, n.lon, n.lat)), rayosMin: n.perMin, salto: n.salto, ...(abajo.length ? { abajo } : {}),
     granizo: { c: g, tam: Math.max(1, ...xs.filter((x) => menos(x.n.pel.granizo.c, x.eta) === g).map((x) => x.n.pel.granizo.tam)) as Vivo['granizo']['tam'] },
     rafagas: { c: max((p) => p.rafagas.c), kmh: n.pel.rafagas.kmh }, supercelda: { c: max((p) => p.supercelda.c) }, lluvia: max((p) => p.intensa?.c ?? 0),
+    r: Object.fromEntries(CON_GRADO.map((q) => [q, Math.max(...xs.map((x) => menos(x.n.rg[q], x.eta)))])) as Vivo['r'],
   };
 }
 
@@ -121,6 +125,7 @@ export function riesgoVivo(ns: Nucleo[], hora: number): RiesgoVivoResponse {
         sube('rafagas', menos(n.pel.rafagas.c, eta));
         sube('supercelda', menos(n.pel.supercelda.c, eta));
         sube('lluvia', menos(n.pel.intensa?.c ?? 0, eta));
+        for (const q of CON_GRADO) sube(`r${q}`, menos(n.rg[q], eta));
       }
   }
   return { hora: new Date(hora).toISOString(), capas: Object.fromEntries(VIVAS.map((k) => [k, g[k].toString('base64')])) as RiesgoVivoResponse['capas'] };

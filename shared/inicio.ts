@@ -1,5 +1,5 @@
 /** Lo que muestra la pantalla de inicio de un lugar (GET /api/inicio): tipos compartidos servidor ↔ web. */
-import type { Chance } from './modelos.ts';
+import type { Chance, Grado } from './modelos.ts';
 import type { EstacionMeteo } from './estaciones.ts';
 import type { Clase, Peligros } from './peligros.ts';
 import type { NearLightning } from './rayos.ts';
@@ -36,6 +36,8 @@ export interface TormentaCerca {
 
 /** Lo que traen las tormentas de ahora que ya están o llegan al lugar en las próximas 2 h si siguen igual. */
 export interface Vivo {
+  /** Cada peligro en los seis niveles del mapa. Ausente en lo guardado antes. */
+  r?: Record<'granizo' | 'rafagas' | 'supercelda' | 'lluvia', Grado>;
   /** La más fuerte de ellas. */
   id: number;
   clase: Clase;

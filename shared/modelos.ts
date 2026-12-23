@@ -185,12 +185,32 @@ export function consensusDay(days: ModelDay[]): ModelDay {
 export type Chance = 0 | 1 | 2 | 3;
 export const CHANCE_TEXT: Record<Chance, string> = { 0: 'Muy baja', 1: 'Baja', 2: 'Media', 3: 'Alta' };
 export const chanceOf = (n: number, of: number): Chance => (!n || !of ? 0 : of === 1 ? 2 : n === of ? 3 : n * 2 > of ? 2 : 1);
+/**
+ * Los seis niveles del mapa de riesgo (criterio de Nubento): juntan cuántos modelos lo muestran (Chance) con qué tan fuerte
+ * es lo que muestran. Así dos modelos que apenas pasan el límite no se ven igual que tres con valores enormes.
+ */
+export type Grado = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+export const GRADOS = [6, 5, 4, 3, 2, 1] as const;
+export const GRADO_TEXT: Record<Grado, string> = { 0: 'Casi nulo', 1: 'Muy bajo', 2: 'Bajo', 3: 'Medio', 4: 'Alto', 5: 'Muy alto', 6: 'Extremo' };
+/** Lo mismo para el ambiente de tornados: nunca como riesgo ni probabilidad. */
+export const TORNADO_GRADO: Record<Grado, string> = { 0: 'Sin señal', 1: 'Poco favorable', 2: 'Algo favorable', 3: 'Favorable', 4: 'Muy favorable', 5: 'Muy marcado', 6: 'Excepcional' };
+/** Fuerza: 0 apenas pasa el límite, 1 clara, 2 grande, 3 enorme. «Extremo» pide todos los modelos y fuerza 3. */
+export const gradoDe = (c: number, fuerza: number): Grado => (c ? [[1, 2, 2, 3], [2, 3, 4, 4], [3, 4, 5, 6]][c - 1][fuerza] : 0) as Grado;
+/** Desde dónde se pasa a fuerza 1, 2 y 3: SHIP; ráfaga (km/h); CAPE × cortante de la tormenta (m³/s³); lluvia del día (mm). */
+export const FUERZA = { granizo: [1, 1.5, 2.5], rafagas: [93, 110, 130], supercelda: [60_000, 100_000, 150_000], lluvia: [50, 80, 120] } as const;
+/** Índice de tornado de cada nivel. De los 76 tornados comparados llega el 79, 66, 57, 38, 22 y 7 %; de las tormentas comunes, el 25, 14, 8, 2,5, 0,7 y 0,1 %. */
+export const TORNADO_CORTES = [1, 1.5, 2, 3, 4, 6] as const;
 /** Tornados: nunca como probabilidad. Dice qué tan favorable es el ambiente; aun así casi ninguna tormenta da uno. */
-export const TORNADO_TEXT: Record<Chance, string> = { 0: 'Sin señal', 1: 'Poco favorable', 2: 'Favorable', 3: 'Muy favorable' };
+export const TORNADO_TEXT: Record<Chance, string> = { 0: 'Sin señal', 1: 'Poco favorable', 2: 'Algo favorable', 3: 'Favorable' };
 /** Qué tan favorable es el ambiente: el valor del medio de los modelos. «Muy» solo si ninguno baja de favorable. Nunca más que la chance de tormenta. */
 export function ambienteTornado(xs: number[], tormenta: Chance): Chance {
   const i = consensus(xs) ?? 0, c = TORNADO_NIVEL.filter((v) => i >= v).length;
   return Math.min(tormenta, c === 3 && Math.min(...xs) < TORNADO_NIVEL[1] ? 2 : c) as Chance;
+}
+/** Lo mismo en seis niveles. Con la tormenta dudosa no pasa de 2 o de 4, y con los modelos en desacuerdo, de 3. */
+export function gradoTornado(xs: number[], tormenta: Chance): Grado {
+  const i = consensus(xs) ?? 0, g = TORNADO_CORTES.filter((v) => i >= v).length;
+  return Math.min([0, 2, 4, 6][tormenta], xs.length && Math.min(...xs) < TORNADO_NIVEL[1] ? 3 : 6, g) as Grado;
 }
 
 /**

@@ -208,6 +208,9 @@ button.ini-ver { cursor: pointer; }
 /* Tiempo severo. --p: color de la probabilidad (muy baja, baja, media, alta). */
 .p0 { --p: #8fa1bb; --pt: var(--muted); } .p1 { --p: #f0c419; --pt: #7d5c00; } .p2 { --p: #f28322; --pt: #a84700; } .p3 { --p: #cf2136; --pt: #b9152b; }
 :root[data-theme='oscuro'] .p1 { --pt: #ffd84d; } :root[data-theme='oscuro'] .p2 { --pt: #ffa257; } :root[data-theme='oscuro'] .p3 { --pt: #ff7d89; }
+/* Los seis niveles del mapa de riesgo. */
+.g0 { --p: #8fa1bb; --pt: var(--muted); } .g1 { --p: #e9d98a; --pt: #6b5f1e; } .g2 { --p: #f0c419; --pt: #7d5c00; } .g3 { --p: #f28322; --pt: #a84700; } .g4 { --p: #cf2136; --pt: #b9152b; } .g5 { --p: #96104a; --pt: #96104a; } .g6 { --p: #7a2be0; --pt: #6a1fcb; }
+:root[data-theme='oscuro'] .g1 { --p: #fbf0b4; --pt: #efe4a6; } :root[data-theme='oscuro'] .g2 { --pt: #ffd84d; } :root[data-theme='oscuro'] .g3 { --pt: #ffa257; } :root[data-theme='oscuro'] .g4 { --pt: #ff7d89; } :root[data-theme='oscuro'] .g5 { --p: #c02a6c; --pt: #ff86b8; } :root[data-theme='oscuro'] .g6 { --p: #9a5bf0; --pt: #cbaaff; }
 .sv-tira { display: block; width: 100%; margin-top: 12px; padding: 13px 14px 14px; border: 0; border-radius: 18px; background: var(--bg); text-align: left; cursor: pointer; --tt-bg: var(--bg); }
 .sv-tira > b { display: flex; justify-content: space-between; gap: 10px; font-size: 16px; }
 .sv-tira > b i { font-style: normal; font-weight: 600; font-size: 14px; color: var(--accent); }
@@ -218,7 +221,7 @@ button.ini-ver { cursor: pointer; }
 .sv-c strong { margin-top: 1px; font-size: 14.5px; color: var(--pt); }
 .sv-tira .sv-m { margin-top: auto; }
 .sv-tira .sv-c strong { margin-bottom: 5px; line-height: 1.15; }
-.sv-m { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; width: 100%; max-width: 62px; margin-top: 5px; }
+.sv-m { display: grid; grid-template-columns: repeat(6, 1fr); gap: 2px; width: 100%; max-width: 62px; margin-top: 5px; }
 .sv-m i { height: 5px; border-radius: 3px; background: var(--border); }
 .sv-m i.on { background: var(--p); }
 .sv-seg { display: flex; gap: 6px; margin-top: 10px; }

@@ -25,8 +25,11 @@ Calibrado con ERA5 (0,25°, la hora de cada tornado) contra las tormentas de 74 
 | Desde | Se muestra | Tornados que llegan | Superficie de tormenta que llega |
 |---|---|---|---|
 | 1 | Poco favorable | 79 % | 25 % |
+| 1,5 | Algo favorable | 66 % | 14 % |
 | 2 | Favorable | 57 % | 8,4 % |
 | 3 | Muy favorable | 38 % | 2,5 % |
+| 4 | Muy marcado | 22 % | 0,7 % |
+| 6 | Excepcional | 7 % | 0,1 % |
 
 Área bajo la curva: 0,83 contra 0,74 de la cuenta anterior (diferencia 0,09; intervalo del 95 %: 0,03 a 0,15). Contra el STP sin los
 cuidados propios la mejora es chica y puede ser azar (+0,006; −0,025 a 0,044).
@@ -38,7 +41,7 @@ Los modelos dan tormenta por tramos de 3 h. En cada tramo se usa el promedio del
 (120 tramos sorteados, octubre a abril), el promedio pasa de 1, 2 y 3 en el 4,1, 0,5 y 0,1 % de la superficie de tormenta, casi como un
 instante (4,9, 0,7 y 0,2 %); el más alto de los dos, el doble (8,1, 1,4 y 0,4 %). De cada parte del día queda el tramo más alto.
 
-Entre modelos se usa el valor del medio; «muy favorable» pide que ninguno baje de 2. Nunca más que la chance de tormenta de esas horas.
+Entre modelos se usa el valor del medio; de «muy favorable» para arriba pide que ninguno baje de 2. Si la tormenta es dudosa, el nivel tiene tope.
 
 ## El corredor y los puntos
 
