@@ -28,6 +28,25 @@ Una nube de 5000 km² o más junta tormentas muy distintas: a cada lugar se le n
 
 Las notificaciones van en texto corrido, sin foto y con los riesgos primero: cerradas muestran un solo renglón. Dicen solo la probabilidad de granizo y de ráfagas (desde «media»), sin tamaños ni valores: el detalle está en la web.
 
+## Todo lo demás que se suma (`server/evidencia.ts`)
+
+**Regla: solo suma, nunca resta.** Sin estación, sin dato o con la estación tranquila, la tormenta queda como estaba.
+
+| Qué | Cuándo | Qué hace |
+|---|---|---|
+| Ráfaga medida | 74 km/h o más / 93 o más (NWS), de hace 45 min o menos | ráfagas «media» / «alta»; al menos «fuerte» / «severa» |
+| Granizo que informa una estación del SMN o un aeropuerto | chico (`GS`) / granizo (`GR`), de hace 80 min o menos | granizo «media» / «alta»; al menos «fuerte» / «muy fuerte» |
+| Bajón de temperatura | 7 °C o más en 75 min | un punto para ráfagas |
+| Lluvia medida | 30 mm o más en 1 h | se nombra |
+| Aire de alrededor | 2 estaciones o más a 120 km, sin lluvia: la mediana de θe supera al modelo en 5 K o más | un punto de ambiente para granizo |
+| Último globo | a 250 km, de hace 9 h o menos, con 1000 J/kg y 1,5 veces el CAPE del modelo | lo mismo (no se suma dos veces) |
+| ACP del SMN | vigente donde está la tormenta | lo que nombra, al menos «media»; al menos «fuerte», o «severa» si el SMN la llama así |
+| Frente cerca | a 150 km o menos | se nombra |
+
+La estación cuenta si está a 10 km de la nube (15 de la celda activa), donde está la tormenta ahora o donde estaba cuando se
+midió. La tormenta tiene que tener rayos. Distancias, tiempos y puntos: criterio de Nubento, sin comparar con daños denunciados.
+En la ficha va como «Medido abajo», sin valores.
+
 ## Falta
 
 Comparar con denuncias de granizo (reportes de vecinos, SMN) y ajustar los puntos.

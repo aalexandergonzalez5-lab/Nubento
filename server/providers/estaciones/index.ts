@@ -171,6 +171,11 @@ export class Estaciones {
     return es.map((e) => (e.lluvia24 !== undefined || e.lluvia?.que !== 'hora' ? e : { ...e, lluvia24: this.registro.lluvia24(e.id, now) }));
   }
 
+  /** Temperaturas guardadas de una estación desde una hora. */
+  temperaturas(id: string, desde: number): [number, number | null][] {
+    return this.malas.has(id) ? [] : this.registro.puntos(id, desde).map((p) => [p[0], p[1]]);
+  }
+
   buscar(id: string): EstacionMeteo | null {
     return this.oficiales().find((e) => e.id === id) ?? null;
   }

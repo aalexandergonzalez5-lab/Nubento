@@ -53,7 +53,7 @@ export interface StormsDeps {
   longFlashes(): LongFlashesResponse | null;
   dsi(lon: number, lat: number): { cape: number; li: number; time: string } | null;
   /** Qué puede traer, juntando la tormenta con los modelos. `topK`: su tope más frío (K). */
-  peligros?(s: SatStorm, topK: number): Peligros;
+  peligros?(s: SatStorm, topK: number, t: number): Peligros;
 }
 
 interface Comp {
@@ -345,7 +345,7 @@ export class SatStorms {
         big: areaKm2 >= MCC_KM2,
         topes: o.slice().sort((a, b) => b.anvilK - b.btK - (a.anvilK - a.btK)).slice(0, 10).map((t) => [round3(t.lon), round3(t.lat), Math.round(t.anvilK - t.btK)]),
       };
-      st.pel = this.deps.peligros?.(st, comp.minK) ?? null;
+      st.pel = this.deps.peligros?.(st, comp.minK, scan) ?? null;
       storms.push(st);
     }
     storms.sort((a, b) => b.signals.length - a.signals.length || b.flashes10 - a.flashes10);

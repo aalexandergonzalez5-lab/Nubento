@@ -56,6 +56,8 @@ import { SatDsi } from './providers/goes/dsi.ts';
 import { crearRiesgo } from './riesgo.ts';
 import { nucleosDe, riesgoVivo, vivoEn, type Nucleo } from './nucleos.ts';
 import { crearPeligros, esAmbiente } from './peligros.ts';
+import { preparar, type Contexto as Evidencias } from './evidencia.ts';
+import { cartaDe } from '../shared/sinoptica.ts';
 import { SatStorms } from './providers/goes/tormentas.ts';
 import { idTime, SatRainNoaa } from './providers/lluvia/index.ts';
 import { cuadroDe, DIA_MIN } from '../shared/historia.ts';
@@ -187,10 +189,23 @@ export function createApi(opts: ApiOptions): Api {
   // Inestabilidad (CAPE, LI) del GOES-19: se baja solo mientras alguien la mira.
   const satDsi = opts.dsi ?? new SatDsi(opts.glmUpstream ?? httpGlm(), abiProcess().dsi);
   /** Fotos de las notificaciones ya hechas. */
-  const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames });
+  /** Lo que se junta con cada tormenta (server/evidencia.ts), una vez por minuto. */
+  let ctx: { min: number; c: Evidencias } | null = null;
+  const contextoAhora = (): Evidencias => {
+    const now = Date.now(), min = Math.floor(now / 60_000);
+    if (ctx?.min !== min)
+      ctx = { min, c: {
+        estaciones: estaciones ? preparar(estaciones.oficiales(now), (id, d) => estaciones!.temperaturas(id, d), (lon, lat, t) => opts.modelos?.superficie(lon, lat, t) ?? null) : [],
+        avisos: snap ? lastFeatures : [],
+        sondeos: sondeos?.response(now) ?? null,
+        frentes: cartaDe(opts.sinoptica?.ver(now, null)?.horas ?? [], now)?.frentes ?? [],
+      } };
+    return ctx.c;
+  };
+  const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames, contexto: contextoAhora });
   const riesgo = crearRiesgo(() => opts.modelos ?? null);
   const satStorms = new SatStorms(sat, {
-    peligros: (s, k) => peligros.de(s, k),
+    peligros: (s, k, t) => peligros.de(s, k, t),
     tops: (id) => satTops.get(id),
     flashesBetween: (a, b) => glm.flashesBetween(a, b),
     longFlashes: () => (glm.latest() ? glm.longFlashes(30) : null),
@@ -397,7 +412,7 @@ export function createApi(opts: ApiOptions): Api {
     const k = `${st.time}|${Math.floor(hasta / 60_000)}|${modelos?.version() ?? ''}`;
     if (nucleosHechos?.k === k) return nucleosHechos;
     const rayos = glm.flashesBetween(hasta - 30 * 60_000, hasta);
-    return rayos ? (nucleosHechos = { k, hora: hasta, ns: nucleosDe(st.storms, celdasRayos(rayos, hasta), (s) => peligros.de(s, s.minC + 273.15)) }) : null;
+    return rayos ? (nucleosHechos = { k, hora: hasta, ns: nucleosDe(st.storms, celdasRayos(rayos, hasta), (s, r) => peligros.de(s, s.minC + 273.15, hasta, r)) }) : null;
   }
 
   let celdasDe: { hasta: number; lista: ReturnType<typeof celdasRayos> } | null = null;

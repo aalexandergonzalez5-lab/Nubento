@@ -2,6 +2,7 @@
 import { consensusDay } from '../shared/modelos.ts';
 import { alturaTope, AMBIENTE, PEL_COLORS, peligrosDe, type Peligros, type TrazaResponse } from '../shared/peligros.ts';
 import type { SatStorm } from '../shared/tormentas-sat.ts';
+import { evidenciaDe, type Contexto } from './evidencia.ts';
 import { encodePngIndexed } from './png.ts';
 import { nivelesAt, type IsoGrid } from './providers/gfs/index.ts';
 import type { SatTops } from './providers/goes/topes.ts';
@@ -50,15 +51,19 @@ export interface PeligrosDeps {
   gfs: () => IsoGrid | null;
   topes: SatTops;
   cuadros: () => { id: string; time: string }[];
+  /** Estaciones, avisos, globos y frentes de este momento. */
+  contexto?: () => Contexto;
 }
 
 export function crearPeligros(d: PeligrosDeps) {
   const png = new Map<AmbienteId, { v: string; body: Buffer }>();
   return {
-    de(s: SatStorm, topK: number): Peligros {
+    /** `t`: hora de lo que se ve; `r`: radio de la zona activa, si es una celda. */
+    de(s: SatStorm, topK: number, t = Date.now(), r?: number): Peligros {
       const dias = d.modelos()?.point(s.lon, s.lat, Date.now(), 1).models.flatMap((m) => m.days) ?? [];
       const g = d.gfs(), n = g ? nivelesAt(g, s.lon, s.lat) : null;
-      return peligrosDe(s, dias.length ? consensusDay(dias) : null, n && alturaTope(topK, n.hTrop, n.tTrop, n.h20));
+      const dia = dias.length ? consensusDay(dias) : null, c = d.contexto?.();
+      return peligrosDe(s, dia, n && alturaTope(topK, n.hTrop, n.tTrop, n.h20), c ? evidenciaDe(c, s, dia, t, r) : null);
     },
     ambiente(q: AmbienteId): { v: string; body: Buffer } | null {
       const m = d.modelos();
