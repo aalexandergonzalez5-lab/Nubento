@@ -32,7 +32,7 @@ No usa IA: no tiene cupo, no cuesta y no inventa. Cada respuesta dice de dónde 
   palabras clave. Apagada: falta probarla (`deploy/wikipedia.sh`), porque desde la nube respondió 429. Si la frenan, espera.
 - A la IA, si está prendida, le llega solo lo que nada de esto pudo contestar.
 
-**Etapa 3, sondeos (hecha).** Globos medidos, no perfiles de modelo: ver [sondeos.md](sondeos.md). «¿Qué dice el sondeo?» cuenta el globo más cercano (hasta 400 km, últimas 26 h).
+**Etapa 3, sondeos (hecha).** Globos medidos, no perfiles de modelo: ver [sondeos.md](sondeos.md). «¿Qué dice el sondeo?» cuenta el globo más cercano (hasta 400 km, últimas 26 h). Desde la ficha de un sondeo se le puede preguntar todo sobre ese globo.
 
 **Etapa 4, Mirador: rutas y tráfico (sin empezar).** Nombre provisorio.
 - Nunca sugiere acercarse a una tormenta ni llama «segura» a una ruta. Prioriza lugares lejos del camino de la tormenta.

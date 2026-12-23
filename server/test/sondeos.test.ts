@@ -5,7 +5,9 @@ import { test } from 'node:test';
 import { hodografa } from '../../src/sondeos/hodografa.ts';
 import type { PerfilResponse } from '../../shared/sondeos.ts';
 import { cuentas, enP, perfil } from '../../shared/sondeo-calc.ts';
-import { sondeoCerca } from '../../src/sondeos/nubi.ts';
+import { analizar } from '../../shared/sondeo-analisis.ts';
+import { contestarSondeo, esDelSondeo, sondeoCerca } from '../../src/sondeos/nubi.ts';
+import { norm } from '../../src/asistente/entender.ts';
 import { abrirZip, leerIgra } from '../providers/sondeos/igra.ts';
 import { leerListado, Sondeos } from '../providers/sondeos/index.ts';
 import { fechaDe, juntar, leerTemp } from '../providers/sondeos/temp.ts';
@@ -179,4 +181,36 @@ test('Al reiniciar con el archivo ya guardado, la fuente no figura con error', a
   await rm(dir, { recursive: true });
   // La de hoy todavía no se pidió: tampoco es un error.
   assert.deepEqual(r.fuentes.map((x) => [x.id, x.ok, x.lastSuccess]), [['sondeos-igra', true, new Date(now - 3600_000).toISOString()]]);
+});
+
+const perfilBA = (): PerfilResponse => ({ estacion: { id: '87585', nombre: 'Buenos Aires', pais: 'AR', lat: -34.58, lon: -58.48, alt: 25 }, sondeo: { t: '2026-12-22T12:00:00.000Z', largada: null, fuente: 'GTS', niveles: armar('usag02.sabm..txt', 'ukag02.sabm..txt', '87585') } });
+
+test('Temperatura convectiva contra MetPy', () => {
+  // ccl de MetPy 1.7.1 con mezcla de 100 hPa; 0,3 °C es lo máximo que difirió en 45 sondeos.
+  const c = cuentas(perfilBA().sondeo.niveles);
+  cerca(c.conv!, 39.2, 0.3, 'convectiva');
+});
+
+test('El análisis trata cada tema una vez y nunca habla de tornados', () => {
+  const xs = analizar(cuentas(perfilBA().sondeo.niveles));
+  assert.deepEqual(xs.map((x) => x.id), ['energia', 'tapa', 'organizacion', 'giro', 'granizo', 'rafagas', 'lluvia', 'humedad']);
+  assert.match(xs[1].texto, /mucho calor o un frente fuerte/);
+  assert.doesNotMatch(JSON.stringify(xs), /tornad|NaN|null|undefined/i);
+  // Un globo que no llegó alto: lo que falta no se inventa.
+  const corto = analizar(cuentas(perfilBA().sondeo.niveles.filter((n) => n.p > 600)));
+  assert.ok(!corto.some((x) => ['energia', 'tapa', 'granizo'].includes(x.id)));
+});
+
+test('Nubi contesta sobre el sondeo que se está mirando', () => {
+  const q = perfilBA(), di = (s: string) => { const n = norm(s); assert.ok(esDelSondeo(n), s); return contestarSondeo(n, q, q, now); };
+  assert.match(di('¿Puede haber granizo?').titulo, /^Granizo/);
+  assert.match(di('¿hay tapa?').titulo, /^Tapa/);
+  assert.match(di('¿Temperatura en 500 hPa?').titulo, /^En 500 hPa/);
+  assert.match(di('¿a qué altura está el cero grado?').texto!, /sobre el nivel del mar/);
+  assert.match(di('¿Hacia dónde irían las tormentas?').texto!, /izquierda/);
+  assert.match(di('¿Cuánto cambió desde el anterior?').titulo, /parecida/);
+  assert.equal(di('¿Qué dice este sondeo?').puntos!.length, 8);
+  assert.match(contestarSondeo('cuanto cambio', q, null, now).titulo, /No tengo uno anterior/);
+  // El pronóstico y los tornados no se contestan con el globo.
+  for (const s of ['¿Va a llover mañana?', '¿Puede haber tornados?', '¿Llevo paraguas?']) assert.ok(!esDelSondeo(norm(s)), s);
 });

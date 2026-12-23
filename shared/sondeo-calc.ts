@@ -171,6 +171,8 @@ export interface Cuentas {
   m20: number | null;
   /** Gradiente 700–500 hPa (°C/km), agua precipitable (mm) e isoterma de 0 °C (m sobre el suelo). */
   grad75: number | null;
+  /** Temperatura (°C) a la que tendría que llegar el suelo para que las nubes de tormenta arranquen solo por calor. */
+  conv: number | null;
   agua: number | null;
   cero: number | null;
 }
@@ -222,10 +224,10 @@ export function aZ(vs: V[], z: number): V | null {
 }
 
 export function cuentas(ns: Nivel[]): Cuentas {
-  const ps = perfil(ns), vac = { perfil: ps, sup: null, mez: null, mas: null, li: null, cort1: null, cort3: null, cort6: null, hel3: null, hel1: null, media: null, izq: null, der: null, dcape: null, k: null, tt: null, sho: null, m10: null, m20: null, grad75: null, agua: null, cero: null };
+  const ps = perfil(ns), vac = { perfil: ps, sup: null, mez: null, mas: null, li: null, cort1: null, cort3: null, cort6: null, hel3: null, hel1: null, media: null, izq: null, der: null, dcape: null, k: null, tt: null, sho: null, m10: null, m20: null, grad75: null, conv: null, agua: null, cero: null };
   if (!ps.length) return vac;
   const s = ps[0], alto = ps.at(-1)!.p <= 300;
-  let sup: Parcela | null = null, mez: Parcela | null = null, mas: Parcela | null = null, li: number | null = null;
+  let sup: Parcela | null = null, mez: Parcela | null = null, mas: Parcela | null = null, li: number | null = null, conv: number | null = null;
   if (alto) {
     sup = parcela(ps, s.t, s.td, s.p);
     const capa = ps.filter((q) => q.p >= s.p - 100);
@@ -235,6 +237,11 @@ export function cuentas(ns: Nivel[]): Cuentas {
       th += (dp * ((a.t + K0) * (1000 / a.p) ** KAPPA + (b.t + K0) * (1000 / b.p) ** KAPPA)) / 2;
       w += (dp * (mezcla(a.td, a.p) + mezcla(b.td, b.p))) / 2;
       d += dp;
+    }
+    // Nivel donde la humedad mezclada alcanzaría a saturar el aire medido (el más alto, para pasar también las inversiones); de ahí se baja en seco hasta el suelo.
+    for (let i = 1; d && i < ps.length && ps[i].p >= 400; i++) {
+      const a = mezcla(ps[i - 1].t, ps[i - 1].p) - w / d, b = mezcla(ps[i].t, ps[i].p) - w / d;
+      if (a >= 0 && b < 0) { const f = a / (a - b), p = ps[i - 1].p + f * (ps[i].p - ps[i - 1].p); conv = (ps[i - 1].t + f * (ps[i].t - ps[i - 1].t) + K0) * (s.p / p) ** KAPPA - K0; }
     }
     if (d) mez = parcela(ps, (th / d) * (s.p / 1000) ** KAPPA - K0, Math.min(rocio(w / d, s.p), (th / d) * (s.p / 1000) ** KAPPA - K0), s.p);
     const m = ps.filter((q) => q.p >= s.p - 300).reduce((a, b) => (thetaE(b.t, b.td, b.p) > thetaE(a.t, a.td, a.p) ? b : a));
@@ -279,5 +286,5 @@ export function cuentas(ns: Nivel[]): Cuentas {
   const base = t8 !== null && d8 !== null && t5 !== null;
   const k = base && t7 !== null && d7 !== null ? t8 - t5 + d8 - (t7 - d7) : null, tt = base ? t8 + d8 - 2 * t5 : null;
   const sho = base ? levantamiento(ps, parcela(ps, t8, d8, 850)) : null;
-  return { perfil: ps, sup, mez, mas, li, cort1: dif(v0, v1), cort3: dif(v0, v3), cort6: dif(v0, v6), hel3, hel1, media: medio, izq, der, dcape: bajada(ps), k, tt, sho, grad75: t7 !== null && t5 !== null ? (t7 - t5) / ((z5! - z7!) / 1000) : null, agua, cero: cruza(0), m10: cruza(-10), m20: cruza(-20) };
+  return { perfil: ps, sup, mez, mas, li, cort1: dif(v0, v1), cort3: dif(v0, v3), cort6: dif(v0, v6), hel3, hel1, media: medio, izq, der, dcape: bajada(ps), k, tt, sho, grad75: t7 !== null && t5 !== null ? (t7 - t5) / ((z5! - z7!) / 1000) : null, conv, agua, cero: cruza(0), m10: cruza(-10), m20: cruza(-20) };
 }

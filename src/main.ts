@@ -145,6 +145,10 @@ const everyFeature = (): WarningFeature[] => state.data?.data.features ?? [];
  * (vigentes o por empezar). Los ACP son siempre de ahora.
  */
 const visibleFeatures = () => enMomento(allFeatures());
+/** Hora del cuadro que se mira en el mapa (null: el último). */
+let horaMapa: number | null = null;
+let acpPuestos = '';
+const acpDe = (t: number | null) => (t === null ? visibleFeatures() : allFeatures()).filter((f) => f.properties.kind === 'acp' && (t === null || activeAt(f, t)));
 const enMomento = (fs: WarningFeature[]) => {
   const now = Date.now();
   const day = state.day;
@@ -222,6 +226,11 @@ async function initMap() {
     capas.setSplitHooks({
       basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos),
       pick: (lng, lat) => pickAt(new ml.LngLat(lng, lat)),
+      hora: (t) => {
+        horaMapa = t;
+        // Los ACP acompañan a la animación: se redibujan solo cuando cambia cuáles valían a esa hora.
+        if (acpDe(t).map((f) => f.properties.id).join() !== acpPuestos) refreshMapData();
+      },
     });
     // Link compartido (#r=lat,lng,zoom,vista): abrir en ese lugar y con lo mismo.
     const shared = parseLink(location.hash);
@@ -293,7 +302,9 @@ async function reloadStyle(todo = false) {
 
 function refreshMapData() {
   if (!map?.isStyleLoaded() && !map?.getSource('nb-warnings')) return;
-  const all = visibleFeatures();
+  const acp = acpDe(horaMapa);
+  acpPuestos = acp.map((f) => f.properties.id).join();
+  const all = [...visibleFeatures().filter((f) => f.properties.kind !== 'acp'), ...acp];
   // Los interruptores del panel deciden qué se dibuja; la lista del panel no cambia.
   const vis = all.filter((f) => (f.properties.kind === 'acp' ? prefs.mostrarAcp : prefs.mostrarAlertas));
   const keys = new Set(vis.filter((f) => groupKey(f.properties) === state.selectedKey).map((f) => f.properties.id));
@@ -687,6 +698,12 @@ class EstacionesControl implements IControl {
   }
 }
 const estacionesBtn = new EstacionesControl();
+
+/** «Preguntarle a Nubi» desde un sondeo. */
+document.addEventListener('nb-nubi', (e) => {
+  const { q, sondeo, lat, lon } = (e as CustomEvent).detail;
+  void inicio?.charlar(q, { ...sondeo, lat, lon });
+});
 
 /** Nubi también está en el mapa. */
 class NubiControl implements IControl {

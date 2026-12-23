@@ -1,9 +1,11 @@
 /**
- * Guardar y compartir el mapa: imagen (PNG) y animación (video) con lo que se ve, la hora, la escala de colores y la
- * fuente, y un link que abre Nubento en el mismo lugar y con lo mismo. La marca «nubento.online» va chiquita arriba a
- * la izquierda, en texto, para no tapar nada.
+ * Guardar el mapa: foto (PNG) o animación (MP4 o GIF) en la medida elegida, con la hora, la escala de colores y la fuente.
+ *
+ * El mapa se rearma en esa medida (sin franjas a los costados) con todo lo que se veía. En la animación, de una imagen a la
+ * siguiente se pasa con un fundido; los rayos se dibujan acá, cada uno en su minuto real, y por eso avanzan parejo. El
+ * fundido no inventa posiciones: mezcla dos imágenes medidas.
  */
-import { deliver } from '../ui/entregar.ts';
+import { AGE_CLASSES, SIZE_SCALE } from './rayos.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import { colorDe, enEscala, posEscala, type Palette } from './paletas.ts';
 
@@ -20,6 +22,17 @@ export interface CaptureInfo {
   ticks: number[];
 }
 
+/** Los rayos que hay que dibujar encima (null: apagados, o se ven como densidad y ya están en el mapa). */
+export interface CaptureRayos {
+  /** Minutos que se ve cada rayo. */
+  ventana: number;
+  tam: keyof typeof SIZE_SCALE;
+  punto: boolean;
+  each(desde: number, hasta: number, fn: (lon: number, lat: number, t: number) => void): void;
+  /** ¿Falta más de la mitad de esa ventana? */
+  falta(t: number): boolean;
+}
+
 export interface CapturePanel {
   map: MlMap;
   info: CaptureInfo;
@@ -28,16 +41,24 @@ export interface CapturePanel {
 export interface CaptureSource {
   count(): number;
   index(): number;
+  /** Hora del cuadro i (ms). */
+  time(i: number): number;
   /** Espera a que los paneles estén listos y frena la actualización automática (no puede cambiar la lista de cuadros a mitad del video). */
   begin(): Promise<void>;
   end(): void;
   /** ¿Hay dato de esa hora en todos los paneles? */
   complete(i: number): boolean;
   /** Muestra el cuadro i (en todos los paneles) y espera a que esté cargado. */
-  go(i: number): Promise<void>;
+  /** false: la imagen de esa hora no terminó de bajar. */
+  go(i: number): Promise<boolean>;
   /** El mapa principal primero; después los paneles de la pantalla dividida. */
   panels(): CapturePanel[];
   product(): string;
+  rayos(): CaptureRayos | null;
+  /** Hora hasta la que se dibujan los rayos en una foto (ms). */
+  horaRayos(): number;
+  /** Lo que se ve del mapa principal sin el menú ni el panel encima (px de su contenedor). */
+  libre(): { x: number; y: number; w: number; h: number };
 }
 
 /** Lo que dibujó el mapa, copiado justo después de dibujar (sin preserveDrawingBuffer, que gasta memoria). */
@@ -52,13 +73,9 @@ function grab(map: MlMap): HTMLCanvasElement {
   return c;
 }
 
-const pad2 = (n: number) => String(n).padStart(2, '0');
-function fmtTimes(t: number | null): string {
-  if (t === null) return '';
-  const d = new Date(t);
-  const local = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${String(d.getFullYear()).slice(2)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  return `${local} · ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}Z`;
-}
+const EN_ARG = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' });
+/** «22/12/26, 21:50 · 00:50 UTC»: la hora de acá primero, como en el resto de la web. */
+export const fmtTimes = (t: number | null) => (t === null ? '' : `${EN_ARG.format(t)} · ${new Date(t).toISOString().slice(11, 16)} UTC`);
 
 /** Largo «redondo» de la barra de escala (km) para que mida hasta `maxPx` píxeles de pantalla. */
 function scaleKm(map: MlMap, maxPx: number): { km: number; px: number } {
@@ -94,97 +111,193 @@ function colorBar(g: CanvasRenderingContext2D, i: CaptureInfo, x: number, y: num
   }
 }
 
-/** Arma la imagen: cada panel en su lugar, con su barra de datos abajo; «nubento.online» chiquito arriba a la izquierda. */
-function compose(out: HTMLCanvasElement, shots: { p: CapturePanel; c: HTMLCanvasElement }[]) {
-  const rects = shots.map(({ p }) => p.map.getContainer().getBoundingClientRect());
-  const ux = Math.min(...rects.map((r) => r.left));
-  const uy = Math.min(...rects.map((r) => r.top));
-  const k = shots[0]!.c.width / Math.max(1, rects[0]!.width);
-  out.width = Math.round((Math.max(...rects.map((r) => r.right)) - ux) * k);
-  out.height = Math.round((Math.max(...rects.map((r) => r.bottom)) - uy) * k);
-  const g = out.getContext('2d')!;
-  g.fillStyle = '#000';
-  g.fillRect(0, 0, out.width, out.height);
-  shots.forEach(({ p, c }, j) => {
-    const r = rects[j]!;
-    const x0 = Math.round((r.left - ux) * k);
-    const y0 = Math.round((r.top - uy) * k);
-    const w = Math.round(r.width * k);
-    const h = Math.round(r.height * k);
-    g.drawImage(c, x0, y0, w, h);
-    // Separación entre paneles.
-    if (shots.length > 1) {
-      g.strokeStyle = '#000';
-      g.lineWidth = 2 * k;
-      g.strokeRect(x0, y0, w, h);
+export type Formato = 'v' | 'f' | 'c' | 'h';
+export const FORMATOS: Record<Formato, { nombre: string; para: string; w: number; h: number }> = {
+  v: { nombre: 'Vertical', para: 'historias y celu', w: 1080, h: 1920 },
+  f: { nombre: 'Retrato', para: 'publicación', w: 1080, h: 1350 },
+  c: { nombre: 'Cuadrado', para: 'grupos y chats', w: 1080, h: 1080 },
+  h: { nombre: 'Horizontal', para: 'compu y tele', w: 1920, h: 1080 },
+};
+export type Velocidad = 'lenta' | 'normal' | 'rapida';
+/** Lo que dura el paso de una imagen a la siguiente (ms). */
+const PASO_MS: Record<Velocidad, number> = { lenta: 1100, normal: 700, rapida: 400 };
+export interface Pedido {
+  formato: Formato;
+  animacion: boolean;
+  gif: boolean;
+  velocidad: Velocidad;
+}
+export interface Archivo {
+  blob: Blob;
+  nombre: string;
+}
+/** Se cerró la ventana a mitad de camino. */
+export interface Corte {
+  cancelado: boolean;
+}
+class Cancelado extends Error {}
+export const esCancelado = (e: unknown) => e instanceof Cancelado;
+
+interface Rect { x: number; y: number; w: number; h: number }
+/** Cómo se reparten los paneles: uno al lado del otro si es ancho, uno abajo del otro si es alto. */
+export function reparto(n: number, w: number, h: number): Rect[] {
+  const cols = n > 2 || (n === 2 && w > h) ? 2 : 1, rows = Math.ceil(n / cols), pw = w / cols, ph = h / rows;
+  return Array.from({ length: n }, (_, i) => ({ x: (i % cols) * pw, y: Math.floor(i / cols) * ph, w: pw, h: ph }));
+}
+
+/** Tamaño de los textos y alto de la franja de datos de un panel. En los anchos, la escala va al lado del título. */
+const escalaDe = (r: Rect) => Math.max(1, Math.min(r.w / 480, r.h / 420, 2));
+const anchoDe = (r: Rect) => r.w / escalaDe(r) > 700;
+const franjaDe = (r: Rect, pal: boolean) => Math.round((pal && !anchoDe(r) ? 82 : 54) * escalaDe(r));
+
+/** Pone cada mapa en la medida del archivo, hace `fn` y deja todo como estaba. */
+async function conMedida<T>(src: CaptureSource, f: Formato, fn: (rs: Rect[]) => Promise<T>): Promise<T> {
+  const { w, h } = FORMATOS[f], ps = src.panels(), maps = ps.map((p) => p.map), rs = reparto(maps.length, w, h);
+  // Píxeles por punto: con un solo mapa los nombres salen más grandes.
+  const k = maps.length > 1 ? 1.5 : 2, main = maps[0]!, L = src.libre();
+  const a = main.unproject([L.x, L.y]), b = main.unproject([L.x + L.w, L.y + L.h]);
+  const cam = { center: main.getCenter(), zoom: main.getZoom() };
+  const antes = maps.map((m) => ({ m, css: m.getContainer().style.cssText, pr: m.getPixelRatio(), pad: m.getPadding() }));
+  try {
+    maps.forEach((m, i) => {
+      m.stop();
+      m.getContainer().style.cssText += `;position:fixed;inset:auto;left:0;top:0;width:${rs[i]!.w / k}px;height:${rs[i]!.h / k}px;border-radius:0`;
+      m.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+      m.setPixelRatio(k);
+      m.resize();
+    });
+    // Entra todo lo que se veía, arriba de la franja de datos.
+    const c = main.cameraForBounds([[Math.min(a.lng, b.lng), Math.min(a.lat, b.lat)], [Math.max(a.lng, b.lng), Math.max(a.lat, b.lat)]], { padding: { top: 0, left: 0, right: 0, bottom: franjaDe(rs[0]!, true) / k } });
+    if (c?.center !== undefined && c.zoom !== undefined) for (const m of maps) m.jumpTo({ center: c.center, zoom: c.zoom });
+    return await fn(rs);
+  } finally {
+    for (const x of antes) {
+      x.m.getContainer().style.cssText = x.css;
+      x.m.setPixelRatio(x.pr);
+      x.m.resize();
+      x.m.setPadding(x.pad);
     }
-    const i = p.info;
-    const s = Math.max(1, Math.min(2.6, w / 560)) * Math.min(1.2, k);
-    const bh = (i.pal ? 80 : 46) * s;
-    const by = y0 + h - bh;
-    // Barra de escala (km), arriba de la franja.
-    const sc = scaleKm(p.map, Math.min(140, r.width / 4));
-    const sx = x0 + 10 * s;
-    const sy = by - 12 * s;
-    g.lineWidth = 4 * s;
-    g.strokeStyle = 'rgba(255,255,255,.9)';
+    for (const m of maps) m.jumpTo(cam);
+  }
+}
+
+const lienzo = (w: number, h: number) => Object.assign(document.createElement('canvas'), { width: w, height: h });
+
+/** Los mapas de este momento, cada uno en su lugar (sin textos ni rayos). */
+function mapas(ps: CapturePanel[], rs: Rect[], w: number, h: number): HTMLCanvasElement {
+  const c = lienzo(w, h), g = c.getContext('2d')!;
+  ps.forEach((p, i) => g.drawImage(grab(p.map), rs[i]!.x, rs[i]!.y, rs[i]!.w, rs[i]!.h));
+  return c;
+}
+
+/** Textos de cada panel (transparente donde no hay nada): se arma una vez por imagen. */
+function rotulos(ps: CapturePanel[], rs: Rect[], w: number, h: number, extra: string): HTMLCanvasElement {
+  const out = lienzo(w, h), g = out.getContext('2d')!;
+  ps.forEach((p, j) => {
+    const r = rs[j]!, i = p.info, s = escalaDe(r), pal = i.pal && i.pal.stops.length > 1, ancho = anchoDe(r), bh = franjaDe(r, !!pal), by = r.y + r.h - bh;
+    const k = r.w / Math.max(1, p.map.getContainer().clientWidth), letra = (peso: number, px: number) => (g.font = `${peso} ${Math.round(px * s)}px 'Archivo Variable', system-ui, sans-serif`);
+    if (ps.length > 1) {
+      g.fillStyle = '#05080f';
+      if (r.x) g.fillRect(r.x - 2, r.y, 4, r.h);
+      if (r.y) g.fillRect(r.x, r.y - 2, r.w, 4);
+    }
+    // Escala en km, arriba de la franja.
+    const sc = scaleKm(p.map, Math.min(140, r.w / k / 4)), sx = r.x + 12 * s, sy = by - 12 * s;
     g.beginPath();
     g.moveTo(sx, sy - 4 * s); g.lineTo(sx, sy); g.lineTo(sx + sc.px * k, sy); g.lineTo(sx + sc.px * k, sy - 4 * s);
-    g.stroke();
-    g.lineWidth = 1.6 * s;
-    g.strokeStyle = '#111827';
-    g.stroke();
-    g.font = `600 ${Math.round(10 * s)}px system-ui, sans-serif`;
-    g.textBaseline = 'bottom';
-    g.lineWidth = 3 * s;
-    g.strokeStyle = 'rgba(255,255,255,.9)';
+    g.lineWidth = 4 * s; g.strokeStyle = 'rgba(255,255,255,.9)'; g.stroke();
+    g.lineWidth = 1.6 * s; g.strokeStyle = '#111827'; g.stroke();
+    letra(600, 10);
+    g.textBaseline = 'bottom'; g.lineJoin = 'round'; g.lineWidth = 3 * s; g.strokeStyle = 'rgba(255,255,255,.9)'; g.fillStyle = '#111827';
     g.strokeText(`${sc.km} km`, sx + sc.px * k + 5 * s, sy + 2 * s);
-    g.fillStyle = '#111827';
     g.fillText(`${sc.km} km`, sx + sc.px * k + 5 * s, sy + 2 * s);
-    // Franja de datos (como los visores profesionales): producto, hora local y UTC, escala y fuente.
-    g.fillStyle = 'rgba(8,11,18,.86)';
-    g.fillRect(x0, by, w, bh);
-    g.fillStyle = '#38bdf8';
-    g.fillRect(x0, by, w, 2 * s);
-    const px = x0 + 9 * s;
-    const pw = w - 18 * s;
+    // Franja: qué es, la hora (local y UTC), la escala de colores y de dónde sale.
+    g.fillStyle = 'rgba(8,11,18,.88)';
+    g.fillRect(r.x, by, r.w, bh);
+    const px = r.x + 12 * s, pw = r.w - 24 * s, col = ancho && pal ? pw * 0.46 : pw;
     g.textBaseline = 'top';
-    // Una línea por dato: producto (con unidad), hora (local y UTC), escala de colores; sin amontonar.
-    const title = `${i.title}${i.pal ? ` [${i.unit}]` : ''}`;
-    g.font = `700 ${Math.round(12.5 * s)}px system-ui, sans-serif`;
+    const hora = i.time === null ? (ps.length > 1 ? 'sin dato a esta hora' : '') : fmtTimes(i.time);
+    letra(700, 12.5);
     g.fillStyle = '#fff';
-    g.fillText(title, px, by + 6 * s, pw);
-    g.font = `600 ${Math.round(10.5 * s)}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    const tw = g.measureText(hora).width;
+    g.fillText(`${i.title}${pal ? `, ${i.unit}` : ''}`, px, by + 9 * s, Math.max(60 * s, col - tw - 12 * s));
     g.fillStyle = '#facc15';
-    g.fillText(i.time === null && shots.length > 1 ? 'sin dato a esta hora' : fmtTimes(i.time), px, by + 23 * s, pw);
-    if (i.pal && i.pal.stops.length > 1) colorBar(g, i, px, by + 42 * s, pw, 8 * s, s);
-    g.font = `${Math.round(9.5 * s)}px system-ui, sans-serif`;
-    g.fillStyle = '#94a3b8';
-    g.textBaseline = 'bottom';
-    g.fillText(i.linea, px, by + bh - 4 * s, pw * 0.65);
     g.textAlign = 'right';
-    g.fillText('Datos: NOAA', px + pw, by + bh - 4 * s);
+    g.fillText(hora, px + col, by + 9 * s);
     g.textAlign = 'left';
+    if (pal) colorBar(g, i, ancho ? px + pw * 0.5 : px, by + (ancho ? 13 : 33) * s, ancho ? pw * 0.5 : pw, 8 * s, s);
+    letra(500, 9.5);
+    g.fillStyle = '#a9b4c6';
+    g.textBaseline = 'bottom';
+    g.fillText(`${i.linea}${extra} · Datos: NOAA`, px, by + bh - 7 * s, col);
   });
-  // Marca: chiquita, arriba a la izquierda, en texto.
-  const s = Math.max(1, Math.min(2.4, out.width / 900));
-  g.font = `600 ${Math.round(12 * s)}px system-ui, sans-serif`;
-  g.textBaseline = 'top';
-  g.lineJoin = 'round';
-  g.lineWidth = 3 * s;
-  g.strokeStyle = 'rgba(255,255,255,.85)';
-  g.strokeText('nubento.online', 8 * s, 7 * s);
-  g.fillStyle = 'rgba(15,23,42,.85)';
-  g.fillText('nubento.online', 8 * s, 7 * s);
+  const s = Math.min(w, h) / 560;
+  g.font = `700 ${Math.round(13 * s)}px 'Archivo Variable', system-ui, sans-serif`;
+  g.textBaseline = 'top'; g.lineJoin = 'round'; g.lineWidth = 3.5 * s;
+  g.strokeStyle = 'rgba(255,255,255,.88)'; g.fillStyle = '#0f172a';
+  g.strokeText('nubento.online', 14 * s, 12 * s);
+  g.fillText('nubento.online', 14 * s, 12 * s);
+  return out;
 }
 
-/** Todos los paneles en el mismo instante. */
-function shoot(src: CaptureSource, out: HTMLCanvasElement) {
-  compose(out, src.panels().map((p) => ({ p, c: grab(p.map) })));
+const MIN = 60_000;
+/** Dibujante de rayos: ubica todos una sola vez (el mapa no se mueve) y después los pinta para cualquier hora. */
+function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: number, hasta: number) {
+  if (!R) return () => {};
+  const todos: { x: number; y: number; t: number; p: number }[] = [];
+  const vivos = ps.map((p, i) => { const b = p.map.getBounds(); return { p, r: rs[i]!, k: rs[i]!.w / Math.max(1, p.map.getContainer().clientWidth), w: b.getWest(), e: b.getEast(), s: b.getSouth(), n: b.getNorth(), i }; });
+  R.each(desde - R.ventana * MIN, hasta, (lon, lat, t) => {
+    for (const v of vivos)
+      if (lon >= v.w && lon <= v.e && lat >= v.s && lat <= v.n) {
+        const q = v.p.map.project([lon, lat]);
+        todos.push({ x: v.r.x + q.x * v.k, y: v.r.y + q.y * v.k, t, p: v.i });
+      }
+  });
+  todos.sort((a, b) => a.t - b.t);
+  const z = ps[0]!.map.getZoom(), tam = SIZE_SCALE[R.tam] * (0.6 + 0.4 * Math.min(1, Math.max(0, (z - 3) / 6))) * vivos[0]!.k * 0.44;
+  // Un dibujo por color, ya hecho: pintar miles es solo copiarlo.
+  const sellos = AGE_CLASSES.map((c) => {
+    const l = lienzo(Math.ceil(20 * tam), Math.ceil(26 * tam)), g = l.getContext('2d')!;
+    g.scale(tam, tam);
+    g.translate(2, 2);
+    g.beginPath();
+    if (R.punto) g.arc(8, 11, 4, 0, 7);
+    else for (const [x, y] of [[10, 1], [2, 12.5], [7.5, 12.5], [5, 21], [14, 8.5], [8.5, 8.5]] as const) g.lineTo(x, y);
+    g.closePath();
+    g.lineJoin = 'round'; g.lineWidth = 2; g.strokeStyle = '#0f172a'; g.stroke();
+    g.fillStyle = c.color; g.fill();
+    return l;
+  });
+  return (g: CanvasRenderingContext2D, t: number, destello: boolean) => {
+    const nuevos: typeof todos = [];
+    for (const q of todos) {
+      const m = (t - q.t) / MIN;
+      if (m < 0) break;
+      if (m >= R.ventana) continue;
+      const l = sellos[AGE_CLASSES.findIndex((c) => m < c.max)]!;
+      // El que está por salir se va apagando.
+      g.globalAlpha = Math.min(1, (R.ventana - m) / 1.5);
+      g.drawImage(l, q.x - l.width / 2, q.y - l.height / 2);
+      if (destello && m < 1.6) nuevos.push(q);
+    }
+    if (nuevos.length <= 250)
+      for (const q of nuevos) {
+        const f = (t - q.t) / MIN / 1.6;
+        g.globalAlpha = 0.8 * (1 - f);
+        g.lineWidth = 1.6 * tam;
+        g.strokeStyle = '#fff';
+        g.beginPath();
+        g.arc(q.x, q.y, (5 + 13 * f) * tam, 0, 7);
+        g.stroke();
+      }
+    g.globalAlpha = 1;
+  };
 }
 
-/** Cuadros del video: los últimos 15 que tienen dato en todos los paneles (si no alcanza, los últimos 15 que haya). */
-export function videoFrames(n: number, complete: (i: number) => boolean, max = 15): number[] {
+const conRayos = (R: CaptureRayos | null, t: number) => (!R ? '' : R.falta(t) ? ' · Rayos: sin datos a esta hora' : ` · Rayos de los últimos ${R.ventana} min`);
+
+/** Cuadros del video: los que tienen dato en todos los paneles (si no alcanza, los que haya); como mucho los últimos `max`. */
+export function videoFrames(n: number, complete: (i: number) => boolean, max = 40): number[] {
   const all = Array.from({ length: n }, (_, i) => i);
   const full = all.filter(complete);
   return (full.length >= 2 ? full : all).slice(-max);
@@ -196,129 +309,150 @@ function stamp() {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
 
-/** Encaja la imagen en 9:16 (vertical, para celu y stories) o 16:9 (horizontal), con fondo oscuro, sin recortar nada. */
-function fitOrientation(src: HTMLCanvasElement, orient: 'v' | 'h'): HTMLCanvasElement {
-  const W = src.width, H = src.height;
-  const tw = orient === 'v' ? Math.max(W, Math.round((H * 9) / 16)) : Math.max(W, Math.round((H * 16) / 9));
-  const th = orient === 'v' ? Math.max(H, Math.round((W * 16) / 9)) : H;
-  const out = document.createElement('canvas');
-  out.width = tw;
-  out.height = th;
-  const g = out.getContext('2d')!;
-  g.fillStyle = '#05080f';
-  g.fillRect(0, 0, tw, th);
-  const k = Math.min(tw / W, th / H);
-  g.drawImage(src, (tw - W * k) / 2, (th - H * k) / 2, W * k, H * k);
-  return out;
-}
-
-export async function saveImage(src: CaptureSource, orient: 'v' | 'h' | null = null) {
-  const shot = document.createElement('canvas');
-  shoot(src, shot);
-  const out = orient ? fitOrientation(shot, orient) : shot;
-  const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/png'));
-  if (blob) await deliver(blob, `nubento-${src.product()}-${stamp()}${orient ? `-${orient === 'v' ? 'vertical' : 'horizontal'}` : ''}.png`);
-}
-
-const FRAME_HOLD_MS = 450;
-const LAST_HOLD_MS = 1500;
-/** Cuadros por segundo del video: fijos (los celulares y WhatsApp no se llevan bien con los variables). */
-const VIDEO_FPS = 15;
-
-/** ¿Puede este navegador armar un MP4 común (H.264)? Los celulares de los últimos años, sí. */
-export const canMakeVideo = () => typeof VideoEncoder !== 'undefined';
-
-/** Tamaño par que el codificador H.264 del equipo acepta (de mayor a menor), o null. */
-async function videoSize(w: number, h: number): Promise<[number, number] | null> {
-  const { canEncodeVideo } = await import('mediabunny');
-  for (const max of [1920, 1280, 854]) {
-    const k = Math.min(1, max / Math.max(w, h));
-    const W = Math.floor((w * k) / 2) * 2, H = Math.floor((h * k) / 2) * 2;
-    if (await canEncodeVideo('avc', { width: W, height: H }).catch(() => false)) return [W, H];
-  }
-  return null;
-}
-
-/**
- * Graba la animación (hasta los últimos 15 cuadros) como video. `progress` recibe 0..1.
- * Con WebCodecs: MP4 H.264 estándar (yuv420p, cuadros por segundo fijos, índice al principio): se reproduce en la
- * galería del celu, WhatsApp, Instagram, etc. Si el navegador no tiene WebCodecs, se graba la pantalla (compu).
- */
-export async function saveAnimation(src: CaptureSource, progress: (f: number) => void) {
-  const n = src.count();
-  if (n < 2) return saveImage(src);
-  const back = src.index();
-  const out = document.createElement('canvas');
+const FALTAN = 'las imágenes no terminaron de bajar. Probá de nuevo en un minuto';
+export async function crear(src: CaptureSource, q: Pedido, avance: (f: number) => void, corte: Corte): Promise<Archivo> {
+  const volver = src.index(), { w, h } = FORMATOS[q.formato];
+  await document.fonts.load("700 20px 'Archivo Variable'").catch(() => {});
   await src.begin();
   try {
-    const idx = videoFrames(n, (i) => src.complete(i));
-    await src.go(idx[0]!);
-    shoot(src, out);
-    const size = canMakeVideo() ? await videoSize(out.width, out.height) : null;
-    if (size) await encodeMp4(src, out, idx, size, progress);
-    // En el celu la grabación de pantalla sale en un formato que muchos no abren: mejor avisar que dar un archivo roto.
-    else if (matchMedia('(pointer: coarse)').matches) throw new Error('Este navegador no puede armar el video. Probá con Chrome o Safari actualizados.');
-    else await recordScreen(src, out, idx, progress);
+    return await conMedida(src, q.formato, async (rs) => {
+      const nombre = `nubento-${src.product()}-${stamp()}-${FORMATOS[q.formato].nombre.toLowerCase()}`;
+      if (!q.animacion || src.count() < 2) {
+        if (!(await src.go(volver))) throw new Error(FALTAN);
+        const ps = src.panels(), out = mapas(ps, rs, w, h), g = out.getContext('2d')!, t = src.horaRayos(), R = src.rayos();
+        rayosEn(R, ps, rs, t, t)(g, t, false);
+        g.drawImage(rotulos(ps, rs, w, h, conRayos(R, t)), 0, 0);
+        const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/png'));
+        if (!blob) throw new Error('el navegador no pudo armar la imagen');
+        return { blob, nombre: `${nombre}.png` };
+      }
+      const salida = q.gif ? await gif(w, h) : await mp4(w, h);
+      await grabar(src, q, rs, w, h, salida, avance, corte);
+      return { blob: await salida.fin(), nombre: `${nombre}.${q.gif ? 'gif' : 'mp4'}` };
+    });
   } finally {
-    await src.go(back);
+    await src.go(volver).catch(() => {});
     src.end();
   }
 }
 
-async function encodeMp4(src: CaptureSource, out: HTMLCanvasElement, idx: number[], [W, H]: [number, number], progress: (f: number) => void) {
-  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH } = await import('mediabunny');
-  const vc = document.createElement('canvas');
-  vc.width = W;
-  vc.height = H;
-  const g = vc.getContext('2d')!;
-  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
-  const video = new CanvasSource(vc, { codec: 'avc', bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
-  output.addVideoTrack(video, { frameRate: VIDEO_FPS });
-  await output.start();
-  let t = 0;
-  for (const [j, i] of idx.entries()) {
-    if (j > 0) {
-      await src.go(i);
-      shoot(src, out);
-    }
-    g.drawImage(out, 0, 0, W, H);
-    const reps = Math.round(((j === idx.length - 1 ? LAST_HOLD_MS : FRAME_HOLD_MS) / 1000) * VIDEO_FPS);
-    for (let k = 0; k < reps; k++) {
-      await video.add(t, 1 / VIDEO_FPS);
-      t += 1 / VIDEO_FPS;
-    }
-    progress((j + 1) / idx.length);
-  }
-  await output.finalize();
-  const buf = (output.target as InstanceType<typeof BufferTarget>).buffer;
-  if (!buf) throw new Error('No se pudo armar el video.');
-  await deliver(new Blob([buf], { type: 'video/mp4' }), `nubento-${src.product()}-${stamp()}.mp4`);
+interface Salida {
+  fps: number;
+  /** Agrega un cuadro que dura `n` pasos. */
+  cuadro(c: HTMLCanvasElement, n: number): Promise<void>;
+  fin(): Promise<Blob>;
 }
 
-/** Respaldo para navegadores sin WebCodecs: graba el lienzo en tiempo real. */
-async function recordScreen(src: CaptureSource, out: HTMLCanvasElement, idx: number[], progress: (f: number) => void) {
-  const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find((m) => MediaRecorder.isTypeSupported(m));
-  if (!mime) throw new Error('Este navegador no puede grabar video. Probá con Chrome.');
-  const stream = out.captureStream(30);
-  const rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 6_000_000 });
-  const parts: Blob[] = [];
-  rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
-  const done = new Promise<void>((r) => (rec.onstop = () => r()));
-  rec.start();
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-  for (const [j, i] of idx.entries()) {
-    if (j > 0) {
-      await src.go(i);
-      shoot(src, out);
+/** Suave al salir y al llegar. */
+export const suave = (f: number) => f * f * (3 - 2 * f);
+
+async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: number, sal: Salida, avance: (f: number) => void, corte: Corte) {
+  const idx = videoFrames(src.count(), (i) => src.complete(i)), R = src.rayos();
+  const out = lienzo(w, h), g = out.getContext('2d')!, n = Math.max(2, Math.round((PASO_MS[q.velocidad] / 1000) * sal.fps));
+  let hechos = 0, faltan = 0, a: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number } | null = null, rayos: ReturnType<typeof rayosEn> = () => {};
+  const pintar = (b: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number }, f: number, total: number) => {
+    const de = a ?? b;
+    g.globalAlpha = 1;
+    g.drawImage(de.c, 0, 0);
+    if (f > 0) {
+      g.globalAlpha = suave(f);
+      g.drawImage(b.c, 0, 0);
+      g.globalAlpha = 1;
     }
-    progress((j + 1) / idx.length);
-    await sleep(j === idx.length - 1 ? LAST_HOLD_MS : FRAME_HOLD_MS);
+    rayos(g, de.t + (b.t - de.t) * f, true);
+    g.drawImage((f < 0.5 ? de : b).r, 0, 0);
+    // Por dónde va la animación.
+    g.fillStyle = 'rgba(255,255,255,.22)';
+    g.fillRect(0, h - 6, w, 6);
+    g.fillStyle = '#38bdf8';
+    g.fillRect(0, h - 6, w * total, 6);
+  };
+  for (const [j, i] of idx.entries()) {
+    if (corte.cancelado) throw new Cancelado();
+    // Una imagen que no terminó de bajar se saltea: mejor un cuadro menos que uno vacío.
+    if (!(await src.go(i))) {
+      if (++faltan >= 3 && hechos < 2) throw new Error(FALTAN);
+      avance((j + 1) / idx.length);
+      continue;
+    }
+    hechos++;
+    const ps = src.panels(), t = src.time(i);
+    if (hechos === 1) rayos = rayosEn(R, ps, rs, t, src.time(idx.at(-1)!));
+    const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t)), t };
+    if (!a) {
+      pintar(b, 0, 0);
+      await sal.cuadro(out, Math.round(sal.fps * 0.4));
+    } else
+      for (let k = 1; k <= n; k++) {
+        if (corte.cancelado) throw new Cancelado();
+        pintar(b, k / n, (j - 1 + k / n) / (idx.length - 1));
+        await sal.cuadro(out, 1);
+      }
+    a = b;
+    avance((j + 1) / idx.length);
   }
-  rec.stop();
-  await done;
-  stream.getTracks().forEach((tr) => tr.stop());
-  const type = mime.split(';')[0]!;
-  await deliver(new Blob(parts, { type }), `nubento-${src.product()}-${stamp()}.${type === 'video/mp4' ? 'mp4' : 'webm'}`);
+  if (hechos < 2) throw new Error(FALTAN);
+  await sal.cuadro(out, Math.round(sal.fps * 1.6));
+}
+
+/** ¿Puede este navegador armar un MP4 común (H.264)? Los celulares de los últimos años, sí; si no, queda el GIF. */
+export const canMakeVideo = () => typeof VideoEncoder !== 'undefined';
+
+/** MP4 H.264 estándar (cuadros fijos, índice al principio): lo abren la galería del celu, WhatsApp, Instagram, etc. */
+async function mp4(w: number, h: number): Promise<Salida> {
+  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo } = await import('mediabunny');
+  const FPS = 30;
+  // La medida más grande que acepta el codificador del equipo (siempre par).
+  let W = 0, H = 0;
+  for (const max of [1920, 1280, 854]) {
+    const k = Math.min(1, max / Math.max(w, h)), a = Math.round((w * k) / 2) * 2, b = Math.round((h * k) / 2) * 2;
+    if (await canEncodeVideo('avc', { width: a, height: b }).catch(() => false)) {
+      [W, H] = [a, b];
+      break;
+    }
+  }
+  if (!W) throw new Error('este navegador no puede armar el video. Elegí GIF');
+  const vc = lienzo(W, H), g = vc.getContext('2d', { alpha: false })!;
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+  const video = new CanvasSource(vc, { codec: 'avc', bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
+  output.addVideoTrack(video, { frameRate: FPS });
+  await output.start();
+  let t = 0;
+  return {
+    fps: FPS,
+    async cuadro(c, n) {
+      g.drawImage(c, 0, 0, W, H);
+      for (let k = 0; k < n; k++, t++) await video.add(t / FPS, 1 / FPS);
+    },
+    async fin() {
+      await output.finalize();
+      const buf = (output.target as InstanceType<typeof BufferTarget>).buffer;
+      if (!buf) throw new Error('no se pudo armar el video');
+      return new Blob([buf], { type: 'video/mp4' });
+    },
+  };
+}
+
+/** GIF: anda en todos lados, pero pesa más y tiene 256 colores; por eso va más chico y con menos cuadros. */
+async function gif(w: number, h: number): Promise<Salida> {
+  const { GIFEncoder, quantize, applyPalette } = await import('gifenc');
+  const FPS = 8, k = 720 / Math.max(w, h), W = Math.round(w * k), H = Math.round(h * k);
+  const c2 = lienzo(W, H), g = c2.getContext('2d', { willReadFrequently: true })!, enc = GIFEncoder();
+  g.imageSmoothingQuality = 'high';
+  return {
+    fps: FPS,
+    async cuadro(c, n) {
+      g.drawImage(c, 0, 0, W, H);
+      const { data } = g.getImageData(0, 0, W, H), pal = quantize(data, 256);
+      enc.writeFrame(applyPalette(data, pal), W, H, { palette: pal, delay: (n * 1000) / FPS });
+      // Deja respirar a la página entre cuadro y cuadro.
+      await new Promise((r) => setTimeout(r));
+    },
+    async fin() {
+      enc.finish();
+      return new Blob([enc.bytes() as Uint8Array<ArrayBuffer>], { type: 'image/gif' });
+    },
+  };
 }
 
 export async function copyLink(url: string): Promise<'compartido' | 'copiado' | 'error'> {

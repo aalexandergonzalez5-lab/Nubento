@@ -21,6 +21,7 @@ import { PEL_COLORS, ALT_STOPS, type PeligroId } from '../../shared/peligros.ts'
 import type { SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { esLluvia, esPeligro, fmtMm, nombreDe, rainId, VISTAS, type NubesId, type VistaId } from './productos.ts';
 import { SatLayer } from './satelite-layer.ts';
+import { TrayectoriasLayer, type Trayecto } from './trayectorias-layer.ts';
 
 export type SplitCount = 1 | 2 | 4;
 
@@ -49,6 +50,7 @@ class Pane {
   lluvia: LluviaLayer | null = null;
   sat: SatLayer | null = null;
   peligro: PeligroLayer | null = null;
+  caminos: TrayectoriasLayer | null = null;
   cross: Marker | null = null;
   vista: VistaId;
   cuadros: Cuadro[] = [];
@@ -161,11 +163,27 @@ export class SplitView {
       pane.lluvia.attach(beforeId);
       pane.peligro = new PeligroLayer(map, () => {}, true);
       pane.peligro.attach(beforeId);
+      pane.caminos = new TrayectoriasLayer(map);
+      pane.caminos.attach(beforeId);
+      this.ponerCaminos(pane);
       pane.ready = true;
       this.placeCross(pane);
       this.showPane(pane);
     });
     this.renderChip(pane);
+  }
+
+  private caminos: { tracks: Trayecto[]; on: boolean } = { tracks: [], on: false };
+  /** El seguimiento de tormentas también va en los demás paneles. */
+  setTracks(tracks: Trayecto[], on: boolean) {
+    this.caminos = { tracks, on };
+    for (const pane of this.panes) this.ponerCaminos(pane);
+  }
+  private ponerCaminos(pane: Pane) {
+    const o = this.host.opts();
+    pane.caminos?.setStyle(o.nowcastStyle, o.nowcastEtiqueta);
+    pane.caminos?.setTracks(this.caminos.tracks);
+    pane.caminos?.setVisible(this.caminos.on);
   }
 
   private destroy(pane: Pane) {
@@ -345,6 +363,7 @@ export class SplitView {
         pane.sat?.attach(beforeId);
         pane.lluvia?.attach(beforeId);
         pane.peligro?.attach(beforeId);
+        pane.caminos?.attach(beforeId);
         pane.ready = true;
         this.showPane(pane);
       });

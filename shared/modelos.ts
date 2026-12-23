@@ -242,3 +242,17 @@ export function dayProbs(ds: ModelDay[]) {
     rain: p((d) => (d.precip ?? 0) >= RAIN_MM),
   };
 }
+
+/** SHIP del SPC. Devuelve null si falta algún dato. */
+export function ship(mucape: number, wMu: number, lr75: number, t500C: number, shear: number, fzlAgl: number): number | null {
+  if (![mucape, wMu, lr75, t500C, shear, fzlAgl].every(Number.isFinite)) return null;
+  if (mucape <= 0) return 0;
+  const s = Math.min(27, Math.max(7, shear));
+  const w = Math.min(13.6, Math.max(11, wMu));
+  const t = Math.min(-5.5, t500C);
+  let v = (mucape * w * lr75 * -t * s) / 42_000_000;
+  if (mucape < 1300) v *= mucape / 1300;
+  if (lr75 < 5.8) v *= lr75 / 5.8;
+  if (fzlAgl < 2400) v *= Math.max(0, fzlAgl) / 2400;
+  return Math.max(0, v);
+}
