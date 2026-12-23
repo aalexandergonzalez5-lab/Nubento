@@ -1,7 +1,7 @@
 /** Lo que Nubi sabe de un sondeo: resumen, cada tema, los índices, los niveles y qué cambió desde el globo anterior. */
 import type { Respuesta } from '../../shared/nubi.ts';
 import type { PerfilResponse, SondeosResponse } from '../../shared/sondeos.ts';
-import { tipoDe } from '../../shared/sondeo-tipo.ts';
+import { SIGLA_PELIGRO, tipoDe } from '../../shared/sondeo-tipo.ts';
 import { analizar, nubes, resumir, shipDe, type TemaSondeo } from '../../shared/sondeo-analisis.ts';
 import { cuentas, enP, type Cuentas } from '../../shared/sondeo-calc.ts';
 import { n0, n1 } from '../inicio/texto.ts';
@@ -96,7 +96,7 @@ export function contestarSondeo(n: string, q: PerfilResponse, antes: PerfilRespo
     const otros = xs.filter((y) => y.id !== id && ({ granizo: ['energia', 'tapa'], rafagas: ['energia', 'tapa'], organizacion: ['energia', 'giro'], giro: ['organizacion'], energia: ['tapa', 'organizacion'], tapa: ['energia'], lluvia: ['energia'], humedad: [] } as Record<TemaSondeo, TemaSondeo[]>)[id].includes(y.id));
     return { ...base, titulo: `${x.nombre}: ${x.corto}`, texto: `${x.texto} ${quien}`, puntos: otros.map((y) => `${y.nombre}: ${y.corto}. ${y.texto}`), seguir: SIGUE[id] };
   }
-  return { ...base, titulo: `Sondeo de ${e.nombre}`, texto: `${quien} ${R.texto}`, puntos: [...(T ? [`Para qué tormentas daba: ${T.titulo.toLowerCase()}. ${T.texto}${T.top.length ? ` Lo más favorable: ${T.top.join(' y ').toLowerCase()}.` : ''}`] : []), ...xs.map((y) => `${y.nombre}: ${y.corto}. ${y.texto}`)], seguir: ['¿Puede haber granizo?', '¿Cuánto cambió desde el anterior?', '¿Hacia dónde irían las tormentas?', '¿Qué es el CAPE?'] };
+  return { ...base, titulo: `Sondeo de ${e.nombre}`, texto: `${quien} ${R.texto}`, puntos: [...(T ? [`Para qué tormentas daba: ${T.titulo.toLowerCase()}. ${T.texto}${T.top.length ? ` Lo más favorable: ${T.top.map((x) => SIGLA_PELIGRO[x]).join(' y ').toLowerCase()}.` : ''}`] : []), ...xs.map((y) => `${y.nombre}: ${y.corto}. ${y.texto}`)], seguir: ['¿Puede haber granizo?', '¿Cuánto cambió desde el anterior?', '¿Hacia dónde irían las tormentas?', '¿Qué es el CAPE?'] };
 }
 
 /** «¿Qué dice el sondeo?»: el globo más cercano de las últimas 26 horas. */

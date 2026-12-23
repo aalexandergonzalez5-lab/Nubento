@@ -1,6 +1,6 @@
 /** Lo que se baja al abrir la pestaña Sondeos. */
 import { resultado, ventana } from '../ui/salida.ts';
-import { alAbrir, alAbrirAnalisis } from './panel.ts';
+import { alAbrir, alAbrirAnalisis, alAbrirGuia } from './panel.ts';
 import { elegirParcela, perfilEnPantalla, type Cual } from './skewt.ts';
 
 export { sondeosTab } from './panel.ts';
@@ -19,6 +19,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('toggle', (e) => {
   const d = e.target as HTMLDetailsElement;
   if (d.matches?.('.sk-niv')) alAbrir(d.open);
+  if (d.matches?.('.sk-guia')) alAbrirGuia(d.open);
   if (d.matches?.('.sk-ana')) alAbrirAnalisis(d.open);
 }, true);
 

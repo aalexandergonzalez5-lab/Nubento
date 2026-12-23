@@ -7,11 +7,11 @@ import { PAISES } from '../warnings/logic.ts';
 import { kmEntre } from '../rios/logic.ts';
 import { bulbo, enP, es, levantamiento, type Parcela } from '../../shared/sondeo-calc.ts';
 import { analizar, GRUPOS_ANALISIS, nubes, resumir, shipDe, type Punto } from '../../shared/sondeo-analisis.ts';
-import { TIPOS, tipoDe } from '../../shared/sondeo-tipo.ts';
+import { SIGLA_PELIGRO, SIGLAS, tipoDe } from '../../shared/sondeo-tipo.ts';
 import { HUM_ALTA, HUM_BAJA, lugarEnBarra, nivelDe, VIENTO_FUERTE_KT, type Medida, type Nivel4 } from '../../shared/sondeo-niveles.ts';
 import { ICO, trazo } from '../ui/salida.ts';
 import { CAPAS, hodografa } from './hodografa.ts';
-import { grafico, graficos } from './graficos.ts';
+import { COMO_GRAFICOS, grafico, graficos } from './graficos.ts';
 import { completarMapita, mapita, NOTA_MAPA } from './mapita.ts';
 import { dibujar, parcelaElegida } from './skewt.ts';
 import { cuandoSondeo, TZ } from './cuando.ts';
@@ -35,6 +35,8 @@ const hacia = (r: { u: number; v: number } | null) => (r ? `${kt(Math.hypot(r.u,
 const SERVICIO = { AR: 'SMN', CL: 'DMC', PY: 'DMH', BR: 'Red de Brasil' } as const;
 const grados = (n: number, a: string, b: string) => `${Math.abs(n).toFixed(2).replace('.', ',')}° ${n < 0 ? a : b}`;
 
+let guiaAbierta = false;
+export const alAbrirGuia = (si: boolean) => (guiaAbierta = si);
 let abierto = false, anaAbierto = true;
 export const alAbrirAnalisis = (si: boolean) => (anaAbierto = si);
 export const alAbrir = (si: boolean) => (abierto = si);
@@ -113,14 +115,25 @@ function analisis(c: C): string {
       <div class="sk-preg">${PREGUNTAS.map((p) => `<button type="button" data-sk-nubi="${p}">${p}</button>`).join('')}</div></details>`;
 }
 
-/** El cuadrito de arriba: para qué tipo de tormentas daba el aire. */
-function cuadro(c: C): string {
+/** El recuadro de al lado de la hodógrafa: solo siglas. */
+function recuadro(c: C): string {
   const t = tipoDe(c);
-  if (!t) return '';
-  return `<section class="sk-tipo n${t.n}"><h4 class="sec"><span class="ot">Para qué tormentas daba el aire${infoBtn('p-tipo', 'este cuadro')}</span></h4>
-    ${infoText('p-tipo', `<p>Junta la energía, la tapa, el viento en altura, el granizo y las ráfagas en una sola palabra. Es la escala de Nubento, <strong>no un pronóstico ni un aviso</strong>: dice cómo podían ser las tormentas si se formaban con ese aire.</p><p>Al lado va <strong>lo más favorable</strong> que tenía ese aire y después lo segundo. Si no dice nada, ninguna cosa se destacaba.</p><p><strong>Común:</strong> lluvia, rayos y algo de viento. <strong>Fuerte:</strong> alguna con granizo o ráfagas fuertes. <strong>Severo:</strong> el aire daba para superceldas, con granizo o ráfagas fuertes.</p>`)}
-    <p class="tp-t"><b>${TIPOS[t.n]}</b>${t.top.map((x, i) => `<span${i ? ' class="dos"' : ''}>${x}</span>`).join('')}</p><ol class="tp-e" aria-hidden="true">${TIPOS.map((x, i) => `<li class="n${i}${i === t.n ? ' si' : ''}">${x}</li>`).join('')}</ol>
-    <p>${t.texto}</p>${t.trae.length ? `<ul>${t.trae.map((x) => `<li><span>${x.nombre}</span><i class="nv n${x.n}">${x.w}</i></li>`).join('')}</ul>` : ''}</section>`;
+  return t ? `<div class="sk-pel n${t.n}" role="img" aria-label="Peligro posible: ${[t.titulo, ...t.top.map((x) => SIGLA_PELIGRO[x])].join(', ').toLowerCase()}"><span>Peligro posible</span><p><b>${SIGLAS[t.n]}</b>${t.top[0] ?? ''}</p>${t.top[1] ? `<p class="dos">${t.top[1]}</p>` : ''}</div>` : '';
+}
+/** Qué significa cada cosa: se abre desde la lista, para que el sondeo quede limpio. */
+function guia(): string {
+  const dl = (xs: (readonly [string, string])[]) => `<dl>${xs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
+  return `<details class="sk-guia"${guiaAbierta ? ' open' : ''}><summary>Qué significa cada cosa</summary>
+    <h4 class="sec">Recuadro «Peligro posible»</h4>
+    <p>Dice para qué tormentas daba el aire que midió el globo, <strong>si se formaban</strong>. La primera sigla es el nivel; al lado va lo más favorable y abajo, lo segundo. Es una escala de Nubento: no es un pronóstico ni un aviso.</p>
+    ${dl([['SVR', 'Severo: el aire daba para superceldas, con granizo o ráfagas fuertes.'], ['FTE', 'Fuerte: alguna tormenta podía ser fuerte.'], ['COM', 'Común: lluvia, rayos y algo de viento. También va acá si la tapa era muy fuerte.'], ['NULO', 'El aire casi no tenía energía para tormentas.'], ['GRZ', 'Granizo grande.'], ['RAF', 'Ráfagas fuertes.'], ['SUP', 'Superceldas: tormentas que giran y duran mucho.'], ['LLV', 'Lluvia fuerte en poco tiempo.']])}
+    <h4 class="sec">Skew-T</h4>
+    ${dl([['CAPE', 'Energía: cuánto empuja el aire que sube.'], ['CIN', 'La tapa: lo que frena a las tormentas para arrancar.'], ['LCL', 'Altura de la base de la nube.'], ['LFC', 'Desde dónde el aire sube solo.'], ['EL', 'Hasta dónde puede crecer la tormenta.']])}
+    <h4 class="sec">Hodógrafa</h4>
+    <p>Es el viento visto desde arriba. Cada punto de la línea es una altura: cuanto más lejos del centro, más fuerte sopla, y el lado dice <strong>hacia dónde va</strong>. Los aros son nudos. Línea larga: las tormentas se organizan. Línea curva cerca del suelo: ayuda a que giren.</p>
+    <p>Izquierda y Derecha son hacia dónde irían las superceldas (método de Bunkers). En el hemisferio sur suele ser más fuerte la que se desvía a la izquierda. La zona sombreada es la helicidad de 0 a 3 km para esa.</p>
+    <h4 class="sec">Mapa y gráficos</h4>
+    ${dl([['De dónde es este sondeo', NOTA_MAPA], ...COMO_GRAFICOS])}</details>`;
 }
 
 const PREGUNTAS = ['¿Puede haber granizo?', '¿Hay tapa?', '¿Cuánto cambió desde el anterior?'];
@@ -141,15 +154,13 @@ function ficha(m: SondeosModel, e: SondeosResponse['estaciones'][0], t: string) 
   const op = (k: string, n: string) => `<button type="button" data-sk-parc="${k}" aria-pressed="${k === q}">${n}</button>`;
   return `<section class="rio-ficha sk-ficha" style="--c:${capeColorSondeo(c.mez?.cape ?? null)}">${cab}${horas}
     <div class="sk-acc"><button type="button" data-sk-bajar>${trazo(ICO.bajar)}Descargar imagen</button><button type="button" data-sk-nubi="¿Qué dice este sondeo?">${trazo('<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7L8 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>')}Preguntarle a Nubi</button></div>
-    ${cuadro(c)}
-    <figure class="gr-fig"><h4 class="sec">De dónde es este sondeo</h4>${mapita(r.d, c)}<figcaption>${NOTA_MAPA}</figcaption></figure>
+    <figure class="gr-fig"><h4 class="sec">De dónde es este sondeo</h4>${mapita(r.d, c)}</figure>
     <div class="sk-caja"><h4 class="sec">Temperatura y humedad (Skew-T)</h4>
       ${g ? `<div class="seg" role="group" aria-label="Aire que sube">${op('sup', 'Del suelo')}${op('mez', 'Mezclado')}${op('mas', 'Más inestable')}</div>` : ''}
       <p class="sk-lee" data-sk-lee>Pasá el dedo o el mouse por el dibujo para leer cada altura</p>${svg}
       <p class="sk-ley"><span><i class="a"></i>Temperatura</span><span><i class="b"></i>Punto de rocío</span><span><i class="w"></i>Bulbo húmedo</span>${g ? '<span><i class="p"></i>Aire que sube</span>' : ''}${nubes(c).length ? '<span><i class="nb"></i>Casi saturado (nubes)</span>' : ''}${pa && pa.cape >= 1 ? '<span><i class="e"></i>Energía (CAPE)</span><span><i class="n"></i>Tapa (CIN)</span>' : ''}</p>${pa ? alturas(pa, e.alt) : ''}</div>
-    <div class="sk-caja"><h4 class="sec"><span class="ot">Viento con la altura (hodógrafa)${infoBtn('p-hodo', 'la hodógrafa')}</span></h4>
-      ${infoText('p-hodo', '<p>Es el viento visto desde arriba. Cada punto de la línea es una altura: cuanto más lejos del centro, más fuerte sopla, y el lado dice <strong>hacia dónde va</strong>. Los aros son nudos.</p><p><strong>Línea larga:</strong> el viento cambia mucho con la altura y las tormentas se organizan. <strong>Línea curva cerca del suelo:</strong> ayuda a que giren.</p><p><strong>Izquierda y Derecha</strong> son hacia dónde irían las superceldas (método de Bunkers). Acá, en el hemisferio sur, suele ser más fuerte la que se desvía a la izquierda. La zona sombreada es la helicidad de 0 a 3 km para esa.</p>')}
-      ${ho ? `${ho}<p class="sk-ley ho-ley">${CAPAS.map((n, i) => `<span><i class="c${i}"></i>${n}</span>`).join('')}</p>` : '<p class="muted small">Este globo no mandó viento suficiente para dibujarla.</p>'}</div>
+    <div class="sk-caja"><h4 class="sec">Viento con la altura (hodógrafa)</h4>
+      ${ho ? ho : '<p class="muted small">Este globo no mandó viento suficiente para dibujarla.</p>'}<div class="sk-pie">${ho ? `<p class="sk-ley ho-ley">${CAPAS.map((n, i) => `<span><i class="c${i}"></i>${n}</span>`).join('')}</p>` : '<span></span>'}${recuadro(c)}</div></div>
     ${graficos(r.d, c, pa).map(grafico).join('')}
     ${analisis(c)}
     ${g ? `<h4 class="sec">Energía según de dónde sube el aire</h4>${parcelas(c, e.alt)}` : ''}
@@ -167,7 +178,7 @@ export function sondeosTab(m: SondeosModel): string {
   if (e) return `${cab}${ficha(m, e, e.sondeos.find((s) => s.t === m.t)?.t ?? e.sondeos[0].t)}`;
   const xs = es.map((q) => ({ q, d: m.punto ? kmEntre(m.punto, q) : null })).sort((a, b) => (a.d ?? 0) - (b.d ?? 0));
   if (!xs.length) return `${cab}<p class="empty-msg muted">Todavía no llegó ningún sondeo.</p>`;
-  return `${cab}<ul class="rio-l">${xs.map(({ q, d }) => {
+  return `${cab}${guia()}<ul class="rio-l">${xs.map(({ q, d }) => {
     const s = q.sondeos[0], viejo = m.now - Date.parse(s.t) > 26 * 3600_000;
     return `<li><button type="button" class="rio-fila" data-sond="${q.id}" style="--c:${viejo ? '#94a3b8' : capeColorSondeo(s.cape)}"><span class="rio-n"><strong>${esc(q.nombre)}</strong><span class="muted">${PAISES[q.pais].bandera} ${esc(cuandoSondeo(s.t, m.now))}${d !== null ? ` · a ${n0(d)} km` : ''}</span></span>
       <span class="rio-v">${s.cape !== null ? `<b>${n0(s.cape)}</b><span class="rio-d">CAPE, ${capeTexto(s.cape)}</span>` : '<span class="rio-d">no llegó alto</span>'}</span></button></li>`;
