@@ -33,19 +33,19 @@ export interface Riesgo {
 }
 /** Qué puede hacer el viento, según qué tan probable es la ráfaga severa. */
 const DANO: Record<Chance, string> = { 0: 'Nada fuera de lo común en una tormenta', 1: 'Podría volar lo que esté suelto', 2: 'Pueden volar chapas y quebrarse ramas', 3: 'Pueden volar chapas y caer árboles y cables' };
-export type RiesgoAhora = { granizo: Vivo['granizo']; rafagas: { c: Chance }; supercelda: { c: Chance } };
+export type RiesgoAhora = { granizo: Vivo['granizo']; rafagas: { c: Chance }; supercelda: { c: Chance }; lluvia?: Chance };
 /** Los peligros de un día en el lugar, en palabras: los valores y las cuentas se explican en como.ts. `conTornado`: solo el mapa de tornado lo muestra. `v`: las tormentas de ahora que ya están o llegan; vale lo más probable de las dos cosas. */
 export function riesgosDe(ds: ModelDay[], conTornado = false, v: RiesgoAhora | null = null): Riesgo[] {
-  const { tormenta, tornado, lluvia, ...m } = peligrosDia(ds), hay = tormenta.n > 0 || !!v, { lo, hi } = lluvia;
+  const { tormenta, tornado, lluvia: ll, ...m } = peligrosDia(ds), hay = tormenta.n > 0 || !!v, { lo, hi } = ll;
   const sube = <P extends { n: number; c: Chance }>(p: P, c: Chance = 0): P => (c > p.c ? { ...p, c, n: Math.max(1, p.n) } : p);
-  const granizo = sube(m.granizo, v?.granizo.c), rafagas = sube(m.rafagas, v?.rafagas.c), supercelda = sube(m.supercelda, v?.supercelda.c);
+  const granizo = sube(m.granizo, v?.granizo.c), rafagas = sube(m.rafagas, v?.rafagas.c), supercelda = sube(m.supercelda, v?.supercelda.c), lluvia = sube(ll, v?.lluvia);
   if (v && v.granizo.c >= 2) granizo.tam = Math.max(granizo.tam, v.granizo.tam) as Tamano;
   const xs: Omit<Riesgo, 'pal'>[] = [
     { id: 'granizo', nombre: 'Granizo grande', corto: 'Granizo', ico: 'granizo', ...granizo, texto: hay ? `Si cae, podría ser ${TAMANO[granizo.tam].como}` : 'Sin tormentas en los modelos' },
     { id: 'rafagas', nombre: 'Ráfagas muy fuertes', corto: 'Ráfagas', ico: 'viento', ...rafagas, texto: !hay && !rafagas.c ? 'Sin tormentas en los modelos' : DANO[rafagas.c] },
     { id: 'supercelda', nombre: 'Superceldas', corto: 'Supercelda', ico: 'tormenta', ...supercelda, texto: supercelda.n ? 'Tormentas que rotan: las que dan el peor granizo y viento' : hay ? 'Falta viento en altura para que roten' : 'Sin tormentas en los modelos' },
     { id: 'tornado', nombre: 'Ambiente para tornados', corto: 'Tornado', ico: 'tornado', ...tornado, texto: tornado.c >= 2 ? 'Una supercelda podría dar uno. Igual, casi ninguna tormenta lo hace' : tornado.c ? 'Hay algo de giro cerca del suelo, pero falta' : supercelda.n ? 'Poco giro o poca humedad cerca del suelo' : hay ? 'Falta lo que necesitan' : 'Sin tormentas en los modelos' },
-    { id: 'lluvia', nombre: 'Lluvia fuerte', corto: 'Lluvia fuerte', ico: 'lluvia', ...lluvia, texto: lo === null || hi === null ? 'Sin datos' : hi < RAIN_MM ? 'Casi sin lluvia' : lluvia.c >= 2 ? 'Puede juntarse agua en calles y zonas bajas' : lluvia.n ? 'Los modelos no se ponen de acuerdo en cuánta' : 'Puede llover, pero no tanto' },
+    { id: 'lluvia', nombre: 'Lluvia fuerte', corto: 'Lluvia fuerte', ico: 'lluvia', ...lluvia, texto: (v?.lluvia ?? 0) >= 2 ? 'La tormenta puede juntar agua rápido en calles y zonas bajas' : lo === null || hi === null ? 'Sin datos' : hi < RAIN_MM ? 'Casi sin lluvia' : lluvia.c >= 2 ? 'Puede juntarse agua en calles y zonas bajas' : lluvia.n ? 'Los modelos no se ponen de acuerdo en cuánta' : 'Puede llover, pero no tanto' },
   ];
   return xs.filter((x) => conTornado || x.id !== 'tornado').map((x) => ({ ...x, pal: (x.id === 'tornado' ? TORNADO_TEXT : CHANCE_TEXT)[x.c] }));
 }

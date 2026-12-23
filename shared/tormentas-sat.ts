@@ -35,6 +35,10 @@ export interface SatStorm {
   cool: { dC: number; minutes: number; merged?: boolean } | null;
   /** Movimiento de la nube (solo si en la imagen anterior era una sola, sin uniones ni divisiones). */
   motion: { kmh: number; heading: number } | null;
+  /** El movimiento es el de otro núcleo del sistema: del suyo no hay datos. */
+  prestado?: boolean;
+  /** Cómo se mueve, en el medio, el resto de los núcleos del sistema (si hay tres o más con movimiento propio). */
+  resto?: { kmh: number; heading: number };
   /** Minutos desde que se la ve (como mucho las últimas 2 h de imágenes). */
   ageMin: number;
   /** Inestabilidad en el cielo despejado más cercano (a `km` del borde de la nube). */

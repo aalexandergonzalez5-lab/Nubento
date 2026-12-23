@@ -68,3 +68,35 @@ test('lo más fuerte: un polígono con la forma del núcleo frío; dos topes peg
   assert.ok(anchos[0] > anchos[1] * 1.5, String(anchos));
   for (const r of z) assert.deepEqual(r[0], r.at(-1));
 });
+
+const V = { mu: 10, mv: 0, cu: 20, cv: 0, v5: 25, h3: 100, wi: 50 };
+test('desvío: a la izquierda del viento cuenta para supercelda; a la derecha, no; y no si va todo el sistema', async () => {
+  const { desvio } = await import('../../shared/peligros.ts');
+  const m = (u: number, v: number) => ({ kmh: Math.hypot(u, v) * 3.6, heading: (Math.atan2(u, v) * 180) / Math.PI });
+  // Viento y cortante hacia el este: la izquierda es el norte.
+  assert.ok(Math.abs(desvio(m(10, 7.5), V)! - 7.5) < 0.01);
+  assert.ok(desvio(m(10, -7.5), V)! < 0);
+  assert.equal(desvio(m(25, 7.5), V), null);
+  assert.equal(desvio(null, V), null);
+  const ve = (o: object) => peligrosDe(storm({ ...fuerte, ...o } as never), day(), null, null, { viento: V }).ve.some((x) => /izquierda/.test(x));
+  assert.equal(ve({ motion: m(10, 7.5) }), true);
+  assert.equal(ve({ motion: m(10, 7.5), resto: m(10, 6) }), false);
+  assert.equal(ve({ motion: m(10, 7.5), prestado: true }), false);
+});
+
+test('rayos según el viento, ráfagas con viento de altura y lluvia intensa', async () => {
+  const { electricoEn, dejaria } = await import('../../shared/peligros.ts');
+  assert.deepEqual([electricoEn(12, false, 21), electricoEn(12, false, 5), electricoEn(20, false, null), electricoEn(45, false, 5)], [1, 0, 1, 2]);
+  // Con viento fuerte en 500 hPa la ráfaga posible es mayor; sin ese dato no baja.
+  const r = (n: object) => peligrosDe(storm(fuerte), day({ windex: 50 }), null, null, n);
+  assert.ok(r({ viento: { ...V, v5: 35 } }).rafagas.kmh! > r({}).rafagas.kmh!);
+  assert.equal(r({}).viento, r({}).rafagas.kmh);
+  // 30 mm/h en una zona de 20 km que va a 10 km/h: 2 horas.
+  assert.equal(dejaria({ mmh: 40, media: 30, ancho: 20, h1: null }, 10), 60);
+  const ll = (kmh: number, mmh: number) => peligrosDe(storm({ motion: { kmh, heading: 90 } } as never), day({ pwat: 50 }), null, null, { lluvia: { mmh, media: mmh * 0.7, ancho: 20, h1: null } }).intensa!;
+  assert.equal(ll(8, 40).c, 3);
+  assert.equal(ll(60, 27).c, 2);
+  assert.equal(ll(60, 5).c, 1);
+  // Sin lluvia estimada no queda en cero una tormenta con señales.
+  assert.ok(peligrosDe(storm(fuerte), day({ pwat: 40 })).intensa!.c >= 2);
+});

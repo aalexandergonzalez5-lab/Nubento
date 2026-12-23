@@ -10,7 +10,7 @@ import type { SatFrame } from '../../shared/satelite.ts';
 import { historia, pedirCuadros } from './cuadros-sat.ts';
 import { porNucleo, type SatSignal, type SatStorm, type SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { hhmm } from './logic.ts';
-import { CLASE_TEXT, claseDe, SISTEMA_TEXT, colorPeligro, comoEs, etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
+import { CLASE_TEXT, claseDe, LLUVIA_MMH, SISTEMA_TEXT, colorPeligro, comoEs, etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
 import { SEGURO, TIPO, VARIANTE } from '../../shared/tipo-tormenta.ts';
 import { CHANCE_TEXT, TORNADO_TEXT, type Chance } from '../../shared/modelos.ts';
 import { section, tile, type Tile } from './lectura.ts';
@@ -500,13 +500,19 @@ export function tilesDe(s: SatStorm, tornado = false): { fuerte: Tile[]; alreded
     f.push(chance('Granizo', p.granizo.c, ['sin señales', 'poco probable', 'es posible', 'muy posible']));
     if (p.granizo.c) f.push(p.cm != null ? { k: 'Tamaño', v: u(`~${n1(p.cm)}`, 'cm'), sub: `${TAMANO[p.granizo.tam].corto}, ${comoEs(p.cm)}`, est: true, warn: p.granizo.c >= 2 && p.cm >= 5 } : { k: 'Tamaño', v: mayus(TAMANO[p.granizo.tam].corto), sub: TAMANO[p.granizo.tam].cm, est: true });
     const kmh = p.rafagas.kmh;
-    f.push(chance('Ráfagas', p.rafagas.c, ['sin señales', 'alguna fuerte', kmh && kmh >= 60 ? `de hasta ~${kmh} km/h` : 'fuertes', kmh && kmh >= 60 ? `de hasta ~${kmh} km/h` : 'muy fuertes']));
+    f.push(chance('Ráfagas', p.rafagas.c, ['sin señales', 'alguna fuerte', 'son posibles', 'muy posibles']));
+    if (p.rafagas.c && (p.viento ?? kmh ?? 0) >= 40) f.push({ k: 'Viento', v: u(`~${p.viento ?? kmh}`, 'km/h'), sub: kmh && kmh > (p.viento ?? kmh) ? `máximo posible: ${kmh}` : 'ráfaga estimada', est: true, warn: p.rafagas.c >= 2 && (p.viento ?? kmh)! >= 90 });
+    if (p.intensa) {
+      f.push(chance('Lluvia', p.intensa.c, ['sin señales', 'poco probable', 'puede anegar', 'puede anegar rápido']));
+      if (p.intensa.mmh) f.push({ k: 'Llueve', v: u(`~${p.intensa.mmh}`, 'mm/h'), sub: p.intensa.mm ? `dejaría ~${p.intensa.mm} mm` : 'donde es más fuerte', est: true, warn: p.intensa.mmh >= LLUVIA_MMH[2] });
+    }
     f.push(chance('Supercelda', p.supercelda.c, ['sin ambiente', 'poco probable', 'podría serlo', 'muy posible']));
     if (tornado && p.tornado) f.push({ k: 'Tornado', v: TORNADO_TEXT[p.tornado.c], sub: 'es el ambiente, no una probabilidad', est: true });
-    if (p.altura !== null) f.push({ k: 'Altura', v: u(n1(p.altura), 'km'), sub: p.altura >= 15 ? 'tope muy alto' : p.altura >= 12 ? 'tope alto' : 'tope medio', est: true, warn: p.altura >= 16 });
+    if (p.altura !== null) f.push({ k: 'Altura', v: u(n1(p.altura), 'km'), sub: (p.sobre ?? 0) >= 0.3 ? `${n1(p.sobre!)} km sobre la tropopausa` : p.altura >= 15 ? 'tope muy alto' : p.altura >= 12 ? 'tope alto' : 'tope medio', est: true, warn: p.altura >= 16 });
   }
   f.push({ k: 'Tope más frío', v: u(`${s.minC}`, '°C'), sub: s.minC <= -75 ? 'extremo' : s.minC <= -60 ? 'muy frío' : 'frío' });
   if (s.ot) f.push({ k: 'Sobresale', v: u(`${Math.round(s.ot.maxDiffK)}`, '°C'), sub: s.ot.hace ? `hace ${s.ot.hace} min` : s.ot.maxDiffK >= 10 ? 'empuje muy fuerte' : 'empuje fuerte', warn: s.ot.maxDiffK >= 10 && !s.ot.hace });
+  if (p?.sube) f.push({ k: 'Corriente', v: u(`~${p.sube}`, 'km/h'), sub: p.sube >= 140 ? 'sube muy fuerte' : p.sube >= 90 ? 'sube fuerte' : 'sube moderada', est: true, warn: p.sube >= 140 });
   const antes = s.rates && s.rates.length >= 10 ? (s.rates[3] + s.rates[4]) / 2 : null;
   f.push({ k: 'Rayos', v: u(n1(s.perMin >= 10 ? Math.round(s.perMin) : s.perMin), '/min'), sub: s.jump ? '<b>salto de rayos</b>' : antes !== null ? `hace 10 min: ${n1(Math.round(antes))}` : `${s.flashes10} en 10 min`, warn: !!s.jump || (!s.big && s.perMin >= 40) });
   const dC = s.cool && !s.cool.merged ? s.cool.dC : null, dR = antes !== null && Math.max(antes, s.perMin) >= 5 ? s.perMin / Math.max(1, antes) : 1;
@@ -538,8 +544,10 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse, tornado = false
     p ? `<b>Lo que dan los modelos hoy ahí:</b> ${p.modelos.length ? p.modelos.join('; ') : 'sin datos'}.` : '',
     p?.suma ? `<b>Además:</b> ${esc(p.suma.join('; '))}.` : '',
     p?.cm != null ? '<b>Tamaño del granizo:</b> se estima con la fuerza que tendría la corriente que sube (la energía del aire y cuánto sobresale el tope). El satélite no ve el granizo: puede ser menor, mayor o no caer.' : '',
-    'Es un cálculo propio de Nubento, no oficial y todavía sin comparar con granizo denunciado. Si falta un dato no le baja nada. No reemplaza los avisos del SMN.',
-    'Señales con método publicado: topes que sobresalen y U/V fría (Bedka y otros 2010), salto de rayos (Schultz y otros 2009). Satélite GOES-19 de la NOAA.',
+    p?.viento ? '<b>Viento:</b> sale de cuánto puede bajar el aire frío de la tormenta (WINDEX, McCann 1994) y del viento de altura (GUSTEX, Geerts 2001), y se acerca al máximo cuantas más señales tiene.' : '',
+    p?.intensa?.mm ? '<b>Lluvia:</b> es la que estima el satélite, corregida con las estaciones. Lo que dejaría en un lugar es esa lluvia por lo que tarda en pasar (Doswell y otros 1996).' : '',
+    'Es un cálculo propio de Nubento, no oficial y todavía sin comparar con daños denunciados. Si falta un dato no le baja nada. No reemplaza los avisos del SMN.',
+    'Señales con método publicado: topes que sobresalen y U/V fría (Bedka y otros 2010), salto de rayos (Schultz y otros 2009), desvío de las superceldas (Bunkers y otros 2000), rayos según el viento (Cintineo y otros 2018). Satélite GOES-19 de la NOAA.',
   ].filter(Boolean);
   return `<div class="lf-h"><b><i class="ts-dot" style="background:${['#94a3b8', '#facc15', '#f97316', '#dc2626'][clase]}"></i>${(s.big ? SISTEMA_TEXT : CLASE_TEXT)[clase]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
 <div class="rc-kick">${madre ? `NÚCLEO DE UN SISTEMA DE ${madre.partes!.length} · ` : ''}satélite ${r.time ? hhmm(Date.parse(r.time)) : ''}</div>

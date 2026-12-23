@@ -125,21 +125,26 @@ export function lclM(tC: number, wG: number, p: number): number {
  * Bunkers y otros (2000), viento medio 0–6 km más 7,5 m/s a la izquierda de la cortante 0–6 km. Positiva: favorece el giro.
  * El GFS publica una helicidad, pero con el movimiento del hemisferio norte: acá daría al revés, por eso no se usa.
  */
-export function srh01Sur(u10: number, v10: number, ground: number, levelsZ: number[], levelsU: number[], levelsV: number[]): number | null {
+export const srh01Sur = (u10: number, v10: number, ground: number, levelsZ: number[], levelsU: number[], levelsV: number[]): number | null => perfilSur(u10, v10, ground, levelsZ, levelsU, levelsV, 1000)?.srh ?? null;
+/**
+ * Viento medio 0–6 km (mu, mv), cortante de Bunkers (cu, cv: de los primeros 500 m a 5,5–6 km) y helicidad de 0 a `hasta` metros, todo en m/s.
+ * El movimiento que tendría una supercelda de este hemisferio es (mu, mv) más 7,5 m/s a la izquierda de (cu, cv).
+ */
+export function perfilSur(u10: number, v10: number, ground: number, levelsZ: number[], levelsU: number[], levelsV: number[], hasta: number): { mu: number; mv: number; cu: number; cv: number; srh: number } | null {
   const zs = [ground + 10], us = [u10], vs = [v10];
   for (let k = 0; k < levelsZ.length; k++)
     if (levelsZ[k] > zs[zs.length - 1] && Number.isFinite(levelsU[k])) (zs.push(levelsZ[k]), us.push(levelsU[k]), vs.push(levelsV[k]));
-  const z0 = ground + 10, z6 = ground + 6000, top = windAt(z6, zs, us, vs), km = windAt(ground + 1000, zs, us, vs);
+  const z0 = ground + 10, z6 = ground + 6000, top = windAt(z6, zs, us, vs), km = windAt(ground + hasta, zs, us, vs);
   const mu = profileMean(z0, z6, zs, us), mv = profileMean(z0, z6, zs, vs);
   const [cu, cv] = [profileMean(z0, ground + 500, zs, us), profileMean(z0, ground + 500, zs, vs)], [au, av] = [profileMean(ground + 5500, z6, zs, us), profileMean(ground + 5500, z6, zs, vs)];
   if (!top || !km || mu === null || mv === null || cu === null || cv === null || au === null || av === null) return null;
   const su = au - cu, sv = av - cv, s = Math.hypot(su, sv);
-  if (s < 1) return 0;
+  if (s < 1) return { mu, mv, cu: su, cv: sv, srh: 0 };
   const sx = mu - (7.5 * sv) / s, sy = mv + (7.5 * su) / s;
-  const hu = [...us.filter((_, i) => zs[i] < ground + 1000), km[0]], hv = [...vs.filter((_, i) => zs[i] < ground + 1000), km[1]];
+  const hu = [...us.filter((_, i) => zs[i] < ground + hasta), km[0]], hv = [...vs.filter((_, i) => zs[i] < ground + hasta), km[1]];
   let h = 0;
   for (let i = 0; i < hu.length - 1; i++) h += (hu[i + 1] - sx) * (hv[i] - sy) - (hu[i] - sx) * (hv[i + 1] - sy);
-  return -h;
+  return { mu, mv, cu: su, cv: sv, srh: -h };
 }
 
 /** Más energía que esta no suma para tornados (J/kg): el GFS da a veces valores exagerados. Criterio de Nubento. */

@@ -1,6 +1,6 @@
 /** Qué puede traer cada tormenta (shared/peligros.ts) y por dónde pasaron los topes. */
 import { consensusDay } from '../shared/modelos.ts';
-import { alturaTope, peligrosDe, type Peligros, type TrazaResponse } from '../shared/peligros.ts';
+import { alturaTope, peligrosDe, type LluviaNucleo, type Peligros, type TrazaResponse } from '../shared/peligros.ts';
 import type { SatStorm } from '../shared/tormentas-sat.ts';
 import { evidenciaDe, type Contexto } from './evidencia.ts';
 import { nivelesAt, type IsoGrid } from './providers/gfs/index.ts';
@@ -12,6 +12,8 @@ export interface PeligrosDeps {
   gfs: () => IsoGrid | null;
   topes: SatTops;
   cuadros: () => { id: string; time: string }[];
+  /** Lluvia que estima el satélite alrededor de un núcleo a esa hora (null: no hay). */
+  lluvia?: (lon: number, lat: number, t: number) => LluviaNucleo | null;
   /** Estaciones, avisos, globos y frentes de este momento. */
   contexto?: () => Contexto;
 }
@@ -23,7 +25,11 @@ export function crearPeligros(d: PeligrosDeps) {
       const dias = d.modelos()?.point(s.lon, s.lat, Date.now(), 1).models.flatMap((m) => m.days) ?? [];
       const g = d.gfs(), n = g ? nivelesAt(g, s.lon, s.lat) : null;
       const dia = dias.length ? consensusDay(dias) : null, c = d.contexto?.();
-      return peligrosDe(s, dia, n && alturaTope(topK, n.hTrop, n.tTrop, n.h20), c ? evidenciaDe(c, s, dia, t, r) : null);
+      return peligrosDe(s, dia, n && alturaTope(topK, n.hTrop, n.tTrop, n.h20), c ? evidenciaDe(c, s, dia, t, r) : null, {
+        viento: d.modelos()?.viento(s.lon, s.lat, t), trop: n && Number.isFinite(n.hTrop) ? n.hTrop / 1000 : null,
+        // De un sistema enorme entero no se sabe dónde llueve: cada núcleo lleva la suya.
+        lluvia: s.big ? null : d.lluvia?.(s.lon, s.lat, t),
+      });
     },
     /** Cortante 0–6 km (m/s) y viento en 250 hPa donde está la tormenta. */
     vientoEn(lon: number, lat: number): { shear: number | null; alto: { u: number; v: number } | null } {

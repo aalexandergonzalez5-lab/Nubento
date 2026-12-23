@@ -171,6 +171,19 @@ test('superficie del modelo: entre los dos pasos que rodean la hora, y sobrevive
   assert.equal(store.superficie(10, -32.9, a), null);
 });
 
+test('viento de cada hora: se guarda, se interpola y falta sin romper', async () => {
+  const { computeRun } = await import('../providers/modelos/index.ts');
+  const { encodeRun, decodeRun } = await import('../providers/modelos/guardado.ts');
+  const f = (v: number) => new Float32Array(N).fill(v), run = new Date('2026-12-18T12:00:00Z');
+  const src = { id: 'gfs', name: 'GFS', capeKind: 'MU', steps: [3, 6], everyH: 12, latestRun: async () => run,
+    step: async (_: Date, h: number): Promise<StepFields> => ({ cape: f(0), gust: f(10), precip: f(0), t2: f(20), shear: f(5), fzl: f(4000), ship: null, lr75: null, shear01: null, pwat: null, windex: null, viento: { mu: f(h), mv: f(-h), cu: f(20), cv: f(0), v5: f(25), h3: f(120), wi: f(40) } }) } as ModelSource;
+  const g = decodeRun(encodeRun({ run, days: await computeRun(src, run, 0) }))!;
+  const store = new ModelStore([src], () => {}, undefined, () => ({ load: async () => g, save: async () => {} }));
+  await store.loadSaved();
+  assert.deepEqual(store.viento(-60.6, -32.9, Date.parse('2026-12-18T16:30:00Z')), { mu: 4.5, mv: -4.5, cu: 20, cv: 0, v5: 25, h3: 120, wi: 40 });
+  assert.equal(store.viento(-60.6, -32.9, Date.parse('2026-12-19T16:30:00Z')), null);
+});
+
 test('modelos: un pedido que falla se repite solo; un «no existe» no', async () => {
   const { insistir } = await import('../providers/modelos/fuentes.ts');
   let n = 0;

@@ -4,7 +4,7 @@
  */
 import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, STP_FAVORABLE, STP_MUY, SUP_CAPE, SUP_SHEAR_MS, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
-import { MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
+import { DEJA_MM, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import { n0, n1 } from './texto.ts';
 
@@ -29,6 +29,11 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     `A cada tormenta se le suma lo que miden las estaciones oficiales por donde pasa: ráfagas (fuertes desde ${RAFAGA_KMH[0]} km/h, muy fuertes desde ${RAFAGA_KMH[1]}), granizo que informa un observador, mucha lluvia o un bajón de temperatura de 7 °C o más en poco más de una hora.`,
     'También se mira si las estaciones de alrededor o el último globo miden un aire con más energía que el de los modelos, y si el SMN tiene un aviso a corto plazo ahí.',
     '<b>Todo esto solo suma.</b> Si no hay una estación cerca, no informa o está tranquila, la tormenta no baja: el granizo puede caer a pocos kilómetros sin que ninguna lo mida.',
+  ]),
+  t(null, 'Lo propio de cada tormenta', [
+    'A cada núcleo se le mira además hacia dónde va. En este hemisferio las superceldas se corren a la izquierda del viento que las empuja: si una lo hace y sus vecinas no, suma para supercelda.',
+    'Los rayos pesan según el viento: con mucho cambio de viento en altura alcanzan 10 por minuto para sumar; con poco, hacen falta 40.',
+    `Lluvia intensa: cuánto llueve según el satélite (fuerte desde ${LLUVIA_MMH[0]} mm por hora), qué tan lento va, cuánto dejaría en un lugar (desde ${DEJA_MM[0]} mm suma) y cuánta agua hay en el aire. «Alta» pide mucha lluvia y que deje mucho a la vez, o que una estación ya haya medido mucha lluvia.`,
   ]),
   t('granizo', 'Granizo grande', [
     'Se usa el índice SHIP. Junta la energía, la humedad cerca del suelo, qué tan rápido se enfría el aire con la altura, el frío a unos 5 km y cómo cambia el viento con la altura.',

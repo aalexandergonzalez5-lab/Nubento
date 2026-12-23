@@ -11,6 +11,7 @@ import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/pro
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { deflate, inflateSync } from 'node:zlib';
+import type { LluviaNucleo } from '../../../shared/peligros.ts';
 import { accHours, RR_GRID, RR_STEP_MIN, rrCode, rrValue, type RainFrame, type RainFramesResponse, type RainProductId } from '../../../shared/lluvia.ts';
 import { ralear } from '../../../shared/historia.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
@@ -346,6 +347,31 @@ export class SatRainNoaa {
         best = { mmh: rrValue(c), lon: x, lat: y, km: d };
       }
     return best;
+  }
+
+  /**
+   * La lluvia de un núcleo: hasta 30 km, en la imagen de esa hora. La más fuerte, y el promedio y el ancho (de un círculo de la misma
+   * superficie) de la zona con 10 mm/h o más. Llevada a lo que midieron las estaciones de la zona, sin agrandarla.
+   */
+  nucleo(lon: number, lat: number, t: number, km = 30): LluviaNucleo | null {
+    const id = this.at(t), g = id ? this.grid(id) : null;
+    if (!g) return null;
+    const G = RR_GRID, ky = 111.2 * G.step, kx = ky * Math.cos((lat * Math.PI) / 180), f = Math.min(1, this.factor(lon, lat, t) ?? 1);
+    const ci = Math.floor((lon - G.w) / G.step), cj = Math.floor((G.n - lat) / G.step);
+    const h1 = this.acc && Math.abs(idTime(this.acc.id) - t) <= 30 * 60_000 ? this.acc.grids[1] : null, suma = h1 && h1.coverage >= MIN_COVERAGE ? h1.g : null;
+    let max = 0, s = 0, n = 0, hay = 0, h = 0;
+    for (let j = Math.max(0, cj - Math.ceil(km / ky)); j <= Math.min(G.H - 1, cj + km / ky); j++)
+      for (let i = Math.max(0, ci - Math.ceil(km / kx)); i <= Math.min(G.W - 1, ci + km / kx); i++) {
+        if (Math.hypot((i - ci) * kx, (j - cj) * ky) > km) continue;
+        const k = j * G.W + i;
+        if (suma?.[k]) h = Math.max(h, rrValue(suma[k]));
+        if (!g[k]) continue;
+        hay++;
+        const v = rrValue(g[k]) * f;
+        if (v > max) max = v;
+        if (v >= 10) (s += v), n++;
+      }
+    return hay ? { mmh: max, media: n ? s / n : 0, ancho: 2 * Math.sqrt((n * kx * ky) / Math.PI), h1: suma ? h : null } : null;
   }
 
   /**

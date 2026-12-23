@@ -65,6 +65,9 @@ test('lluvia: nombre del archivo, historia, valor en un punto y disco', async ()
   const f = r.strongest(-60.1, -34, 20, END)!;
   assert.ok(Math.abs(f.mmh - 12) < 0.3 && f.km > 7 && f.km < 10);
   assert.equal(r.strongest(-61, -34, 20, END), null);
+  const nu = r.nucleo(-60.1, -34, END)!;
+  assert.ok(nu.mmh > 10 && nu.media > 10 && nu.ancho > 0 && nu.ancho < 10);
+  assert.equal(r.nucleo(-60.1, -34, END - 48 * 3600_000), null);
   assert.ok((await readdir(dir)).filter((x) => x.endsWith('.bin')).length >= 12);
   const before = reads;
   assert.ok(before <= 13, `una lectura por imagen (${before})`);

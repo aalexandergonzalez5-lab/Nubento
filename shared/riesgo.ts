@@ -67,7 +67,7 @@ export interface RiesgoResponse {
   capas: Record<CapaRiesgo, string>;
 }
 /** Lo que suman las tormentas que hay ahora (GET /api/riesgo/vivo): mismas casillas; `tam`, tamaño posible del granizo. */
-export const VIVAS = ['tormenta', 'granizo', 'tam', 'rafagas', 'supercelda'] as const;
+export const VIVAS = ['tormenta', 'granizo', 'tam', 'rafagas', 'supercelda', 'lluvia'] as const;
 export interface RiesgoVivoResponse {
   /** De cuándo son los rayos (ISO). null: sin datos recientes. */
   hora: string | null;

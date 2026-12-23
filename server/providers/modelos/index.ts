@@ -6,7 +6,8 @@
 import type { SuperficieModelo } from '../../../shared/inicio.ts';
 import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
 import { cellOf, N } from './region.ts';
-import type { ModelSource, StepFields } from './fuentes.ts';
+import { CLAVES_VIENTO, type ClaveViento, type ModelSource, type StepFields } from './fuentes.ts';
+import type { VientoAhora } from '../../../shared/peligros.ts';
 import { STORM_MM, SUP_CAPE, WET_CAPE, WET_MM, WINDEX_CAPE } from '../../../shared/modelos.ts';
 import { availableParallelism } from 'node:os';
 import { motivo } from '../../github-file.ts';
@@ -73,6 +74,8 @@ export interface DayGrid {
   ca0?: Float32Array | null; ca1?: Float32Array | null; ca2?: Float32Array | null; ca3?: Float32Array | null;
   /** Superficie paso a paso, solo las primeras horas de la corrida (ver `ModelSource.sup`). */
   horas?: Hora[];
+  /** Viento paso a paso de las primeras horas (ver `CLAVES_VIENTO`). */
+  vientos?: { t: number; c: Record<ClaveViento, Float32Array> }[];
   /** Mientras se arma: horas cubiertas de cada parte. */
   cubre?: number[];
 }
@@ -211,6 +214,7 @@ export async function computeRun(src: ModelSource, run: Date, pauseMs = 50): Pro
       const d = days.find((x) => x.date === localDate(t))!;
       (d.horas ??= []).push({ t, dt: h - prevH, c: { te: f.t2, ...f.sup, ra: f.gust, mm: f.precip.map((x, i) => Math.max(0, x - ant[i])) } });
     }
+    if (f.viento && h <= HORAS_MAX) (days.find((x) => x.date === localDate(t))!.vientos ??= []).push({ t, c: f.viento });
     prevH = h;
     prevAcc = f.precip;
     prev = f;
@@ -318,7 +322,7 @@ export class ModelStore {
     if (this.busy.has(src.id)) return;
     const have = this.data.get(src.id);
     // Guardada por una versión anterior, sin todos los días o sin el dato por horas: se completa sin dejar de mostrarla.
-    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2 && d.shipDia)) || (src.sup && !have.days.some((d) => d.horas)));
+    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2 && d.shipDia && d.vientos)) || (src.sup && !have.days.some((d) => d.horas)));
     if (have && !corta && now - have.run.getTime() < src.everyH * 3600_000) return;
     if (now - (this.lastCheck.get(src.id) ?? 0) < CHECK_MS - 1000) return;
     this.lastCheck.set(src.id, now);
@@ -379,6 +383,20 @@ export class ModelStore {
       return { nombre: s.name, run: d.run.toISOString(), temp: r1(r.temp), hum: Math.round(r.hum), presion: r1(r.presion), viento: Math.round(v10), dir: (Math.round((Math.atan2(-u, -v) * 180) / Math.PI) + 360) % 360, rafaga: Math.round(r.rafaga), nubes: Math.round(r.nubes), mm: r1(r.mm), horas: b.dt };
     }
     return null;
+  }
+
+  /** El viento de esa hora en ese lugar: entre los dos pasos que la rodean, promediando los modelos que lo dan. null: no hay. */
+  viento(lon: number, lat: number, now = Date.now()): VientoAhora | null {
+    const c = cellOf(lon, lat), xs: VientoAhora[] = [];
+    if (c < 0) return null;
+    for (const d of this.data.values()) {
+      const vs = d.days.flatMap((x) => x.vientos ?? []), k = vs.findIndex((h) => h.t >= now), b = vs[k], a = vs[k - 1] ?? b;
+      if (!b || b.t - now > 3.5 * 3600_000) continue;
+      const f = b === a ? 0 : (now - a.t) / (b.t - a.t);
+      const x = Object.fromEntries(CLAVES_VIENTO.map((q) => [q, a.c[q][c] + f * (b.c[q][c] - a.c[q][c])])) as unknown as VientoAhora;
+      if (Object.values(x).every(Number.isFinite)) xs.push(x);
+    }
+    return xs.length ? (Object.fromEntries(CLAVES_VIENTO.map((q) => [q, xs.reduce((s, x) => s + x[q], 0) / xs.length])) as unknown as VientoAhora) : null;
   }
 
   /** `max`: cuántos días. Los primeros 3 tienen todo; de ahí en adelante, solo lo básico. */
