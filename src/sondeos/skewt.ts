@@ -2,6 +2,7 @@
 import { nubes } from '../../shared/sondeo-analisis.ts';
 import { bulbo, cuentas, enP, saturado, type Cuentas } from '../../shared/sondeo-calc.ts';
 import type { PerfilResponse } from '../../shared/sondeos.ts';
+import { grafico, graficos } from './graficos.ts';
 import { n0, n1 } from '../inicio/texto.ts';
 
 /** Márgenes: a la izquierda, alturas y presiones; a la derecha, LCL/LFC/EL y el viento. Adentro, solo las curvas. */
@@ -56,7 +57,12 @@ export function elegirParcela(b: HTMLElement, q: Cual) {
   cual = q;
   for (const x of b.parentElement!.children) x.setAttribute('aria-pressed', String(x === b));
   const svg = b.closest('.sk-ficha')?.querySelector('[data-sk]');
-  if (svg && ultimo) svg.outerHTML = dibujar(ultimo).svg;
+  if (!svg || !ultimo) return;
+  const { c, svg: nuevo } = dibujar(ultimo), g = graficos(ultimo, c, c[q])[0];
+  svg.outerHTML = nuevo;
+  // El otro dibujo que depende de qué aire sube.
+  const fig = document.querySelector('[data-gr="fuerza"]');
+  if (fig && g?.id === 'fuerza') fig.outerHTML = grafico(g);
 }
 
 const memo = new WeakMap<PerfilResponse, { c: Cuentas; svg: string; q: Cual }>();

@@ -61,7 +61,12 @@ en 45 sondeos.
 - `shared/sondeo-niveles.ts` dice qué tan alto es cada valor (bajo, medio, alto, muy alto) para la ficha, las tablas y la imagen. El color va
   siempre con su palabra o una flecha.
 - En el Skew-T, adentro del dibujo solo hay curvas: alturas a la izquierda, LCL, LFC y EL a la derecha y su explicación abajo.
-- `src/sondeos/lamina.ts` dibuja todo en un PNG horizontal de 1920×1080, en el navegador, siempre en claro.
+- `src/sondeos/lamina.ts` dibuja todo en un PNG horizontal de 1920×1490, en el navegador, siempre en claro.
+- `src/sondeos/graficos.ts`: un gráfico por pregunta, con la altura (sobre el suelo) para arriba y una frase con los números de ese sondeo.
+  Fuerza del aire que sube (temperatura virtual de la parcela menos la del ambiente), humedad cada 500 m, viento con los colores de la
+  hodógrafa y theta-e (Bolton 1980). Diseño propio; los cortes de las frases (chorro bajo desde 25 nudos, 20 °C de theta-e) son de Nubento.
+- `src/sondeos/mapita.ts`: el mapa base centrado en la estación, sacado como foto una vez por estación y tema. El aro de 150 km es
+  orientativo. El recorrido del globo es una estimación: el viento medido y una subida de 5 m/s; el parte no trae la posición.
 - «Preguntarle a Nubi» manda qué sondeo se mira (`antes.sondeo`) y el servidor contesta con ese (`src/sondeos/nubi.ts`): cada tema, cada
   índice, un nivel («en 500 hPa») o qué cambió desde el anterior. Lo del pronóstico sigue saliendo de los modelos. Si está prendida la IA, para
   las preguntas libres recibe estos mismos datos.

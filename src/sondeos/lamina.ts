@@ -1,14 +1,16 @@
-/** El sondeo entero en una imagen horizontal de 1920×1080: los dos diagramas, las tablas y el análisis. */
+/** El sondeo entero en una imagen horizontal de 1920×1490: los diagramas, las tablas, el análisis y, abajo, el mapa y un gráfico por pregunta. */
 import fuente from '@fontsource-variable/archivo/files/archivo-latin-wdth-normal.woff2?url';
 import type { PerfilResponse } from '../../shared/sondeos.ts';
 import { analizar, nubes, resumir } from '../../shared/sondeo-analisis.ts';
 import { esc } from '../ui/panel.ts';
 import { CAPAS, hodografa } from './hodografa.ts';
 import { CLAVE_NIVELES, COLS_NIVEL, datosEstacion, FLECHA, filasNiveles, filasParcelas, grupos, resaltes } from './panel.ts';
+import { GH, graficos, GW } from './graficos.ts';
+import { fotoDe, mapita, MH, MW } from './mapita.ts';
 import { dibujar, parcelaElegida } from './skewt.ts';
 import { COLOR_NIVEL } from './texto.ts';
 
-const W = 1920, H = 1080;
+const W = 1920, H = 1490;
 /** Siempre en claro: se lee mejor impresa y en los chats. */
 const TINTA = '#101a30', GRIS = '#56637a', LINEA = '#d5dcea';
 const FONDO_RS = { hum: '#cfe6fb', seco: '#fdeeb8', viento: '#ffdcc2' } as const;
@@ -38,7 +40,14 @@ async function letra() {
   return `@font-face{font-family:Archivo;font-weight:100 900;src:url(data:font/woff2;base64,${btoa(s)}) format("woff2")}`;
 }
 
-export function dibujarLamina(d: PerfilResponse, estilo: string): string {
+/** Parte una frase en renglones de hasta `n` letras. */
+export function renglones(s: string, n: number): string[] {
+  const out = [''];
+  for (const w of s.split(' ')) out.at(-1)!.length + w.length + 1 > n ? out.push(w) : (out[out.length - 1] += `${out.at(-1) ? ' ' : ''}${w}`);
+  return out;
+}
+
+export function dibujarLamina(d: PerfilResponse, estilo: string, foto: string | null): string {
   const { c, svg } = dibujar(d), e = d.estacion, ho = hodografa(d, c), out: string[] = [];
   const clave = (x: number, y: number, xs: [string, string, string?][]) => { let q = x; return xs.map(([n, col, dash]) => { const r = `<path d="M${q} ${y - 6}h22" stroke="${col}" stroke-width="4"${dash ? ` stroke-dasharray="${dash}"` : ''}/>${tx(q + 28, y, n, { t: 16, c: GRIS })}`; q += 42 + n.length * 8.4; return r; }).join(''); };
   // Encabezado.
@@ -95,12 +104,20 @@ export function dibujarLamina(d: PerfilResponse, estilo: string): string {
     y += paso;
   }
   out.push(tx(vx, 1050, `En las tablas: ${CLAVE_NIVELES.map(([k, n]) => `${FLECHA[k]} ${n}`).join(' · ')}`, { t: 13, c: GRIS }));
-  out.push(tx(W - 32, 1070, 'Medido por el globo; índices calculados por Nubento. Alturas sobre el mar. No es un pronóstico.', { t: 13, c: GRIS, a: 'end' }));
+  // Abajo: dónde fue y un gráfico por pregunta, cada uno con lo que dice.
+  const cel = [{ t: 'De dónde es este sondeo', svg: mapita(d, c, foto), w: MW, h: MH, dice: 'El aro marca 150 km a la redonda. La línea es por dónde se habrá ido el globo, estimado con el viento que midió.' }, ...graficos(d, c, c[parcelaElegida()]).map((g) => ({ t: g.titulo, svg: g.svg, w: GW, h: GH, dice: g.dice }))];
+  const sep = 24, cw = (W - 64 - sep * 4) / 5, ch = (cw * GH) / GW;
+  out.push(raya(32, 1082, W - 64));
+  cel.forEach((q, i) => {
+    const x = 32 + i * (cw + sep);
+    out.push(tx(x, 1114, q.t, { t: 19, p: 700 }), poner(q.svg, x, 1126, cw, ch), ...renglones(q.dice, 53).slice(0, 5).map((r, j) => tx(x, 1126 + ch + 22 + j * 18, r, { t: 14 })));
+  });
+  out.push(tx(W - 32, H - 14, 'Medido por el globo; índices calculados por Nubento. Alturas sobre el mar en las tablas y sobre el suelo en los gráficos. No es un pronóstico.', { t: 13, c: GRIS, a: 'end' }));
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><style>${estilo}svg{--fg:${TINTA};--muted:${GRIS};--bg:#fff;--border:${LINEA}}[data-sk-cur]{display:none}text{font-family:Archivo,system-ui,sans-serif}</style><rect width="${W}" height="${H}" fill="#fff"/>${out.join('')}</svg>`;
 }
 
 export async function lamina(d: PerfilResponse): Promise<{ blob: Blob; nombre: string }> {
-  const svg = dibujarLamina(d, `${await letra().catch(() => '')}${reglas()}`);
+  const svg = dibujarLamina(d, `${await letra().catch(() => '')}${reglas()}`, await fotoDe(d.estacion, 'claro'));
   const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
   try {
     const img = new Image(), c = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = c.getContext('2d')!;

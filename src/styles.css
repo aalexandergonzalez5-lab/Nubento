@@ -1303,5 +1303,32 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .sk-alt { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 10px 0 0; padding: 0; }
 .sk-alt li { display: grid; padding: 7px 10px; border-radius: 10px; background: var(--bg-2); font-size: 12px; }
 .sk-alt b { font-size: 11px; color: var(--muted); } .sk-alt strong { font-size: 15px; }
+/* Mapa y gráficos por altura del sondeo. */
+.gr-fig { max-width: 520px; margin: 18px auto 0; }
+.gr-fig > p { margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
+.gr-fig figcaption { margin-top: 6px; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.sk.gr, .sk.mp { cursor: default; }
+.sk .gr-r { stroke: var(--border); stroke-width: 1; }
+.sk .gr-0 { stroke: var(--fg); stroke-width: 1.2; }
+.sk .gr-l { stroke: var(--fg); stroke-width: 1.4; stroke-linejoin: round; }
+.sk .gr-a { opacity: .6; }
+.sk .gr-hi { fill: #38bdf8; opacity: .22; }
+.sk .gr-h { fill: #2478c7; }
+.sk .gr-n { stroke: var(--muted); }
+.sk .gr-f { stroke: var(--fg); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sk .gr-ca { fill: #a855c7; opacity: .16; }
+.sk .gr-cl { stroke: #a23fc4; stroke-width: 2.6; stroke-linejoin: round; }
+.sk .gr-p { fill: var(--fg); stroke: var(--bg); stroke-width: 1.5; }
+.sk .gr-m { stroke: var(--fg); stroke-width: 1.4; }
+.sk .gr-t { font-size: 10.5px; font-weight: 700; fill: var(--fg); }
+.sk .mp-v { fill: var(--bg-2, #eef2f8); }
+.sk .mp-z { fill: #1d63d8; fill-opacity: .1; stroke: #1d63d8; stroke-width: 2; }
+.sk .mp-g { stroke: #fff; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; opacity: .9; }
+.sk .mp-d { stroke: #c2255c; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 5 4; }
+.sk .mp-f { fill: #c2255c; stroke: #fff; stroke-width: 1.6; }
+.sk .mp-e { fill: #1d63d8; stroke: #fff; stroke-width: 2.6; }
+.sk .mp-t { font-size: 11px; font-weight: 700; fill: #1b4fae; paint-order: stroke; stroke: #fff; stroke-width: 3.5px; }
+.sk .mp-n { font-size: 13px; font-weight: 700; fill: #101a30; paint-order: stroke; stroke: #fff; stroke-width: 4px; stroke-linejoin: round; }
+.sk .mp-o { font-size: 8.5px; fill: #1f2937; paint-order: stroke; stroke: rgb(255 255 255 / .85); stroke-width: 2.5px; }
 .sk-preg { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 8px; }
 .sk-preg button { min-height: 38px; padding: 0 12px; border-radius: 999px; font-size: 13.5px; font-weight: 500; }

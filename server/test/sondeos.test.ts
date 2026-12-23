@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import { test } from 'node:test';
+import { graficos } from '../../src/sondeos/graficos.ts';
 import { hodografa } from '../../src/sondeos/hodografa.ts';
 import type { PerfilResponse } from '../../shared/sondeos.ts';
 import { cuentas, enP, perfil } from '../../shared/sondeo-calc.ts';
@@ -213,4 +214,17 @@ test('Nubi contesta sobre el sondeo que se está mirando', () => {
   assert.match(contestarSondeo('cuanto cambio', q, null, now).titulo, /No tengo uno anterior/);
   // El pronóstico y los tornados no se contestan con el globo.
   for (const s of ['¿Va a llover mañana?', '¿Puede haber tornados?', '¿Llevo paraguas?']) assert.ok(!esDelSondeo(norm(s)), s);
+});
+
+test('Los gráficos por altura dicen lo mismo que el sondeo y no inventan lo que falta', () => {
+  const p = perfilBA(), c = cuentas(p.sondeo.niveles), gs = graficos(p, c, c.mez), todo = JSON.stringify(gs);
+  assert.deepEqual(gs.map((g) => g.id), ['fuerza', 'humedad', 'viento', 'carga']);
+  assert.doesNotMatch(todo, /tornad|NaN|null|undefined|Infinity/i);
+  assert.match(gs[0].dice, /hasta los 3 km/);
+  assert.match(gs[2].dice, /^Abajo soplaba del sur a 4 nudos y a 6 km, del oeste a 61/);
+  assert.match(gs[3].dice, /en el suelo \(77 °C\).*3,8 km \(47 °C\)/);
+  // Un globo que no pasó los 600 hPa: sin parcela ni capas altas.
+  const bajo = p.sondeo.niveles.filter((n) => n.p > 600), cb = cuentas(bajo), g2 = graficos({ ...p, sondeo: { ...p.sondeo, niveles: bajo } }, cb, cb.mez);
+  assert.equal(g2.some((g) => g.id === 'fuerza' || g.id === 'carga'), false);
+  assert.doesNotMatch(JSON.stringify(g2), /NaN|undefined|Infinity/);
 });
