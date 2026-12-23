@@ -7,7 +7,7 @@ import type { SuperficieModelo } from '../../../shared/inicio.ts';
 import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../../shared/modelos.ts';
 import { cellOf, N } from './region.ts';
 import type { ModelSource, StepFields } from './fuentes.ts';
-import { consensus, KT_MS, STORM_MM, SUP_CAPE, WET_CAPE, WET_MM, WINDEX_CAPE } from '../../../shared/modelos.ts';
+import { STORM_MM, SUP_CAPE, WET_CAPE, WET_MM, WINDEX_CAPE } from '../../../shared/modelos.ts';
 import { availableParallelism } from 'node:os';
 import { motivo } from '../../github-file.ts';
 import type { SavedRun } from './guardado.ts';
@@ -346,26 +346,6 @@ export class ModelStore {
   /** Qué corridas hay (para saber si cambió algo). */
   version(now = Date.now()): string {
     return `${localDate(now + 60_000)}|${this.sources.map((s) => this.data.get(s.id)?.run.toISOString() ?? '').join('|')}`;
-  }
-
-  /**
-   * Ambiente de hoy para un peligro, casilla por casilla: el acuerdo entre los modelos que lo dan, solo donde al menos uno
-   * da lluvia con inestabilidad. NaN: nada. null: todavía no hay modelos.
-   */
-  ambiente(q: 'granizo' | 'rafagas' | 'supercelda' | 'tornado', now = Date.now()): Float32Array | null {
-    const hoy = localDate(now + 60_000);
-    const ds = this.sources.flatMap((s) => this.data.get(s.id)?.days.filter((d) => d.date === hoy) ?? []);
-    if (!ds.length) return null;
-    const de = ds.flatMap((d) => (q === 'granizo' ? d.ship : q === 'rafagas' ? d.windex : q === 'tornado' ? d.stp : d.shearStorm) ?? []);
-    const k = q === 'rafagas' ? KT_MS * 3.6 : 1;
-    const out = new Float32Array(N).fill(NaN);
-    for (let i = 0; i < N; i++) {
-      if (!ds.some((d) => (d.capeStorm ? d.capeStorm[i] : d.cape[i]) >= WET_CAPE && d.accEnd[i] - d.accStart[i] >= STORM_MM)) continue;
-      // Sin paso con tormenta, WINDEX y cortante de tormenta valen 0 (igual que en consensusDay).
-      const v = consensus(de.map((a) => (Number.isFinite(a[i]) ? a[i] : q === 'granizo' ? null : 0)));
-      if (v !== null) out[i] = v * k;
-    }
-    return out;
   }
 
   /** Las fechas con pronóstico de acá en más (hasta 3) y, de una de ellas, el día de cada modelo casilla por casilla. */

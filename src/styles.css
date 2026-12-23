@@ -291,9 +291,6 @@ a { color: var(--accent); }
 .ev-h span { margin-top: 2px; font-size: 10.5px; color: var(--muted); overflow: hidden; white-space: nowrap; }
 .ev-h.pal span { text-align: center; }
 .ev-r b i { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border-radius: 50%; }
-.lg-esc { display: inline-flex; align-items: center; }
-.lg-esc b { width: 11px; height: 8px; }
-.lg-esc u { margin: 0 4px; text-decoration: none; color: var(--muted); }
 .est-lee { margin: 6px 0 8px; padding: 0; list-style: none; font-size: 13px; line-height: 1.4; }
 .est-lee li { margin-top: 4px; padding-left: 10px; border-left: 3px solid var(--accent); }
 .rv { margin: 12px 0; }

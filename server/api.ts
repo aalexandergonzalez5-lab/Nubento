@@ -58,7 +58,7 @@ import { abiProcess, GoesSat } from './providers/goes/index.ts';
 import { SatDsi } from './providers/goes/dsi.ts';
 import { crearRiesgo } from './riesgo.ts';
 import { nucleosDe, riesgoVivo, vivoEn, type Nucleo } from './nucleos.ts';
-import { crearPeligros, esAmbiente } from './peligros.ts';
+import { crearPeligros } from './peligros.ts';
 import { preparar, type Contexto as Evidencias } from './evidencia.ts';
 import { cartaDe } from '../shared/sinoptica.ts';
 import { SatStorms } from './providers/goes/tormentas.ts';
@@ -880,12 +880,6 @@ export function createApi(opts: ApiOptions): Api {
       }
       if (path === '/api/nubi' && req.method === 'POST') return nubiRoute(req);
       if (path.startsWith('/api/push/')) return pushRoute(req, path);
-      const amb = /^\/api\/modelos\/ambiente\/([a-z]+)\.png$/.exec(path)?.[1];
-      if (amb) {
-        const r = esAmbiente(amb) ? peligros.ambiente(amb) : null;
-        if (!r) return json({ error: 'Todavía sin modelos' }, 404, { 'cache-control': 'no-store' });
-        return new Response(new Uint8Array(r.body), { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=600' } });
-      }
       const rd = /^\/api\/riesgo\/([0-2])$/.exec(path)?.[1];
       if (path === '/api/avisos/historia') return avisosHistoria(req);
       if (path === '/api/riesgo/vivo') {

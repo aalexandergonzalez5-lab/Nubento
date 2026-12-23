@@ -46,6 +46,8 @@ export interface SatStorm {
   big: boolean;
   /** Topes que sobresalen de esta tormenta: [lon, lat, °C más fríos que el yunque]. */
   topes?: [number, number, number][];
+  /** Lo más fuerte de esta tormenta, como polígonos cerrados. Ausente en lo guardado antes de que existiera. */
+  zonas?: [number, number][][];
   /** Qué puede traer (shared/peligros.ts). */
   pel?: Peligros | null;
   /** Qué tipo de tormenta es lo más probable. Ausente en lo guardado antes de que existiera. */

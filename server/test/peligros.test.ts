@@ -3,9 +3,8 @@ import assert from 'node:assert/strict';
 import { alturaTope, etiqueta, nivel, peligrosDe } from '../../shared/peligros.ts';
 import type { ModelDay } from '../../shared/modelos.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
-import { pintarAmbiente } from '../peligros.ts';
-import { decodePngRgba } from '../png.ts';
-import { N, cellOf } from '../providers/modelos/region.ts';
+import { SAT_GRID as g, satTemp } from '../../shared/satelite.ts';
+import { zonasDe } from '../providers/goes/zona.ts';
 
 const storm = (x: Partial<SatStorm> = {}) => ({ id: 1, lon: -60, lat: -34, minC: -70, perMin: 5, ot: null, uv: null, cool: null, motion: null, cape: null, signals: [], big: false, ...x }) as unknown as SatStorm;
 const day = (x: Partial<ModelDay> = {}) => ({ cape: 2500, ship: 1.6, shear: 26, shearStorm: 26, windex: 55, fzl: 3800, ...x }) as unknown as ModelDay;
@@ -57,13 +56,15 @@ test('etiqueta: en palabras, con el tamaño posible, y nada si no hay nada', () 
   assert.equal(etiqueta(null, 'granizo'), '');
 });
 
-test('imagen del ambiente: transparente donde no hay nada, en su lugar donde sí', () => {
-  const v = new Float32Array(N).fill(NaN);
-  for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) v[cellOf(-60 + a * 0.25, -34 + b * 0.25)] = 3;
-  const im = decodePngRgba(pintarAmbiente(v, 'granizo'))!;
-  const y = (l: number) => Math.log(Math.tan(Math.PI / 4 + (l * Math.PI) / 360));
-  const alfa = (lon: number, lat: number) => im.rgba[(Math.floor(((y(-15) - y(lat)) / (y(-15) - y(-60))) * im.height) * im.width + Math.floor(((lon + 80) / 35) * im.width)) * 4 + 3];
-  assert.ok(alfa(-60, -34) > 100);
-  assert.equal(alfa(-60, -37), 0);
-  assert.equal(alfa(-63, -34), 0);
+test('lo más fuerte: un polígono con la forma del núcleo frío; dos topes pegados van juntos y uno lejos, aparte', () => {
+  const ks = Array.from({ length: 255 }, (_, i) => i + 1), de = (k: number) => ks.reduce((a, b) => (Math.abs(satTemp(b) - k) < Math.abs(satTemp(a) - k) ? b : a));
+  const ir = new Uint8Array(g.W * g.H).fill(de(290)), lab = new Int32Array(ir.length).fill(-1), at = (i: number, j: number) => j * g.W + i;
+  for (let j = 200; j < 240; j++) for (let i = 200; i < 300; i++) (lab[at(i, j)] = 0), (ir[at(i, j)] = de(215));
+  for (let i = 210; i < 217; i++) ir[at(i, 220)] = de(195);
+  ir[at(280, 220)] = de(195);
+  const z = zonasDe(ir, lab, 0, [at(210, 220), at(214, 220), at(280, 220)]);
+  assert.equal(z.length, 2);
+  const anchos = z.map((r) => Math.max(...r.map((p) => p[0])) - Math.min(...r.map((p) => p[0]))).sort((a, b) => b - a);
+  assert.ok(anchos[0] > anchos[1] * 1.5, String(anchos));
+  for (const r of z) assert.deepEqual(r[0], r.at(-1));
 });

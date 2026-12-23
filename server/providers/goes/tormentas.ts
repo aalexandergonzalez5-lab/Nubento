@@ -28,6 +28,7 @@ import { celdasRayos } from '../../celdas-rayos.ts';
 import { nucleosDe } from '../../nucleos.ts';
 import type { SatStorm, SatStormsResponse } from '../../../shared/tormentas-sat.ts';
 import type { Flash } from '../glm/parse.ts';
+import { envolvente, zonasDe } from './zona.ts';
 import { placeAt } from '../../geo/zonas.ts';
 
 export const STORM_MAX_K = 235;
@@ -354,6 +355,7 @@ export class SatStorms {
         big: areaKm2 >= MCC_KM2,
         topes: o.slice().sort((a, b) => b.anvilK - b.btK - (a.anvilK - a.btK)).slice(0, 10).map((t) => [round3(t.lon), round3(t.lat), Math.round(t.anvilK - t.btK)]),
       };
+      st.zonas = zonasDe(fr.ir, L.lab, c, o.length ? o.map((t) => Math.floor((g.n - t.lat) / g.step) * g.W + Math.floor((t.lon - g.w) / g.step)).filter((k) => L.lab[k] === c) : [comp.minAt]);
       st.pel = this.deps.peligros?.(st, comp.minK, scan) ?? null;
       st.tipo = this.tipo(st, suyos.get(c) ?? [], comp.minK, scan);
       storms.push(st);
@@ -447,19 +449,7 @@ function hull(cells: Int32Array): [number, number][] {
     P.push([g.w + a * g.step, g.n - (j + 0.5) * g.step]);
     P.push([g.w + (b + 1) * g.step, g.n - (j + 0.5) * g.step]);
   }
-  P.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
-  const cross = (o: [number, number], a: [number, number], b: [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lo: [number, number][] = [], up: [number, number][] = [];
-  for (const p of P) {
-    while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop();
-    lo.push(p);
-  }
-  for (let q = P.length - 1; q >= 0; q--) {
-    const p = P[q];
-    while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop();
-    up.push(p);
-  }
-  const h = lo.slice(0, -1).concat(up.slice(0, -1));
+  const h = envolvente(P);
   // Como mucho 40 puntos.
   const step = Math.max(1, Math.ceil(h.length / 40));
   return h.filter((_, i) => i % step === 0).map(([x, y]) => [round3(x), round3(y)]);

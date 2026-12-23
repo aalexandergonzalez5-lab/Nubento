@@ -219,10 +219,3 @@ export interface TrazaResponse {
 /** Radio de la zona alrededor de un tope (km): la mitad de la distancia mínima entre dos, para que no se pisen. */
 export const ZONA_KM = 7.5;
 
-/** Ambiente del día según los modelos: qué campo se pinta y desde qué valores (baja, media, alta). */
-export const AMBIENTE: Record<Exclude<PeligroId, 'altura'>, { pasos: [number, number, number]; titulo: string }> = {
-  granizo: { pasos: [SHIP_ALGO, 1, 2], titulo: 'índice SHIP' },
-  rafagas: { pasos: [70, 93, 121], titulo: 'WINDEX' },
-  supercelda: { pasos: [15, 20, 25], titulo: 'viento en altura' },
-  tornado: { pasos: [STP_ALGO, STP_FAVORABLE, 3], titulo: 'índice de tornado' },
-};

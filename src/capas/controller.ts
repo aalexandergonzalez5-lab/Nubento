@@ -53,7 +53,7 @@ export type CapaInicio = 'seguimiento' | 'satelite' | 'rayos' | 'sinoptica';
 /** Tope de imágenes de lluvia cargadas a la vez: cuida la memoria de los celulares. */
 const MAX_LAYERS = 24;
 
-/** Los parámetros se ven de a uno: elegir uno cierra el que estaba. Para comparar está la pantalla dividida. */
+/** Lo que se apaga al entrar a una vista desde el inicio, un link o la etiqueta de un panel. */
 const SOLO: Partial<Opciones> = { lluvia: false, capeSat: false, peligro: null };
 
 /** Un bloque de opciones con su título. Vacío: no se dibuja. */
@@ -182,7 +182,7 @@ export class CapasController {
     this.rayos = new Lightning(this.map, () => this.opts, llego);
     this.satOt = new SatTopsLayer(this.map, llego);
     this.largos = new LongFlashLayer(this.map, llego);
-    this.peligro = new PeligroLayer(this.map, llego);
+    this.peligro = new PeligroLayer(this.map);
     this.tsat = new SatStormsLayer(this.map, llego);
     // Las cartas llegan después de prenderla: ahí la barra gana las horas que vienen.
     this.sinop = new SinopticaLayer(this.map, () => (this.rebuild(this.cuadros), this.updated()));
@@ -195,7 +195,7 @@ export class CapasController {
       this.renderQuick();
     });
     // Al mover el mapa cambia lo que se cuenta «en pantalla».
-    this.map.on('moveend', () => (this.opts.rayos || this.trackOn) && this.updated());
+    this.map.on('moveend', () => (this.conRayos || this.trackOn) && this.updated());
     setInterval(() => {
       if (!document.hidden) void this.refresh(true);
     }, REFRESH_MS);
@@ -241,16 +241,11 @@ export class CapasController {
   /** Las nubes: el estilo elegido, también con «Severo» (son marcas encima). Con la lluvia o la inestabilidad, en grises: dos escalas de colores juntas no se entienden. */
   private get nubes(): NubesId {
     const o = this.opts;
-    return o.lluvia || o.capeSat || this.pintado ? 'foto' : o.satEstilo;
+    return o.lluvia || o.capeSat ? 'foto' : o.satEstilo;
   }
-  /** El mapa está pintado con los datos de las estaciones: las nubes quedan de fondo, en grises. */
-  private pintado = false;
-  /** Eligieron un color de nubes: el pintado de las estaciones se apaga. */
-  alElegirNubes?: () => void;
-  setPintado(on: boolean) {
-    if (on === this.pintado) return;
-    this.pintado = on;
-    if (this.opts.satelite) this.apply();
+  /** Se ven rayos, de a uno o como densidad. */
+  private get conRayos(): boolean {
+    return this.opts.rayos || this.opts.rayosDensidad;
   }
   /** La lluvia o las nubes que se están viendo (null: ninguna). */
   private get vista(): LluviaId | NubesId | null {
@@ -362,7 +357,7 @@ export class CapasController {
     this.tsat?.setPeligro(pel);
     this.tsat?.show((o.tormentasSat && hay) || Boolean(pel), t, pel === 'tornado');
     this.peligro?.show(pel, this.tsat?.current() ?? null);
-    this.rayos?.setActive(o.rayos && hay);
+    this.rayos?.setActive(this.conRayos && hay);
     if (hay) this.rayos?.setMapTime(t);
     this.splitHooks?.hora(t);
   }
@@ -456,17 +451,16 @@ export class CapasController {
 
   private renderLegend() {
     // En el pronóstico no hay nada del satélite para explicar.
-    const o = this.futuro ? { ...this.opts, satelite: false, lluvia: false, rayos: false, tormentasSat: false, peligro: null, megarrayos: false, capeSat: false } : this.opts, sat = o.satelite ? this.sat?.current() : null, ot = this.satOt?.frameTime(), cape = this.cape?.info?.time;
+    const o = this.futuro ? { ...this.opts, satelite: false, lluvia: false, rayos: false, rayosDensidad: false, tormentasSat: false, peligro: null, megarrayos: false, capeSat: false } : this.opts, sat = o.satelite ? this.sat?.current() : null, ot = this.satOt?.frameTime(), cape = this.cape?.info?.time;
     const h = (t: string | null | undefined) => (t ? hhmm(Date.parse(t)) : '');
     this.legend.update({
       opts: o,
       pal: this.palette,
-      rayos: o.rayos ? (this.rayos?.stats() ?? null) : null,
+      rayos: this.conRayos ? (this.rayos?.stats() ?? null) : null,
       sat: o.satelite && (sat || this.hora === null) ? { when: h(sat?.time), vis: Boolean(sat?.vis), style: this.nubes, pal: this.paletaDe(this.nubes) } : null,
       ot: o.tormentasSat && !o.peligro && this.satOt ? { r: this.satOt.current(), when: h(ot) } : null,
       largos: o.megarrayos ? this.largos : null,
       tsat: o.tormentasSat || o.peligro ? this.tsat : null,
-      sinModelos: this.peligro?.sinModelos ?? false,
       camino: this.camino,
       sinoptica: this.conCarta && this.sinop ? sinopticaLegendHtml(this.sinop, { frentes: o.sinoptica, isobaras: o.sinIsobaras, chorro: o.sinChorro }, this.hora ?? Date.now(), this.futuro, this.splitHooks?.lugar() ?? null) : '',
       cape: o.capeSat && this.cape ? { info: this.cape.info, when: h(cape), error: this.cape.error } : null,
@@ -482,7 +476,7 @@ export class CapasController {
     if (this.futuro) return '';
     // La respuesta llega un instante después. Mientras tanto se muestra la lectura anterior de ese mismo punto.
     const o = this.opts, point = `${lng},${lat}`;
-    const key = `${point},${this.vista},${o.acumHoras},${this.hora ?? this.slots.at(-1)?.time},${o.rayos},${o.megarrayos}`;
+    const key = `${point},${this.vista},${o.acumHoras},${this.hora ?? this.slots.at(-1)?.time},${o.rayos}${o.rayosDensidad},${o.megarrayos}`;
     if (this.reading.key !== key && this.reading.asked !== key) {
       this.reading.asked = key;
       void this.leer(lng, lat).then((html) => {
@@ -546,7 +540,7 @@ export class CapasController {
     }
     const lf = this.opts.megarrayos ? this.largos?.near(lng, lat) : null;
     if (lf) out.push({ ...longFlashText(lf, this.largos!.data?.latest ?? null, this.largos!.data?.megaKm), warn: lf.km >= (this.largos!.data?.megaKm ?? 100) });
-    const dn = this.opts.rayos ? this.rayos?.densAt(lng, lat) : null;
+    const dn = this.opts.rayosDensidad ? this.rayos?.densAt(lng, lat) : null;
     if (dn != null) out.push({ k: 'Densidad de rayos', v: `${dn}`, sub: `en este cuadro de ~10 km · ${this.opts.rayosMin} min`, warn: dn >= 30 });
     if (ctx?.rayos) {
       const { n, windowMin: w, lastMin } = ctx.rayos;
@@ -616,14 +610,14 @@ export class CapasController {
       adelantar: () => {
         this.sinop?.precargar(this.slots.map((c) => c.time));
         void this.tsat?.precargar(this.horas);
-        if (this.opts.rayos) void this.rayos?.completar();
+        if (this.conRayos) void this.rayos?.completar();
         void this.splitHooks?.avisos.listos();
       },
       begin: async () => {
         this.capturing = true;
         this.pause();
         for (let t = 0; t < 40 && this.loading; t++) await new Promise((r) => setTimeout(r, 150));
-        await Promise.all([this.sat?.lista(), this.split?.prepared(), this.tsat?.precargar(this.horas), this.sinop?.precargar(this.slots.map((c) => c.time)), this.opts.rayos && this.rayos?.completar(), this.splitHooks?.avisos.listos()]);
+        await Promise.all([this.sat?.lista(), this.split?.prepared(), this.tsat?.precargar(this.horas), this.sinop?.precargar(this.slots.map((c) => c.time)), this.conRayos && this.rayos?.completar(), this.splitHooks?.avisos.listos()]);
         this.rayos?.ocultar(true);
       },
       end: () => {
@@ -639,7 +633,7 @@ export class CapasController {
       product: () => this.principal ?? 'mapa',
       rayos: () => {
         const o = this.opts, r = this.rayos;
-        if (this.futuro || !o.rayos || o.rayosDensidad || !r?.store.latest) return null;
+        if (this.futuro || !o.rayos || !r?.store.latest) return null;
         const v = o.rayosMin * 60_000;
         return { ventana: o.rayosMin, tam: o.rayosTam, punto: o.rayosSimbolo === 'punto', each: (a, b, fn) => r.store.each(a, b, fn), falta: (t) => t - v / 2 > r.store.latest || r.store.missing(t - v, Math.min(t, r.store.latest)) > o.rayosMin / 2 };
       },
@@ -683,7 +677,7 @@ export class CapasController {
           for (let t = 0; t < 80 && this.loading; t++) await new Promise((r) => setTimeout(r, 100));
         },
         capas: [
-          { id: 'rayos', nombre: 'Rayos', puesta: () => this.opts.rayos, poner: (si) => this.setOption('rayos', si) },
+          { id: 'rayos', nombre: 'Rayos', puesta: () => this.conRayos, poner: (si) => this.cambiar(si ? { rayos: true } : { rayos: false, rayosDensidad: false }) },
           ...(['acp', 'alertas'] as const).map((k) => ({ id: k, nombre: k === 'acp' ? 'Avisos ACP' : 'Alertas', puesta: () => this.splitHooks?.avisos.ver(k) ?? false, poner: (si: boolean) => this.splitHooks?.avisos.poner(k, si) })),
           { id: 'seguimiento', nombre: 'Seguimiento de tormentas', puesta: () => this.opts.nowcast, poner: (si) => this.cambiar({ nowcast: si, ...(si ? { tormentasSat: true } : {}) }) },
         ],
@@ -840,28 +834,25 @@ export class CapasController {
       if (q.startsWith('split:')) return this.setOption('split', 1);
       if (q.startsWith('peligro:')) return this.setOption('peligro', null);
       if (q === 'capeSat') return this.setOption('capeSat', false);
-      if (q === 'rayos' || q === 'rayosDensidad') return this.cambiar({ rayos: false, rayosDensidad: false });
     }
     if (q === 'fondo:nubes') return this.setOption('satelite', !o.satelite);
     if (q === 'fondo:lluvia') return this.setOption('lluvia', !o.lluvia);
     if (q === 'limpiar') return this.limpiar();
-    if (q.startsWith('peligro:')) return this.verVista(q.slice(8) as PeligroId);
-    if (q === 'lluvia:ahora') return this.verVista('lluvia');
-    if (q.startsWith('lluvia:')) return this.cambiar({ ...SOLO, lluvia: true, producto: 'acumulado', acumHoras: Number(q.slice(7)) as Opciones['acumHoras'] });
+    if (q.startsWith('peligro:')) return this.setOption('peligro', q.slice(8) as PeligroId);
+    // Lluvia e inestabilidad pintan todo el mapa: va una de las dos. Lo de «Severo» son polígonos y queda arriba.
+    if (q === 'lluvia:ahora') return this.cambiar({ capeSat: false, lluvia: true, producto: 'lluvia' });
+    if (q.startsWith('lluvia:')) return this.cambiar({ capeSat: false, lluvia: true, producto: 'acumulado', acumHoras: Number(q.slice(7)) as Opciones['acumHoras'] });
     if (q.startsWith('split:')) return this.setOption('split', Number(q.slice(6)) as Opciones['split']);
     // Cambiar las nubes no saca lo de «Severo» que esté encima.
-    if (q.startsWith('estilo:') && this.pintado) this.alElegirNubes?.();
     if (q.startsWith('estilo:')) return this.cambiar({ lluvia: false, capeSat: false, satelite: true, satEstilo: q.slice(7) as NubesId });
-    if (q === 'capeSat') return this.cambiar({ ...SOLO, capeSat: true });
+    if (q === 'capeSat') return this.cambiar({ lluvia: false, capeSat: true });
     if (q === 'alertas') return void document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
-    // De los rayos también se ve una forma a la vez.
-    if (q === 'rayos' || q === 'rayosDensidad') return this.cambiar({ rayos: true, rayosDensidad: q === 'rayosDensidad', megarrayos: false });
     if (q === 'acp') return void this.splitHooks?.avisos.poner('acp', !this.prendido(q));
     if (q.startsWith('minutos:')) return this.setOption('minutes', Number(q.slice(8)) as Opciones['minutes']);
     // Desde el menú la carta se suma a lo que ya se ve: sirve para comparar.
     if (q === 'sinoptica') return this.cambiar(o.sinoptica ? { sinoptica: false } : this.conCarta ? { sinoptica: true } : { sinoptica: true, sinIsobaras: true, minutes: this.minutosCarta });
-    if (q === 'megarrayos') return this.cambiar({ megarrayos: !o.megarrayos, rayos: false, rayosDensidad: false });
-    const k = q as 'nowcast' | 'tormentasSat';
+    // Los tres tipos de rayos se combinan como se quiera.
+    const k = q as 'nowcast' | 'tormentasSat' | 'rayos' | 'rayosDensidad' | 'megarrayos';
     this.setOption(k, !o[k]);
   }
 
@@ -887,8 +878,6 @@ export class CapasController {
     if (q === 'alertas') return this.alertsShown;
     if (q === 'acp') return this.splitHooks?.avisos.ver('acp') ?? false;
     if (q.startsWith('minutos:')) return o.minutes === Number(q.slice(8));
-    if (q === 'rayos') return o.rayos && !o.rayosDensidad;
-    if (q === 'rayosDensidad') return o.rayos && o.rayosDensidad;
     return Boolean(o[q as keyof Opciones]);
   }
 
@@ -1375,7 +1364,7 @@ export class CapasController {
       'Rayos',
       'Lo que detectó el satélite GOES-19 de NOAA (sensor GLM): rayos entre nubes y a tierra, ubicación aproximada (±10 km). El satélite no distingue rayos positivos de negativos: eso solo lo miden redes en tierra, que no publican sus datos abiertos.',
     );
-    if (!o.rayos) return grupo('', head);
+    if (!this.conRayos) return grupo('', head);
     const st = this.rayos?.stats() ?? null;
     const r = this.rayos;
     const oldest = r?.store.oldest() ?? null;

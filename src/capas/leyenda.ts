@@ -25,7 +25,6 @@ export interface Referencias {
   largos: LongFlashLayer | null;
   tsat: SatStormsLayer | null;
   /** Los modelos (fondo de «Severo») no se pudieron cargar. */
-  sinModelos: boolean;
   /** Hacia dónde van: de qué imagen es y cuántas hay en pantalla. */
   camino: { time: number | null; count: number; error: string | null } | null;
   /** La carta sinóptica, ya armada ('': apagada). */
@@ -60,9 +59,9 @@ export class Leyenda {
     this.el.innerHTML = [
       r.sinoptica,
       o.lluvia ? lluviaHtml(o, r.pal) : '',
-      o.rayos ? rayosHtml(o, r.rayos) : '',
+      o.rayos || o.rayosDensidad ? rayosHtml(o, r.rayos) : '',
       r.camino ? caminoHtml(r.camino, o) : '',
-      r.tsat ? (o.peligro ? peligroLegendHtml(o.peligro, r.sinModelos) : satStormsKeyHtml()) : '',
+      r.tsat ? (o.peligro ? peligroLegendHtml(o.peligro) : satStormsKeyHtml()) : '',
       r.cape ? capeLegendHtml(r.cape.info, r.cape.when, r.cape.error) : '',
       nubesAparte ? nubes : '',
       resto ? `<details class="rl-mas"${this.mas ? ' open' : ''}><summary>${r.tsat ? 'Lista de tormentas y más' : 'Más referencias'}</summary>${resto}</details>` : '',
@@ -102,14 +101,11 @@ function rayosHtml(o: Opciones, ray: LightningStats | null): string {
   const cuantos = ray?.noData
     ? ` · <span class="muted">sin datos a las ${hhmm(ray.ref)} (solo la última hora, o lo guardado)</span>`
     : ray ? ` · <b>${fmt(ray.inView)}</b> en pantalla${ray.live ? '' : ` · ${hhmm(ray.ref)}`}` : '';
-  const clases = o.rayosDensidad
-    ? `<span class="muted">por cuadro de ~10 km:</span>${DENS_CLASSES.map((c) => `<span><i style="background:${c.color}"></i>${c.label}</span>`).join('')}`
-    : ageClassesFor(o.rayosMin).map((c) => `<span>${o.rayosSimbolo === 'rayo' ? boltSvg(c.color, 13) : `<i style="background:${c.color}"></i>`}${c.label}</span>`).join('');
-  return `<div class="rl-ray"><span class="lg-k">Rayos · ${o.rayosMin} min${cuantos}</span>${clases}${infoBtn('l-ray', 'los rayos')}</div>${infoText(
+  const cada = o.rayos ? ageClassesFor(o.rayosMin).map((c) => `<span>${o.rayosSimbolo === 'rayo' ? boltSvg(c.color, 13) : `<i style="background:${c.color}"></i>`}${c.label}</span>`).join('') : '';
+  const dens = o.rayosDensidad ? `<span class="muted">por cuadro de ~10 km:</span>${DENS_CLASSES.map((c) => `<span><i style="background:${c.color}"></i>${c.label}</span>`).join('')}` : '';
+  return `<div class="rl-ray"><span class="lg-k">Rayos · ${o.rayosMin} min${cuantos}</span>${cada}${dens}${infoBtn('l-ray', 'los rayos')}</div>${infoText(
     'l-ray',
-    o.rayosDensidad
-      ? `Densidad: cuántos rayos detectó el satélite GOES-19 (NOAA) en cada cuadro de 0,1° (~10 km de lado) en los últimos ${o.rayosMin} min. Son rayos contados (observados), entre nubes y a tierra; el cuadro es del tamaño del píxel del sensor (8-14 km), así que no hay más detalle que ese. Tocá un cuadro para ver el número.`
-      : 'Rayos detectados por el satélite GOES-19 (NOAA), entre nubes y a tierra, con ubicación aproximada (±10 km). El color es la antigüedad. El satélite no distingue rayos positivos de negativos. Más opciones en Más → Opciones → Rayos.',
+    `Rayos detectados por el satélite GOES-19 (NOAA), entre nubes y a tierra, con ubicación aproximada (±10 km). No distingue positivos de negativos.${o.rayos ? ' El color de cada rayo es la antigüedad.' : ''}${o.rayosDensidad ? ` Densidad: cuántos hubo en cada cuadro de 0,1° (~10 km de lado, como el píxel del sensor) en los últimos ${o.rayosMin} min. Tocá un cuadro para ver el número.` : ''} Más opciones en Más → Opciones → Rayos.`,
   )}`;
 }
 

@@ -48,7 +48,7 @@ export interface Opciones {
   nowcastStyle: 'barras' | 'zona' | 'linea' | 'ambas';
   /** Datos junto a cada tormenta seguida: temperatura del tope, rumbo y velocidad. */
   nowcastEtiqueta: boolean;
-  /** Rayos del satélite GOES-19. */
+  /** Cada rayo del satélite GOES-19. */
   rayos: boolean;
   /** Cuántos minutos hacia atrás. */
   rayosMin: 5 | 15 | 30 | 60;
@@ -56,7 +56,7 @@ export interface Opciones {
   rayosTam: 'chico' | 'normal' | 'grande' | 'enorme';
   /** Destello (anillo que se agranda) sobre los rayos de menos de 1 minuto. */
   rayosDestello: boolean;
-  /** Densidad: en vez de cada rayo, cuántos cayeron en cada cuadro de 0,1° (~10 km) en la ventana. */
+  /** Densidad: cuántos cayeron en cada cuadro de 0,1° (~10 km) en la ventana. */
   rayosDensidad: boolean;
   /** 'mapa': al animar, los rayos muestran la misma hora que el cuadro. 'ahora': siempre los últimos. */
   rayosTiempo: 'mapa' | 'ahora';

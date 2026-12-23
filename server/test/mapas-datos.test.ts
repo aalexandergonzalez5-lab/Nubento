@@ -1,8 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseNubes, bulboHumedo, deltaT, frioViento, indiceCalor, ith, lectura, rocioDe, sensacion, tres30 } from '../../src/estaciones/calculos.ts';
-import { colorDe, interpolar } from '../../src/estaciones/mancha.ts';
-import { TEMPS, VISTAS, corto, filtrar, recientes, resumenVista, verHtml, vistaDe } from '../../src/estaciones/ver.ts';
+import { VISTAS, corto, filtrar, recientes, resumenVista, verHtml, vistaDe } from '../../src/estaciones/ver.ts';
 import { VISTAS_RIO, diasHastaAlerta, verRiosHtml, vistaRio } from '../../src/rios/ver.ts';
 import { orden, perfilHtml, puertos } from '../../src/rios/perfil.ts';
 import { curvaSvg, miniSvg } from '../../src/rios/curva.ts';
@@ -57,18 +56,8 @@ test('en el mapa va lo medido hace poco; lo viejo, solo en las sumas largas', ()
   const es = [est(), est({ id: 'v', t: new Date(NOW - 3 * H).toISOString() })];
   assert.deepEqual(recientes(es, vistaDe('temp'), NOW).map((e) => e.id), ['a']);
   assert.equal(recientes(es, vistaDe('mm72'), NOW).length, 2);
-  assert.match(verHtml(vistaDe('temp'), '', filtrar(es, vistaDe('temp'), ''), NOW, true, { n: 1, on: false }), /Mostrar datos viejos/);
+  assert.match(verHtml(vistaDe('temp'), '', filtrar(es, vistaDe('temp'), ''), NOW, { n: 1, on: false }), /Mostrar datos viejos/);
   assert.deepEqual([alDia(rio(), NOW), alDia(rio({ t: new Date(NOW - 13 * H).toISOString() }), NOW), alDia(rio({ dia: true, t: new Date(NOW - 30 * H).toISOString() }), NOW), alDia(rio({ t: null }), NOW)], [true, false, true, true]);
-});
-
-test('fondo de color: respeta lo medido y no pinta lejos', () => {
-  const t0 = performance.now();
-  const { v, a } = interpolar([{ lon: -60, lat: -34, v: 10 }, { lon: -59, lat: -34, v: 30 }], 170);
-  assert.ok(performance.now() - t0 < 500);
-  const on = [...a.keys()].filter((k) => a[k]);
-  assert.ok(on.length > 100 && on.length < 3000);
-  assert.ok(on.every((k) => v[k]! >= 10 && v[k]! <= 30));
-  assert.deepEqual(colorDe(TEMPS)(99), [134, 25, 143]);
 });
 
 test('ríos: cambio, curva chiquita y mapas', () => {

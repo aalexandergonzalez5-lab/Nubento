@@ -38,12 +38,11 @@ import { ponerSondeos, sondeoEn } from './sondeos/capa.ts';
 import type { FiltroRios } from './rios/logic.ts';
 import { alDia, type DiasCurva, type EstacionRio } from '../shared/rios.ts';
 import { EstacionesDatos } from './estaciones/datos.ts';
-import { ALT_MAX, ponerMancha } from './estaciones/mancha.ts';
 import { estacionEn, ponerEstaciones } from './estaciones/capa.ts';
 import type { EstacionMeteo, HistorialEstacion, Periodo } from '../shared/estaciones.ts';
 import { historialHtml, leer as leerEstacion, type Medida } from './estaciones/historial.ts';
 import { AvisosDe24h } from './warnings/historia.ts';
-import { corteDe, dichoCorte, filtrar, recientes, verHtml, vistaDe, VISTAS, PRIMERA, barraHtml, type Grupo } from './estaciones/ver.ts';
+import { corteDe, dichoCorte, filtrar, recientes, verHtml, vistaDe, VISTAS, PRIMERA, type Grupo } from './estaciones/ver.ts';
 import { fichaEstacion } from './estaciones/ficha.ts';
 import { parseLink } from './capas/enlace.ts';
 import { Inicio, type Destino, type Lugar } from './inicio/inicio.ts';
@@ -263,7 +262,6 @@ async function initMap() {
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno, prefs.avisoSimbolos);
     refreshMapData();
     capas = new CapasController(map, () => beforeId, render, legends.capasHost);
-    capas.alElegirNubes = () => setPref('estColor', false);
     capas.setAlertsShown(prefs.mostrarAlertas);
     capas.setSplitHooks({
       basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos),
@@ -357,9 +355,6 @@ function refreshMapData() {
   // La estación elegida se ve siempre, con su hora en la ficha.
   ponerRios(map, riosEnMapa() ? (rios.data?.estaciones.filter((e) => prefs.datosViejos || e.id === state.rio || alDia(e, Date.now())) ?? null) : null, state.rio, state.theme, prefs.rioVer);
   ponerSondeos(map, state.tab === 'sondeos' ? (sondeos.data?.estaciones ?? null) : null, state.sond.id, state.theme, Date.now());
-  const ev = vistaDe(prefs.estVer), pinta = prefs.mostrarEstaciones && prefs.estColor && ev.radio && estaciones.data;
-  capas?.setPintado(!!pinta);
-  ponerMancha(map, pinta ? `${ev.id}|${pinta.generado}` : null, () => ({ ps: filtrar(recientes(estaciones.todas(), ev, Date.now()), ev, '').filter((f) => (f.e.alt ?? 0) < ALT_MAX).map((f) => ({ lon: f.e.lon, lat: f.e.lat, v: f.v })), escala: ev.escala, radio: ev.radio! }), beforeId);
   ponerEstaciones(map, prefs.mostrarEstaciones ? estacionesVistas().map((f) => f.e) : null, vistaDe(prefs.estVer));
 }
 
@@ -386,7 +381,7 @@ function pintarVer() {
   const foco = a && host.contains(a) ? (['data-ev', 'data-ev-g', 'data-ev-k', 'data-ev-v'] as const).filter((k) => a.hasAttribute(k)).map((k) => `[${k}="${a.getAttribute(k)}"]`)[0] : null;
   const m = map.getBounds(), todas = estaciones.todas(), buenas = new Set(recientes(todas, v, Date.now()));
   const viejas = filtrar(todas, v, '').filter((f) => !buenas.has(f.e) && m.contains([f.e.lon, f.e.lat])).length;
-  host.innerHTML = verHtml(v, corteDe(v, prefs.estCorte), estacionesVistas().filter((f) => m.contains([f.e.lon, f.e.lat])), Date.now(), prefs.estColor, { n: viejas, on: prefs.datosViejos });
+  host.innerHTML = verHtml(v, corteDe(v, prefs.estCorte), estacionesVistas().filter((f) => m.contains([f.e.lon, f.e.lat])), Date.now(), { n: viejas, on: prefs.datosViejos });
   if (foco) host.querySelector<HTMLElement>(foco)?.focus({ preventScroll: true });
 }
 function abrirVer(on: boolean) {
@@ -401,7 +396,6 @@ estVer.addEventListener('click', (ev) => {
   const d = t.dataset;
   if (d.evG) setPref('estVer', PRIMERA[d.evG as Grupo] ?? VISTAS.find((v) => v.grupo === d.evG)!.id);
   else if (d.ev) setPref('estVer', d.ev);
-  else if (d.evM !== undefined) setPref('estColor', !prefs.estColor);
   else if (d.evV !== undefined) setPref('datosViejos', !prefs.datosViejos);
   else if (d.evK !== undefined) setPref('estCorte', d.evK);
   else if (d.evE) {
@@ -813,7 +807,7 @@ class LegendControl implements IControl {
     const refs: [string, string][] = x.escala.length ? x.escala.map(([, c, l]) => [c, l]) : [[rioColor(0), 'Normal'], [rioColor(2), 'Alerta'], [rioColor(3), 'Evacuación'], [rioColor(null), 'Sin nivel']];
     lr.innerHTML = `<span class="lg-k">Ríos${x === VISTAS_RIO[0] ? '' : ` · ${x.nombre}`}</span>${refs.map(([c, l]) => `<span><i class="rio" style="background:${c}"></i>${l}</span>`).join('')}`;
     this.el.querySelector<HTMLElement>('.lg-est')!.hidden = !prefs.mostrarEstaciones;
-    this.el.querySelector<HTMLElement>('.lg-est-t')!.innerHTML = estaciones.error ? 'no se pudieron cargar' : estaciones.data ? `${vistaDe(prefs.estVer).nombre}${barraHtml(vistaDe(prefs.estVer))}` : 'cargando…';
+    this.el.querySelector<HTMLElement>('.lg-est-t')!.innerHTML = estaciones.error ? 'no se pudieron cargar' : estaciones.data ? `${vistaDe(prefs.estVer).nombre}${vistaDe(prefs.estVer).un ? `, en ${vistaDe(prefs.estVer).un}` : ''}` : 'cargando…';
     for (const el of this.el.querySelectorAll<HTMLElement>('[data-k]'))
       el.classList.toggle('off', el.dataset.k === 'acp' ? !prefs.mostrarAcp : !prefs.mostrarAlertas);
   }
@@ -836,8 +830,8 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
   if (k === 'avisoSimbolos' && map) setSimbolos(map, prefs.avisoSimbolos);
   if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas' || k === 'mostrarRios' || k === 'rioVer' || k === 'mostrarEstaciones' || k === 'estVer') legends.sync();
-  if (k === 'mostrarEstaciones' || k === 'estVer' || k === 'estCorte' || k === 'estColor' || k === 'datosViejos') {
-    if (!v && k !== 'estCorte' && k !== 'estColor' && k !== 'datosViejos') cerrarEstacion();
+  if (k === 'mostrarEstaciones' || k === 'estVer' || k === 'estCorte' || k === 'datosViejos') {
+    if (!v && k !== 'estCorte' && k !== 'datosViejos') cerrarEstacion();
     if (!prefs.mostrarEstaciones) estVer.hidden = true;
     mirarEstaciones();
     estacionesBtn.sync();
