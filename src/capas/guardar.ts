@@ -1,0 +1,78 @@
+/** «Guardar o compartir»: foto o animación, en qué medida y con qué cosas encima. */
+import { canMakeVideo, copyLink, crear, esCancelado, FORMATOS, type CaptureSource, type Corte, type Formato, type Pedido, type Velocidad } from './captura.ts';
+import { ICO, resultado, trazo, ventana } from '../ui/salida.ts';
+
+export interface Guardado {
+  src: CaptureSource;
+  link(): string;
+  /** «20:40 a 21:40», o '' si hay una sola imagen. */
+  periodo(): string;
+  capas: { id: 'rayos' | 'seguimiento'; nombre: string; puesta(): boolean; poner(si: boolean): void }[];
+}
+
+/** Lo último que se eligió, mientras la página esté abierta. */
+const q: Pedido = { formato: 'v', animacion: false, gif: false, velocidad: 'normal' };
+const VEL: [Velocidad, string][] = [['lenta', 'Lenta'], ['normal', 'Normal'], ['rapida', 'Rápida']];
+
+export function abrirGuardado(G: Guardado) {
+  const v = ventana('Guardar o compartir'), corte: Corte = { cancelado: false };
+  const video = canMakeVideo();
+  if (!video) q.gif = true;
+  const seg = (k: string, nombre: string, xs: [string, string][], on: string) => `<div class="seg" role="group" aria-label="${nombre}">${xs.map(([id, t]) => `<button type="button" data-${k}="${id}" aria-pressed="${id === on}">${t}</button>`).join('')}</div>`;
+  const pintar = () => {
+    const per = G.periodo();
+    if (!per) q.animacion = false;
+    v.el.innerHTML = `${seg('tipo', 'Qué guardar', [['foto', `${trazo(ICO.foto)}Foto`], ['anim', `${trazo(ICO.animacion)}Animación`]], q.animacion ? 'anim' : 'foto')}
+      <h3>Formato</h3>
+      <div class="cap-fs">${(Object.keys(FORMATOS) as Formato[]).map((f) => { const x = FORMATOS[f], k = 30 / Math.max(x.w, x.h); return `<button type="button" data-f="${f}" aria-pressed="${f === q.formato}"><span><i style="width:${Math.round(x.w * k)}px;height:${Math.round(x.h * k)}px"></i></span><b>${x.nombre}</b><small>${x.para}</small></button>`; }).join('')}</div>
+      <h3>Qué se ve encima</h3>
+      <div class="cap-cs">${G.capas.map((c) => `<button type="button" data-capa="${c.id}" aria-pressed="${c.puesta()}">${trazo(c.id === 'rayos' ? ICO.rayo : ICO.camino, 18)}${c.nombre}</button>`).join('')}</div>
+      ${q.animacion ? `<h3>Velocidad</h3>${seg('v', 'Velocidad', VEL, q.velocidad)}${video ? `<h3>Archivo</h3>${seg('gif', 'Archivo', [['no', 'Video'], ['si', 'GIF']], q.gif ? 'si' : 'no')}` : ''}<p class="cap-nota">De ${per}. Para más tiempo, cambialo en la barra del mapa.${q.gif ? ' El GIF pesa más y se ve con menos detalle que el video.' : ''}</p>` : `<p class="cap-nota">Sale lo que estás viendo, con la hora, la escala y la fuente.${per ? '' : ' Todavía hay una sola imagen: no alcanza para animar.'}</p>`}
+      <button type="button" class="cap-ok" data-c="crear">${q.animacion ? 'Crear animación' : 'Crear foto'}</button>
+      <button type="button" class="cap-txt" data-c="link">${trazo(ICO.link, 18)}Copiar el link de esta vista</button>
+      <p class="cap-msg" aria-live="polite"></p>`;
+    if (!per) v.el.querySelector<HTMLButtonElement>('[data-tipo="anim"]')!.disabled = true;
+    v.el.onclick = click;
+  };
+  const decir = (t: string) => { const m = v.el.querySelector('.cap-msg'); if (m) m.textContent = t; };
+  async function click(e: MouseEvent) {
+    const b = (e.target as Element).closest<HTMLElement>('button'), d = b?.dataset;
+    if (!d) return;
+    if (d.c === 'crear') return hacer();
+    if (d.c === 'link') {
+      const r = await copyLink(G.link());
+      return decir(r === 'copiado' ? 'Link copiado' : '');
+    }
+    if (d.tipo) q.animacion = d.tipo === 'anim';
+    else if (d.f) q.formato = d.f as Formato;
+    else if (d.v) q.velocidad = d.v as Velocidad;
+    else if (d.gif) q.gif = d.gif === 'si';
+    else if (d.capa) { const c = G.capas.find((x) => x.id === d.capa)!; c.poner(!c.puesta()); }
+    else return;
+    const sel = Object.entries(d).map(([k, x]) => `[data-${k}="${x}"]`).join('');
+    pintar();
+    v.el.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
+  }
+  async function hacer() {
+    v.ocupada(true);
+    v.alCerrar = () => (corte.cancelado = true);
+    v.el.onclick = null;
+    v.el.innerHTML = `<div class="cap-va"><p class="cap-msg" aria-live="polite">${q.animacion ? 'Preparando las imágenes…' : 'Armando la foto…'}</p><progress max="1"${q.animacion ? ' value="0"' : ''}></progress><small>${q.animacion ? 'Dejá la pantalla prendida hasta que termine.' : ''}</small></div>`;
+    try {
+      const a = await crear(G.src, q, (f) => {
+        const p = v.el.querySelector('progress');
+        if (p && q.animacion) p.value = f;
+        if (q.animacion) decir(`Armando la animación: ${Math.round(f * 100)} %`);
+      }, corte);
+      v.ocupada(false);
+      if (!corte.cancelado) resultado(v, a, pintar);
+    } catch (err) {
+      v.ocupada(false);
+      if (esCancelado(err) || corte.cancelado) return;
+      v.alCerrar = null;
+      pintar();
+      decir(`No se pudo: ${(err as Error).message}.`);
+    }
+  }
+  pintar();
+}

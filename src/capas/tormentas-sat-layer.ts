@@ -187,6 +187,35 @@ export class SatStormsLayer {
     return { time, storms: r.storms, past };
   }
 
+  /** Baja de una vez las tormentas de toda la animación (de a dos, para no ahogar al servidor). */
+  async precargar(horas: number[]) {
+    if (!this.visible && !this.tracking) return;
+    if (!this.frames.length) await this.load(true);
+    const desde = Math.min(...horas) - 31 * 60_000, faltan = this.frames.filter((f) => Date.parse(f.time) >= desde && !this.byFrame.has(f.id) && !this.pending.has(f.id));
+    await Promise.all([0, 1].map(async () => {
+      for (let f = faltan.shift(); f; f = faltan.shift()) await this.bajar(f.id);
+    }));
+    this.onUpdate();
+  }
+
+  /** ¿Ya están las tormentas de la hora que se mira? */
+  listo(): boolean {
+    const f = this.frame();
+    return (!this.visible && !this.tracking) || !f || this.byFrame.has(f.id) || !!this.error;
+  }
+
+  private async bajar(id: string) {
+    this.pending.add(id);
+    try {
+      const res = await fetch(`/api/satelite/tormentas?id=${id}`);
+      if (res.ok) this.byFrame.set(id, (await res.json()) as SatStormsResponse);
+    } catch {
+      // Sin ese cuadro, el seguimiento queda con el anterior.
+    } finally {
+      this.pending.delete(id);
+    }
+  }
+
   /** Las dos imágenes anteriores, de la más nueva a la más vieja (hasta ~30 min antes). */
   private previous(f: SatFrame): SatFrame[] {
     const i = this.frames.findIndex((x) => x.id === f.id);
@@ -199,17 +228,8 @@ export class SatStormsLayer {
     if (!this.tracking || !f) return;
     for (const p of this.previous(f)) {
       if (this.byFrame.has(p.id) || this.pending.has(p.id)) continue;
-      this.pending.add(p.id);
-      try {
-        const res = await fetch(`/api/satelite/tormentas?id=${p.id}`);
-        if (!res.ok) continue;
-        this.byFrame.set(p.id, (await res.json()) as SatStormsResponse);
-        this.onUpdate();
-      } catch {
-        // Sin el recorrido anterior el seguimiento se dibuja igual, solo hacia adelante.
-      } finally {
-        this.pending.delete(p.id);
-      }
+      await this.bajar(p.id);
+      if (this.byFrame.has(p.id)) this.onUpdate();
     }
   }
 
@@ -241,7 +261,7 @@ export class SatStormsLayer {
       try {
         const r = (await (await fetch(`/api/satelite/tormentas?id=${f.id}`)).json()) as SatStormsResponse;
         this.byFrame.set(f.id, r);
-        while (this.byFrame.size > 16) this.byFrame.delete(this.byFrame.keys().next().value!);
+        while (this.byFrame.size > 24) this.byFrame.delete(this.byFrame.keys().next().value!);
         this.error = null;
       } finally {
         this.pending.delete(f.id);

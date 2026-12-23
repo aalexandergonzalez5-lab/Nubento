@@ -374,7 +374,7 @@ export class Inicio {
   }
 
   /** Abre el chat (se carga recién la primera vez) y, si viene una pregunta, la hace. */
-  async charlar(q?: string) {
+  async charlar(q?: string, sondeo?: Parameters<import('../asistente/chat.ts').Chat['abrir']>[1]) {
     this.chat ??= import('../asistente/chat.ts').then(
       (m) =>
         new m.Chat({
@@ -388,7 +388,7 @@ export class Inicio {
     );
     try {
       this.charla = await this.chat;
-      this.charla.abrir(q);
+      this.charla.abrir(q, sondeo);
     } catch {
       this.chat = null; // sin conexión: se puede volver a tocar
     }

@@ -37,7 +37,7 @@ import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/i
 import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
 import { Rios } from './providers/rios/index.ts';
 import { Sondeos, type BajarSondeos } from './providers/sondeos/index.ts';
-import { sondeoCerca } from '../src/sondeos/nubi.ts';
+import { anterior, contestarSondeo, datosSondeo, esDelSondeo, sondeoCerca } from '../src/sondeos/nubi.ts';
 import { Orilla } from './providers/rios/orilla.ts';
 import type { Bajar } from './providers/estaciones/comun.ts';
 import { PERIODOS } from '../shared/estaciones.ts';
@@ -387,17 +387,24 @@ export function createApi(opts: ApiOptions): Api {
       now, p, inicio: await inicioDe(p.lat, p.lon, now), avisos: snap ? lastFeatures : null, modelos: pm, tormentas: satStorms.get(null), dia: cosZenith(p.lat, p.lon, now) > 0,
     });
 
-    if (sondeos && !x.concepto && !x.ajena && !x.sinLugar && /\b(radio)?sondeos?\b|\bskew\b|globos? meteorologic/.test(x0.n)) {
-      const r = sondeoCerca(sondeos.response(now), p, now, (id, t) => sondeos.perfil(id, t));
-      return ok({ ...r, entendi: x.lugar ? `Sondeo · ${x.lugar.nombre}` : 'Sondeo' });
+    // Un sondeo: el que se está mirando o, si lo nombra, el del observatorio más cercano.
+    const perfilDe = (id: string, t: string) => sondeos?.perfil(id, t) ?? null, sd = (b?.antes as Partial<Contexto> | undefined)?.sondeo;
+    const mirando = sd && typeof sd.id === 'string' && typeof sd.t === 'string' && !x0.lugar ? perfilDe(sd.id, sd.t) : null;
+    const sobreSondeo = (n: string) => (mirando ? contestarSondeo(n, mirando, anterior(sondeos!.response(now), mirando, perfilDe), now) : null);
+    if (sondeos && !x0.concepto && !x0.ajena && !x0.sinLugar) {
+      if (mirando && esDelSondeo(x0.n)) return ok(sobreSondeo(x0.n)!);
+      if (/\b(radio)?sondeos?\b|\bskew\b|globos? meteorologic/.test(x0.n)) return ok({ ...sondeoCerca(sondeos.response(now), p, now, perfilDe, x0.n), entendi: x.lugar ? `Sondeo · ${x.lugar.nombre}` : 'Sondeo' });
     }
     if (x.concepto) {
       const ts = x.ajena ? [] : definiciones(pregunta);
       if (ts.length) {
-        const r = explicar(ts, pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []);
-        r.links = juntar(r.links, lecturas(pregunta));
+        const r: Respuesta = explicar(ts, mirando ? [] : pm?.models.flatMap((m) => m.days.filter((d) => d.date === fechaLocal(now))) ?? []);
+        r.links = juntar(r.links ?? [], lecturas(pregunta));
+        // «¿Qué es el CAPE?» mirando un sondeo: qué es, y cuánto hay ahí.
+        const s = mirando && esDelSondeo(x0.n) ? sobreSondeo(x0.n) : null;
+        if (s && !/^(No|Eso)/.test(s.titulo)) Object.assign(r, { puntos: [...(r.puntos ?? []), `En el sondeo de ${mirando!.estacion.nombre}: ${s.titulo}. ${s.texto}`], sondeo: s.sondeo, seguir: s.seguir });
         // Sin otro link, el de Wikipedia para leer más, si es justo ese tema y no hace esperar.
-        if (!r.links.length && ts.length === 1) {
+        if (!r.links!.length && ts.length === 1) {
           const w = await Promise.race([enciclopedia(ts[0].t), new Promise<null>((k) => setTimeout(k, 1500, null).unref())]);
           if (w && norm(w.titulo).startsWith(norm(ts[0].t))) r.links = [{ texto: `Leer más: ${w.titulo} en Wikipedia`, url: w.url }];
         }
@@ -450,7 +457,7 @@ export function createApi(opts: ApiOptions): Api {
     let porque = '';
     if (nubi.activo()) {
       const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'x';
-      const r = await nubi.preguntar(pregunta, `${p.lat},${p.lon}`, ip, async () => `${datosPara(await entrada())}${h ? `\nENCICLOPEDIA (${h.org}, «${h.titulo}»): ${h.texto}` : ''}`);
+      const r = await nubi.preguntar(pregunta, `${p.lat},${p.lon}${mirando ? `|${sd!.id}|${sd!.t}` : ''}`, ip, async () => `${datosPara(await entrada())}${mirando ? `\n${datosSondeo(mirando, now)}` : ''}${h ? `\nENCICLOPEDIA (${h.org}, «${h.titulo}»): ${h.texto}` : ''}`);
       if ('texto' in r.body)
         return ok({
           titulo: 'Nubi dice', texto: r.body.texto, links: link,

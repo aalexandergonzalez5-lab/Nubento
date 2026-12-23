@@ -14,14 +14,14 @@ import { esc } from '../ui/panel.ts';
 import { CapeLayer } from './cape-layer.ts';
 import { PeligroLayer } from './peligro-layer.ts';
 import { PEL_NOMBRE, type PeligroId } from '../../shared/peligros.ts';
-import { canMakeVideo, copyLink, saveAnimation, saveImage, type CaptureInfo, type CaptureSource } from './captura.ts';
+import type { CaptureInfo, CaptureSource } from './captura.ts';
 import { shareLink } from './enlace.ts';
 import { escenaImg, pintarEscenas } from './escena.ts';
 import { LongFlashLayer, longFlashText } from './largos-layer.ts';
 import { card, num, section, type Tile } from './lectura.ts';
 import { Leyenda } from './leyenda.ts';
 import { LluviaLayer, variante } from './lluvia-layer.ts';
-import { registrarProtocolo } from './pintor.ts';
+import { avisarFallas, conFalla, recargarFallas, registrarProtocolo } from './pintor.ts';
 import { ago, cuadrosDe, hhmm, ventana, type Cuadro } from './logic.ts';
 import { CAPAS, CATEGORIAS, SUB, type Categoria } from './menu.ts';
 import { acumHeadline, exagera, lluviaHeadline, satHeadline, stormClass, type PointCtx } from './mezcla.ts';
@@ -108,7 +108,7 @@ export class CapasController {
   /** Sube cada vez que se guarda una paleta propia: obliga a repintar aunque el id sea el mismo. */
   private palVersion = 0;
   private split: SplitView | null = null;
-  private splitHooks: Pick<SplitHost, 'basemap' | 'pick'> | null = null;
+  private splitHooks: (Pick<SplitHost, 'basemap' | 'pick'> & { hora(t: number | null): void }) | null = null;
   private trayectorias: TrayectoriasLayer | null = null;
   private rayos: Lightning | null = null;
   private sat: SatLayer | null = null;
@@ -147,6 +147,14 @@ export class CapasController {
     this.loading = true;
     this.render();
     await registrarProtocolo();
+    // Una imagen que no bajó (mala señal) se vuelve a pedir sola; mientras se guarda, la pide el guardado.
+    let espera = 0;
+    avisarFallas(() => {
+      espera ||= window.setTimeout(() => {
+        espera = 0;
+        if (!this.capturing && !document.hidden) recargarFallas(this.mapas());
+      }, 20_000);
+    });
     const llego = () => this.updated();
     // De abajo hacia arriba: nubes, inestabilidad, lluvia, caminos, rayos, topes, megarrayos y tormentas.
     this.sat = new SatLayer(this.map, llego);
@@ -307,6 +315,7 @@ export class CapasController {
     this.peligro?.show(pel, this.tsat?.current() ?? null);
     this.rayos?.setActive(o.rayos);
     this.rayos?.setMapTime(t);
+    this.splitHooks?.hora(t);
   }
 
   private apply() {
@@ -323,7 +332,7 @@ export class CapasController {
 
   // ---------- pantalla dividida ----------
   /** main.ts da el mapa base y qué hacer al tocar un punto en un panel (lo mismo que en el mapa). */
-  setSplitHooks(h: Pick<SplitHost, 'basemap' | 'pick'>) {
+  setSplitHooks(h: NonNullable<CapasController['splitHooks']>) {
     this.splitHooks = h;
     this.applySplit();
   }
@@ -349,9 +358,9 @@ export class CapasController {
   }
 
   // ---------- seguimiento de tormentas ----------
-  /** Solo en el momento más nuevo y sin animación: es una proyección desde ahora. */
+  /** Acompaña a la hora que se mira: en un cuadro viejo muestra hacia dónde iba cada tormenta en ese momento. */
   private get trackOn(): boolean {
-    return this.opts.nowcast && !this.playing && this.hora === null;
+    return this.opts.nowcast;
   }
 
   private applyTracks() {
@@ -360,12 +369,15 @@ export class CapasController {
     const on = this.trackOn;
     ts.setTracking(on);
     const d = on ? ts.trackData() : null;
+    // Mientras se anima, si las de este cuadro no llegaron quedan las anteriores: prender y apagar marea.
+    if (on && !d && this.animated && this.camino?.time) return;
     this.camino = on ? { time: d?.time ?? null, count: 0, error: ts.error } : null;
     const tracks = d ? satTracks(d.storms, d.past, this.opts.nowcastMin, this.opts.peligro) : [];
     ts.setTracked(tracks.map((t) => t.id));
     tr.setStyle(this.opts.nowcastStyle, this.opts.nowcastEtiqueta);
     tr.setTracks(tracks);
     tr.setVisible(on);
+    this.split?.setTracks(tracks, on);
     // La leyenda cuenta las que están en pantalla (el satélite ve todo el sur de Sudamérica).
     const b = this.map.getBounds();
     if (this.camino) this.camino.count = tracks.filter((t) => b.contains([t.lon, t.lat])).length;
@@ -506,30 +518,39 @@ export class CapasController {
     return out;
   }
 
+  /** El mapa principal y los de la pantalla dividida. */
+  private mapas = () => [this.map, ...(this.split?.captureList() ?? []).map((x) => x.map)];
+
   // ---------- guardar y compartir ----------
   /** Lo que necesita el guardado (imagen, animación). */
   private captureSource(): CaptureSource {
-    const wait = async () => {
+    /** Espera el cuadro entero; si algo no bajó, lo pide otra vez. false: no se pudo. */
+    const wait = async (otra = true): Promise<boolean> => {
       const t0 = Date.now();
-      const maps = [this.map, ...(this.split?.captureList() ?? []).map((x) => x.map)];
+      const maps = this.mapas();
       const slot = this.slots[this.index];
       // Un cuadro recién puesto dice «cargado» hasta que el mapa dibuja y pide sus teselas: se dibuja antes de cada
       // consulta y vale recién con tres «cargado» seguidos en todos los paneles.
-      for (let ok = 0; ok < 3 && Date.now() - t0 < 10_000; ) {
+      let ok = 0;
+      while (ok < 3 && Date.now() - t0 < 12_000) {
         for (const m of maps) m.redraw();
         await new Promise((r) => setTimeout(r, 100));
-        ok = (this.lluvia?.isLoaded(slot?.f ?? null) ?? true) && this.map.areTilesLoaded() && (this.split?.loaded() ?? true) ? ok + 1 : 0;
+        ok = (this.lluvia?.isLoaded(slot?.f ?? null) ?? true) && this.map.areTilesLoaded() && (this.split?.loaded() ?? true) && (this.tsat?.listo() ?? true) ? ok + 1 : 0;
       }
       if (!this.map.loaded()) await new Promise<void>((r) => { const to = setTimeout(r, 3000); this.map.once('idle', () => { clearTimeout(to); r(); }); });
       // El mapa pasa de un cuadro al otro con un fundido de 300 ms: antes de eso se verían dos imágenes mezcladas.
       await new Promise((r) => setTimeout(r, Math.max(50, 400 - (Date.now() - t0))));
+      if (!maps.some(conFalla)) return ok >= 3;
+      if (!otra) return false;
+      recargarFallas(maps);
+      return wait(false);
     };
     const infoOf = (v: VistaId | null, time: number | null, pal: Palette | null): CaptureInfo => {
       const p = v && esLluvia(v) ? PRODUCTOS[v] : null;
       return {
         title: v && esPeligro(v) ? `${PEL_NOMBRE[v]} (estimado, no oficial)` : v === 'acumulado' ? `Lluvia en ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : v ? nombreDe(v).name : 'Mapa',
         time,
-        linea: p ? 'Lluvia estimada por satélite' : 'Satélite GOES-19',
+        linea: `${p ? 'Lluvia estimada por satélite' : 'Satélite GOES-19'}${this.opts.nowcast ? ' · Seguimiento estimado' : ''}`,
         unit: pal ? ESCALA[pal.family].unit : '',
         pal: v && v !== 'foto' && !esPeligro(v) ? pal : null,
         range: pal ? ESCALA[pal.family].range : [0, 1],
@@ -539,22 +560,41 @@ export class CapasController {
     return {
       count: () => this.slots.length,
       index: () => this.index,
+      time: (i) => this.slots[i]!.time,
       begin: async () => {
         this.capturing = true;
         this.pause();
         for (let t = 0; t < 40 && this.loading; t++) await new Promise((r) => setTimeout(r, 150));
-        await this.split?.prepared();
+        await Promise.all([this.split?.prepared(), this.tsat?.precargar(this.slots.map((c) => c.time)), this.opts.rayos && this.rayos?.completar()]);
+        this.rayos?.ocultar(true);
       },
       end: () => {
         this.capturing = false;
+        this.rayos?.ocultar(false);
         void this.refresh();
       },
       complete: (i) => (!this.opts.lluvia || this.slots[i]!.f !== null) && (this.split?.hasAll(this.slots[i]!.time) ?? true),
       go: async (i) => {
         this.stepTo(i);
-        await wait();
+        return wait();
       },
       product: () => this.principal ?? 'mapa',
+      rayos: () => {
+        const o = this.opts, r = this.rayos;
+        if (!o.rayos || o.rayosDensidad || !r?.store.latest) return null;
+        const v = o.rayosMin * 60_000;
+        return { ventana: o.rayosMin, tam: o.rayosTam, punto: o.rayosSimbolo === 'punto', each: (a, b, fn) => r.store.each(a, b, fn), falta: (t) => t - v / 2 > r.store.latest || r.store.missing(t - v, Math.min(t, r.store.latest)) > o.rayosMin / 2 };
+      },
+      horaRayos: () => this.hora ?? this.rayos?.store.latest ?? Date.now(),
+      libre: () => {
+        const c = this.map.getContainer(), R = c.getBoundingClientRect();
+        if (this.split?.active) return { x: 0, y: 0, w: R.width, h: R.height };
+        const p = document.getElementById('panel')!.getBoundingClientRect();
+        // En la compu el panel va al costado; en el celu, abajo, y la barra arriba.
+        if (document.documentElement.dataset.modo === 'compu') return p.left > R.width / 2 ? { x: 0, y: 0, w: p.left, h: R.height } : { x: p.right, y: 0, w: R.width - p.right, h: R.height };
+        const y = Math.min(this.bar.getBoundingClientRect().bottom, R.height * 0.5), h = Math.min(p.top, R.height) - y;
+        return h > 120 ? { x: 0, y, w: R.width, h } : { x: 0, y: 0, w: R.width, h: R.height };
+      },
       panels: () => [
         { map: this.map, info: infoOf(this.principal, this.slots[this.index]?.time ?? null, this.vista ? this.paletaDe(this.vista) : null) },
         ...(this.split?.captureList() ?? []).map((x) => ({ map: x.map, info: infoOf(x.vista, x.time, x.pal) })),
@@ -570,43 +610,17 @@ export class CapasController {
 
   private openSave() {
     if (this.conTornado) return;
-    document.querySelector('.cap-menu')?.remove();
-    const m = document.createElement('div');
-    m.className = 'cap-menu';
-    m.innerHTML = `<div class="cap-box" role="dialog" aria-label="Guardar">
-      <b>Guardar o compartir</b>
-      <button type="button" data-c="imgv">🖼️ Imagen vertical (celu)</button>
-      ${matchMedia('(pointer: coarse)').matches && !canMakeVideo() ? '' : `<button type="button" data-c="anim"${this.slots.length < 2 ? ' disabled' : ''}>🎞️ Animación (video)</button>`}
-      <button type="button" data-c="link">🔗 Link de esta vista</button>
-      <small>Con lo que se ve, la hora local y UTC, la escala de colores y de km. Con la pantalla dividida sale con todos los paneles.</small>
-      <p class="cap-msg" aria-live="polite"></p>
-      <button type="button" class="cap-x" data-c="x">Cerrar</button></div>`;
-    document.body.append(m);
-    const msg = m.querySelector<HTMLElement>('.cap-msg')!;
-    let busy = false;
-    m.addEventListener('click', async (e) => {
-      const c = (e.target as HTMLElement).closest<HTMLElement>('[data-c]')?.dataset.c;
-      if (e.target === m || c === 'x') return busy ? undefined : m.remove();
-      if (!c || busy) return;
-      busy = true;
-      try {
-        if (c === 'imgv') {
-          msg.textContent = 'Armando la imagen…';
-          await saveImage(this.captureSource(), 'v');
-          msg.textContent = 'Listo ✅';
-        } else if (c === 'anim') {
-          await saveAnimation(this.captureSource(), (f) => (msg.textContent = `Grabando la animación… ${Math.round(f * 100)} %`));
-          msg.textContent = 'Listo ✅';
-        } else if (c === 'link') {
-          const r = await copyLink(shareLink(this.map, this.principal ?? 'color'));
-          msg.textContent = r === 'copiado' ? 'Link copiado ✅' : r === 'compartido' ? 'Listo ✅' : '';
-        }
-      } catch (err) {
-        msg.textContent = `No se pudo: ${(err as Error).message}`;
-      } finally {
-        busy = false;
-      }
-    });
+    void import('./guardar.ts').then((m) =>
+      m.abrirGuardado({
+        src: this.captureSource(),
+        link: () => shareLink(this.map, this.principal ?? 'color'),
+        periodo: () => (this.slots.length > 1 ? `${hhmm(this.slots[0].time)} a ${hhmm(this.slots.at(-1)!.time)}` : ''),
+        capas: [
+          { id: 'rayos', nombre: 'Rayos', puesta: () => this.opts.rayos, poner: (si) => this.setOption('rayos', si) },
+          { id: 'seguimiento', nombre: 'Seguimiento de tormentas', puesta: () => this.opts.nowcast, poner: (si) => this.cambiar({ nowcast: si, ...(si ? { tormentasSat: true } : {}) }) },
+        ],
+      }),
+    );
   }
 
   /** Prende (o apaga) una capa desde afuera: los botones de la pantalla de inicio. */
@@ -650,6 +664,7 @@ export class CapasController {
     if (this.slots.length < 2) return;
     this.playing = true;
     this.animated = true;
+    void this.tsat?.precargar(this.slots.map((c) => c.time));
     if (this.index >= this.slots.length - 1) this.index = 0;
     this.apply();
     let hold = 0;
@@ -686,9 +701,10 @@ export class CapasController {
     if (!this.slots[this.index]) return this.apply();
     this.syncLluvia();
     this.syncCapas();
+    this.applyTracks();
     if (this.split?.active) this.split.setTime(this.hora, this.slots[0].time, this.animated);
     // La hora de las imágenes en las referencias acompaña a la animación.
-    const k = `${this.opts.satelite && this.sat?.current()?.id}|${this.opts.tormentasSat && this.satOt?.current()?.frame}`;
+    const k = `${this.opts.satelite && this.sat?.current()?.id}|${this.opts.tormentasSat && this.satOt?.current()?.frame}|${this.camino?.time}`;
     if (k !== this.legendKey) {
       this.legendKey = k;
       this.renderLegend();
@@ -1233,7 +1249,7 @@ export class CapasController {
     const o = this.opts;
     return `${grupo('Dónde están', `
       ${sw('tormentasSat', 'Tormentas en vivo', '<p>Nubes muy frías con rayos, que el satélite GOES-19 ve como una tormenta. Tocá su círculo para ver su ficha: temperatura del tope, rayos por minuto, si crece o se debilita y las señales de tormenta severa.</p><p class="muted">Son señales vistas desde arriba: no miden granizo ni viento en el suelo, y no reemplazan a las alertas del SMN.</p>')}`)}${grupo('Hacia dónde van', `
-      ${sw('nowcast', 'Seguimiento', 'Para cada tormenta con rayos: por dónde pasó (línea gris, observado) y hacia dónde iría si sigue igual (zona sombreada o línea punteada). Lo de adelante es una estimación, no un dato observado ni un pronóstico del SMN: no sabe si la tormenta va a crecer, debilitarse o desaparecer. Se ve solo en el último cuadro.')}
+      ${sw('nowcast', 'Seguimiento', 'Para cada tormenta con rayos: por dónde pasó (línea gris, observado) y hacia dónde iría si sigue igual (zona sombreada o línea punteada). Lo de adelante es una estimación, no un dato observado ni un pronóstico del SMN: no sabe si la tormenta va a crecer, debilitarse o desaparecer. En la animación acompaña a cada imagen: muestra hacia dónde iba en ese momento.')}
       ${
         o.nowcast
           ? `${optCol('r-nmin', 'Proyección', 'Hasta cuántos minutos hacia adelante dibujar hacia dónde iría.', seg('nowcastMin', [['30', '30 min'], ['60', '1 h']]))}

@@ -3,7 +3,7 @@
  * La charla vive solo en esta pantalla: no se guarda en el celu ni en el servidor.
  */
 import './chat.css';
-import { PREGUNTA_MAX, type Contexto } from '../../shared/nubi.ts';
+import { PREGUNTA_MAX, type Contexto, type SondeoDe } from '../../shared/nubi.ts';
 import { esc } from '../ui/panel.ts';
 import { veredicto } from '../inicio/texto.ts';
 import { GLOSARIO } from './glosario.ts';
@@ -51,6 +51,8 @@ export class Chat {
   private ms: Msg[] = [];
   private lugar = '';
   private ctx: Contexto | undefined;
+  /** El sondeo del que se habla (se elige desde su ficha, o preguntando por uno). */
+  private sondeo: (SondeoDe & { lat?: number; lon?: number }) | null = null;
   private temas = false;
   private vistos = 0;
   private html = '';
@@ -67,6 +69,7 @@ export class Chat {
     this.el.setAttribute('aria-label', 'Charla con Nubi');
     this.el.innerHTML = `<div class="nch-in">
       <header><button type="button" class="nch-cara" data-n="cara" aria-label="Tocá a Nubi para que te cuente algo"></button><div><h2>Nubi</h2><button type="button" class="nch-lugar" data-n="lugar"></button></div><button type="button" class="nch-x" data-n="cerrar" aria-label="Cerrar">✕</button></header>
+      <p class="nch-sd" hidden><span></span><button type="button" data-n="sinsondeo">Dejar el sondeo</button></p>
       <div class="nch-ms" role="log" aria-live="polite" tabindex="0"></div>
       <div class="nch-temas" hidden>${TEMAS.map(([t, qs]) => `<h3>${t}</h3><div>${qs.map((q) => `<button type="button" data-p="${q}">${q}</button>`).join('')}</div>`).join('')}</div>
       <form><button type="button" class="nch-mas" data-n="temas" aria-expanded="false">Temas</button><input name="q" maxlength="${PREGUNTA_MAX}" placeholder="Escribile a Nubi…" aria-label="Tu mensaje para Nubi" autocomplete="off" enterkeyhint="send"><button type="submit" aria-label="Enviar"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 12 20 4l-5 16-3.4-6.4z" fill="currentColor"/></svg></button><small hidden>Si no la sé, la contesta una IA externa: no pongas datos personales.</small></form></div>`;
@@ -95,7 +98,8 @@ export class Chat {
     addEventListener('popstate', () => this.abierto && this.ocultar());
   }
 
-  abrir(pregunta?: string) {
+  abrir(pregunta?: string, sondeo?: SondeoDe & { lat: number; lon: number }) {
+    if (sondeo) this.sondeo = sondeo;
     if (!this.abierto) {
       this.abierto = true;
       this.volver = document.activeElement as HTMLElement | null;
@@ -145,7 +149,8 @@ export class Chat {
       else this.ms = [];
       this.lugar = clave(e);
       this.ctx = undefined;
-      this.ms.push({ de: 'nubi', r: null, viva: this.saludo });
+      // Viene de la ficha de un sondeo: arranca por ahí, sin el saludo.
+      if (!this.sondeo || this.ms.length) this.ms.push({ de: 'nubi', r: null, viva: this.saludo });
     }
     if (e) for (const m of this.ms) if (m.de === 'nubi' && m.viva && !m.r?.fuente) m.r = m.viva(e);
     this.el.querySelector('.nch-lugar')!.textContent = e ? `${this.c.nombre()} · cambiar` : 'Elegir lugar';
@@ -156,7 +161,10 @@ export class Chat {
     const ult = this.ms[this.ms.length - 1];
     const pensando = ult?.de === 'nubi' && !ult.r;
     this.cara(!e ? 'hola' : pensando ? 'pensar' : animoDe(veredicto({ now: e.now, p: e.p, inicio: e.inicio, avisos: e.avisos, modelos: e.modelos }).tono, e.dia));
-    const html = e ? this.ms.map((m, i) => this.globo(m, i === this.ms.length - 1, i >= this.vistos)).join('') : '<div class="nch-g nubi"><h3>¡Hola! Soy Nubi</h3><p>Decime de qué lugar querés saber y te cuento cómo viene el tiempo.</p><button type="button" class="nch-ir" data-n="lugar">Elegir lugar</button></div>';
+    const sd = this.el.querySelector<HTMLElement>('.nch-sd')!;
+    sd.hidden = !this.sondeo;
+    if (this.sondeo) sd.firstElementChild!.textContent = `Hablamos del sondeo de ${this.sondeo.nombre}`;
+    const html = e || this.ms.length ? this.ms.map((m, i) => this.globo(m, i === this.ms.length - 1, i >= this.vistos)).join('') : '<div class="nch-g nubi"><h3>¡Hola! Soy Nubi</h3><p>Decime de qué lugar querés saber y te cuento cómo viene el tiempo.</p><button type="button" class="nch-ir" data-n="lugar">Elegir lugar</button></div>';
     if (html === this.html) return;
     this.html = html;
     const box = this.el.querySelector<HTMLElement>('.nch-ms')!;
@@ -188,8 +196,8 @@ export class Chat {
 
   /** Alguien le dice algo a Nubi. Lo que sabe un botón se contesta acá mismo; el resto, el servidor. */
   async decir(q: string) {
-    const e = this.c.entrada();
-    if (!e) return this.c.buscar();
+    const e = this.c.entrada(), p = e?.p ?? (this.sondeo?.lat !== undefined ? { lat: this.sondeo.lat, lon: this.sondeo.lon! } : null);
+    if (!p) return this.c.buscar();
     this.temas = false;
     this.ms.push({ de: 'yo', t: q });
     const m: Extract<Msg, { de: 'nubi' }> = { de: 'nubi', r: null };
@@ -198,7 +206,7 @@ export class Chat {
       this.ms.splice(0, this.ms.length - 60);
       this.vistos = Math.min(this.vistos, 58);
     }
-    const id = reconocer(q);
+    const id = this.sondeo ? null : reconocer(q);
     if (CONTAME.test(q.toLowerCase().normalize('NFD').replace(/[^a-z ]/g, '').trim())) {
       const t = GLOSARIO[this.dato++ % GLOSARIO.length];
       m.r = { titulo: `¿Sabés qué es? ${t.t}`, texto: t.d, fuente: 'Glosario de Nubento.', links: t.url ? [{ texto: 'Leer más (en inglés o en la fuente oficial)', url: t.url }] : undefined, seguir: ['Otro dato', '¿Va a llover?'] };
@@ -216,9 +224,10 @@ export class Chat {
     this.pintar();
     const donde = this.lugar;
     try {
-      const x = await fetch('/api/nubi', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pregunta: q, antes: this.ctx, lat: +e.p.lat.toFixed(2), lon: +e.p.lon.toFixed(2) }), signal: AbortSignal.timeout(75_000) });
+      const x = await fetch('/api/nubi', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pregunta: q, antes: this.sondeo ? { temas: [], fechas: [], lugar: null, ...this.ctx, sondeo: { id: this.sondeo.id, t: this.sondeo.t, nombre: this.sondeo.nombre } } : this.ctx, lat: +p.lat.toFixed(2), lon: +p.lon.toFixed(2) }), signal: AbortSignal.timeout(75_000) });
       const j = (await x.json()) as Respuesta & { error?: string };
       if (x.ok && j.ctx && this.lugar === donde) this.ctx = j.ctx;
+      if (x.ok && j.sondeo) this.sondeo = { ...this.sondeo, ...j.sondeo };
       m.r = x.ok ? j : { titulo: 'No pude contestar', texto: j.error ?? 'Probá de nuevo en un rato.', fuente: '', seguir: [q] };
     } catch {
       m.r = { titulo: 'No me pude conectar', texto: 'Fijate si tenés internet y probá de nuevo.', fuente: '', seguir: [q] };
@@ -238,6 +247,9 @@ export class Chat {
     switch (t.closest<HTMLElement>('[data-n]')?.dataset.n) {
       case 'cerrar': return this.cerrar();
       case 'lugar': return this.c.buscar();
+      case 'sinsondeo':
+        this.sondeo = null;
+        return this.pintar();
       case 'cara': return void this.decir('Contame algo');
       case 'temas':
         this.temas = !this.temas;

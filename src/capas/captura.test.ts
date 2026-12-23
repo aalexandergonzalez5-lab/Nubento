@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { videoFrames } from './captura.ts';
+import { fmtTimes, reparto, suave, videoFrames } from './captura.ts';
 import { parseLink } from './enlace.ts';
 
 test('video: solo cuadros con dato en todos los paneles, los últimos', () => {
@@ -16,4 +16,17 @@ test('link compartido: se lee, y los de antes (con un producto que ya no está) 
   assert.deepEqual(parseLink('#r=-34.600,-58.400,7.2,lluvia'), { lat: -34.6, lng: -58.4, zoom: 7.2, product: 'lluvia' });
   assert.equal(parseLink('#r=-34.600,-58.400,7.2,colmax')!.product, 'colmax');
   assert.equal(parseLink('#r=-134,-58,7,lluvia'), null);
+});
+
+test('captura: los mapas divididos se reparten según el formato', () => {
+  assert.deepEqual(reparto(2, 1920, 1080), [{ x: 0, y: 0, w: 960, h: 1080 }, { x: 960, y: 0, w: 960, h: 1080 }]);
+  assert.deepEqual(reparto(2, 1080, 1920)[1], { x: 0, y: 960, w: 1080, h: 960 });
+  assert.deepEqual(reparto(4, 1080, 1080)[3], { x: 540, y: 540, w: 540, h: 540 });
+});
+
+test('captura: la hora va en la de Argentina y en UTC, y el fundido empieza y termina quieto', () => {
+  assert.match(fmtTimes(Date.parse('2026-12-23T00:50:00Z')), /22\/12\/26, 21:50 · 00:50 UTC/);
+  assert.equal(fmtTimes(null), '');
+  assert.deepEqual([suave(0), suave(0.5), suave(1)], [0, 0.5, 1]);
+  assert.ok(suave(0.1) < 0.1);
 });

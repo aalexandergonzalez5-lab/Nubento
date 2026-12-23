@@ -48,6 +48,7 @@ export type Cual = 'mez' | 'sup' | 'mas';
 let cual: Cual = 'mez';
 export const parcelaElegida = () => cual;
 let ultimo: PerfilResponse | null = null;
+export const perfilEnPantalla = () => ultimo;
 /** Botones de la parcela: cambia el dibujo sin rearmar el panel. */
 export function elegirParcela(b: HTMLElement, q: Cual) {
   cual = q;
@@ -89,7 +90,7 @@ export function dibujar(d: PerfilResponse): { c: Cuentas; svg: string } {
   // Alturas sobre el suelo, del lado de adentro.
   const kms = [1, 3, 6, 9, 12, 15].map((k) => { const q = ps.find((a) => a.z >= k * 1000); return q ? `<g class="sk-km"><path d="M${L} ${f(y(q.p))}h5"/><text x="${L + 7}" y="${f(y(q.p) + 3)}">${k} km</text></g>` : ''; }).join('');
   const ini = ps[0], alt = ini ? `Skew-T: en superficie ${n1(ini.t)} °C y punto de rocío ${n1(ini.td)} °C` : 'Skew-T';
-  const svg = `<svg viewBox="0 0 ${W} ${H}" class="sk" data-sk role="img" aria-label="${alt}">
+  const svg = `<svg viewBox="0 0 ${W} ${H}" class="sk" data-sk="" role="img" aria-label="${alt}">
     <defs><clipPath id="sk-c"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/></clipPath></defs>
     <g clip-path="url(#sk-c)">${fondo}<path d="${area(1)}" class="sk-e"/><path d="${area(-1)}" class="sk-n"/>
       <path d="${linea(ps.filter((q) => q.p >= 300).map((q) => ({ p: q.p, t: bulbo(q.t, q.td, q.p) })))}" class="sk-w"/><path d="${linea(cam)}" class="sk-p"/><path d="${linea(ps.map((q) => ({ p: q.p, t: q.td })))}" class="sk-d"/><path d="${linea(ps)}" class="sk-t"/></g>
@@ -100,7 +101,7 @@ export function dibujar(d: PerfilResponse): { c: Cuentas; svg: string } {
     ${kms}
     ${pa && pa.cape >= 100 ? marca(pa.pEl, 'techo (EL)') + marca(pa.pLfc, pa.pLfc !== null && y(pa.pLcl) - y(pa.pLfc) < 12 ? 'LFC y LCL' : 'arranque (LFC)') + (pa.pLfc !== null && y(pa.pLcl) - y(pa.pLfc) >= 12 ? marca(pa.pLcl, 'base (LCL)') : '') : ''}
     <g class="sk-v">${barbas}</g>
-    <g data-sk-cur hidden><path class="sk-cl"/><circle r="4" class="sk-ct"/><circle r="4" class="sk-cd"/></g></svg>`;
+    <g data-sk-cur="" hidden=""><path class="sk-cl"/><circle r="4" class="sk-ct"/><circle r="4" class="sk-cd"/></g></svg>`;
   const out = { c, svg, q: cual };
   memo.set(d, out);
   return out;

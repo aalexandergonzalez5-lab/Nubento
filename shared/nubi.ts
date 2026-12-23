@@ -7,10 +7,18 @@ export interface NubiPedido {
   /** Lo que se entendió de la pregunta anterior, para seguir la charla («¿y mañana?»). */
   antes?: Contexto;
 }
+export interface SondeoDe {
+  id: string;
+  /** Hora nominal (ISO UTC). */
+  t: string;
+  nombre: string;
+}
 export interface Contexto {
   temas: string[];
   fechas: string[];
   lugar: { nombre: string; lat: number; lon: number } | null;
+  /** El sondeo del que se está hablando. */
+  sondeo?: SondeoDe;
   /** De qué se hablaba («asado», «paraguas»), para seguir con «¿y mañana?». */
   act?: string;
 }
@@ -27,6 +35,8 @@ export interface Respuesta {
   entendi?: string;
   /** Para mandar con la próxima pregunta. */
   ctx?: Contexto;
+  /** Contestó con este sondeo: lo que siga puede ser sobre él. */
+  sondeo?: SondeoDe;
   /** Preguntas que siguen, para tocar. */
   seguir?: string[];
   links?: { texto: string; url: string }[];

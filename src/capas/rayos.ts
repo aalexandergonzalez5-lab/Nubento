@@ -195,11 +195,24 @@ export class Lightning {
     this.map.setLayoutProperty(L_BOLT, 'icon-size', ['interpolate', ['linear'], ['zoom'], 3, 0.6 * s, 9, s] as never);
     this.map.setPaintProperty(L_DOT, 'circle-radius', ['interpolate', ['linear'], ['zoom'], 3, 1.4 * s, 9, 2.6 * s] as never);
     // Con la densidad, los cuadros reemplazan a cada rayo (si no, se tapan).
-    const each = this.active && !o.rayosDensidad;
+    const each = this.active && !o.rayosDensidad && !this.oculto;
     this.map.setLayoutProperty(L_BOLT, 'visibility', each && o.rayosSimbolo === 'rayo' ? 'visible' : 'none');
     this.map.setLayoutProperty(L_DOT, 'visibility', each && o.rayosSimbolo === 'punto' ? 'visible' : 'none');
     this.map.setLayoutProperty(L_DENS, 'visibility', this.active && o.rayosDensidad ? 'visible' : 'none');
     this.pulse();
+  }
+
+  private oculto = false;
+  /** Mientras se arma una foto o un video los rayos los dibuja captura.ts, cada uno en su minuto. */
+  ocultar(si: boolean) {
+    this.oculto = si;
+    this.configure();
+  }
+
+  /** Pide lo que falte de la última hora y espera a que llegue. */
+  async completar() {
+    for (let i = 0; i < 40 && this.fetching; i++) await new Promise((r) => setTimeout(r, 100));
+    if (this.active && this.store.firstGap(this.store.latest - this.needMin() * MIN, this.store.latest - MIN) !== null) await this.fetch();
   }
 
   /** Prende o apaga los rayos (y el pedido cada 30 s). */
@@ -352,6 +365,7 @@ export class Lightning {
   private pulse() {
     const on =
       this.active &&
+      !this.oculto &&
       this.opts().rayosDestello &&
       this.freshCount > 0 &&
       !document.hidden &&

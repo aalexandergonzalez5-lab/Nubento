@@ -49,5 +49,17 @@ Showalter difiere hasta 0,2 °C, la helicidad hasta 4 m²/s² y el DCAPE 14 J/kg
 superceldas difiere hasta 1,9 m/s porque acá el viento medio 0–6 km es el promedio simple en altura del trabajo original de
 Bunkers, y MetPy lo pesa por presión.
 
+La **temperatura convectiva** (nivel de condensación convectiva de la capa mezclada, el cruce más alto) difiere de MetPy hasta 0,3 °C
+en 45 sondeos.
+
+## Análisis, imagen y Nubi
+
+- `shared/sondeo-analisis.ts` arma el análisis tema por tema (energía, tapa, organización, rotación, granizo, ráfagas, agua, humedad).
+  Lo usan la ficha, la imagen y Nubi: dicen siempre lo mismo. El granizo sale del SHIP del SPC con lo medido. No trata tornados.
+- `src/sondeos/lamina.ts` dibuja todo en un PNG horizontal de 1920×1080, en el navegador, siempre en claro.
+- «Preguntarle a Nubi» manda qué sondeo se mira (`antes.sondeo`) y el servidor contesta con ese (`src/sondeos/nubi.ts`): cada tema, cada
+  índice, un nivel («en 500 hPa») o qué cambió desde el anterior. Lo del pronóstico sigue saliendo de los modelos. Si está prendida la IA, para
+  las preguntas libres recibe estos mismos datos.
+
 Los cortes de «baja», «moderada», «fuerte» y las frases son criterio de Nubento para resumir; el sondeo cuenta cómo estaba el aire
 a esa hora, no es un pronóstico.
