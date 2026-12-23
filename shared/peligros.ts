@@ -9,6 +9,7 @@
  */
 import { numero } from './formato.ts';
 import { CHANCE_TEXT, FUERZA, gradoDe, KT_MS, SUP_SUR, SUPERCELL_SHEAR_MS, type Chance, type Grado, type ModelDay } from './modelos.ts';
+import { GRANIZO_NOMBRE, granizoTxt } from './tipo-precip.ts';
 import type { SatStorm } from './tormentas-sat.ts';
 
 export type PeligroId = 'granizo' | 'rafagas' | 'intensa' | 'supercelda' | 'altura';
@@ -23,7 +24,8 @@ export const TAMANO: Record<Tamano, { cm: string; como: string; corto: string }>
 };
 
 export interface Peligros {
-  granizo: { c: Chance; tam: Tamano };
+  /** `frio`: hace frío ahí, así que puede ser graupel (granizoTxt). */
+  granizo: { c: Chance; tam: Tamano; frio?: boolean };
   /** Tamaño estimado de la piedra más grande (cm), solo para la ficha: ni avisos ni mapa. De `cmDe` (la mitad de los casos) a `cm` (lo superó 1 de cada 10). Ausentes en lo guardado antes. */
   cm?: number | null;
   cmDe?: number;
@@ -72,7 +74,7 @@ export interface VientoAhora { mu: number; mv: number; cu: number; cv: number; v
 /** La lluvia que estima el satélite en un núcleo: la más fuerte y el promedio de la zona de 10 mm/h o más (mm/h), el ancho de esa zona (km) y lo más que sumó en 1 h (mm). */
 export interface LluviaNucleo { mmh: number; media: number; ancho: number; h1: number | null }
 /** Lo propio de cada núcleo, además de lo que se ve en la imagen. Lo que falta no le baja nada. */
-export interface Propio { viento?: VientoAhora | null; lluvia?: LluviaNucleo | null; /** Altura de la tropopausa (km). */ trop?: number | null }
+export interface Propio { viento?: VientoAhora | null; lluvia?: LluviaNucleo | null; /** Altura de la tropopausa (km). */ trop?: number | null; /** Hace frío en el suelo (bulbo húmedo ≤ TW_FRIO). */ frio?: boolean }
 
 /** Lo demás que se sabe de una tormenta. Solo suma: lo que falta no le baja nada. */
 export interface Evidencia {
@@ -314,7 +316,7 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   const sube = (c: Chance, ...a: number[]) => Math.max(c, ...a) as Chance;
   const piso = !x ? 0 : Math.max(x.rafaga > 1 ? 3 : x.rafaga, x.granizo, x.acp ? (x.acp.severa ? 3 : 1) : 0) as Clase;
   return {
-    granizo: { c: sube(cg, x?.granizo ? x.granizo + 1 : 0, x?.acp?.granizo ?? 0), tam },
+    granizo: { c: sube(cg, x?.granizo ? x.granizo + 1 : 0, x?.acp?.granizo ?? 0), tam, ...(n.frio && { frio: true }) },
     cm,
     cmDe,
     rafagas: { c: sube(cr as Chance, x?.bajon ? (Math.min(2, cr + 1) as Chance) : 0, x?.rafaga ? x.rafaga + 1 : 0, x?.acp?.rafagas ? 2 : 0), kmh },
@@ -349,7 +351,7 @@ export const PEL_COLORS = ['#94a3b8', '#facc15', '#f97316', '#dc2626'] as const;
 /** Altura del tope: [km, color]. */
 export const ALT_STOPS: [number, string][] = [[8, '#38bdf8'], [10, '#22c55e'], [12, '#facc15'], [14, '#f97316'], [16, '#dc2626'], [18, '#a21caf']];
 
-export const PEL_NOMBRE: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas', intensa: 'Lluvia intensa', supercelda: 'Supercelda', altura: 'Altura del tope' };
+export const PEL_NOMBRE: Record<PeligroId, string> = { granizo: GRANIZO_NOMBRE, rafagas: 'Ráfagas', intensa: 'Lluvia intensa', supercelda: 'Supercelda', altura: 'Altura del tope' };
 
 /** Color de una altura (km). */
 export function colorAltura(km: number): string {
@@ -372,7 +374,7 @@ export function etiqueta(p: Peligros | null | undefined, q: PeligroId): string {
   const c = p[q]?.c;
   if (!c) return '';
   const w = CHANCE_TEXT[c].toLowerCase();
-  if (q === 'granizo') return `Prob. de granizo: ${w}`;
+  if (q === 'granizo') return `Prob. de ${granizoTxt(p.granizo.frio)}: ${w}`;
   if (q === 'rafagas') return `Prob. de ráfagas: ${w}`;
   if (q === 'intensa') return `Prob. de lluvia intensa: ${w}`;
   return `Prob. de supercelda: ${w}`;

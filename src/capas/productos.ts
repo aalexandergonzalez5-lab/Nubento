@@ -1,4 +1,5 @@
 /** Lo que se puede poner en un panel del mapa: la lluvia estimada (con su escala) y las vistas del satélite. */
+import { GRANIZO_NOMBRE } from '../../shared/tipo-precip.ts';
 import { numero } from '../../shared/formato.ts';
 import type { RainProductId } from '../../shared/lluvia.ts';
 import { PEL_NOMBRE, PELIGROS, type PeligroId } from '../../shared/peligros.ts';
@@ -55,7 +56,7 @@ export const NUBES: Record<NubesId, { name: string; short: string }> = {
 };
 export const VISTAS: VistaId[] = ['color', 'combo', 'foto', 'vapor', 'lluvia', 'acumulado', ...PELIGROS];
 export const esPeligro = (v: VistaId): v is PeligroId => (PELIGROS as string[]).includes(v);
-const CORTO: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas', intensa: 'Lluvia int.', supercelda: 'Supercelda', altura: 'Altura' };
+const CORTO: Record<PeligroId, string> = { granizo: GRANIZO_NOMBRE, rafagas: 'Ráfagas', intensa: 'Lluvia int.', supercelda: 'Supercelda', altura: 'Altura' };
 export const esLluvia = (v: VistaId): v is LluviaId => v === 'lluvia' || v === 'acumulado';
 export const nombreDe = (v: VistaId) => (esLluvia(v) ? PRODUCTOS[v] : esPeligro(v) ? { name: PEL_NOMBRE[v], short: CORTO[v] } : NUBES[v]);
 

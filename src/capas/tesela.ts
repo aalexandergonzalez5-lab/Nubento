@@ -18,6 +18,8 @@ export async function teselaPintada(url: string, lut: Uint8ClampedArray, modo: M
   bmp.close();
   const cod = new Uint8Array(w * h);
   for (let i = 0; i < cod.length; i++) cod[i] = data[i * 4];
-  const p = modo === 'temp' || modo === 'temp2' ? pintarTemp(cod, w, lut, modo === 'temp2') : modo === 'suave' || modo === 'crudo' ? pintar(cod, w, h, lut, modo === 'suave') : pintarFoto(cod, w, lut, modo);
+  // La lluvia trae abajo, si hay algo que no es lluvia, qué cae en cada punto: el doble de alta.
+  const conTipo = (modo === 'suave' || modo === 'crudo') && h === 2 * w;
+  const p = modo === 'temp' || modo === 'temp2' ? pintarTemp(cod, w, lut, modo === 'temp2') : modo === 'suave' || modo === 'crudo' ? pintar(conTipo ? cod.subarray(0, w * w) : cod, w, conTipo ? w : h, lut, modo === 'suave', conTipo ? cod.subarray(w * w) : null) : pintarFoto(cod, w, lut, modo);
   return createImageBitmap(new ImageData(p.data, p.w, p.h));
 }

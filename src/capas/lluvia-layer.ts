@@ -8,7 +8,7 @@ import { SAT_REGION } from '../../shared/satelite.ts';
 import { Fluir, movimientoEntre } from './fluir.ts';
 import type { Opciones } from './options.ts';
 import type { Palette } from './paletas.ts';
-import { lutDe } from './pintar.ts';
+import { lutTipos } from './pintar.ts';
 import { prepararVariante } from './pintor.ts';
 
 /** La lluvia va debajo de los bordes de los avisos y de los nombres del mapa. */
@@ -20,7 +20,7 @@ export const frameKey = (f: RainFrame) => `${f.id}-${f.v}`;
 /** Deja lista la tabla de colores y devuelve la variante (para la dirección de las teselas). */
 export function variante(pal: Palette, lo: number, smooth: boolean, version: number): string {
   const oscuro = document.documentElement.dataset.theme === 'oscuro';
-  return prepararVariante(`${pal.id}.${version}.${oscuro ? 'o' : 'c'}${smooth ? 's' : ''}`, smooth ? 'suave' : 'crudo', () => lutDe(pal, lo, oscuro));
+  return prepararVariante(`${pal.id}.${version}.${oscuro ? 'o' : 'c'}${smooth ? 's' : ''}`, smooth ? 'suave' : 'crudo', () => lutTipos(pal, lo, oscuro));
 }
 
 // ---------- capas ----------
@@ -64,7 +64,7 @@ export class LluviaLayer {
   private add(k: string, f: RainFrame, p: RainProductId, v: string, o: Opciones) {
     this.map.addSource(srcId(k), {
       type: 'raster',
-      tiles: [`nbval://lluvia/teselas/${p}/${f.id}/{z}/{x}/{y}.png?v=${f.v}${o.smooth ? '&s=1' : ''}&k=${encodeURIComponent(v)}`],
+      tiles: [`nbval://lluvia/teselas/${p}/${f.id}/{z}/{x}/{y}.png?v=${f.v}${p === 'lluvia' ? '&t=1' : ''}${o.smooth ? '&s=1' : ''}&k=${encodeURIComponent(v)}`],
       // Teselas de 256 px dibujadas a 512. Más zoom que 7 no agrega detalle: una celda mide ~2,5 km.
       tileSize: 512,
       bounds: [SAT_REGION.w, SAT_REGION.s, SAT_REGION.e, SAT_REGION.n],

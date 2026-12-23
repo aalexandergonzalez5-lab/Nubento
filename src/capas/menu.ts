@@ -1,4 +1,5 @@
 /** Textos del menú del mapa: categorías, y qué es cada cosa en una frase que entienda cualquiera. */
+import { GRANIZO_NOMBRE } from '../../shared/tipo-precip.ts';
 import type { Opciones } from './options.ts';
 
 export type Categoria = 'satelite' | 'seguimiento' | 'rayos' | 'severo' | 'sinoptica' | 'mas';
@@ -46,7 +47,7 @@ export const CAPAS: Record<Categoria, Boton[]> = {
     { q: 'megarrayos', esc: 'megarrayos', nombre: 'Megarrayos', frase: 'Los de 100 km o más. Tocá uno y mirá su recorrido.' },
   ],
   severo: [
-    { q: 'peligro:granizo', esc: 'granizo', nombre: 'Granizo', frase: 'Dónde es más probable y de qué tamaño podría ser.', calc: true },
+    { q: 'peligro:granizo', esc: 'granizo', nombre: GRANIZO_NOMBRE, frase: 'Dónde es más probable y de qué tamaño podría ser.', calc: true },
     { q: 'peligro:rafagas', esc: 'rafagas', nombre: 'Ráfagas', frase: 'Qué tormentas podrían dar viento fuerte, y hasta cuánto.', calc: true },
     { q: 'peligro:intensa', esc: 'intensa', nombre: 'Lluvia intensa', frase: 'Las que podrían anegar: cuánto llueve y qué tan lento van.', calc: true },
     { q: 'peligro:supercelda', esc: 'supercelda', nombre: 'Supercelda', frase: 'Las que podrían rotar, por su ambiente y sus señales.', calc: true },

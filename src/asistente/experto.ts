@@ -212,7 +212,7 @@ function responderA(x: Entendido, e: EntradaExperto): Respuesta {
   if (t && x.temas.every((k) => k === 'tornado')) return { ...base, ...SIN_TORNADO, fuente: '' };
   if (t === 'saludo') return { titulo: '¡Hola! Soy Nubi', texto: 'Preguntame por la lluvia, tormentas, granizo, viento, temperatura, ríos o alertas, para el día y la ciudad que quieras. También te explico palabras de meteorología.', fuente: 'Contesto con los datos de Nubento.' };
   if (x.pasado) return { ...base, titulo: 'Solo sé de ahora en adelante', texto: 'Para ver lo que ya pasó, tocá una estación en el mapa: ahí está su historial.', fuente: '' };
-  if (t === 'nieve') return { ...base, titulo: 'Todavía no pronostico nieve', texto: 'Te puedo decir la temperatura y la lluvia de ese día. Para nieve, mirá el pronóstico y las alertas del SMN.', fuente: '' };
+  if (t === 'nieve') return { ...base, titulo: 'Todavía no pronostico nieve', texto: 'Te puedo decir la temperatura y la lluvia de ese día. Para saber si está nevando ahora, prendé «Lluvia ahora» en el mapa: la nieve sale en violeta. Para los próximos días, mirá el pronóstico y las alertas del SMN.', fuente: '' };
   if (t === 'aviso') return { ...base, ...avisos(x, e) };
   if (t === 'rio') {
     const r = rios(e);

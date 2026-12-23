@@ -3,6 +3,7 @@
  * tormenta severa tiene (tope que sobresale, U/V fría, salto de rayos), con una flecha de hacia dónde va. Tocar una
  * (o una de la lista de la leyenda) abre su ficha y marca el contorno de su nube fría.
  */
+import { granizoTxt } from '../../shared/tipo-precip.ts';
 import { numero } from '../../shared/formato.ts';
 import { claimPanel, releasePanel } from './panel.ts';
 import type { Map as MlMap } from 'maplibre-gl';
@@ -534,7 +535,7 @@ export function tilesDe(s: SatStorm): { fuerte: Tile[]; alrededor: Tile[] } {
   const p = s.pel, f: Tile[] = [], a: Tile[] = [];
   const chance = (k: string, c: Chance, sub: [string, string, string, string]): Tile => ({ k, v: CHANCE_TEXT[c], sub: sub[c], warn: c === 3, prob: true });
   if (p) {
-    f.push(chance('Prob. de granizo', p.granizo.c, ['casi no hay chances', 'poco probable', 'es posible', 'muy posible']));
+    f.push(chance(`Prob. de ${granizoTxt(p.granizo.frio)}`, p.granizo.c, ['casi no hay chances', 'poco probable', 'es posible', 'muy posible']));
     if (p.granizo.c >= 2) f.push(p.cm != null ? { k: 'Tamaño', v: u(`~${n1(p.cmDe ?? p.cm)}`, 'cm'), sub: comoEs(p.cmDe ?? p.cm), est: true, warn: (p.cmDe ?? p.cm) >= 4 } : { k: 'Tamaño', v: mayus(TAMANO[p.granizo.tam].corto), sub: TAMANO[p.granizo.tam].cm, est: true });
     f.push(chance('Prob. de ráfagas', p.rafagas.c, ['poco viento', 'alguna puede haber', 'pueden pasar 70 km/h', 'pueden pasar 70 km/h']));
     if (p.viento && p.vientoDe !== undefined) f.push({ k: 'Ráfaga', v: u(`${p.vientoDe} a ${p.viento}`, 'km/h'), sub: 'lo más común y hasta cuánto', est: true, warn: p.viento >= RAFAGA_PROB[2] });
@@ -579,6 +580,7 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse, abierto = false
     p ? `<b>Lo que dan los modelos hoy ahí:</b> ${p.modelos.length ? p.modelos.join('; ') : 'sin datos'}.` : '',
     p?.suma ? `<b>Además:</b> ${esc(p.suma.join('; '))}.` : '',
     p?.cm != null ? '<b>Tamaño del granizo:</b> es lo más común en tormentas parecidas, comparadas con el radar; 1 de cada 10 pasó el doble o casi. El satélite no ve el granizo: puede ser menor, mayor o no caer.' : '',
+    p?.granizo.frio ? '<b>Graupel/granizo:</b> hace frío en el suelo, y así es común que caiga graupel (bolitas blancas y blandas) o granizo chico.' : '',
     p?.vientoDe !== undefined ? '<b>Ráfagas:</b> se estiman con la altura de la nube respecto de la tropopausa, los rayos, el aire que puede caer (WINDEX) y el viento de altura. La fórmula se ajustó con 527 tormentas medidas en aeropuertos argentinos: la mitad quedó por debajo del primer número y 9 de cada 10, por debajo del segundo. En un punto justo puede soplar más.' : '',
     p?.intensa?.mm ? '<b>Lluvia:</b> es la que estima el satélite, corregida con las estaciones. Lo que dejaría en un lugar es esa lluvia por lo que tarda en pasar (Doswell y otros 1996).' : '',
     p?.cmDe !== undefined ? '<b>Granizo, supercelda y lluvia intensa:</b> las cuentas se ajustaron con 6346 núcleos de tormenta de Estados Unidos vistos a la vez por satélite y por radar, porque acá no hay un radar público para comparar. De los que daban «alta», un poco más de la mitad lo tuvo.' : '',

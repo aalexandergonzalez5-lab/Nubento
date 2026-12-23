@@ -119,7 +119,7 @@ export function vivoEn(ns: Nucleo[], lon: number, lat: number, id?: number): Viv
   const g = max((p) => p.granizo.c), abajo = [...new Set(xs.flatMap((x) => x.n.pel.abajo ?? []))].slice(0, 3);
   return {
     id: n.id, clase: n.clase, eta, firme: !eta || (ch >= FIRME && !n.baja), baja: n.baja, km: Math.max(0, Math.round(distKm(n.lon, n.lat, lon, lat) - n.r)), hacia: Math.round(bearing(lon, lat, n.lon, n.lat)), rayosMin: n.perMin, salto: n.salto, ...(abajo.length ? { abajo } : {}),
-    granizo: { c: g, tam: Math.max(1, ...xs.filter((x) => menos(x.n.pel.granizo.c, x) === g).map((x) => x.n.pel.granizo.tam)) as Vivo['granizo']['tam'] },
+    granizo: { c: g, tam: Math.max(1, ...xs.filter((x) => menos(x.n.pel.granizo.c, x) === g).map((x) => x.n.pel.granizo.tam)) as Vivo['granizo']['tam'], ...(xs.some((x) => x.n.pel.granizo.frio) && { frio: true }) },
     rafagas: { c: max((p) => p.rafagas.c), kmh: n.pel.rafagas.kmh }, supercelda: { c: max((p) => p.supercelda.c) }, lluvia: max((p) => p.intensa?.c ?? 0),
     r: Object.fromEntries(CON_GRADO.map((q) => [q, Math.max(...xs.map((x) => menos(x.n.rg[q], x)))])) as Vivo['r'],
   };

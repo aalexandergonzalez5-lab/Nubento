@@ -18,6 +18,7 @@
  *   vuelta sale el aviso de la tormenta o un ACP, va adentro de ese y no aparte.
  * Las distancias, los tiempos y el «2 modelos» son elecciones de Nubento, no umbrales científicos.
  */
+import { diaFrio, granizoTxt } from '../../shared/tipo-precip.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import { SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
@@ -96,7 +97,7 @@ export function summaryPayload(r: ModelsPointResponse, date: string, url: string
   const icon = level >= 3 ? '⛈️' : level === 2 ? '🌩️' : '🌦️';
   const title = `${icon} ${place ? `${place} hoy` : 'Hoy'}: ${LEVEL_TEXT[level].toLowerCase()}`;
   // Muy corto: solo la probabilidad de cada cosa. Los valores y el porqué quedan en la web.
-  const frase = probabilidades([[k.storm.c, 'tormentas'], [k.hail.c, 'granizo'], [Math.max(k.sgust.c, k.gust.c) as Chance, 'viento fuerte']], 1);
+  const frase = probabilidades([[k.storm.c, 'tormentas'], [k.hail.c, granizoTxt(diaFrio(ds))], [Math.max(k.sgust.c, k.gust.c) as Chance, 'viento fuerte']], 1);
   const pico = wet && cd.peakHour !== null ? ` Más cerca de las ${cd.peakHour} h.` : '';
   return { title, body: `${frase}.${pico} Es un pronóstico.`, tag: 'resumen-modelos', url, silent: true };
 }
@@ -233,13 +234,13 @@ export function amenazaDe(h: StormHit, mmh: number | null = null, v?: Vivo | nul
   const km = v ? v.km : h.km, eta = v ? v.eta || null : v === null ? null : h.eta;
   // Con una tormenta común no se nombra granizo ni ráfagas: sería contradecir el título.
   const granizo = clase > 0 && (g ? g.c >= 2 : s.signals.includes('ot')), llueve = mmh !== null && mmh >= FUERTE_MMH;
-  const risks: string[] = [];
-  if (granizo) risks.push('🧊 granizo');
+  const risks: string[] = [], hielo = granizoTxt(g?.frio);
+  if (granizo) risks.push(`🧊 ${hielo}`);
   risks.push((v || v === null ? !!v?.salto : s.signals.includes('salto')) ? '⚡ rayos en aumento' : perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
   if (llueve) risks.push('🌧️ lluvia fuerte');
   if (clase > 0 && (r ? r.c >= 2 : fuerte)) risks.push('💨 ráfagas');
   // Para la notificación: solo la probabilidad, sin tamaños ni valores (asustan y no entran); el detalle está en la web.
-  const prob = clase > 0 ? probabilidades([[g ? g.c : granizo ? 2 : 0, 'granizo'], [r ? r.c : fuerte ? 2 : 0, 'ráfagas']], 2) : '';
+  const prob = clase > 0 ? probabilidades([[g ? g.c : granizo ? 2 : 0, hielo], [r ? r.c : fuerte ? 2 : 0, 'ráfagas']], 2) : '';
   const aviso = prob || `Con rayos${llueve ? ' y lluvia fuerte' : ''}`;
   return { id: s.id, km, eta, firme: v ? v.firme !== false : true, baja: !!v?.baja, fuerte, clase, que: CLASE_TEXT[clase].toLowerCase(), donde: `A ${Math.round(km)} km al ${rumbo(v ? v.hacia : h.from)}`, riesgos: risks.join(' · '), aviso };
 }

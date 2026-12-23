@@ -20,6 +20,7 @@ import { shareLink } from './enlace.ts';
 import { escenaImg, pintarEscenas } from './escena.ts';
 import { LongFlashLayer, longFlashText } from './largos-layer.ts';
 import { card, num, section, type Tile } from './lectura.ts';
+import { PTYPE_WORD, TIPOS, type TipoPintado } from '../../shared/tipo-precip.ts';
 import { Leyenda } from './leyenda.ts';
 import { LluviaLayer, variante } from './lluvia-layer.ts';
 import { avisarFallas, conFalla, recargarFallas, registrarProtocolo } from './pintor.ts';
@@ -212,7 +213,7 @@ export class CapasController {
       this.quietoTimer = window.setTimeout(() => {
         if (this.map.isMoving()) return;
         // Al mover el mapa cambia lo que se cuenta «en pantalla».
-        if (this.conRayos || this.trackOn) this.updated();
+        if (this.conRayos || this.trackOn || this.slots[this.index]?.f?.tipos) this.updated();
         // Si no se está animando, los otros cuadros recién se acomodan cuando hacen falta.
         if (this.playing) this.congelar(false);
       }, 250);
@@ -341,6 +342,14 @@ export class CapasController {
     else this.apply();
     void this.split?.refresh(force);
     this.onChange();
+  }
+
+  /** Qué cae, además de lluvia, en lo que se ve del mapa. */
+  private tiposALaVista(): TipoPintado[] {
+    const zs = this.opts.lluvia && this.opts.producto === 'lluvia' ? this.slots[this.index]?.f?.tipos : null;
+    if (!zs) return [];
+    const b = this.map.getBounds(), m = zs.reduce((a, [w, n, t]) => (w < b.getEast() && w + 2 > b.getWest() && n > b.getSouth() && n - 2 < b.getNorth() ? a | t : a), 0);
+    return TIPOS.filter((t, i): t is TipoPintado => t !== 'lluvia' && (m & (1 << i)) > 0);
   }
 
   private rebuild(frames: RainFrame[]) {
@@ -491,6 +500,7 @@ export class CapasController {
     this.legend.update({
       opts: o,
       pal: this.palette,
+      tipos: this.tiposALaVista(),
       rayos: this.conRayos ? (this.rayos?.stats() ?? null) : null,
       sat: o.satelite && (sat || this.hora === null) ? { when: h(sat?.time), vis: Boolean(sat?.vis), style: this.nubes, pal: this.paletaDe(this.nubes) } : null,
       ot: o.tormentasSat && !o.peligro && this.satOt ? { r: this.satOt.current(), when: h(ot) } : null,
@@ -582,7 +592,7 @@ export class CapasController {
       out.push({ k: 'Rayos a 10 km', v: n ? `${n}` : 'Ninguno', sub: n ? `en ${w} min · último hace ${Math.max(1, Math.round(lastMin ?? 0))} min` : `en los últimos ${w} min`, warn: n >= 10 });
     } else if (ctx) out.push({ k: 'Rayos a 10 km', v: '—', sub: 'sin datos de esa hora' });
     const conLluvia = this.opts.lluvia && this.opts.producto === 'lluvia';
-    if (!conLluvia && ctx && ctx.rr !== null) out.push({ k: 'Lluvia ahora', v: ctx.rr < 0.1 ? 'Nada' : rainWord(ctx.rr).replace(/^lluvia /, '').replace(/^./, (c) => c.toUpperCase()), sub: exagera(ctx) ? 'estimada · hoy exagera' : 'estimada' });
+    if (!conLluvia && ctx && ctx.rr !== null) out.push({ k: 'Lluvia ahora', v: ctx.rr < 0.1 ? 'Nada' : (ctx.tipo && ctx.tipo !== 'lluvia' ? PTYPE_WORD[ctx.tipo] : rainWord(ctx.rr)).replace(/^lluvia /, '').replace(/^./, (c) => c.toUpperCase()), sub: exagera(ctx) ? 'estimada · hoy exagera' : 'estimada' });
     for (const h of [1, 3, 24] as const) {
       const v = ctx?.acum?.[`${h}`];
       if (v === null || v === undefined || (this.acumulado && this.opts.acumHoras === h)) continue;

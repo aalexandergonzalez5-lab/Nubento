@@ -35,6 +35,8 @@ export interface RainFrame {
   coverage?: number;
   /** Acumulados: cuántos pluviómetros oficiales se usaron para ajustarlo. */
   pluvios?: number;
+  /** Lluvia del momento: dónde es nieve, graupel… [oeste, norte, un bit por tipo de TIPOS] de cada cuadro de 2°. Ausente: solo lluvia, o no se sabe. */
+  tipos?: [number, number, number][];
   /** Cambia si se vuelve a calcular con más imágenes (para no quedarse con teselas viejas). */
   v: number;
 }

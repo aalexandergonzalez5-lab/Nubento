@@ -10,6 +10,7 @@
  * Se ignoran Step, Decimals y comentarios (; o #).
  * Por debajo del primer valor no se pinta; por encima del último se usa el último color.
  */
+import { PTYPE_STOPS, type TipoPintado } from '../../shared/tipo-precip.ts';
 /** rr: lluvia por hora (mm/h) · acc: lluvia acumulada (mm) · ir: temperatura del tope (°C) · wv: vapor de agua (°C). */
 export type Family = 'rr' | 'acc' | 'ir' | 'wv';
 export const FAMILIAS: readonly Family[] = ['rr', 'acc', 'ir', 'wv'];
@@ -266,3 +267,6 @@ export const enEscala = (f: Family, [lo, hi]: readonly [number, number], t: numb
 export const posEscala = (f: Family, [lo, hi]: readonly [number, number], v: number) => (esSat(f) ? (v - lo) / (hi - lo) : Math.log(v / lo) / Math.log(hi / lo));
 /** Color de la paleta para un dato. En el satélite, lo más frío que el primer valor toma su color. */
 export const colorDe = (p: Palette, v: number) => colorAt(p.stops, esSat(p.family) ? Math.max(p.stops[0].v, v * p.scale) : v * p.scale);
+
+/** Lo que no es lluvia (nieve, graupel…) se pinta siempre con su paleta, sea cual sea la elegida para la lluvia. */
+export const PALETA_TIPO = Object.fromEntries(Object.entries(PTYPE_STOPS).map(([k, s]) => [k, generated(`nb-${k}`, k, 'rr', at(s.map((x) => x[0]), s.map((x) => x[1]))).stops])) as Record<TipoPintado, Palette['stops']>;

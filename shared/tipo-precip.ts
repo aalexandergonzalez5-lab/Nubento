@@ -15,13 +15,14 @@
  * El perfil sale del modelo GFS: es lo que el modelo espera, no una medición.
  */
 
-export type PrecipType = 'lluvia' | 'nieve' | 'aguanieve' | 'hielo' | 'engelante' | 'hielo-engelante';
+export type PrecipType = 'lluvia' | 'nieve' | 'aguanieve' | 'graupel' | 'hielo' | 'engelante' | 'hielo-engelante';
 
 export const PTYPE_WORD: Record<PrecipType, string> = {
   lluvia: 'lluvia',
   nieve: 'nieve',
   aguanieve: 'aguanieve (lluvia y nieve)',
-  hielo: 'granizo fino / hielo',
+  graupel: 'graupel posible',
+  hielo: 'granos de hielo',
   engelante: 'lluvia engelante',
   'hielo-engelante': 'hielo o lluvia engelante',
 };
@@ -83,41 +84,57 @@ export function ptypeOf(a: PtypeAreas): PrecipType {
   return ip === 'lluvia' && frz === 'lluvia' ? 'lluvia' : 'hielo-engelante';
 }
 
+/** Cómo viaja y se guarda el tipo de cada celda: el lugar en esta lista (0: lluvia, o no se sabe). */
+export const TIPOS = ['lluvia', 'nieve', 'aguanieve', 'graupel', 'hielo', 'engelante'] as const satisfies readonly PrecipType[];
+export type TipoPintado = Exclude<(typeof TIPOS)[number], 'lluvia'>;
+export const TIPO_CORTO: Record<TipoPintado, string> = { nieve: 'Nieve', aguanieve: 'Aguanieve', graupel: 'Graupel posible', hielo: 'Hielo', engelante: 'Lluvia engelante' };
+
 /**
- * Colores de la precipitación que no es lluvia (la lluvia usa «Nubento · Lluvia»), en mm/h de agua: nieve en
- * blancos y lavandas (la lluvia débil ya es celeste: que no se confundan), aguanieve en rosas, hielo y lluvia engelante en ocres (raros en Argentina, que se distingan).
+ * Bulbo húmedo (°C) hasta el que nieva, y hasta el que cae mezclada. De 75 448 observaciones de aeropuertos de Argentina y Chile
+ * (2015–2024, docs/tipo-precipitacion.md). El bulbo húmedo junta temperatura y humedad: con aire seco nieva con más grados.
  */
-export const PTYPE_STOPS: Record<Exclude<PrecipType, 'lluvia'>, [number, string][]> = {
-  nieve: [
-    [0.5, '#ffffff'],
-    [1, '#e6e4ff'],
-    [2.5, '#c9c3f5'],
-    [5, '#a597ea'],
-    [10, '#7c69d6'],
-    [25, '#5641b8'],
-  ],
-  aguanieve: [
-    [0.5, '#f9c6e4'],
-    [2.5, '#f08cc6'],
-    [10, '#d6459b'],
-    [25, '#a01d6c'],
-  ],
-  hielo: [
-    [0.5, '#f3d9a4'],
-    [2.5, '#e0b060'],
-    [10, '#c07a2a'],
-    [25, '#8a4a12'],
-  ],
-  engelante: [
-    [0.5, '#f3d9a4'],
-    [2.5, '#e0b060'],
-    [10, '#c07a2a'],
-    [25, '#8a4a12'],
-  ],
-  'hielo-engelante': [
-    [0.5, '#f3d9a4'],
-    [2.5, '#e0b060'],
-    [10, '#c07a2a'],
-    [25, '#8a4a12'],
-  ],
+export const TW_NIEVE = 0.2, TW_MEZCLA = 1.2;
+/** Con rayos, por encima de TW_NIEVE y hasta este bulbo húmedo puede caer graupel: arriba, casi todo lo que se observa es granizo. */
+export const TW_GRAUPEL = 6;
+/** Hasta acá se le dice «graupel/granizo»: más de la mitad de lo que informaron los aeropuertos fue graupel o granizo chico. */
+export const TW_FRIO = 9;
+
+/** Bulbo húmedo (°C) con la fórmula de Stull (2011), a partir de la temperatura (°C) y la humedad (%). */
+export function bulboHumedo(t: number, hr: number): number {
+  const h = Math.min(99, Math.max(5, hr));
+  return t * Math.atan(0.151977 * Math.sqrt(h + 8.313659)) + Math.atan(t + h) - Math.atan(h - 1.676331) + 0.00391838 * h ** 1.5 * Math.atan(0.023101 * h) - 4.686035;
+}
+
+/** Tipo en el suelo (lugar en TIPOS). `perfil`: lo que dice Bourgouin, solo para el hielo y la lluvia engelante. `rayos`: cayeron cerca. */
+export function tipoEn(tw: number, perfil: PrecipType | null, rayos: boolean): number {
+  if (!Number.isFinite(tw)) return 0;
+  if (tw <= TW_NIEVE && perfil === 'hielo') return 4;
+  if (tw <= TW_NIEVE && (perfil === 'engelante' || perfil === 'hielo-engelante')) return 5;
+  if (tw <= TW_NIEVE) return 1;
+  if (rayos && tw <= TW_GRAUPEL) return 3;
+  return tw <= TW_MEZCLA ? 2 : 0;
+}
+
+/** Con frío, lo que cae de una tormenta suele ser graupel (bolitas blandas) o granizo chico: se nombran los dos. */
+export const granizoTxt = (frio?: boolean) => (frio ? 'graupel/granizo' : 'granizo');
+/** Un día frío según los modelos: ni a la tarde pasa de 12 °C. */
+export function diaFrio(ds: { tmax: number | null }[]): boolean {
+  const x = ds.flatMap((d) => d.tmax ?? []);
+  return x.length > 0 && x.reduce((a, b) => a + b, 0) / x.length <= 12;
+}
+/** De junio a septiembre, los nombres fijos (botones, títulos) también. */
+export const esInvierno = (ms = Date.now()) => { const m = new Date(ms).getUTCMonth(); return m >= 5 && m <= 8; };
+export const GRANIZO_NOMBRE = esInvierno() ? 'Graupel/granizo' : 'Granizo';
+
+/**
+ * Colores de lo que no es lluvia (mm/h de agua): cada tipo, una familia que la lluvia no usa para esa intensidad. Nieve en lavandas,
+ * aguanieve en rosas, graupel en turquesas, hielo en grises y lluvia engelante en ocres.
+ */
+const escala = (cs: string[]): [number, string][] => cs.map((c, i) => [[0.1, 0.5, 2.5, 10, 25][i], c]);
+export const PTYPE_STOPS: Record<TipoPintado, [number, string][]> = {
+  nieve: escala(['#ebe7ff', '#cfc3fd', '#a78bfa', '#7650e6', '#4c2fb0']),
+  aguanieve: escala(['#fbcfe8', '#f7a8d4', '#ee70b5', '#d02a86', '#8f1259']),
+  graupel: escala(['#c4f7ee', '#7debdb', '#22c3af', '#0d8a86', '#0e5a78']),
+  hielo: escala(['#b4bbc6', '#8d96a5', '#69727f', '#4a5260', '#2d333d']),
+  engelante: escala(['#f3d9a4', '#e6bd72', '#cf9440', '#a5661f', '#6e3d0e']),
 };

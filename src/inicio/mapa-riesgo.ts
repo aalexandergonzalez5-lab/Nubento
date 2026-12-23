@@ -4,6 +4,7 @@
  * comparte. Encima de los colores va lo mínimo: nada los tapa.
  * Diseño y criterio propios; no es un producto oficial (docs/severo-inicio.md).
  */
+import { GRANIZO_NOMBRE } from '../../shared/tipo-precip.ts';
 import { llegadaTxt } from '../../shared/inicio.ts';
 import type { TormentaSevera } from '../../shared/inicio.ts';
 import { CHANCE_TEXT, GRADO_TEXT, GRADOS, type Chance, type Grado, type ModelsPointResponse } from '../../shared/modelos.ts';
@@ -21,8 +22,8 @@ import { PROB_TORMENTA, riesgosDe, tormentaDe, type RiesgoAhora } from './severo
 import { ZONAS, ZONAS_EN } from './zonas.ts';
 import { hora, nombreDia } from './texto.ts';
 
-const QUE: [Que, string, Icono | null][] = [['todo', 'Todo', null], ['tormenta', 'Tormenta', 'tormenta'], ['granizo', 'Granizo', 'granizo'], ['rafagas', 'Ráfagas', 'viento'], ['supercelda', 'Supercelda', 'tormenta'], ['lluvia', 'Lluvia fuerte', 'lluvia'], ['potencial', 'Potencial', 'potencial']];
-const DICHO: Record<Que, string> = { todo: 'Tiempo severo', tormenta: 'Probabilidad de tormenta', granizo: 'Granizo', rafagas: 'Ráfagas', supercelda: 'Supercelda', lluvia: 'Lluvia fuerte', potencial: 'Potencial de tormenta severa' };
+const QUE: [Que, string, Icono | null][] = [['todo', 'Todo', null], ['tormenta', 'Tormenta', 'tormenta'], ['granizo', GRANIZO_NOMBRE, 'granizo'], ['rafagas', 'Ráfagas', 'viento'], ['supercelda', 'Supercelda', 'tormenta'], ['lluvia', 'Lluvia fuerte', 'lluvia'], ['potencial', 'Potencial', 'potencial']];
+const DICHO: Record<Que, string> = { todo: 'Tiempo severo', tormenta: 'Probabilidad de tormenta', granizo: GRANIZO_NOMBRE, rafagas: 'Ráfagas', supercelda: 'Supercelda', lluvia: 'Lluvia fuerte', potencial: 'Potencial de tormenta severa' };
 /** Qué es cada cosa, sin números ni lugares (las cuentas están en como.ts). */
 const ES: Record<Exclude<Que, 'todo'>, string> = {
   tormenta: 'Lluvia con rayos y truenos. La mayoría no trae granizo ni viento fuerte: para eso mirá los otros botones.',

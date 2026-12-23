@@ -19,6 +19,9 @@ import { errorText } from '../glm/index.ts';
 import type { Flash } from '../glm/parse.ts';
 import { ajustar, campo, type Pluvio } from './ajuste.ts';
 import { VENTANA_MIN } from './calculo.ts';
+import { tiposDe, zonasDe } from './tipo.ts';
+import type { IsoGrid } from '../gfs/index.ts';
+import { TIPOS } from '../../../shared/tipo-precip.ts';
 import { calcularEnHilo, type Calcular } from './hilo.ts';
 
 const STEP = RR_STEP_MIN * 60_000;
@@ -51,6 +54,9 @@ export interface RainOptions {
   dir?: string | null;
   /** Horas de historia. */
   hours?: number;
+  /** Para saber si nieva: bulbo húmedo de los modelos a esa hora y el perfil del GFS si es de esa hora. */
+  bulbo?: (t: number) => Float32Array | null;
+  perfil?: (t: number) => IsoGrid | null;
   /** Lo que midieron las estaciones oficiales en 24 h, para ajustar los acumulados. */
   pluvios?: () => Pluvio[];
 }
@@ -63,6 +69,9 @@ export class SatRain {
   private pluvios: () => Pluvio[];
   private packed = new Map<string, Buffer>();
   private open = new Map<string, Uint8Array>();
+  /** Qué cae en cada celda, comprimido, y en qué zonas hay algo que no es lluvia. */
+  private tipos = new Map<string, { z: Buffer | null; zonas: [number, number, number][] }>();
+  private tipoAbierto = new Map<string, Uint8Array>();
   private tiles = new Map<string, Buffer>();
   private tileBytes = 0;
   private acc: Acc | null = null;
@@ -116,9 +125,15 @@ export class SatRain {
     if (!this.dir) return;
     await mkdir(this.dir, { recursive: true });
     for (const f of await readdir(this.dir)) {
+      const tp = /^(\d{12})\.tp$/.exec(f)?.[1];
+      if (tp && Date.now() - idTime(tp) <= this.keep + 3600_000) {
+        const z = await readFile(join(this.dir, f));
+        try { this.tipos.set(tp, z.length ? { z, zonas: zonasDe(inflateSync(z)) } : { z: null, zonas: [] }); } catch { /* cortado: se rehace */ }
+        continue;
+      }
       const id = /^(\d{12})\.mm$/.exec(f)?.[1];
       // Los .bin eran de la estimación de la NOAA, que se dejó de usar.
-      if (!id ? /\.bin$/.test(f) : Date.now() - idTime(id) > this.keep + 3600_000) await unlink(join(this.dir, f)).catch(() => undefined);
+      if (!id ? /\.(bin|tp)$/.test(f) : Date.now() - idTime(id) > this.keep + 3600_000) await unlink(join(this.dir, f)).catch(() => undefined);
       else if (id) this.packed.set(id, await readFile(join(this.dir, f)));
     }
   }
@@ -136,6 +151,8 @@ export class SatRain {
       for (const f of faltan().slice(0, 2)) if (await this.hacer(f, now)) break;
       this.filling ??= (async () => {
         for (const f of faltan()) await this.hacer(f, now);
+        // Los modelos pueden llegar después que la imagen (al arrancar): se completa cuando están.
+        for (const id of this.ids().reverse()) if (!this.tipos.has(id)) await this.tipar(id);
       })().catch(() => undefined).finally(() => (this.filling = null));
       const ult = this.newest();
       if (!ult || now - idTime(ult) > 60 * 60_000) throw new Error('faltan nubes o rayos de la última hora');
@@ -146,6 +163,35 @@ export class SatRain {
       this.status.ok = false;
       this.status.error = errorText(e);
     }
+  }
+
+  /** Decide qué cae en cada celda de una imagen. Si los modelos no cubren esa hora queda sin decidir, y se pinta como lluvia. */
+  private async tipar(id: string, g: Uint8Array | null = this.packed.has(id) ? inflateSync(this.packed.get(id)!) : null) {
+    const t = idTime(id), fin = t + FIN_RAYOS_MS, bulbo = g && this.o.bulbo?.(t);
+    if (!g || !bulbo) return;
+    const x = tiposDe(g, bulbo, this.o.perfil?.(t) ?? null, this.o.rayos(fin - VENTANA_MIN * 60_000, fin) ?? []), zonas = zonasDe(x);
+    const z = x.some((v) => v) ? ((await deflateP(x, { level: 6 })) as Buffer) : null;
+    this.tipos.set(id, { z, zonas });
+    for (const k of [...this.tiles.keys()]) if (k.startsWith(`lluvia/${id}/`)) this.drop(k);
+    if (this.dir) {
+      const a = join(this.dir, `${id}.tp`);
+      await writeFile(`${a}.tmp`, z ?? Buffer.alloc(0)).then(() => rename(`${a}.tmp`, a)).catch(() => undefined);
+    }
+    await pausa();
+  }
+  private tipoGrid(id: string): Uint8Array | null {
+    const hit = this.tipoAbierto.get(id), z = this.tipos.get(id)?.z;
+    if (hit || !z) return hit ?? null;
+    const g = new Uint8Array(inflateSync(z));
+    this.tipoAbierto.set(id, g);
+    if (this.tipoAbierto.size > 6) this.tipoAbierto.delete(this.tipoAbierto.keys().next().value!);
+    return g;
+  }
+  /** Qué cae ahí según esa imagen; null: no llueve o no se sabe. */
+  tipo(id: string | null, lon: number, lat: number): (typeof TIPOS)[number] | null {
+    const k = this.cell(lon, lat);
+    if (!id || k < 0 || !this.tipos.has(id) || !((this.grid(id)?.[k] ?? 0) > 1)) return null;
+    return TIPOS[this.tipoGrid(id)?.[k] ?? 0];
   }
 
   /** Calcula una imagen. false: todavía no se puede (faltan rayos) o falló. */
@@ -163,6 +209,7 @@ export class SatRain {
       if (!ir) throw new Error('no está la imagen');
       const g = await this.calcular(ir, antes ? this.o.ir(antes.id) : null, Float32Array.from(rs.flatMap((x) => [x.lon, x.lat, (fin - x.t) / 60_000])));
       const z = (await deflateP(g, { level: 6 })) as Buffer;
+      await this.tipar(id, g);
       this.packed.set(id, z);
       this.status.items = this.packed.size;
       if (this.dir) {
@@ -181,7 +228,9 @@ export class SatRain {
       if (now - idTime(id) > this.keep + STEP) {
         this.packed.delete(id);
         this.open.delete(id);
-        if (this.dir) void unlink(join(this.dir, `${id}.mm`)).catch(() => undefined);
+        this.tipos.delete(id);
+        this.tipoAbierto.delete(id);
+        if (this.dir) for (const x of ['mm', 'tp']) void unlink(join(this.dir, `${id}.${x}`)).catch(() => undefined);
       }
     for (const id of this.failed.keys()) if (now - idTime(id) > this.keep) this.failed.delete(id);
   }
@@ -289,7 +338,7 @@ export class SatRain {
       return { ...base, frames: a && g && g.coverage >= MIN_COVERAGE ? [{ id: a.id, time: new Date(idTime(a.id)).toISOString(), coverage: Math.round(g.coverage * 100) / 100, pluvios: a.pluvios, v: a.n }] : [] };
     }
     const ids = this.ids();
-    const frames: RainFrame[] = ralear(ids, idTime, min).map((id) => ({ id, time: new Date(idTime(id)).toISOString(), v: 1 }));
+    const frames: RainFrame[] = ralear(ids, idTime, min).map((id) => ({ id, time: new Date(idTime(id)).toISOString(), ...(this.tipos.get(id)?.zonas.length ? { tipos: this.tipos.get(id)!.zonas, v: 2 } : { v: 1 }) }));
     return { ...base, frames };
   }
 
@@ -371,19 +420,21 @@ export class SatRain {
    * Tesela de códigos (gris = código). Alejado, cada píxel se queda con el valor más alto de las celdas que cubre: un
    * chaparrón fuerte no desaparece al alejarse. 204: fuera de la región o sin lluvia. 404: no hay esa imagen.
    */
+  /** `conTipo`: si hay algo que no es lluvia, la tesela viene el doble de alta: abajo, qué cae en cada punto (lugar en TIPOS). */
   /** `suave`: de cerca, contornos redondeados entre celda y celda en vez de cuadraditos (es solo visual). */
-  tile(p: RainProductId, id: string, z: number, x: number, y: number, suave = false): { status: number; body: Buffer | null } {
-    const key = `${p}/${id}/${z}/${x}/${y}${suave ? 's' : ''}`;
+  tile(p: RainProductId, id: string, z: number, x: number, y: number, suave = false, conTipo = false): { status: number; body: Buffer | null } {
+    const key = `${p}/${id}/${z}/${x}/${y}${suave ? 's' : ''}${conTipo ? 't' : ''}`;
     const hit = this.tiles.get(key);
     if (hit) return hit.length ? { status: 200, body: hit } : { status: 204, body: null };
     const h = accHours(p);
     const src = h ? ([this.acc, this.accPrev].find((a) => a?.id === id)?.grids[h].g ?? null) : this.grid(id);
     if (!src) return { status: 404, body: null };
+    const tip = conTipo && !h ? this.tipoGrid(id) : null;
     const S = 256, n = 2 ** z, G = RR_GRID;
     const colAt = (px: number) => (((x + px / S) / n) * 360 - 180 - G.w) / G.step;
     const rowAt = (py: number) => (G.n - (Math.atan(Math.sinh(Math.PI * (1 - (2 * (y + py / S)) / n))) * 180) / Math.PI) / G.step;
-    const out = new Uint8Array(S * S);
-    let any = false;
+    const out = new Uint8Array(S * S * (tip ? 2 : 1));
+    let any = false, otro = false;
     const span = (a: number, b: number, max: number): [number, number] => {
       // Con detalle de sobra (menos de una celda por píxel), la celda del centro.
       if (b - a <= 1) return [Math.floor((a + b) / 2), Math.floor((a + b) / 2)];
@@ -399,27 +450,33 @@ export class SatRain {
         const v = rowAt(py + 0.5) - 0.5, a = Math.floor(v), fy = v - a;
         for (let px = 0; px < S; px++) {
           const u = medio[px], b = Math.floor(u), fx = u - b;
-          let s = 0, w = 0, hay = 0;
+          let s = 0, w = 0, hay = 0, mas = 0, tk = 0;
           for (let q = 0; q < 4; q++) {
             const j = a + (q >> 1), i = b + (q & 1), c = j < 0 || i < 0 || j >= G.H || i >= G.W ? 0 : src[j * G.W + i], k = (q >> 1 ? fy : 1 - fy) * (q & 1 ? fx : 1 - fx);
             if (c) hay += k;
-            if (c > 1) (s += c * k), (w += k);
+            if (c > 1) {
+              s += c * k;
+              w += k;
+              if (k > mas) (mas = k), (tk = tip ? tip[j * G.W + i] : 0);
+            }
           }
           out[py * S + px] = w >= 0.5 ? Math.round(s / w) : hay >= 0.5 ? 1 : 0;
           if (w >= 0.5) any = true;
+          if (tk && w >= 0.5) (out[(S + py) * S + px] = tk), (otro = true);
         }
         continue;
       }
       for (let px = 0; px < S; px++) {
         const [i0, i1] = cols[px];
         if (i1 < 0 || i0 >= G.W) continue;
-        let m = 0;
-        for (let j = Math.max(0, j0); j <= j1; j++) for (let i = Math.max(0, i0); i <= i1; i++) if (src[j * G.W + i] > m) m = src[j * G.W + i];
+        let m = 0, km = 0;
+        for (let j = Math.max(0, j0); j <= j1; j++) for (let i = Math.max(0, i0); i <= i1; i++) if (src[j * G.W + i] > m) m = src[(km = j * G.W + i)];
+        if (m > 1 && tip?.[km]) (out[(S + py) * S + px] = tip[km]), (otro = true);
         out[py * S + px] = m;
         if (m > 1) any = true;
       }
     }
-    const png = any ? encodePngIndexed(S, S, out, GRAY) : Buffer.alloc(0);
+    const png = any ? encodePngIndexed(S, otro ? S * 2 : S, otro ? out : out.subarray(0, S * S), GRAY) : Buffer.alloc(0);
     this.tiles.set(key, png);
     this.tileBytes += png.length + 100;
     while (this.tileBytes > MAX_TILE_BYTES) this.drop(this.tiles.keys().next().value!);
