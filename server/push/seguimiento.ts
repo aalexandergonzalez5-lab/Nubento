@@ -61,16 +61,17 @@ export interface Amenaza {
   que: string;
   donde: string;
   riesgos: string;
-  consejo: string;
+  /** La frase de la notificación: probabilidades, sin valores. */
+  aviso: string;
 }
 
 const hora = (ms: number) => new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires', hour12: false });
+const mayus = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const de5 = (m: number) => Math.max(5, Math.round(m / 5) * 5);
 
-export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number; near: NearLightning | null; storms: SatStorm[] | null; url: string; sat?: number | null }): PushPayload | null {
+export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number; near: NearLightning | null; storms: SatStorm[] | null; url: string }): PushPayload | null {
   const { now } = x;
   const base = { tag: 'tormenta', url: x.url };
-  const visto = x.sat ? `\n🛰️ Satélite de las ${hora(x.sat)}` : '';
   let h = mem.hilo ?? null;
 
   if (a) {
@@ -81,28 +82,27 @@ export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number
     const rayos = x.near?.complete ? !!x.near.nearest && x.near.nearest.km <= RAYOS_KM : true;
     const llega = (a.km <= LLEGA_KM || (a.eta !== null && a.eta <= LLEGA_MIN)) && rayos;
     const eta = a.eta === null ? null : de5(a.eta);
-    const cuanto = a.km <= 1 ? '📍 Encima tuyo' : `📍 ${a.donde}${eta !== null ? ` · ~${eta} min` : ''}`;
+    // Los riesgos primero y todo corrido: con el aviso cerrado, el celu muestra un solo renglón.
+    const cuerpo = `${a.aviso}. ${a.km <= 1 ? 'En tu zona' : a.donde}. Tocá para ver el detalle.`, dibujo = a.fuerte ? '⛈️' : '🌩️';
     if (h.e < 2 && llega && !(pausa && mem.fin!.paso)) {
-      // Si ya se avisó que venía, los riesgos ya los sabe; si es la primera noticia (o ahora es fuerte), van acá.
-      const nueva = h.e === 0 || (a.fuerte && !h.f) || (a.clase === 3 && !h.sev);
       h.e = 2;
       h.ta = now;
       h.f ||= a.fuerte;
       h.sev ||= a.clase === 3;
-      return { ...base, title: `${a.fuerte ? '⛈️' : '🌩️'} Ya llega a tu zona: ${a.que}`, body: [cuanto, nueva ? `Puede traer: ${a.riesgos}` : '', a.consejo].filter(Boolean).join('\n') + visto, important: a.fuerte };
+      return { ...base, title: `${dibujo} Ya llega: ${a.que}`, body: cuerpo, important: a.fuerte };
     }
     if (h.e === 0 && a.eta !== null && !pausa && (now - h.t0 >= CONFIRMAR_MS || a.eta <= SIN_ESPERA_MIN)) {
       h.e = 1;
       h.ta = now;
       h.f = a.fuerte;
       h.sev = a.clase === 3;
-      return { ...base, title: `${a.fuerte ? '⛈️' : '🌩️'} Viene una ${a.que} · llega ≈${hora(now + eta! * MIN)}`, body: `${cuanto}\nPuede traer: ${a.riesgos}${visto}` };
+      return { ...base, title: `${dibujo} ${mayus(a.que)} · llega ≈${hora(now + eta! * MIN)}`, body: cuerpo };
     }
     if (h.e > 0 && a.fuerte && (!h.f || (a.clase === 3 && !h.sev))) {
       h.f = true;
       h.sev ||= a.clase === 3;
       h.ta = now;
-      return { ...base, title: a.clase === 3 ? '⛈️ La tormenta ahora es severa' : '⛈️ La tormenta se puso más fuerte', body: `${cuanto}\nPuede traer: ${a.riesgos}${visto}`, important: h.e === 2 };
+      return { ...base, title: `⛈️ La tormenta ahora es ${a.clase === 3 ? 'severa' : 'muy fuerte'}`, body: cuerpo, important: h.e === 2 };
     }
     return null;
   }

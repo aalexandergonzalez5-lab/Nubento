@@ -11,7 +11,7 @@
 import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import type { PushPayload } from '../../shared/avisos-push.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
-import { bearing, distKm, distToHull, rumbo, tipFor } from './reglas.ts';
+import { bearing, distKm, distToHull, rumbo } from './reglas.ts';
 
 const MIN = 60_000;
 export const RAFAGA_KM = 25;
@@ -82,9 +82,9 @@ export function medidoNuevo(m: MemoriaMedido, x: EntradaMedido): PushPayload | n
   if (!c) return null;
   m[c.tipo] = { n: c.n, t: x.now };
   const a = c.km < 1.5 ? 'al lado tuyo' : `a ${Math.round(c.km)} km de vos`;
-  const donde = `📍 Medido en ${c.e.nombre}${c.km < 1.5 ? '' : `, al ${rumbo(bearing(x.lon, x.lat, c.e.lon, c.e.lat))}`}, a las ${hora(c.e.t)}`;
+  const donde = `Medido en ${c.e.nombre}${c.km < 1.5 ? '' : `, al ${rumbo(bearing(x.lon, x.lat, c.e.lon, c.e.lat))}`}, a las ${hora(c.e.t)}`;
   const base = { url: x.url, important: c.n === 2 };
   if (c.tipo === 'rafaga')
-    return { ...base, tag: 'medido-viento', title: `💨 Ráfaga de ${c.v} km/h ${a}`, body: `${donde}${c.tormenta ? ', con tormenta' : ''}\n${tipFor(['viento'], c.v)}` };
-  return { ...base, tag: 'medido-lluvia', title: `🌧️ ${mm(c.v)} mm en ${c.tipo === 'h1' ? '1 hora' : '24 horas'} ${a}`, body: `${donde}\n🚫 No cruces calles inundadas, ni a pie ni en auto.` };
+    return { ...base, tag: 'medido-viento', title: `💨 Ráfaga de ${c.v} km/h ${a}`, body: `${donde}${c.tormenta ? ', con tormenta' : ''}.` };
+  return { ...base, tag: 'medido-lluvia', title: `🌧️ ${mm(c.v)} mm en ${c.tipo === 'h1' ? '1 hora' : '24 horas'} ${a}`, body: `${donde}. No cruces calles inundadas.` };
 }

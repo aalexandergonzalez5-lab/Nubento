@@ -24,8 +24,9 @@ const celdas = [
 const ns = nucleosDe([storm()], celdas, pel);
 
 test('clase: de tormenta a severa; con rayos solos no alcanza para severa', () => {
-  assert.deepEqual([clasePor(0, 0, false), clasePor(1, 0, false), clasePor(0, 2, false), clasePor(1, 2, true), clasePor(2, 1, true)], [0, 1, 2, 2, 3]);
-  assert.equal(claseDe({ signals: [], perMin: 200, big: false, ot: null }), 2);
+  assert.deepEqual([clasePor(0, 0, false), clasePor(1, 0, false), clasePor(0, 2, false), clasePor(1, 2, true), clasePor(2, 1, true)], [0, 1, 1, 2, 3]);
+  assert.equal(clasePor(0, 1, false), 0, 'lluvia con algunos rayos: tormenta, sin apellido');
+  assert.equal(claseDe({ signals: [], perMin: 200, big: false, ot: null }), 1);
   assert.equal(CLASE_TEXT[3], 'Tormenta severa');
 });
 

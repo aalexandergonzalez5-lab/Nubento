@@ -43,8 +43,15 @@ export const SISTEMA_TEXT: Record<Clase, string> = { 0: 'Sistema grande de torme
 /** Rayos por minuto desde los que la actividad eléctrica suma uno o dos puntos. Un sistema grande junta los de muchas tormentas. */
 export const RAYOS_MIN = [15, 40] as const;
 export const electrico = (perMin: number, big = false): 0 | 1 | 2 => { const x = perMin / (big ? 4 : 1); return x >= RAYOS_MIN[1] ? 2 : x >= RAYOS_MIN[0] ? 1 : 0; };
-/** Con las señales del tope y la actividad eléctrica. Severa pide dos señales o más: con rayos solos no alcanza. */
+/** Una nube así de grande (km²) junta tormentas muy distintas: a cada lugar se le dice lo que le llega, no lo peor de toda la nube. */
+export const ANCHA_KM2 = 5000;
+export const esAncha = (s: Pick<SatStorm, 'big' | 'areaKm2'>) => s.big || s.areaKm2 >= ANCHA_KM2;
+/**
+ * Con las señales del tope y la actividad eléctrica. Con rayos solos no pasa de «fuerte» (y desde 40 por minuto): una lluvia
+ * moderada con rayos es una tormenta, sin apellido. Severa pide dos señales o más.
+ */
 export function clasePor(senales: number, elec: number, topeAlto: boolean): Clase {
+  if (!senales && !topeAlto) return elec > 1 ? 1 : 0;
   const t = senales + elec + (topeAlto ? 1 : 0);
   return t >= 4 && senales >= 2 ? 3 : t >= 2 ? 2 : t ? 1 : 0;
 }
@@ -52,6 +59,8 @@ export function clasePor(senales: number, elec: number, topeAlto: boolean): Clas
 export function claseDe(s: Pick<SatStorm, 'signals' | 'perMin' | 'big' | 'ot'>, p: Peligros | null | undefined = undefined): Clase {
   const c = clasePor(s.signals.length, electrico(s.perMin, s.big), (s.ot?.maxDiffK ?? 0) >= 10);
   if (!p) return c;
+  // Sin señales en el tope, el ambiente de los modelos no alcanza para decirle más que «fuerte».
+  if (!s.signals.length) return Math.max(c, p.granizo.c === 3 || p.rafagas.c === 3 ? 1 : 0) as Clase;
   if ((p.granizo.c === 3 && p.granizo.tam > 1) || p.rafagas.c === 3 || p.supercelda.c === 3) return 3;
   return Math.max(c, p.granizo.c >= 2 || p.rafagas.c >= 2 || p.supercelda.c >= 2 ? 2 : 0) as Clase;
 }

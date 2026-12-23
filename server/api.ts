@@ -53,7 +53,6 @@ import { HistoriaSat } from './providers/goes/historia.ts';
 import { countNear, SatTops } from './providers/goes/topes.ts';
 import { abiProcess, GoesSat } from './providers/goes/index.ts';
 import { SatDsi } from './providers/goes/dsi.ts';
-import { enZona, fotoAviso } from './push/foto.ts';
 import { crearRiesgo } from './riesgo.ts';
 import { nucleosDe, riesgoVivo, vivoEn, type Nucleo } from './nucleos.ts';
 import { crearPeligros, esAmbiente } from './peligros.ts';
@@ -188,7 +187,6 @@ export function createApi(opts: ApiOptions): Api {
   // Inestabilidad (CAPE, LI) del GOES-19: se baja solo mientras alguien la mira.
   const satDsi = opts.dsi ?? new SatDsi(opts.glmUpstream ?? httpGlm(), abiProcess().dsi);
   /** Fotos de las notificaciones ya hechas. */
-  const fotos = new Map<string, Buffer>();
   const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames });
   const riesgo = crearRiesgo(() => opts.modelos ?? null);
   const satStorms = new SatStorms(sat, {
@@ -554,14 +552,6 @@ export function createApi(opts: ApiOptions): Api {
         estaciones: () => estaciones?.oficiales() ?? [],
         orilla: (lon, lat) => orilla.km(lon, lat),
         modelos: opts.modelos ? (lon, lat) => opts.modelos!.point(lon, lat) : undefined,
-        satHora: () => {
-          const f = sat.frames().frames.at(-1);
-          return f ? Date.parse(f.time) : null;
-        },
-        foto: (lon, lat, t) => {
-          const id = sat.newest();
-          return id && enZona(lon, lat) ? `${opts.push!.url}/api/satelite/aviso.png?id=${id}&lon=${lon}&lat=${lat}${t === null ? '' : `&t=${t}`}` : null;
-        },
         log: (m) => console.log(m),
       })
     : null;
@@ -777,22 +767,6 @@ export function createApi(opts: ApiOptions): Api {
       const wait = (p: Promise<unknown>, ms: number) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
       await wait(Promise.all([sat.refresh(), gfs.get(), glm.refresh(Date.now(), 30), satDsi.refresh(Date.now())]), Math.max(waitBudgetMs, 12_000));
       return json(satStorms.get(id && /^\d{11}$/.test(id) ? id : null), 200, { 'cache-control': 'public, max-age=60' });
-    }
-    if (path === '/api/satelite/aviso.png') {
-      // La foto de una notificación: la zona de la persona (redondeada a ~1 km) en esa imagen.
-      const q = url.searchParams, n = (k: string) => Math.round(Number(q.get(k) || NaN) * 100) / 100;
-      const id = q.get('id') ?? '', lon = n('lon'), lat = n('lat'), t = Number(q.get('t')) || 0;
-      if (!/^\d{11}$/.test(id) || !enZona(lon, lat)) return new Response(null, { status: 400 });
-      const key = `${id}|${lon}|${lat}|${t}`;
-      let png = fotos.get(key);
-      if (!png) {
-        const fr = sat.irFrame(id);
-        if (!fr) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
-        png = fotoAviso(fr.ir, lon, lat, t ? (satStorms.get(id).storms.find((s) => s.id === t) ?? null) : null);
-        fotos.set(key, png);
-        if (fotos.size > 40) fotos.delete(fotos.keys().next().value!);
-      }
-      return new Response(new Uint8Array(png), { headers: { 'content-type': 'image/png', 'cache-control': 'private, max-age=3600' } });
     }
     if (path === '/api/satelite/traza') {
       // Por dónde pasaron los topes que sobresalen en las últimas 2 h.

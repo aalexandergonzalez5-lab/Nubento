@@ -22,7 +22,7 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   ]),
   t(null, 'Las tormentas de ahora también cuentan', [
     'Los modelos a veces no ven una tormenta que ya está. Por eso, para hoy se suman las que muestran el satélite y los rayos: si una ya está en un lugar o llegaría en las próximas 2 horas, vale lo más probable de las dos cosas.',
-    `Cuenta qué tan fuerte es: topes que sobresalen de la nube, forma de U o V fría, si los rayos aumentan de golpe y cuántos caen (desde ${RAYOS_MIN[0]} por minuto suma, desde ${RAYOS_MIN[1]} suma más).`,
+    `Cuenta qué tan fuerte es: topes que sobresalen de la nube, forma de U o V fría, si los rayos aumentan de golpe y cuántos caen (desde ${RAYOS_MIN[0]} por minuto suma, desde ${RAYOS_MIN[1]} suma más). Los rayos solos no alcanzan para pasar de «fuerte».`,
     'Con eso se la llama tormenta, fuerte, muy fuerte o severa. «Severa» pide al menos dos de esas señales con muchos rayos, o probabilidad alta de granizo grande, ráfagas severas o supercelda. Es una estimación: el satélite no ve el granizo ni el viento en el suelo.',
   ]),
   t('granizo', 'Granizo grande', [
