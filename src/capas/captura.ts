@@ -321,22 +321,6 @@ async function recordScreen(src: CaptureSource, out: HTMLCanvasElement, idx: num
   await deliver(new Blob(parts, { type }), `nubento-${src.product()}-${stamp()}.${type === 'video/mp4' ? 'mp4' : 'webm'}`);
 }
 
-/** Link que abre Nubento en este lugar, zoom y producto. */
-export function shareLink(map: MlMap, product: string): string {
-  const c = map.getCenter();
-  return `${location.origin}/#r=${c.lat.toFixed(3)},${c.lng.toFixed(3)},${map.getZoom().toFixed(1)},${product}`;
-}
-
-export function parseLink(hash: string): { lat: number; lng: number; zoom: number; product: string } | null {
-  const m = /^#r=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(\d+(?:\.\d+)?),([\w-]+)$/.exec(hash);
-  if (!m) return null;
-  const lat = Number(m[1]);
-  const lng = Number(m[2]);
-  const zoom = Number(m[3]);
-  if (Math.abs(lat) > 90 || Math.abs(lng) > 180 || zoom > 16) return null;
-  return { lat, lng, zoom, product: m[4]! };
-}
-
 export async function copyLink(url: string): Promise<'compartido' | 'copiado' | 'error'> {
   if (matchMedia('(pointer: coarse)').matches && navigator.share) {
     try {

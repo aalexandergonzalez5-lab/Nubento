@@ -14,7 +14,8 @@ import { esc } from '../ui/panel.ts';
 import { CapeLayer } from './cape-layer.ts';
 import { PeligroLayer } from './peligro-layer.ts';
 import { PEL_NOMBRE, type PeligroId } from '../../shared/peligros.ts';
-import { canMakeVideo, copyLink, saveAnimation, saveImage, shareLink, type CaptureInfo, type CaptureSource } from './captura.ts';
+import { canMakeVideo, copyLink, saveAnimation, saveImage, type CaptureInfo, type CaptureSource } from './captura.ts';
+import { shareLink } from './enlace.ts';
 import { escenaImg, pintarEscenas } from './escena.ts';
 import { LongFlashLayer, longFlashText } from './largos-layer.ts';
 import { card, num, section, type Tile } from './lectura.ts';
@@ -200,14 +201,14 @@ export class CapasController {
   }
 
   private varianteDe(p: VistaId): string {
-    if (!esLluvia(p)) return varianteSat(esPeligro(p) ? 'foto' : p, this.paletaDe(p), this.palVersion);
+    if (!esLluvia(p)) return varianteSat(esPeligro(p) ? this.opts.satEstilo : p, this.paletaDe(p), this.palVersion);
     return variante(this.paletaDe(p), PRODUCTOS[p].range[0], this.opts.smooth, this.palVersion);
   }
 
-  /** Las nubes: el estilo elegido o, si encima va otra cosa con sus colores, en grises (los dos colores juntos no se entienden). */
+  /** Las nubes: el estilo elegido, también con «Severo» (son marcas encima). Con la lluvia o la inestabilidad, en grises: dos escalas de colores juntas no se entienden. */
   private get nubes(): NubesId {
     const o = this.opts;
-    return o.lluvia || o.peligro || o.capeSat ? 'foto' : o.satEstilo;
+    return o.lluvia || o.capeSat ? 'foto' : o.satEstilo;
   }
   /** La lluvia o las nubes que se están viendo (null: ninguna). */
   private get vista(): LluviaId | NubesId | null {
@@ -743,7 +744,8 @@ export class CapasController {
     if (q === 'lluvia:ahora') return this.verVista('lluvia');
     if (q.startsWith('lluvia:')) return this.cambiar({ ...SOLO, lluvia: true, producto: 'acumulado', acumHoras: Number(q.slice(7)) as Opciones['acumHoras'] });
     if (q.startsWith('split:')) return this.setOption('split', Number(q.slice(6)) as Opciones['split']);
-    if (q.startsWith('estilo:')) return this.verVista(q.slice(7) as NubesId);
+    // Cambiar las nubes no saca lo de «Severo» que esté encima.
+    if (q.startsWith('estilo:')) return this.cambiar({ lluvia: false, capeSat: false, satelite: true, satEstilo: q.slice(7) as NubesId });
     if (q === 'capeSat') return this.cambiar({ ...SOLO, capeSat: true });
     if (q === 'alertas') return void document.dispatchEvent(new CustomEvent('nb-alertas', { detail: !this.alertsShown }));
     // De los rayos también se ve una forma a la vez.
@@ -767,7 +769,7 @@ export class CapasController {
   private prendido(q: string): boolean {
     const o = this.opts;
     if (q.startsWith('lluvia:')) return o.lluvia && (o.producto === 'lluvia' ? q === 'lluvia:ahora' : q === `lluvia:${o.acumHoras}`);
-    if (q.startsWith('estilo:')) return o.satelite && !o.lluvia && !o.peligro && !o.capeSat && o.satEstilo === q.slice(7);
+    if (q.startsWith('estilo:')) return o.satelite && !o.lluvia && !o.capeSat && o.satEstilo === q.slice(7);
     if (q === 'fondo:nubes') return o.satelite;
     if (q === 'fondo:lluvia') return o.lluvia;
     if (q.startsWith('split:')) return o.split === Number(q.slice(6));

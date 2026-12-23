@@ -1,7 +1,7 @@
 import type { Map as MlMap, ExpressionSpecification, GeoJSONSource } from 'maplibre-gl';
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { Theme } from '../map/basemaps.ts';
-import { dissolveByLevel, type LevelFill } from './disolver.ts';
+import type { LevelFill } from './disolver.ts';
 import { LEVEL_ORDER, acpType } from './logic.ts';
 import { CHICOS, ICONOS, type Icono } from './iconos.ts';
 import { insignias, type Insignia } from './insignias.ts';
@@ -267,7 +267,7 @@ function dissolveAsync(alerts: WarningFeature[]): Promise<LevelFill[]> {
     }
   }
   const w = worker;
-  if (!w) return Promise.resolve(dissolveByLevel(alerts));
+  if (!w) return import('./disolver.ts').then((m) => m.dissolveByLevel(alerts));
   return new Promise((resolve) => {
     const id = fillSeq;
     const done = (e: MessageEvent<{ id: number; out: LevelFill[] }>) => {

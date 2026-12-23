@@ -163,8 +163,6 @@ export class Inicio {
       if (!document.hidden) this.actualizar();
     }, 60_000);
     this.actualizar();
-    // El mapa de riesgo se deja bajado de antemano: al tocar «Severo» ya está.
-    if (!this.riesgo && !(navigator as { connection?: { saveData?: boolean } }).connection?.saveData) setTimeout(() => void import('./mapa-riesgo.ts').catch(() => {}), 4000);
     if (!this.motor)
       void import('./astro.ts').then((m) => {
         this.motor = m;
