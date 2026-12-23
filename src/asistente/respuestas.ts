@@ -9,7 +9,7 @@ import type { InicioResponse } from '../../shared/inicio.ts';
 import type { WarningFeature } from '../../shared/warnings.ts';
 import { porNucleo, type SatSignal, type SatStorm, type SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { rumbo } from '../../shared/estaciones.ts';
-import { CHANCE_TEXT, KT_MS, LEVEL_TEXT, SHIP_FAVORABLE, SUPERCELL_SHEAR_MS, TORNADO_SHEAR01_MS, consensusDay, dayLevel, dayProbs, dayTemps, type ModelsPointResponse } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, KT_MS, LEVEL_TEXT, nivelTexto, SHIP_FAVORABLE, SUPERCELL_SHEAR_MS, TORNADO_SHEAR01_MS, consensusDay, dayLevel, dayProbs, dayTemps, type ModelsPointResponse } from '../../shared/modelos.ts';
 import { hora, n0, n1, veredicto, type Tono } from '../inicio/texto.ts';
 
 export type PreguntaId = 'tormenta' | 'lluvia' | 'ropa' | 'ponerme' | 'severo' | 'potencial';
@@ -64,7 +64,7 @@ function lluviaDia(e: Entrada, date: string, cual: string): string | null {
   const pr = dayProbs(ds);
   const mm = pr.cd.precip ?? 0;
   const L = dayLevel(ds);
-  return `${cual}: probabilidad de lluvia ${CHANCE_TEXT[pr.rain.c].toLowerCase()} (${pr.rain.n} de ${pr.rain.of} modelos)${mm >= 1 ? `, unos ${n0(mm)} mm en todo el día` : ''}${L.level ? `. ${LEVEL_TEXT[L.level]}` : ''}.`;
+  return `${cual}: probabilidad de lluvia ${CHANCE_TEXT[pr.rain.c].toLowerCase()} (${pr.rain.n} de ${pr.rain.of} modelos)${mm >= 1 ? `, unos ${n0(mm)} mm en todo el día` : ''}${L.level ? `. ${nivelTexto(L)}` : ''}.`;
 }
 
 function lluvia(e: Entrada): Respuesta {
@@ -138,7 +138,7 @@ function severo(e: Entrada): Respuesta {
   if (c.lr75 !== null) p.push(`Gradiente 700–500 hPa: ${n1(c.lr75)} °C/km.`);
   const peor = dias.slice(1).map((x) => ({ i: x.i, l: dayLevel(x.ds).level })).filter((x) => x.l > L.level).sort((a, b) => b.l - a.l)[0];
   return {
-    titulo: `${LEVEL_TEXT[L.level]} ${CUAL[i]}`,
+    titulo: `${nivelTexto(L)} ${CUAL[i]}`,
     texto: `${L.wet} de ${L.of} modelos dan lluvia con inestabilidad.${peor ? ` Ojo: ${CUAL[peor.i]} sube a «${LEVEL_TEXT[peor.l].toLowerCase()}».` : ''}`,
     puntos: p,
     fuente: 'Máximos del día según ECMWF, GFS e ICON (no todos dan cada dato, y no tienen por qué coincidir a la misma hora). Umbrales del SPC. Es pronóstico, no un sondeo medido.',

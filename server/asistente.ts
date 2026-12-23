@@ -12,7 +12,7 @@
  */
 import { PREGUNTAS, responder, type Entrada } from '../src/asistente/respuestas.ts';
 import { groupWarnings, warningsAtPoint } from '../src/warnings/logic.ts';
-import { CHANCE_TEXT, LEVEL_TEXT, dayLevel, dayProbs, dayTemps } from '../shared/modelos.ts';
+import { CHANCE_TEXT, nivelTexto, dayLevel, dayProbs, dayTemps } from '../shared/modelos.ts';
 import { PREGUNTA_MAX } from '../shared/nubi.ts';
 
 export interface IaRespuesta {
@@ -54,7 +54,7 @@ export function datosPara(e: Entrada): string {
     const ds = e.modelos!.models.flatMap((m) => m.days.filter((d) => d.date === f));
     const pr = dayProbs(ds), t = dayTemps(e.modelos!.models, f), L = dayLevel(ds);
     const dia = new Date(`${f}T12:00:00-03:00`).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', timeZone: TZ });
-    out.push(`PRONÓSTICO ${dia} (acuerdo de ECMWF, GFS e ICON): ${t.tmin !== null && t.tmax !== null ? `mínima ${Math.round(t.tmin)} °C, máxima ${Math.round(t.tmax)} °C, ` : ''}probabilidad de lluvia ${CHANCE_TEXT[pr.rain.c].toLowerCase()}, ${Math.round(pr.cd.precip ?? 0)} mm, ráfagas de ${Math.round((pr.cd.gust ?? 0) * 3.6)} km/h. ${LEVEL_TEXT[L.level]}.`);
+    out.push(`PRONÓSTICO ${dia} (acuerdo de ECMWF, GFS e ICON): ${t.tmin !== null && t.tmax !== null ? `mínima ${Math.round(t.tmin)} °C, máxima ${Math.round(t.tmax)} °C, ` : ''}probabilidad de lluvia ${CHANCE_TEXT[pr.rain.c].toLowerCase()}, ${Math.round(pr.cd.precip ?? 0)} mm, ráfagas de ${Math.round((pr.cd.gust ?? 0) * 3.6)} km/h. ${nivelTexto(L)}.`);
   }
   if (!dias.length) out.push('PRONÓSTICO: sin datos ahora.');
   // Lo mismo que contestan los botones: ya está redactado con cuidado y dice de dónde sale.

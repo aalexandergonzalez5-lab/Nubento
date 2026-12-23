@@ -7,7 +7,7 @@
 import type { Respuesta } from '../shared/nubi.ts';
 import type { WarningFeature } from '../shared/warnings.ts';
 import type { SatSignal, SatStorm } from '../shared/tormentas-sat.ts';
-import { KT_MS, LEVEL_TEXT, SUPERCELL_SHEAR_MS, consensusDay, dayLevel, type ModelsPointResponse } from '../shared/modelos.ts';
+import { KT_MS, nivelTexto, SUPERCELL_SHEAR_MS, consensusDay, dayLevel, type ModelsPointResponse } from '../shared/modelos.ts';
 import { activeAt, notExpired, warningsAtPoint } from '../src/warnings/logic.ts';
 import { bearing, distKm, distToHull, rumbo } from './push/reglas.ts';
 import { VEL_MAX, type CeldaRayos } from './celdas-rayos.ts';
@@ -262,7 +262,7 @@ export function cazarDia(d: DatosCaza, fecha: string, cual: string, ciudades: P2
   return {
     titulo: cerca ? `${may(cual)}, lo mejor a menos de ${A_MANO_KM} km: ${zonas[0].l.nombre}` : `${may(cual)} no hay nada cerca; la zona con más potencial es ${zonas[0].l.nombre}`,
     texto: 'Es para planear. Antes de salir preguntame «¿qué tormenta cazo?» y te digo cuál mirar y desde dónde.',
-    puntos: zonas.map((z) => `${z.l.nombre} (a ${n0(z.km)} km): ${LEVEL_TEXT[z.L.level].toLowerCase()}, ${z.L.wet} de ${z.L.of} modelos${z.c.cape !== null ? `. CAPE ${n0(z.c.cape)} J/kg` : ''}${z.c.shear !== null ? `, cortante ${n0(z.c.shear / KT_MS)} nudos` : ''}${z.c.peakHour !== null ? `, lo más inestable cerca de las ${z.c.peakHour} h` : ''}.${oficial(z.l) ? ' Hay una alerta oficial para ese día.' : ''}`),
+    puntos: zonas.map((z) => `${z.l.nombre} (a ${n0(z.km)} km): ${nivelTexto(z.L).toLowerCase()}, ${z.L.wet} de ${z.L.of} modelos${z.c.cape !== null ? `. CAPE ${n0(z.c.cape)} J/kg` : ''}${z.c.shear !== null ? `, cortante ${n0(z.c.shear / KT_MS)} nudos` : ''}${z.c.peakHour !== null ? `, lo más inestable cerca de las ${z.c.peakHour} h` : ''}.${oficial(z.l) ? ' Hay una alerta oficial para ese día.' : ''}`),
     fuente,
   };
 }

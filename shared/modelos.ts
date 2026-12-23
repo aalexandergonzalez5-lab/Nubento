@@ -186,22 +186,28 @@ export const TORNADO_TEXT: Record<Chance, string> = { 0: 'Sin señal', 1: 'Poco 
 
 /**
  * Nivel del día (resumen propio de Nubento, no del SPC ni una probabilidad): 0 si ningún modelo da lluvia con
- * inestabilidad; si alguno la da, 1, y sube a 2 si el día «de acuerdo» entre modelos (consensusDay) tiene SHIP > 1,
- * señal de supercelda o ráfagas de tormenta severa (del modelo o WINDEX), y a 3 con SHIP > 4, ráfagas de 121 km/h del modelo,
+ * inestabilidad; si alguno la da, 1. Para pasar de ahí la tormenta tiene que ser al menos «media» (más de la mitad de los
+ * modelos). Sube a 2 si también es al menos «media» la señal de granizo grande, o si el día «de acuerdo» entre modelos
+ * (consensusDay) tiene SHIP > 1 o ráfagas de tormenta severa (del modelo o WINDEX), y a 3 con SHIP > 4, ráfagas de 121 km/h del modelo,
  * o supercelda junto con granizo de 5 cm o ráfagas posibles de 121 km/h. El WINDEX solo no alcanza.
+ * El viento en altura solo (señal de supercelda sin granizo ni ráfagas) no cuenta: en verano hay casi todos los días en el
+ * centro del país y «fuertes» salía siempre. Se sigue viendo en la fila de superceldas.
  * El ambiente de tornado no cuenta: se ve solo en su mapa y no puede cambiar un aviso.
  */
 export function dayLevel(days: ModelDay[]): { level: DayLevel; wet: number; of: number } {
   const wet = days.filter((d) => daySignals(d).wet).length;
   let level: DayLevel = 0;
-  if (wet) {
-    level = 1;
-    const c = daySignals(consensusDay(days));
-    if (c.ship1 || c.sup || c.gust || c.stormGust) level = 2;
+  if (wet) level = 1;
+  if (chanceOf(wet, days.length) >= 2) {
+    const p = dayProbs(days), c = daySignals(p.cd);
+    if (p.hail.c >= 2 || c.ship1 || c.gust || c.stormGust) level = 2;
     if (c.ship4 || c.gustSig || (c.sup && (c.ship1 || c.stormGustSig))) level = 3;
   }
   return { level, wet, of: days.length };
 }
+
+/** El nivel en palabras. Si solo los menos dan tormentas, «posibles» suena a más de lo que es. */
+export const nivelTexto = (L: { level: DayLevel; wet: number; of: number }): string => (L.level === 1 && chanceOf(L.wet, L.of) === 1 ? 'Pocas chances de tormentas' : LEVEL_TEXT[L.level]);
 
 /** Lluvia del día que cuenta como «llueve» (criterio de Nubento): 1 mm o más. */
 export const RAIN_MM = 1;

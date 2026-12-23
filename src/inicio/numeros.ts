@@ -125,7 +125,7 @@ export function proximasHtml(r: ModelsPointResponse | null, fechas: string[], no
       const t = consensus(ds.map((d) => d.partes?.[k]?.t ?? null)), mm = consensus(ds.map((d) => d.partes?.[k]?.mm ?? null)), c = ch[k]?.c ?? 0;
       if (t === null || mm === null) return;
       const dia = f === hoy ? 'Hoy' : nombreDia(f, fechas.indexOf(f));
-      out.push(`<li><b>${p}</b><small>${dia}, ${HORAS[k]} h</small>${c ? iconoSvg('tormenta') : mm >= 0.5 ? iconoSvg('lluvia') : k === 0 || k === 3 ? LUNA : iconoSvg('sol')}<strong>${n0(t)}°</strong><span>${mm >= 0.5 ? `${n0(Math.max(1, mm))} mm` : 'Sin lluvia'}</span><span>${c ? `Tormenta: ${CHANCE_TEXT[c].toLowerCase()}` : 'Sin tormenta'}</span></li>`);
+      out.push(`<li><b>${p}</b><small>${dia}, ${HORAS[k]} h</small>${c >= 2 ? iconoSvg('tormenta') : mm >= 0.5 ? iconoSvg('lluvia') : k === 0 || k === 3 ? LUNA : iconoSvg('sol')}<strong>${n0(t)}°</strong><span>${mm >= 0.5 ? `${n0(Math.max(1, mm))} mm` : 'Sin lluvia'}</span><span>${c ? `Tormenta: ${CHANCE_TEXT[c].toLowerCase()}` : 'Sin tormenta'}</span></li>`);
     });
   }
   return out.length ? `<h2>Las próximas horas</h2><ol class="ph">${out.join('')}</ol><p class="ini-fte">Pronóstico: promedio de ECMWF y GFS.</p>` : '';

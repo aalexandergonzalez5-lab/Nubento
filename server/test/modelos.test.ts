@@ -74,7 +74,7 @@ test('resumen por día en hora argentina, lluvia del día y máximos de la zona'
 });
 
 test('acuerdo entre modelos: mediana (o promedio de dos) y nivel del día', async () => {
-  const { consensus, dayLevel, chanceOf } = await import('../../shared/modelos.ts');
+  const { consensus, dayLevel, chanceOf, nivelTexto } = await import('../../shared/modelos.ts');
   assert.equal(consensus([1.5, 0.8, null]), 1.15);
   assert.equal(consensus([0.2, 3, 0.6]), 0.6);
   assert.equal(consensus([null, null]), null);
@@ -85,7 +85,15 @@ test('acuerdo entre modelos: mediana (o promedio de dos) y nivel del día', asyn
   assert.equal(dayLevel([day({ ship: 3 }), day({ ship: 1.3 }), day({ ship: 0.6 })]).level, 2);
   // Severo pide las dos cosas a la vez: ambiente de supercelda y granizo o ráfagas fuertes. Una sola, «fuertes».
   assert.equal(dayLevel([day({ ship: 1.4, shearStorm: 25 }), day({ ship: 1.4, shearStorm: 25 })]).level, 3);
-  assert.equal(dayLevel([day({ ship: 0.3, shearStorm: 25 }), day({ ship: 0.3, shearStorm: 25 })]).level, 2);
+  // Mucho viento en altura sin señal de granizo ni ráfagas: pasa casi todos los días de verano y no es «fuertes».
+  assert.equal(dayLevel([day({ ship: 0.3, shearStorm: 25 }), day({ ship: 0.3, shearStorm: 25 })]).level, 1);
+  assert.equal(dayLevel([day({ ship: 0.7, shearStorm: 25 }), day({ ship: 0.6, shearStorm: 25 })]).level, 2);
+  // Un modelo solo de tres con tormenta, por fuerte que la dé: pocas chances.
+  const seco = day({ precip: 0, ship: 0, shearStorm: null, windex: null });
+  const uno = dayLevel([day({ ship: 5, shearStorm: 30, windex: 80 }), seco, seco]);
+  assert.equal(uno.level, 1);
+  assert.equal(nivelTexto(uno), 'Pocas chances de tormentas');
+  assert.equal(nivelTexto(dayLevel([day({}), day({}), seco])), 'Tormentas posibles');
   assert.equal(dayLevel([day({ windex: 70 }), day({ windex: 70 })]).level, 2);
   assert.deepEqual([chanceOf(0, 3), chanceOf(1, 3), chanceOf(2, 3), chanceOf(3, 3), chanceOf(1, 2)], [0, 1, 2, 3, 1]);
 });

@@ -20,6 +20,10 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     `Ningún peligro se pinta si el modelo no da tormenta. Se cuenta como tormenta si en el mismo rato da ${n1(STORM_MM)} mm de lluvia o más y hay energía en el aire (CAPE de ${WET_CAPE} J/kg o más). Donde eso pasa sin nada severo, el mapa va en azul: tormentas comunes.`,
     'Los índices se miran a la hora de la tormenta, no en el peor momento del día. Así no suma un ambiente fuerte que nunca se junta con una tormenta.',
   ]),
+  t(null, 'Cuándo dice «tormentas fuertes»', [
+    'Tienen que pasar dos cosas: que más de la mitad de los modelos dé tormentas, y que además coincidan en granizo grande o en ráfagas muy fuertes. Si no, dice «tormentas posibles», o «pocas chances» cuando las da uno solo de tres.',
+    'El viento en altura solo no alcanza: en verano hay casi todos los días. Se ve aparte, en la fila de superceldas.',
+  ]),
   t(null, 'Las tormentas de ahora también cuentan', [
     'Los modelos a veces no ven una tormenta que ya está. Por eso, para hoy se suman las que muestran el satélite y los rayos: si una ya está en un lugar o llegaría en las próximas 2 horas, vale lo más probable de las dos cosas.',
     `Cuenta qué tan fuerte es: topes que sobresalen de la nube, forma de U o V fría, si los rayos aumentan de golpe y cuántos caen (desde ${RAYOS_MIN[0]} por minuto suma, desde ${RAYOS_MIN[1]} suma más). Los rayos solos no alcanzan para pasar de «fuerte».`,

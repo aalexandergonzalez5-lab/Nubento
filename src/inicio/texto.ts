@@ -5,7 +5,7 @@ import type { WarningFeature } from '../../shared/warnings.ts';
 import { SAFE_KM, SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
 import { ALREDEDOR_KM, type InicioResponse, type TormentaCerca } from '../../shared/inicio.ts';
 import { rumbo, type PuntoHist } from '../../shared/estaciones.ts';
-import { LEVEL_TEXT, dayLevel, consensusDay, type ModelsPointResponse } from '../../shared/modelos.ts';
+import { nivelTexto, dayLevel, consensusDay, type ModelsPointResponse } from '../../shared/modelos.ts';
 
 export const n0 = (x: number) => Math.round(x).toLocaleString('es-AR').replace('-', '−');
 export const n1 = (x: number) => (Math.round(x * 10) / 10).toString().replace('.', ',').replace('-', '−');
@@ -88,7 +88,7 @@ export function veredicto({ now, p, inicio, avisos, modelos, sinRayo }: EntradaV
   const ds = modelos?.models.flatMap((m) => m.days.filter((d) => d.date === hoy)) ?? [];
   const L = ds.length ? dayLevel(ds) : null;
   const pico = ds.length ? consensusDay(ds).peakHour : null;
-  const despues = L && L.level > 0 ? `${LEVEL_TEXT[L.level]} hoy según ${L.wet} de ${L.of} modelos${pico !== null ? `, más cerca de las ${pico} h` : ''}.` : '';
+  const despues = L && L.level > 0 ? `${nivelTexto(L)} hoy según ${L.wet} de ${L.of} modelos${pico !== null ? `, más cerca de las ${pico} h` : ''}.` : '';
   const falta = [inicio.tormentas ? '' : 'el satélite', r?.complete ? '' : 'los rayos', avisos ? '' : 'los avisos oficiales'].filter(Boolean);
   if (falta.length)
     return { tono: 'info', ir: null, titulo: 'Por ahora no vemos nada cerca', texto: `Todavía falta que lleguen ${falta.join(' y ')}. ${rayoTxt} ${despues}`.replace(/\s+/g, ' ').trim() };

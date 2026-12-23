@@ -11,7 +11,7 @@ import type { WarningsResponse } from '../../shared/warnings.ts';
 import type { EstacionMeteo, HistorialEstacion, PuntoHist } from '../../shared/estaciones.ts';
 import { rumbo } from '../../shared/estaciones.ts';
 import { cosZenith } from '../../shared/sol.ts';
-import { CHANCE_TEXT, LEVEL_TEXT, chanceOf, consensusDay, dayLevel, dayTemps, KT_MS, type ModelsPointResponse } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, nivelTexto, chanceOf, consensusDay, dayLevel, dayTemps, KT_MS, type ModelsPointResponse } from '../../shared/modelos.ts';
 import { activeAt, groupWarnings, warningsAtPoint } from '../warnings/logic.ts';
 import type { ModelsCard } from '../ui/modelos.ts';
 import { esc } from '../ui/panel.ts';
@@ -445,8 +445,8 @@ export class Inicio {
       .map((f, i) => {
         const ds = r.models.flatMap((m) => m.days.filter((d) => d.date === f));
         const L = dayLevel(ds), mm = consensusDay(ds).precip ?? 0, t = dayTemps(r.models, f);
-        const que = L.level ? LEVEL_CORTO[L.level] : mm >= 1 ? 'Lluvia' : 'Sin lluvia';
-        return `<span class="tr-d"><b>${nombreDia(f, i)}</b>${iconoSvg(L.level ? 'tormenta' : mm >= 1 ? 'lluvia' : 'sol', `l${L.level}`)}<span class="tr-t">${t.tmax !== null ? `<b>${n0(t.tmax)}°</b> ` : ''}${t.tmin !== null ? `${n0(t.tmin)}°` : ''}</span><i>${que}</i></span>`;
+        const pocas = L.level === 1 && chanceOf(L.wet, L.of) === 1, que = pocas ? 'Pocas chances de tormenta' : L.level ? LEVEL_CORTO[L.level] : mm >= 1 ? 'Lluvia' : 'Sin lluvia';
+        return `<span class="tr-d"><b>${nombreDia(f, i)}</b>${iconoSvg(L.level && !pocas ? 'tormenta' : mm >= 1 ? 'lluvia' : 'sol', `l${L.level}`)}<span class="tr-t">${t.tmax !== null ? `<b>${n0(t.tmax)}°</b> ` : ''}${t.tmin !== null ? `${n0(t.tmin)}°` : ''}</span><i>${que}</i></span>`;
       })
       .join('')}</button>`;
   }
@@ -531,7 +531,7 @@ export class Inicio {
         L.level >= 2 && (cd.windex ?? 0) > 0 ? ['viento', `Ráfagas de hasta ${n0(cd.windex! * KT_MS * 3.6)} km/h si hay tormenta`] : cd.gust !== null && cd.gust * 3.6 >= 40 ? ['viento', `Ráfagas de ${n0(cd.gust * 3.6)} km/h`] : null,
       ].filter((x): x is [Icono, string] => !!x);
       const bar = t.tmin !== null && t.tmax !== null ? `<span class="pd-t"><i>${n0(t.tmin)}°</i><s><u style="left:${(((t.tmin - lo) / (hi - lo)) * 100).toFixed(0)}%;right:${(((hi - t.tmax) / (hi - lo)) * 100).toFixed(0)}%"></u></s><b>${n0(t.tmax)}°</b></span>` : '';
-      return `<li><div class="pd-c"><strong>${dia}</strong>${bar}</div><p class="pd-n l${L.level}">${L.level || ext.length ? LEVEL_TEXT[L.level] : 'Sin tormentas ni lluvia importante'}</p>${ext.length ? `<ul class="pd-x">${ext.map(([i, x]) => `<li>${iconoSvg(i)}${x}</li>`).join('')}</ul>` : ''}</li>`;
+      return `<li><div class="pd-c"><strong>${dia}</strong>${bar}</div><p class="pd-n l${L.level}">${L.level || ext.length ? nivelTexto(L) : 'Sin tormentas ni lluvia importante'}</p>${ext.length ? `<ul class="pd-x">${ext.map(([i, x]) => `<li>${iconoSvg(i)}${x}</li>`).join('')}</ul>` : ''}</li>`;
     });
     return `<h2>Próximos días</h2><ul class="pd">${filas.join('')}</ul>
       <details class="pd-d"><summary>Ver granizo, ráfagas y superceldas por modelo</summary>${this.c.modelos.homeHtml(p.lon, p.lat)}</details>
