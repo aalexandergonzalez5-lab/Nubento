@@ -20,6 +20,7 @@ import { bajarHttp } from './providers/estaciones/comun.ts';
 import { createApi } from './api.ts';
 import { archivoDatos, discoFile, textFileFromEnv } from './github-file.ts';
 import { ModelStore } from './providers/modelos/index.ts';
+import { Sinoptica } from './providers/sinoptica/index.ts';
 import { runInChild } from './providers/modelos/correr.ts';
 import { runFile } from './providers/modelos/guardado.ts';
 import { ecmwf, gfs, httpNet, icon } from './providers/modelos/fuentes.ts';
@@ -53,6 +54,8 @@ const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: f
   modelos: fixtures
     ? null
     : new ModelStore([ecmwf(httpNet()), gfs(httpNet()), icon(httpNet())], (m) => console.log(m), runInChild, (id) => runFile(process.env.RENDER_EXTERNAL_URL ? textFileFromEnv(`modelos/${id}.bin`) : discoFile(resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos'), 'modelos', `${id}.bin`), textFileFromEnv(`modelos/${id}.bin`)))),
+  // Carta sinóptica (frentes, presión y chorro) con el ECMWF, en segundo plano.
+  sinoptica: fixtures ? null : new Sinoptica(resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos'), 'sinoptica.json'), (m) => console.log(m)),
   // Notificaciones al celu. El secreto: NUBENTO_PUSH_SECRETO o, si no está, uno de los que ya tiene el servidor.
   push: {
     file: archivoDatos('avisos/suscripciones.bin', true),

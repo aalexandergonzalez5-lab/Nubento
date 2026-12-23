@@ -29,7 +29,7 @@ import { ahoraDatos, cercanasHtml, cieloModelo, estacionHtml, porModeloHtml, pro
 import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
 import { cambioLuz, contraAyer, duracion, fecha, hora, n0, n1, nombreDia, nubes, rayoCerca, veredicto, type Veredicto } from './texto.ts';
 
-export type Destino = 'satelite' | 'lluvia' | 'rayos' | 'tormentas' | 'alertas' | 'acp' | 'rios' | 'estaciones' | 'sondeos';
+export type Destino = 'satelite' | 'lluvia' | 'rayos' | 'tormentas' | 'alertas' | 'acp' | 'rios' | 'estaciones' | 'sondeos' | 'sinoptica';
 export interface Lugar {
   lon: number;
   lat: number;
@@ -74,6 +74,7 @@ const ICO = {
   rayos: ico('<path d="M13 2.5 5.5 13.5H11l-1 8 7.5-11H12z"/>'),
   alertas: ico('<path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.2M12 17v.1"/>'),
   rios: ico('<path d="M3 8c3-2.6 6-2.6 9 0s6 2.6 9 0M3 13c3-2.6 6-2.6 9 0s6 2.6 9 0M3 18c3-2.6 6-2.6 9 0s6 2.6 9 0"/>'),
+  sinoptica: ico('<path d="M3 15.5c5-6.500 12-7.500 18-4.500"/><path d="m6.500 11.500 1.300-5 3.700 3zM14 9l2.600-4.300 2.400 4.900z" fill="currentColor"/>'),
   estaciones: ico('<path d="M9.2 13.6V5.2a2.8 2.8 0 0 1 5.6 0v8.4a5 5 0 1 1-5.6 0Z"/><path d="M12 9v8"/>'),
   sondeos: ico('<path d="M12 2.8a5.4 5.4 0 0 1 5.4 5.6c0 3.2-2.6 5.4-4.3 7h-2.2c-1.7-1.6-4.3-3.8-4.3-7A5.4 5.4 0 0 1 12 2.8z"/><path d="M12 15.4v3M10 18.4h4v3h-4z"/>'),
   gente: ico('<circle cx="9" cy="8.5" r="3.4"/><path d="M2.8 19.5c.4-3.6 3-5.600 6.200-5.600s5.800 2 6.200 5.600M15.600 5.400a3.200 3.200 0 0 1 0 6.200M18 14.400c1.900.8 3 2.600 3.200 5.100"/>'),
@@ -84,7 +85,7 @@ const ICO = {
 type Vista = 'ahora' | 'severo' | 'dias' | 'cielo';
 const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['severo', 'Severo'], ['dias', 'Días'], ['cielo', 'Sol y Luna']];
 const LEVEL_CORTO = ['', 'Tormentas posibles', 'Pueden ser fuertes', 'Pueden ser severas'];
-const DOCK: [Destino, string][] = [['satelite', 'Satélite'], ['lluvia', 'Seguimiento'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['rios', 'Ríos'], ['estaciones', 'Estaciones'], ['sondeos', 'Sondeos']];
+const DOCK: [Destino, string][] = [['satelite', 'Satélite'], ['lluvia', 'Seguimiento'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['sinoptica', 'Frentes'], ['rios', 'Ríos'], ['estaciones', 'Estaciones'], ['sondeos', 'Sondeos']];
 
 const clave = (p: { lon: number; lat: number }) => `${p.lat.toFixed(2)},${p.lon.toFixed(2)}`;
 

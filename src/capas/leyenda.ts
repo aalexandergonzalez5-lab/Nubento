@@ -28,6 +28,8 @@ export interface Referencias {
   sinModelos: boolean;
   /** Hacia dónde van: de qué imagen es y cuántas hay en pantalla. */
   camino: { time: number | null; count: number; error: string | null } | null;
+  /** La carta sinóptica, ya armada ('': apagada). */
+  sinoptica: string;
   cape: { info: DsiInfo | null; when: string; error: string | null } | null;
 }
 
@@ -40,11 +42,12 @@ export class Leyenda {
     this.el.className = 'rlegend';
     this.el.hidden = true;
     host.append(this.el);
-    this.el.addEventListener('toggle', (e) => (this.mas = (e.target as HTMLDetailsElement).open), true);
+    this.el.addEventListener('toggle', (e) => (e.target as Element).classList.contains('rl-mas') && (this.mas = (e.target as HTMLDetailsElement).open), true);
   }
 
   update(r: Referencias) {
     const { opts: o } = r;
+    const queAbierta = Boolean(this.el.querySelector<HTMLDetailsElement>('.rl-sin .rl-que')?.open);
     const nubes = r.sat ? satLegendHtml(r.sat.when, r.sat.vis, r.sat.style, r.sat.pal) : '';
     // Los colores de las nubes hacen falta a la vista; la foto se entiende sola. Lo largo queda plegado: tapaba el mapa.
     const nubesAparte = r.sat && r.sat.style !== 'foto';
@@ -55,6 +58,7 @@ export class Leyenda {
       nubesAparte ? '' : nubes,
     ].join('');
     this.el.innerHTML = [
+      r.sinoptica,
       o.lluvia ? lluviaHtml(o, r.pal) : '',
       o.rayos ? rayosHtml(o, r.rayos) : '',
       r.camino ? caminoHtml(r.camino, o) : '',
@@ -63,6 +67,8 @@ export class Leyenda {
       nubesAparte ? nubes : '',
       resto ? `<details class="rl-mas"${this.mas ? ' open' : ''}><summary>${r.tsat ? 'Lista de tormentas y más' : 'Más referencias'}</summary>${resto}</details>` : '',
     ].join('');
+    const que = this.el.querySelector<HTMLDetailsElement>('.rl-sin .rl-que');
+    if (que) que.open = queAbierta;
     this.el.hidden = !this.el.innerHTML.trim();
     const p = PRODUCTOS[o.producto];
     this.el.setAttribute('aria-label', o.lluvia ? `Escala de ${p.name.toLowerCase()} (paleta ${r.pal.name}), de ${p.range[0]} a ${p.range[1]} ${p.unit}: ${p.words.map((w) => `${w.text} cerca de ${w.at}`).join(', ')}` : 'Referencias del satélite y los rayos');

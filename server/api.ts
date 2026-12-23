@@ -35,6 +35,7 @@ import type { InicioResponse } from '../shared/inicio.ts';
 import { esActual } from '../shared/rios.ts';
 import { enAlerta } from '../src/rios/logic.ts';
 import type { ModelStore } from './providers/modelos/index.ts';
+import type { Sinoptica } from './providers/sinoptica/index.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
 import { Rios } from './providers/rios/index.ts';
@@ -122,6 +123,8 @@ export interface ApiOptions {
   respaldo?: TextFile | null;
   /** Pronóstico de tormentas de GFS, ECMWF e ICON (se baja solo con sondeo continuo). */
   modelos?: ModelStore | null;
+  /** Carta sinóptica: frentes, presión y chorro. */
+  sinoptica?: Sinoptica | null;
   /** Notificaciones al celu: dónde guardar las suscripciones (cifradas). Sin esto, apagadas. */
   push?: { file: TextFile; secret?: string; url: string; selfUrl?: string } | null;
 }
@@ -563,6 +566,23 @@ export function createApi(opts: ApiOptions): Api {
       })
     : null;
   if (push && opts.polling) push.start(opts.push?.selfUrl);
+  if (opts.polling) void opts.sinoptica?.start();
+  let sinSnap: { at: number; json: string } | null = null;
+  function sinopticaRoute(url: URL): Response {
+    const sin = opts.sinoptica;
+    if (!sin) return json({ error: 'La carta no está disponible en este servidor' }, 404);
+    if (url.pathname === '/api/sinoptica/lineas') {
+      const l = sin.lineas(Number(url.searchParams.get('t')));
+      return l ? json(l, 200, { 'cache-control': 'public, max-age=3600' }) : json({ error: 'No hay carta de esa hora' }, 404, { 'cache-control': 'no-store' });
+    }
+    if (url.pathname !== '/api/sinoptica') return json({ error: 'no existe' }, 404);
+    if (!sinSnap || Date.now() - sinSnap.at > 60_000) {
+      const id = sat.newest(), r = sin.ver(Date.now(), id ? (lon, lat) => sat.value(id, lon, lat) : null);
+      if (!r) return json({ error: 'La carta se está armando' }, 503, { 'retry-after': '60', 'cache-control': 'no-store' });
+      sinSnap = { at: Date.now(), json: JSON.stringify(r) };
+    }
+    return new Response(sinSnap.json, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60' } });
+  }
   const modelos = opts.modelos ?? null;
   if (modelos && opts.polling) {
     modelos.start();
@@ -881,6 +901,7 @@ export function createApi(opts: ApiOptions): Api {
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') return path.startsWith('/api/') ? new Response(null, { status: 405 }) : null;
       if (path.startsWith('/api/lluvia/')) return lluviaRoute(url);
+      if (path.startsWith('/api/sinoptica')) return sinopticaRoute(url);
       if (path === '/api/warnings') return warnings(req);
       if (path === '/api/lugar') return lugar(url);
       if (path === '/api/inicio') return inicioRoute(url);

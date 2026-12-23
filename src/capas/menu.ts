@@ -1,13 +1,14 @@
 /** Textos del menú del mapa: categorías, y qué es cada cosa en una frase que entienda cualquiera. */
 import type { Opciones } from './options.ts';
 
-export type Categoria = 'satelite' | 'seguimiento' | 'rayos' | 'severo' | 'mas';
+export type Categoria = 'satelite' | 'seguimiento' | 'rayos' | 'severo' | 'sinoptica' | 'mas';
 
 export const CATEGORIAS: { id: Categoria; nombre: string; titulo: string; bajada: string }[] = [
   { id: 'satelite', nombre: 'Satélite', titulo: 'Satélite', bajada: 'Las nubes desde el espacio, cada 10 minutos. Se ve una a la vez.' },
   { id: 'seguimiento', nombre: 'Seguimiento', titulo: 'Seguimiento', bajada: 'Dónde llueve, dónde están las tormentas y hacia dónde van. La lluvia es una estimación de NOAA con satélites.' },
   { id: 'rayos', nombre: 'Rayos', titulo: 'Rayos', bajada: 'Los detecta el satélite, casi en vivo.' },
   { id: 'severo', nombre: 'Severo', titulo: 'Tiempo severo', bajada: 'Qué puede traer cada tormenta, juntando el satélite con los modelos. Se ve una a la vez; para comparar, dividí la pantalla desde Más. Es información no oficial: el satélite no ve el granizo, el viento ni los tornados.' },
+  { id: 'sinoptica', nombre: 'Sinóptica', titulo: 'Sinóptica', bajada: 'El tiempo a lo grande: los frentes y los centros de presión arriba del satélite. La barra de tiempo sigue hasta 48 horas adelante. Es un análisis automático con el modelo europeo, no una carta oficial.' },
   { id: 'mas', nombre: 'Más', titulo: 'Pantalla', bajada: 'Comparar dos o cuatro mapas lado a lado.' },
 ];
 
@@ -50,6 +51,11 @@ export const CAPAS: Record<Categoria, Boton[]> = {
     { q: 'peligro:supercelda', esc: 'supercelda', nombre: 'Supercelda', frase: 'Las que podrían rotar, por su ambiente y sus señales.', calc: true },
     { q: 'peligro:tornado', esc: 'tornado', nombre: 'Tornado', frase: 'Dónde el ambiente ayuda a que una supercelda dé uno. No dice que lo haya: desde el satélite no se ve.', calc: true },
     { q: 'peligro:altura', esc: 'altura', nombre: 'Altura', frase: 'Hasta cuántos kilómetros llega el tope de cada una.', calc: true },
+  ],
+  sinoptica: [
+    { q: 'sinoptica', esc: 'sinoptica', nombre: 'Frentes', frase: 'Dónde chocan el aire frío y el cálido, y los centros de alta y baja presión.', calc: true },
+    { q: 'sinIsobaras', esc: 'sinIsobaras', nombre: 'Isobaras', frase: 'Líneas de igual presión: cuanto más juntas, más viento.' },
+    { q: 'sinChorro', esc: 'sinChorro', nombre: 'Chorro', frase: 'El río de viento fuerte a unos 10 km de altura, que empuja los frentes y organiza tormentas.' },
   ],
   mas: [
     { q: 'split:2', esc: 'split2', nombre: 'Dividir en 2', frase: 'Dos vistas de la misma tormenta, sincronizadas.' },

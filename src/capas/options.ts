@@ -26,6 +26,10 @@ export interface Opciones {
   megarrayos: boolean;
   /** Inestabilidad del satélite (CAPE del GOES-19, cielo despejado). */
   capeSat: boolean;
+  /** Sinóptica: frentes y centros de presión; isobaras; corriente en chorro. */
+  sinoptica: boolean;
+  sinIsobaras: boolean;
+  sinChorro: boolean;
   /** Pantalla dividida: cantidad de paneles y qué muestran los paneles 2 a 4. */
   split: 1 | 2 | 4;
   splitVistas: VistaId[];
@@ -70,6 +74,9 @@ export const DEFAULT_OPTIONS: Opciones = {
   peligro: null,
   megarrayos: false,
   capeSat: false,
+  sinoptica: false,
+  sinIsobaras: false,
+  sinChorro: false,
   split: 1,
   splitVistas: ['combo', 'lluvia', 'vapor'],
   palettes: {},

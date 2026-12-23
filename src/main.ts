@@ -250,6 +250,7 @@ async function initMap() {
     capas.setSplitHooks({
       basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos),
       pick: (lng, lat) => pickAt(new ml.LngLat(lng, lat)),
+      lugar: () => state.probe ?? state.user,
       hora: (t) => {
         horaMapa = t;
         ponerAvisosEnMapa();
@@ -1381,7 +1382,7 @@ let pendiente: (() => void) | null = null;
 /** Capas que prendió un botón del inicio (y no la persona en el mapa): se apagan al entrar por otro botón. */
 /** La capa que se prendió al entrar desde el inicio: al entrar por otro botón se apaga. */
 let capaDelInicio: CapaInicio | null = null;
-const CAPA: Partial<Record<Destino, CapaInicio>> = { lluvia: 'seguimiento', satelite: 'satelite', rayos: 'rayos', tormentas: 'seguimiento' };
+const CAPA: Partial<Record<Destino, CapaInicio>> = { lluvia: 'seguimiento', satelite: 'satelite', rayos: 'rayos', tormentas: 'seguimiento', sinoptica: 'sinoptica' };
 
 /** Con el inicio ya a la vista, baja lo que va a pedir el mapa. No lo arma: eso ocuparía la placa gráfica y pediría datos sin que nadie lo mire. */
 function precargarMapa() {
@@ -1443,7 +1444,7 @@ function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
   setNivel(d === 'sondeos' ? 2 : d === 'alertas' || d === 'acp' || d === 'rios' ? 1 : 0, false);
   irAlMapa(() => {
     const p = en ?? state.probe ?? state.user;
-    if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' || d === 'lluvia' ? 5.5 : d === 'tormentas' || d === 'rayos' ? 6.2 : 7.2, padding: sheetPadding(), duration: 600 });
+    if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sinoptica' ? 3.4 : d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' || d === 'lluvia' ? 5.5 : d === 'tormentas' || d === 'rayos' ? 6.2 : 7.2, padding: sheetPadding(), duration: 600 });
     const k = CAPA[d];
     if (capaDelInicio && capaDelInicio !== k) capas?.capa(capaDelInicio, false);
     const nuestra = k && (capaDelInicio === k || !capas?.capaPrendida(k)) ? k : null;
