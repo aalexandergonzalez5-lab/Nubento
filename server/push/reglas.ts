@@ -28,7 +28,8 @@ import { fenomenoDe } from '../../src/warnings/fenomeno.ts';
 import { medidoNuevo, type MemoriaMedido } from './medido.ts';
 import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import { LLEGA_KM, seguir, type Amenaza, type MemoriaTormenta } from './seguimiento.ts';
-import { TAMANO } from '../../shared/peligros.ts';
+import { CLASE_TEXT, claseDe, TAMANO, type Clase } from '../../shared/peligros.ts';
+import type { Vivo } from '../../shared/inicio.ts';
 import { CHANCE_TEXT, dayLevel, dayProbs, KT_MS, LEVEL_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
 
 export const STORM_ETA_MIN = 90;
@@ -160,8 +161,9 @@ export function stormsFor(storms: SatStorm[], lon: number, lat: number, only: Pu
   if (only === 'no') return [];
   const out: StormHit[] = [];
   for (const s of storms) {
-    if (only === 'fuertes' && !s.signals.length) continue;
-    if (Math.abs(s.cy - lat) > 2 || Math.abs(s.cx - lon) > 2.5) continue;
+    if (only === 'fuertes' && !claseDe(s, s.pel)) continue;
+    // El centro de un sistema enorme puede quedar lejísimo y tener igual la tormenta encima.
+    if (!s.big && (Math.abs(s.cy - lat) > 2 || Math.abs(s.cx - lon) > 2.5)) continue;
     const km = distToHull(lon, lat, s.hull, s.cx, s.cy);
     if (km > STORM_LOOK_KM) continue;
     // Seguimiento: se proyecta la tormenta (su ancho) hacia donde va. Llega a tu zona si su camino pasa a
@@ -179,6 +181,12 @@ export function stormsFor(storms: SatStorm[], lon: number, lat: number, only: Pu
     if (km <= 1 || (eta !== null && eta <= STORM_ETA_MIN)) out.push({ s, km, eta, from: bearing(lon, lat, s.cx, s.cy) });
   }
   return out.sort((a, b) => (a.eta ?? 0) - (b.eta ?? 0) || b.s.signals.length - a.s.signals.length);
+}
+
+/** Suma los sistemas enormes con una parte activa que llega al lugar, aunque de la nube entera no se sepa el rumbo. */
+export function conSistemas(hits: StormHit[], storms: SatStorm[], vivo: (s: SatStorm) => Vivo | null | undefined): StormHit[] {
+  const ya = new Set(hits.map((h) => h.s.id));
+  return [...hits, ...storms.filter((s) => s.big && s.flashes10 && !ya.has(s.id)).flatMap((s) => { const v = vivo(s); return v && v.eta <= STORM_ETA_MIN ? [{ s, km: v.km, eta: v.eta || null, from: v.hacia }] : []; })];
 }
 
 /** Lluvia más fuerte que estima el satélite en un lugar (NOAA). */
@@ -210,6 +218,7 @@ export function amenazaRapida(q: LluviaFuerte, x: { lon: number; lat: number }):
     km: q.km,
     eta: null,
     fuerte: false,
+    clase: 0,
     que: 'tormenta',
     donde: `A ${Math.round(q.km)} km al ${rumbo(bearing(x.lon, x.lat, q.lon, q.lat))}`,
     riesgos: ['⚡ rayos', ...((q.ajustada ?? q.mmh) >= FUERTE_MMH ? ['🌧️ lluvia fuerte'] : [])].join(' · '),
@@ -222,19 +231,21 @@ export function amenazaRapida(q: LluviaFuerte, x: { lon: number; lat: number }):
  * estima NOAA (`mmh`: la más fuerte adentro de la nube). El satélite no ve el granizo: si el tope sobresale del yunque
  * (corriente ascendente muy intensa) o los peligros calculados con los modelos (shared/peligros.ts) dan media o alta, se
  * dice «posible» y el tamaño en palabras, sin números. Lo más peligroso primero.
+ * `v`: de un sistema enorme, lo que llega a ese lugar (server/nucleos.ts); null: lo fuerte no pasa por ahí.
  */
-export function amenazaDe(h: StormHit, mmh: number | null = null): Amenaza {
+export function amenazaDe(h: StormHit, mmh: number | null = null, v?: Vivo | null): Amenaza {
   const { s } = h;
-  const g = s.pel?.granizo, r = s.pel?.rafagas;
-  const fuerte = s.signals.length >= 2 || g?.c === 3 || r?.c === 3;
-  const granizo = g ? g.c >= 2 : s.signals.includes('ot'), llueve = mmh !== null && mmh >= FUERTE_MMH;
+  const g = v ? v.granizo : s.pel?.granizo, r = v ? v.rafagas : s.pel?.rafagas, perMin = v ? v.rayosMin : v === null ? 0 : s.perMin;
+  const clase = (v ? v.clase : v === null ? Math.min(1, claseDe(s, s.pel)) : claseDe(s, s.pel)) as Clase, fuerte = clase >= 2;
+  const km = v ? v.km : h.km, eta = v ? v.eta || null : v === null ? null : h.eta;
+  const granizo = v !== null && (g ? g.c >= 2 : s.signals.includes('ot')), llueve = mmh !== null && mmh >= FUERTE_MMH;
   const risks: string[] = [];
   if (granizo) risks.push(`🧊 posible granizo${g && g.tam > 1 ? ` ${TAMANO[g.tam].corto}` : ''}`);
-  risks.push(s.signals.includes('salto') ? '⚡ rayos en aumento' : s.perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
+  risks.push((v || v === null ? !!v?.salto : s.signals.includes('salto')) ? '⚡ rayos en aumento' : perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
   if (llueve) risks.push('🌧️ lluvia fuerte');
-  if (r ? r.c >= 2 : fuerte) risks.push(`💨 ráfagas${r?.kmh && r.kmh >= 70 ? ` de hasta ~${r.kmh} km/h` : ''}`);
+  if (v !== null && (r ? r.c >= 2 : fuerte)) risks.push(`💨 ráfagas${r?.kmh && r.kmh >= 70 ? ` de hasta ~${r.kmh} km/h` : ''}`);
   const kind: TipKind[] = fuerte && granizo ? ['granizo', 'rayos'] : llueve ? ['rayos', 'lluvia'] : ['rayos'];
-  return { id: s.id, km: h.km, eta: h.eta, fuerte, que: fuerte ? 'tormenta fuerte' : 'tormenta', donde: `A ${Math.round(h.km)} km al ${rumbo(h.from)}`, riesgos: risks.join(' · '), consejo: tipFor(kind, s.id) };
+  return { id: s.id, km, eta, fuerte, clase, que: CLASE_TEXT[clase].toLowerCase(), donde: `A ${Math.round(km)} km al ${rumbo(v ? v.hacia : h.from)}`, riesgos: risks.join(' · '), consejo: tipFor(kind, s.id) };
 }
 
 export type TipKind = 'granizo' | 'rayos' | 'lluvia' | 'viento' | 'calor' | 'frio';
@@ -310,6 +321,8 @@ export interface CheckInput {
   prefs: PushPrefs;
   features: WarningFeature[];
   storms: SatStorm[] | null;
+  /** De un sistema enorme, lo que llega a ese lugar. Sin esto vale la nube entera. */
+  vivo?: (s: SatStorm, lon: number, lat: number) => Vivo | null | undefined;
   near: NearLightning | null;
   /** Lluvia estimada más fuerte a LLEGA_KM o menos. */
   lluvia?: LluviaFuerte | null;
@@ -463,10 +476,11 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
   if (x.prefs.tormentas !== 'no') {
     // «Solo fuertes» decide si empieza el seguimiento; una vez avisada, se la sigue aunque afloje.
     const avisada = (tor.hilo?.e ?? 0) > 0;
-    const hits = x.storms ? stormsFor(x.storms, x.lon, x.lat, avisada ? 'todas' : x.prefs.tormentas) : [];
-    const am = hits.map((h) => amenazaDe(h, x.lluviaEn?.(h.s) ?? null));
+    const propios = x.storms ? stormsFor(x.storms, x.lon, x.lat, avisada ? 'todas' : x.prefs.tormentas) : [], { vivo } = x;
+    const hits = x.storms && vivo ? conSistemas(propios, x.storms, (s) => vivo(s, x.lon, x.lat)) : propios;
+    const am = hits.map((h) => amenazaDe(h, x.lluviaEn?.(h.s) ?? null, h.s.big ? x.vivo?.(h.s, x.lon, x.lat) : undefined));
     // La que llega primero; si hay una fuerte en camino, esa.
-    let a = am.find((y) => y.fuerte) ?? am[0] ?? null;
+    let a = [...am].sort((y, z) => z.clase - y.clase).find((y) => y.fuerte) ?? am[0] ?? null;
     if (!a) {
       const q = tormentaNaciente(x);
       if (q && q.km <= LLEGA_KM && (avisada || x.prefs.tormentas === 'todas')) a = amenazaRapida(q, x);

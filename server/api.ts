@@ -54,6 +54,7 @@ import { abiProcess, GoesSat } from './providers/goes/index.ts';
 import { SatDsi } from './providers/goes/dsi.ts';
 import { enZona, fotoAviso } from './push/foto.ts';
 import { crearRiesgo } from './riesgo.ts';
+import { nucleosDe, riesgoVivo, vivoEn, type Nucleo } from './nucleos.ts';
 import { crearPeligros, esAmbiente } from './peligros.ts';
 import { SatStorms } from './providers/goes/tormentas.ts';
 import { idTime, SatRainNoaa } from './providers/lluvia/index.ts';
@@ -348,7 +349,7 @@ export function createApi(opts: ApiOptions): Api {
     const img = satStorms.get(null).time;
     const fresco = now - glm.latest() < 150_000 && glm.near(lon, lat).complete && !!img && now - Date.parse(img) < 20 * 60_000;
     if (!fresco) await espera(nuevo, Math.min(waitBudgetMs, 4000));
-    const st = satStorms.get(null);
+    const st = satStorms.get(null), nu = nucleosAhora(now);
     const hasta = glm.latest();
     const fl = hasta ? glm.flashesBetween(hasta - 30 * 60_000, hasta) : null;
     const ray = rayosDe(fl ?? [], lon, lat, hasta);
@@ -358,7 +359,8 @@ export function createApi(opts: ApiOptions): Api {
       generado: new Date(now).toISOString(),
       ...estacionesDe(oficiales, lon, lat, now),
       modelo: modelos?.superficie(lon, lat, now) ?? null,
-      tormentas: st.time ? { hora: st.time, lista: tormentasDe(st.storms, lon, lat, (s) => lluviaEn(s.hull, s.cx, s.cy)) } : null,
+      tormentas: st.time ? { hora: st.time, lista: tormentasDe(st.storms, lon, lat, (s) => lluviaEn(s.hull, s.cx, s.cy), nu?.ns) } : null,
+      vivo: nu && vivoEn(nu.ns, lon, lat),
       rayos: hasta ? glm.near(lon, lat) : null,
       severas: st.time && now - Date.parse(st.time) < 45 * 60_000 ? { hora: st.time, ...severasDe(st.storms, lon, lat, (x, y) => lugarTormenta(x, y, oficiales)) } : null,
       sondeo: sondeos ? sondeoDe(sondeos.response(now), lon, lat, now) : null,
@@ -385,6 +387,17 @@ export function createApi(opts: ApiOptions): Api {
     const bien = l && typeof l.nombre === 'string' && l.nombre.length < 80 && Math.abs(l.lat) <= 90 && Math.abs(l.lon) <= 180;
     return { temas: x.temas.filter((t) => TEMA_OK.has(t)).slice(0, 3), fechas: x.fechas.filter((f) => typeof f === 'string' && /^20\d\d-\d\d-\d\d$/.test(f)).slice(0, 7), lugar: bien ? { nombre: l.nombre, lat: l.lat, lon: l.lon } : null, act: esActividad(x.act) ? x.act : undefined };
   };
+
+  /** La parte activa de las tormentas de ahora. null: la imagen o los rayos no son recientes. */
+  let nucleosHechos: { k: string; ns: Nucleo[]; hora: number; json?: string } | null = null;
+  function nucleosAhora(now: number) {
+    const st = satStorms.get(null), hora = st.time ? Date.parse(st.time) : 0, hasta = glm.latest();
+    if (!hora || now - hora > 45 * 60_000 || !hasta || now - hasta > 10 * 60_000) return null;
+    const k = `${st.time}|${Math.floor(hasta / 60_000)}|${modelos?.version() ?? ''}`;
+    if (nucleosHechos?.k === k) return nucleosHechos;
+    const rayos = glm.flashesBetween(hasta - 30 * 60_000, hasta);
+    return rayos ? (nucleosHechos = { k, hora: hasta, ns: nucleosDe(st.storms, celdasRayos(rayos, hasta), (s) => peligros.de(s, s.minC + 273.15)) }) : null;
+  }
 
   let celdasDe: { hasta: number; lista: ReturnType<typeof celdasRayos> } | null = null;
   /** «¿Qué tormenta cazo?»: cuál conviene mirar y desde dónde (server/caza.ts). */
@@ -533,6 +546,7 @@ export function createApi(opts: ApiOptions): Api {
           return f && { ...f, ajustada: ajustada(f.mmh, f.lon, f.lat) };
         },
         lluviaEn: (s) => lluviaEn(s.hull, s.cx, s.cy),
+        vivo: (s, lon, lat) => { const n = nucleosAhora(Date.now()); return n ? vivoEn(n.ns, lon, lat, s.id) : undefined; },
         rios: () => rios?.estaciones() ?? [],
         estaciones: () => estaciones?.oficiales() ?? [],
         orilla: (lon, lat) => orilla.km(lon, lat),
@@ -846,6 +860,12 @@ export function createApi(opts: ApiOptions): Api {
       }
       const rd = /^\/api\/riesgo\/([0-2])$/.exec(path)?.[1];
       if (path === '/api/avisos/historia') return avisosHistoria(req);
+      if (path === '/api/riesgo/vivo') {
+        await Promise.race([Promise.all([sat.refresh(), glm.refresh(Date.now(), 30)]).catch(() => null), new Promise((r) => setTimeout(r, 4000))]);
+        const n = nucleosAhora(Date.now());
+        if (!n) return json({ hora: null, capas: null }, 200, { 'cache-control': 'public, max-age=30' });
+        return new Response((n.json ??= JSON.stringify(riesgoVivo(n.ns, n.hora))), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60' } });
+      }
       if (rd) {
         const r = await riesgo(Number(rd));
         if (!r) return json({ error: 'Los modelos todavía se están calculando' }, 503, { 'cache-control': 'no-store' });

@@ -281,6 +281,7 @@ button.ini-ver { cursor: pointer; }
 .mr-todo.grande { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; padding: max(10px, env(safe-area-inset-top)) 12px max(10px, env(safe-area-inset-bottom)); background: var(--suelo); }
 .mr-todo.grande .mr-que { margin: 6px -12px 0; padding: 2px 12px; }
 .mr-todo.grande .mr-caja { flex: 1; min-height: 0; margin-top: 8px; }
+.mr-todo.grande [data-r='ficha'] { flex: none; max-height: 42dvh; overflow-y: auto; }
 .mr-abierto, .mr-abierto body { overflow: hidden; }
 .mr-horas { display: grid; grid-template-columns: 44px repeat(5, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
 .mr-horas button { min-height: 48px; padding: 0; border: 0; border-radius: 11px; background: var(--bg); font-size: 11.5px; color: var(--muted); cursor: pointer; }
@@ -290,6 +291,17 @@ button.ini-ver { cursor: pointer; }
 .mr-horas :disabled { opacity: .45; cursor: default; }
 .mr-horas .mr-play { background: var(--accent); }
 .mr-play svg { width: 24px; height: 24px; fill: var(--on-accent); vertical-align: middle; }
+.mr-f { position: relative; margin-top: 10px; padding: 14px 16px; border-radius: 16px; background: var(--bg); --tt-bg: var(--bg); }
+.mr-f > b { display: block; padding-right: 40px; font-size: 18px; line-height: 1.25; }
+.mr-f p { font-size: 14px; color: var(--muted); }
+.mr-f ul { list-style: none; margin: 8px 0 6px; padding: 0; }
+.mr-f li { display: grid; grid-template-columns: 24px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13.5px; color: var(--muted); }
+.mr-f li .tt { width: 24px; height: 24px; color: var(--pt); }
+.mr-f li b { display: block; font-size: 15px; color: var(--fg); }
+.mr-f li em { font-style: normal; font-weight: 700; color: var(--pt); }
+.mr-x { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border: 0; background: none; font-size: 24px; color: var(--muted); cursor: pointer; }
+[data-s='sevmapa'] summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.mr-que-es { margin-top: 16px; }
 .mr-es { list-style: none; margin: 0; padding: 0; --tt-bg: var(--suelo); }
 .mr-es li { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
 .mr-es li > .tt { flex: none; width: 26px; height: 26px; color: var(--muted); }

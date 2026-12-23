@@ -35,6 +35,27 @@ export interface Peligros {
   modelos: string[];
 }
 
+/** Qué tan fuerte es una tormenta ahora: 0 tormenta, 1 fuerte, 2 muy fuerte, 3 severa. */
+export type Clase = 0 | 1 | 2 | 3;
+export const CLASE_TEXT: Record<Clase, string> = { 0: 'Tormenta', 1: 'Tormenta fuerte', 2: 'Tormenta muy fuerte', 3: 'Tormenta severa' };
+/** Un sistema enorme de muchas tormentas, con lo más fuerte que tiene adentro. */
+export const SISTEMA_TEXT: Record<Clase, string> = { 0: 'Sistema grande de tormentas', 1: 'Sistema grande de tormentas fuertes', 2: 'Sistema grande de tormentas muy fuertes', 3: 'Sistema grande de tormentas severas' };
+/** Rayos por minuto desde los que la actividad eléctrica suma uno o dos puntos. Un sistema grande junta los de muchas tormentas. */
+export const RAYOS_MIN = [15, 40] as const;
+export const electrico = (perMin: number, big = false): 0 | 1 | 2 => { const x = perMin / (big ? 4 : 1); return x >= RAYOS_MIN[1] ? 2 : x >= RAYOS_MIN[0] ? 1 : 0; };
+/** Con las señales del tope y la actividad eléctrica. Severa pide dos señales o más: con rayos solos no alcanza. */
+export function clasePor(senales: number, elec: number, topeAlto: boolean): Clase {
+  const t = senales + elec + (topeAlto ? 1 : 0);
+  return t >= 4 && senales >= 2 ? 3 : t >= 2 ? 2 : t ? 1 : 0;
+}
+/** Severa también si lo más probable es que traiga granizo grande, ráfagas severas o que sea una supercelda. */
+export function claseDe(s: Pick<SatStorm, 'signals' | 'perMin' | 'big' | 'ot'>, p: Peligros | null | undefined = undefined): Clase {
+  const c = clasePor(s.signals.length, electrico(s.perMin, s.big), (s.ot?.maxDiffK ?? 0) >= 10);
+  if (!p) return c;
+  if ((p.granizo.c === 3 && p.granizo.tam > 1) || p.rafagas.c === 3 || p.supercelda.c === 3) return 3;
+  return Math.max(c, p.granizo.c >= 2 || p.rafagas.c >= 2 || p.supercelda.c >= 2 ? 2 : 0) as Clase;
+}
+
 /** Junta lo que muestra la tormenta (s) con el ambiente (e). Sin señales en la tormenta no pasa de «baja». */
 export function nivel(s: number, e: number): Chance {
   if (s <= 0) return e >= 2 ? 1 : 0;
@@ -59,6 +80,8 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   if (s.ot) ve.push(`tope que sobresale ${n1(Math.round(s.ot.maxDiffK))} °C sobre el yunque: corriente ascendente muy fuerte`);
   if (s.uv) ve.push('U/V fría junto al tope');
   if (s.signals.includes('salto')) ve.push('salto de rayos: se intensificó de golpe');
+  const elec = electrico(s.perMin, s.big);
+  if (elec) ve.push(`${elec > 1 ? 'muchísimos' : 'muchos'} rayos: ${Math.round(s.perMin)} por minuto`);
   if (crece) ve.push('el tope se enfría rápido: está creciendo');
   if (cae && s.ot) ve.push('el tope se calienta rápido: puede estar largando el aire frío');
 
@@ -74,18 +97,18 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
 
   const señales = (s.ot ? 1 : 0) + (s.uv ? 1 : 0) + (s.signals.includes('salto') ? 1 : 0);
   // Granizo: necesita una corriente ascendente que sostenga las piedras.
-  const sg = señales + ((s.ot?.maxDiffK ?? 0) >= 10 ? 1 : 0) + (crece ? 1 : 0);
+  const sg = señales + elec + ((s.ot?.maxDiffK ?? 0) >= 10 ? 1 : 0) + (crece ? 1 : 0);
   let eg = (ship ?? 0) >= 1 ? 2 : (ship ?? 0) >= SHIP_ALGO ? 1 : 0;
   if (eg && (sup || casi)) eg++;
   if (cape !== null && cape < WET_CAPE && (s.cape?.cape ?? 0) < WET_CAPE) eg--;
   if ((d?.fzl ?? 0) > FZL_ALTA) eg--;
-  const tam: Tamano = (ship ?? 0) >= SHIP_CINCO_CM && sg >= 2 ? 3 : (ship ?? 0) >= SHIP_ALGO && sg >= 1 ? 2 : 1;
+  const tam: Tamano = (ship ?? 0) >= SHIP_CINCO_CM && sg >= 2 ? 3 : ((ship ?? 0) >= SHIP_ALGO && sg >= 1) || (señales && sg >= 4) ? 2 : 1;
   // Ráfagas: tormenta intensa, rápida o que se desarma, con aire que favorece descensos fuertes.
-  const sr = señales + ((s.motion?.kmh ?? 0) >= 50 ? 1 : 0) + (cae && s.ot ? 1 : 0);
+  const sr = señales + (elec > 1 ? 1 : 0) + ((s.motion?.kmh ?? 0) >= 50 ? 1 : 0) + (cae && s.ot ? 1 : 0);
   const er = (kmh ?? 0) >= RAFAGA_KMH[1] ? 2 : (kmh ?? 0) >= RAFAGA_KMH[0] ? 1 : kmh !== null && kmh < 50 ? -1 : 0;
   // Supercelda: el satélite no ve la rotación; sin el ambiente de los modelos no se dice nada. Un sistema enorme no es una.
   const es = sup ? 2 : casi ? 1 : 0;
-  const c = es ? nivel(señales, es) : 0, sc = (s.big && c > 1 ? 1 : c) as Chance, stp = d?.stpDia ?? d?.stp ?? 0;
+  const c = es ? nivel(señales + (señales ? elec : Math.min(1, elec)), es) : 0, sc = (s.big && c > 1 ? 1 : c) as Chance, stp = d?.stpDia ?? d?.stp ?? 0;
   return {
     granizo: { c: nivel(sg, eg), tam },
     rafagas: { c: nivel(sr, er), kmh },

@@ -131,7 +131,7 @@ function juzgar(p: Plan, m: Momento, v: DiaV): { n: Nivel; por: string[] } {
   if (m.c === 3 && m.mm >= 1) xs.push([2, `lo más probable es que llueva${m.mm >= 10 ? ' bastante' : ''}`]);
   else if (m.c >= 2 && m.mm >= 1) xs.push([m.mm >= 5 ? 2 : 1, 'puede llover']);
   else if (m.c) xs.push([1, m.c === 1 ? 'hay pocas chances de lluvia' : 'pueden caer unas gotas']);
-  if (v.tor >= 2) xs.push([v.tor === 3 && m.c ? 2 : 1, 'puede haber tormentas fuertes']);
+  if (v.tor >= 2) xs.push([v.tor === 3 && m.c ? 2 : 1, `puede haber tormentas ${v.tor === 3 ? 'severas' : 'fuertes'}`]);
   if (p.viento && v.raf >= p.viento[0]) xs.push([v.raf >= p.viento[1] ? 2 : 1, `va a haber viento (ráfagas de hasta ${n0(v.raf)} km/h)`]);
   if (p.calor && m.t !== null && m.k !== 3 && Math.max(m.t, m.k === 2 || m.k === null ? (v.d.t.tmax ?? 0) : 0) >= p.calor) xs.push([(v.d.t.tmax ?? 0) >= 38 ? 2 : 1, 'va a hacer mucho calor']);
   const j = p.juez?.(m, v);
@@ -254,10 +254,10 @@ function suelta(id: string, x: Entendido, e: EntradaExperto, vs: DiaV[], ya: str
     case 'guardar': {
       const p = dayProbs(v.d.ds);
       const mal = p.hail.c >= 2 || v.tor >= 2 || (!!ya && /tormenta|rayos/i.test(ya));
-      return { titulo: mal ? 'Sí, si podés guardalo' : p.storm.c ? 'Por las dudas, mejor bajo techo' : 'No parece hacer falta', texto: ya ? `${ya}.` : p.hail.c >= 2 ? `${q} puede haber tormentas con granizo.` : v.tor >= 2 ? `${q} puede haber tormentas fuertes.` : p.storm.c ? `${q} puede haber alguna tormenta, y con cualquiera puede caer granizo chico.` : `${q} no espero tormentas.`, puntos: ['Dónde cae granizo no se puede saber de antemano. Si te agarra, guardate vos primero.'], ...f };
+      return { titulo: mal ? 'Sí, si podés guardalo' : p.storm.c ? 'Por las dudas, mejor bajo techo' : 'No parece hacer falta', texto: ya ? `${ya}.` : p.hail.c >= 2 ? `${q} puede haber tormentas con granizo.` : v.tor >= 2 ? `${q} puede haber tormentas ${v.tor === 3 ? 'severas' : 'fuertes'}.` : p.storm.c ? `${q} puede haber alguna tormenta, y con cualquiera puede caer granizo chico.` : `${q} no espero tormentas.`, puntos: ['Dónde cae granizo no se puede saber de antemano. Si te agarra, guardate vos primero.'], ...f };
     }
     case 'luz':
-      return { titulo: 'Eso no lo puedo saber', texto: v.tor >= 2 || v.raf >= 60 ? `Pero ${q.toLowerCase()} puede haber ${v.tor >= 2 ? 'tormentas fuertes' : 'viento fuerte'}, y con eso a veces se corta. Cargá el celu por las dudas.` : max >= 35 ? 'Con mucho calor a veces se corta. Cargá el celu por las dudas.' : `Por el tiempo no veo nada fuerte ${q.toLowerCase()}.`, ...f };
+      return { titulo: 'Eso no lo puedo saber', texto: v.tor >= 2 || v.raf >= 60 ? `Pero ${q.toLowerCase()} puede haber ${v.tor >= 2 ? `tormentas ${v.tor === 3 ? 'severas' : 'fuertes'}` : 'viento fuerte'}, y con eso a veces se corta. Cargá el celu por las dudas.` : max >= 35 ? 'Con mucho calor a veces se corta. Cargá el celu por las dudas.' : `Por el tiempo no veo nada fuerte ${q.toLowerCase()}.`, ...f };
     case 'sol': {
       const mes = Number(v.d.f.slice(5, 7)), verano = mes >= 10 || mes <= 3;
       return { titulo: verano ? 'Sí, ponete protector' : 'Al mediodía, mejor que sí', texto: `${verano ? 'En esta época el sol pega fuerte, sobre todo de 10 a 16, y también con nubes.' : 'En esta época pega menos, pero al mediodía igual quema.'}`, fuente: 'Consejo general por la época del año: Nubento no mide el índice UV.' };

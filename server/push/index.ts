@@ -17,6 +17,7 @@ import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { NearLightning } from '../../shared/rayos.ts';
 import { DEFAULT_PUSH_PREFS, type PushPayload, type PushPrefs, type PushStatus } from '../../shared/avisos-push.ts';
+import type { Vivo } from '../../shared/inicio.ts';
 import { check, emptyMemory, hayRioCerca, wantsSummary, type LluviaFuerte, type PushMemory } from './reglas.ts';
 import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import type { EstacionRio } from '../../shared/rios.ts';
@@ -51,6 +52,8 @@ export interface PushDeps {
   /** Lluvia estimada más fuerte cerca del punto, y adentro de una tormenta (mm/h). */
   lluvia?(lon: number, lat: number): LluviaFuerte | null;
   lluviaEn?(s: SatStorm): number | null;
+  /** De un sistema enorme, lo que llega a ese lugar. */
+  vivo?(s: SatStorm, lon: number, lat: number): Vivo | null | undefined;
   /** Altura de los ríos (todas las estaciones). */
   rios?(): EstacionRio[];
   /** Estaciones meteorológicas oficiales con dato vigente. */
@@ -306,7 +309,7 @@ export class PushService {
         const naciente = near?.nearest && near.nearest.km <= 40 && near.nearest.minAgo <= 15;
         const lluvia = naciente ? (this.deps.lluvia?.(s.lon, s.lat) ?? null) : null;
         const orillaKm = s.prefs.rios && this.deps.orilla && hayRioCerca({ now, lon: s.lon, lat: s.lat, rios }) ? await this.deps.orilla(s.lon, s.lat).catch(() => null) : null;
-        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, lluvia, lluviaEn: this.deps.lluviaEn, modelos, rios, orillaKm, estaciones, url: this.deps.url, sat: this.deps.satHora?.() ?? null });
+        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, lluvia, lluviaEn: this.deps.lluviaEn, vivo: this.deps.vivo, modelos, rios, orillaKm, estaciones, url: this.deps.url, sat: this.deps.satHora?.() ?? null });
         if (JSON.stringify(s.mem) !== before) changed = true;
         // Silenciado: se sigue la tormenta igual, pero no se manda nada.
         if ((s.mem.silencio ?? 0) > now) continue;

@@ -6,7 +6,9 @@ import { VIEJA_MS, type EstacionMeteo } from '../shared/estaciones.ts';
 import { ALREDEDOR_KM, type EstacionCerca, type SondeoCerca, type TormentaCerca, type TormentaSevera } from '../shared/inicio.ts';
 import type { SondeosResponse } from '../shared/sondeos.ts';
 import type { SatStorm } from '../shared/tormentas-sat.ts';
-import { amenazaDe, bearing, distKm, distToHull, stormsFor } from './push/reglas.ts';
+import { claseDe } from '../shared/peligros.ts';
+import { vivoEn, type Nucleo } from './nucleos.ts';
+import { amenazaDe, bearing, conSistemas, distKm, distToHull, stormsFor } from './push/reglas.ts';
 
 /** Más lejos que esto, una estación ya no dice cómo está tu zona (criterio de Nubento). */
 const ESTACION_KM = 120;
@@ -38,8 +40,8 @@ export function estacionesDe(es: EstacionMeteo[], lon: number, lat: number, now:
 }
 
 /** Tormentas por satélite a ALREDEDOR_KM o menos, de la más cercana a la más lejana. */
-export function tormentasDe(storms: SatStorm[], lon: number, lat: number, lluviaEn?: (s: SatStorm) => number | null): TormentaCerca[] {
-  const vienen = new Map(stormsFor(storms, lon, lat, 'todas').map((h) => [h.s.id, h]));
+export function tormentasDe(storms: SatStorm[], lon: number, lat: number, lluviaEn?: (s: SatStorm) => number | null, ns?: Nucleo[]): TormentaCerca[] {
+  const vienen = new Map((ns ? conSistemas(stormsFor(storms, lon, lat, 'todas'), storms, (s) => vivoEn(ns, lon, lat, s.id)) : stormsFor(storms, lon, lat, 'todas')).map((h) => [h.s.id, h]));
   const out: TormentaCerca[] = [];
   for (const s of storms) {
     const hit = vienen.get(s.id);
@@ -47,10 +49,11 @@ export function tormentasDe(storms: SatStorm[], lon: number, lat: number, lluvia
     if (!s.flashes10) continue;
     const km = hit?.km ?? distToHull(lon, lat, s.hull, s.cx, s.cy);
     if (km > ALREDEDOR_KM) continue;
-    const a = hit ? amenazaDe(hit, lluviaEn?.(s) ?? null) : null;
+    const v = ns && s.big ? vivoEn(ns, lon, lat, s.id) : undefined;
+    const a = hit ? amenazaDe(hit, lluviaEn?.(s) ?? null, v) : null;
     out.push({
       id: s.id, km: Math.round(km), hacia: Math.round(bearing(lon, lat, s.lon, s.lat)), lon: s.lon, lat: s.lat, hull: s.hull,
-      mov: s.motion, eta: hit?.eta ?? null, fuerte: a?.fuerte ?? s.signals.length >= 2, grande: s.big, rayosMin: s.perMin, topeC: s.minC, riesgos: a?.riesgos ?? null,
+      mov: s.motion, eta: a?.eta ?? null, clase: (v !== null && a?.clase) || claseDe(s, s.pel), grande: s.big, rayosMin: s.perMin, topeC: s.minC, riesgos: a?.riesgos ?? null,
     });
   }
   return out.sort((a, b) => a.km - b.km).slice(0, 12);

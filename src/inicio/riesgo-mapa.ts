@@ -63,14 +63,14 @@ function estilo(fundido: number): StyleSpecification {
       ...nombre('capital', [cap], 3, zoom(3, 11.5, 5, 13, 8, 16)),
       { id: 'severa-s', type: 'circle', source: 'puntos', filter: ['==', ['get', 'q'], 'to'], paint: { 'circle-radius': 6, 'circle-opacity': 0, 'circle-stroke-color': '#071029', 'circle-stroke-width': 3.8 } },
       { id: 'severa', type: 'circle', source: 'puntos', filter: ['==', ['get', 'q'], 'to'], paint: { 'circle-radius': 7, 'circle-opacity': 0, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.8 } },
-      { id: 'vos', type: 'circle', source: 'puntos', filter: ['!=', ['get', 'q'], 'to'], paint: { 'circle-radius': 5.5, 'circle-color': '#2f8cf2', 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.4 } },
+      { id: 'vos', type: 'circle', source: 'puntos', filter: ['!=', ['get', 'q'], 'to'], paint: { 'circle-radius': ['match', ['get', 'q'], 'yo', 5.5, 6.5], 'circle-color': ['match', ['get', 'q'], 'yo', '#2f8cf2', '#0b1538'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.4 } },
     ],
   };
 }
 
 /** Hasta dónde se puede mover: lo que cubren los datos. */
 const LIMITES: [number, number, number, number] = [CAJA.oeste + 0.1, latDe(CAJA.nj - 1) + 0.1, lonDe(CAJA.ni - 1) - 0.1, CAJA.norte - 0.1];
-export type Marca = { q: 'yo' | 'to'; lon: number; lat: number };
+export type Marca = { q: 'yo' | 'punto' | 'to'; lon: number; lat: number };
 
 export class FondoRiesgo {
   readonly map: ml.Map;

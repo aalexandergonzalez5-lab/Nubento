@@ -22,10 +22,12 @@ test('lluvia: sin lluvia, con tormenta cerca, nieve y sin estimación', () => {
   assert.equal(lluviaHeadline(null), null);
 });
 
-test('un tope que sobresale la hace tormenta fuerte; con la lluvia apagada, lo grande es la tormenta o la nube', () => {
+test('con un tope que sobresale y muchos rayos es muy fuerte; con la lluvia apagada, lo grande es la tormenta o la nube', () => {
   const ctx = { ...base, rayos: { n: 300, windowMin: 15, lastMin: 0 }, ot: { btK: 197.8, anvilK: 206.6, flashes: 300, km: 4, uv: null } };
-  assert.equal(stormClass(ctx), 'fuerte');
-  assert.equal(satHeadline(ctx)!.value, 'Tormenta fuerte');
+  assert.equal(stormClass(ctx), 2);
+  assert.equal(stormClass({ ...ctx, rayos: { n: 30, windowMin: 15, lastMin: 0 } }), 1);
+  assert.equal(stormClass({ ...ctx, rayos: { n: 900, windowMin: 15, lastMin: 0 }, ot: { ...ctx.ot, uv: { diffK: 6, km: 30 } } }), 3);
+  assert.equal(satHeadline(ctx)!.value, 'Tormenta muy fuerte');
   assert.match(satHeadline(ctx)!.word, /300 rayos/);
   assert.equal(satHeadline(base)!.value, '-40 °C');
 });

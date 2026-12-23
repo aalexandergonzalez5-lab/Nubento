@@ -2,8 +2,9 @@
  * Lectura de un punto con todos los datos juntos (los da el servidor en /api/satelite/punto): la lluvia estimada, los
  * rayos del GLM a menos de 10 km en los últimos 15 min, el tope que sobresale a menos de 15 km, la temperatura del tope
  * y el tipo de precipitación del GFS. Si hay rayos cerca es una tormenta (así la define la OMM), llueva o no justo ahí;
- * y si además hay un tope que sobresale del yunque (Bedka y otros 2010), es una tormenta fuerte.
+ * y con un tope que sobresale del yunque (Bedka y otros 2010), U/V fría o muchos rayos pasa a fuerte, muy fuerte o severa.
  */
+import { clasePor, CLASE_TEXT, electrico, type Clase } from '../../shared/peligros.ts';
 import { rainWord } from '../../shared/lluvia.ts';
 import { PTYPE_WORD, type PrecipType } from '../../shared/tipo-precip.ts';
 import { irWord } from '../../shared/satelite.ts';
@@ -33,13 +34,10 @@ export interface PointCtx {
   ot: { btK: number; anvilK: number; flashes: number | null; km: number; uv: { diffK: number; km: number } | null } | null;
 }
 
-export type StormClass = 'tormenta' | 'fuerte' | null;
-
-/** Tormenta si hay rayos cerca; fuerte si además (o solo) hay un tope que sobresale. */
-export function stormClass(ctx: PointCtx | null): StormClass {
-  if (!ctx) return null;
-  if (ctx.ot) return 'fuerte';
-  return (ctx.rayos?.n ?? 0) > 0 ? 'tormenta' : null;
+/** Tormenta si hay rayos cerca (o un tope que sobresale), y qué tan fuerte es. null: no es una tormenta. */
+export function stormClass(ctx: PointCtx | null): Clase | null {
+  if (!ctx || (!ctx.ot && !ctx.rayos?.n)) return null;
+  return clasePor((ctx.ot ? 1 : 0) + (ctx.ot?.uv ? 1 : 0), electrico((ctx.rayos?.n ?? 0) / Math.max(1, ctx.rayos?.windowMin ?? 1)), !!ctx.ot && ctx.ot.anvilK - ctx.ot.btK >= 10);
 }
 
 const C = (k: number) => Math.round(k - 273.15);
@@ -49,7 +47,7 @@ export function stormWhy(ctx: PointCtx): string[] {
   const out: string[] = [];
   if (ctx.rayos && ctx.rayos.n > 0)
     out.push(`Tormenta: ${ctx.rayos.n} ${ctx.rayos.n === 1 ? 'rayo' : 'rayos'} a menos de 10 km en los últimos ${ctx.rayos.windowMin} min (satélite GOES-19, ±10 km).`);
-  if (ctx.ot) out.push(`Fuerte: tope que sobresale del yunque a ${ctx.ot.km} km (${C(ctx.ot.btK)} °C, ${Math.round(ctx.ot.anvilK - ctx.ot.btK)} °C más frío que el yunque; método de Bedka y otros 2010): corriente ascendente muy intensa, la que sostiene el granizo.`);
+  if (ctx.ot) out.push(`Más fuerte: tope que sobresale del yunque a ${ctx.ot.km} km (${C(ctx.ot.btK)} °C, ${Math.round(ctx.ot.anvilK - ctx.ot.btK)} °C más frío que el yunque; método de Bedka y otros 2010): corriente ascendente muy intensa, la que sostiene el granizo.`);
   if (ctx.ot?.uv)
     out.push(`U/V fría: zona ${Math.round(ctx.ot.uv.diffK)} °C más cálida que el tope a ${Math.round(ctx.ot.uv.km)} km, viento abajo y rodeada de yunque frío. En EE.UU., el 76 % de las tormentas con esta señal detectada dieron tiempo severo (granizo grande, viento fuerte o tornado).`);
   return out;
@@ -59,10 +57,10 @@ export function stormWhy(ctx: PointCtx): string[] {
 export function satHeadline(ctx: PointCtx | null): Titular | null {
   if (!ctx) return null;
   const cls = stormClass(ctx);
-  if (cls) {
+  if (cls !== null) {
     const bits = [ctx.rayos && ctx.rayos.n > 0 ? `${ctx.rayos.n} rayos en ${ctx.rayos.windowMin} min` : '', ctx.tC !== null ? `tope ${Math.round(ctx.tC)} °C` : ''].filter(Boolean);
     if (ctx.ot?.uv) bits.unshift('U fría');
-    return { value: cls === 'fuerte' ? 'Tormenta fuerte' : 'Tormenta', word: bits.join(' · '), notes: stormWhy(ctx) };
+    return { value: CLASE_TEXT[cls], word: bits.join(' · '), notes: stormWhy(ctx) };
   }
   if (ctx.tC === null) return null;
   return { value: `${Math.round(ctx.tC)} °C`, word: `tope de nube: ${irWord(ctx.tC)}`, notes: [] };
@@ -82,8 +80,8 @@ export const exagera = (ctx: PointCtx | null): string | null =>
 /** Lo grande de la tarjeta con la lluvia del momento prendida. null: no hay estimación para ese punto. */
 export function lluviaHeadline(ctx: PointCtx | null): Titular | null {
   if (!ctx || ctx.rr === null) return null;
-  const cls = stormClass(ctx), notes = cls ? stormWhy(ctx) : [];
-  const head = cls === 'fuerte' ? 'Tormenta fuerte' : cls ? 'Tormenta' : '';
+  const cls = stormClass(ctx), notes = cls !== null ? stormWhy(ctx) : [];
+  const head = cls !== null ? CLASE_TEXT[cls] : '';
   if (ctx.rr < 0.1) return { value: 'Sin lluvia', word: head ? `${head} cerca` : 'en este punto', notes };
   const tipo = ctx.tipo && ctx.tipo !== 'lluvia' ? ctx.tipo : null;
   if (tipo) notes.push('Tipo de precipitación: según el perfil de temperatura del modelo GFS (método de Bourgouin, 2000, el de NOAA). Es lo que espera el modelo, no una medición. Los mm son de agua, lo que daría derretida.');

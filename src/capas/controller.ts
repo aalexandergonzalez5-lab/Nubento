@@ -465,7 +465,7 @@ export class CapasController {
     if (!h && !tiles.length) return '';
     const hora = ctx?.rrT ? ` · ${hhmm(Date.parse(ctx.rrT))}` : '';
     // Sin estimación de lluvia pero con rayos encima: la tormenta se dice igual.
-    const v = h ?? (stormClass(ctx) ? satHeadline(ctx) : null);
+    const v = h ?? (stormClass(ctx) !== null ? satHeadline(ctx) : null);
     return card({
       kick: o.lluvia ? `${o.producto === 'lluvia' ? 'Lluvia' : 'Lluvia acumulada'} por satélite${o.producto === 'lluvia' ? hora : ''}` : 'Satélite GOES-19',
       value: v ? esc(v.value) : 'Sin dato',

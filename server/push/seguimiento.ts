@@ -10,6 +10,7 @@
  *
  * Las distancias y los tiempos son elecciones de Nubento, no umbrales científicos.
  */
+import type { Clase } from '../../shared/peligros.ts';
 import type { PushPayload } from '../../shared/avisos-push.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import type { NearLightning } from '../../shared/rayos.ts';
@@ -39,6 +40,8 @@ export interface Hilo {
   id: number | null;
   /** Ya se avisó como fuerte. */
   f: boolean;
+  /** Ya se avisó como severa. */
+  sev?: boolean;
   /** Desde cuándo no hay amenaza. */
   sin: number | null;
 }
@@ -53,6 +56,7 @@ export interface Amenaza {
   km: number;
   eta: number | null;
   fuerte: boolean;
+  clase: Clase;
   /** Título según el momento, donde está y riesgos, ya escritos. */
   que: string;
   donde: string;
@@ -80,22 +84,25 @@ export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number
     const cuanto = a.km <= 1 ? '📍 Encima tuyo' : `📍 ${a.donde}${eta !== null ? ` · ~${eta} min` : ''}`;
     if (h.e < 2 && llega && !(pausa && mem.fin!.paso)) {
       // Si ya se avisó que venía, los riesgos ya los sabe; si es la primera noticia (o ahora es fuerte), van acá.
-      const nueva = h.e === 0 || (a.fuerte && !h.f);
+      const nueva = h.e === 0 || (a.fuerte && !h.f) || (a.clase === 3 && !h.sev);
       h.e = 2;
       h.ta = now;
       h.f ||= a.fuerte;
+      h.sev ||= a.clase === 3;
       return { ...base, title: `${a.fuerte ? '⛈️' : '🌩️'} Ya llega a tu zona: ${a.que}`, body: [cuanto, nueva ? `Puede traer: ${a.riesgos}` : '', a.consejo].filter(Boolean).join('\n') + visto, important: a.fuerte };
     }
     if (h.e === 0 && a.eta !== null && !pausa && (now - h.t0 >= CONFIRMAR_MS || a.eta <= SIN_ESPERA_MIN)) {
       h.e = 1;
       h.ta = now;
       h.f = a.fuerte;
+      h.sev = a.clase === 3;
       return { ...base, title: `${a.fuerte ? '⛈️' : '🌩️'} Viene una ${a.que} · llega ≈${hora(now + eta! * MIN)}`, body: `${cuanto}\nPuede traer: ${a.riesgos}${visto}` };
     }
-    if (h.e > 0 && a.fuerte && !h.f) {
+    if (h.e > 0 && a.fuerte && (!h.f || (a.clase === 3 && !h.sev))) {
       h.f = true;
+      h.sev ||= a.clase === 3;
       h.ta = now;
-      return { ...base, title: '⛈️ La tormenta se puso más fuerte', body: `${cuanto}\nPuede traer: ${a.riesgos}${visto}`, important: h.e === 2 };
+      return { ...base, title: a.clase === 3 ? '⛈️ La tormenta ahora es severa' : '⛈️ La tormenta se puso más fuerte', body: `${cuanto}\nPuede traer: ${a.riesgos}${visto}`, important: h.e === 2 };
     }
     return null;
   }
