@@ -4,6 +4,7 @@
  *  - hacia dónde iría si sigue igual (zona sombreada, línea punteada con marcas cada 15 min y una flecha en la punta).
  */
 import type { Map as MlMap } from 'maplibre-gl';
+import { correr } from './logic.ts';
 import { ponerDatos } from '../map/datos.ts';
 import type { Uncertainty } from './trayectorias.ts';
 
@@ -22,6 +23,8 @@ const L_BADGE = 'nb-nowcast-badge';
 const L_BAR = 'nb-nowcast-bar';
 const L_BARTXT = 'nb-nowcast-bartxt';
 const LAYERS = [L_CONE, L_CONE_EDGE, L_PAST, L_PASTDOT, L_CASE, L_LINE, L_BAR, L_CELL, L_DOT, L_ARROW, L_TXT, L_BARTXT, L_BADGE];
+/** Lo que lleva texto. */
+const TEXTOS: string[] = [L_TXT, L_BARTXT, L_BADGE];
 
 /**
  * Cómo se dibuja hacia dónde iría: marcas a lo ancho cada 15 min (el frente de la tormenta, más ancho cuanto menos
@@ -207,7 +210,7 @@ export class TrayectoriasLayer {
       layout: {
         ...vis,
         'icon-image': ARROW_IMG,
-        'icon-rotate': ['get', 'rot'] as never,
+        'icon-rotate': ['to-number', ['get', 'rot']] as never,
         'icon-rotation-alignment': 'map',
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
@@ -284,6 +287,22 @@ export class TrayectoriasLayer {
     this.redraw();
   }
 
+  /** Mientras se anima no se escriben los números: cambian en cada imagen y corren de lugar a los nombres de las ciudades. */
+  setAnimando(on: boolean) {
+    if (on === this.animando) return;
+    this.animando = on;
+    this.verCapas();
+  }
+  private animando = false;
+
+  /** Minutos que pasaron desde la imagen, mientras se anima: el camino acompaña a la nube a su velocidad medida. */
+  setDesfase(min: number) {
+    if (min === this.desfase) return;
+    this.desfase = min;
+    if (this.visible && this.tracks.length) this.redraw();
+  }
+  private desfase = 0;
+
   private redraw() {
     ponerDatos(this.map, SRC, this.geojson());
   }
@@ -291,7 +310,10 @@ export class TrayectoriasLayer {
   setVisible(on: boolean) {
     if (on === this.visible) return;
     this.visible = on;
-    for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
+    this.verCapas();
+  }
+  private verCapas() {
+    for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible && !(this.animando && TEXTOS.includes(id)) ? 'visible' : 'none');
   }
 
   private geojson() {
@@ -304,7 +326,11 @@ export class TrayectoriasLayer {
     const bars = this.style === 'barras';
     const zone = this.style === 'zona' || this.style === 'ambas';
     const line = this.style !== 'zona';
+    /** Desde qué elemento va cada tormenta y cuánto se corre. */
+    const corridos: [number, number, number][] = [];
     for (const t of this.tracks) {
+      if (this.desfase && t.path.length) corridos.push([features.length, ((t.path[0][0] - t.lon) * this.desfase) / STEP_MIN, ((t.path[0][1] - t.lat) * this.desfase) / STEP_MIN]);
+      else if (this.desfase) corridos.push([features.length, 0, 0]);
       if (t.badge) features.push({ type: 'Feature', properties: { k: 'badge', label: t.badge, j: t.badge.includes('SALTO') ? '1' : '0', o: String(-(t.peso ?? 0) - (t.badge.includes('SALTO') ? 1e4 : 0)) }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
       const punta = (n: number) => `${n * STEP_MIN} min${this.labels ? `\n${t.label}` : ''}`;
       // Las casi quietas no se dibujan (un círculo suelto confunde).
@@ -339,6 +365,10 @@ export class TrayectoriasLayer {
         }
       });
     }
+    // Por dónde ya pasó no se mueve.
+    corridos.forEach(([i, x, y], n) => {
+      if (x || y) for (const f of features.slice(i, corridos[n + 1]?.[0])) if (!f.properties.k.startsWith('past')) correr(f.geometry, x, y);
+    });
     return { type: 'FeatureCollection' as const, features };
   }
 }

@@ -31,6 +31,12 @@ export function ventana<T>(xs: T[], index: number, max: number, ahead: boolean):
   return xs.slice(start, start + size);
 }
 
+/** Corre una figura del mapa (grados). */
+export function correr(g: { coordinates: unknown }, x: number, y: number) {
+  const mover = (c: unknown): unknown => (typeof (c as number[])[0] === 'number' ? [(c as number[])[0] + x, (c as number[])[1] + y] : (c as unknown[]).map(mover));
+  g.coordinates = mover(g.coordinates);
+}
+
 /** Lo más cercano a una hora, a no más de `tol` ms. */
 export function cercano<T extends { time: number }>(xs: T[], t: number, tol: number): T | null {
   let best: T | null = null;

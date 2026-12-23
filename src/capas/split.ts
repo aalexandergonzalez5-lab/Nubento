@@ -179,6 +179,13 @@ export class SplitView {
 
   private caminos: { tracks: Trayecto[]; on: boolean } = { tracks: [], on: false };
   /** El seguimiento de tormentas también va en los demás paneles. */
+  setDesfase(min: number) {
+    for (const p of this.panes) p.caminos?.setDesfase(min);
+  }
+  setAnimando(si: boolean) {
+    for (const p of this.panes) p.caminos?.setAnimando(si);
+  }
+
   setTracks(tracks: Trayecto[], on: boolean) {
     this.caminos = { tracks, on };
     for (const pane of this.panes) this.ponerCaminos(pane);
@@ -324,6 +331,17 @@ export class SplitView {
       const c = p.cuadros.length > 1 ? cercano(p.cuadros, t, MATCH_MS) : null;
       return !c || p.lluvia!.isLoaded(c.f);
     });
+  }
+
+  /** Pasar de una hora a la otra en los paneles de satélite y lluvia (`f` de 0 a 1); null: cada uno con su imagen quieta. */
+  entre(x: { de: number; a: number; f: number } | null): boolean {
+    let algo = false;
+    for (const p of this.panes) {
+      if (!p.ready) continue;
+      const cua = (t: number) => (p.cuadros.length > 1 ? (cercano(p.cuadros, t, MATCH_MS)?.f ?? null) : null);
+      algo = (esLluvia(p.vista) ? p.lluvia!.entre(x && { de: cua(x.de), a: cua(x.a), f: x.f }) : p.sat!.entre(x)) || algo;
+    }
+    return algo;
   }
 
   /** ¿Cada panel tiene cargado lo que muestra? */

@@ -19,6 +19,8 @@
  *  - a pedido: sin procesos de fondo (funciones serverless); cada pedido actualiza
  *    los feeds vencidos, con un tope de espera para no pasarse del tiempo de la función.
  */
+import { MOV_MAX_MS } from '../shared/movimiento.ts';
+import { Movimientos } from './movimiento.ts';
 import { limpiarSiempre } from './limpieza.ts';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
@@ -198,6 +200,7 @@ export function createApi(opts: ApiOptions): Api {
     return f && ajustada(f.mmh, f.lon, f.lat);
   };
   // Tormentas fuertes: topes que sobresalen (tropopausa del GFS) y rayos del GLM.
+  const movs = new Movimientos(sat);
   const satTops = new SatTops(sat, () => gfs.current(), glm);
   // Inestabilidad (CAPE, LI) del GOES-19: se baja solo mientras alguien la mira.
   const satDsi = opts.dsi ?? new SatDsi(opts.glmUpstream ?? httpGlm(), abiProcess().dsi);
@@ -849,6 +852,14 @@ export function createApi(opts: ApiOptions): Api {
       await wait(Promise.all([sat.refresh(), gfs.get(), glm.refresh(Date.now(), 15)]), Math.max(waitBudgetMs, 12_000));
       const body = satTops.get(id && /^\d{11}$/.test(id) ? id : null);
       return json(body, 200, { 'cache-control': 'public, max-age=60' });
+    }
+    if (path === '/api/satelite/movimiento') {
+      // Cuánto se corrieron las nubes entre dos imágenes, para que la animación las desplace (shared/movimiento.ts).
+      const [a, b] = ['a', 'b'].map((k) => Number(url.searchParams.get(k)));
+      if (!(b > a) || b - a > MOV_MAX_MS) return json({ error: 'horas inválidas' }, 400);
+      const m = movs.entre(a, b);
+      if (!m) return json({ error: 'de esa hora no hay imagen' }, 404);
+      return new Response(new Uint8Array(m), { headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'cache-control': 'public, max-age=86400, immutable' } });
     }
     if (path === '/api/satelite/punto') {
       // Todo lo que se sabe de un punto: tope de la nube, lluvia estimada, tipo de precipitación

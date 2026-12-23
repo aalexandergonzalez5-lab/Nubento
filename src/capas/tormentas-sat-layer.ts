@@ -11,7 +11,7 @@ import { cuadroDe } from '../../shared/historia.ts';
 import type { SatFrame } from '../../shared/satelite.ts';
 import { historia, pedirCuadros } from './cuadros-sat.ts';
 import { porNucleo, type SatSignal, type SatStorm, type SatStormsResponse } from '../../shared/tormentas-sat.ts';
-import { hhmm } from './logic.ts';
+import { correr, hhmm } from './logic.ts';
 import { CLASE_TEXT, claseDe, LLUVIA_MMH, SISTEMA_TEXT, colorPeligro, comoEs, etiqueta, PEL_COLORS, TAMANO, type PeligroId, RAFAGA_PROB } from '../../shared/peligros.ts';
 import { SEGURO, TIPO, VARIANTE } from '../../shared/tipo-tormenta.ts';
 import { CHANCE_TEXT, type Chance } from '../../shared/modelos.ts';
@@ -283,6 +283,22 @@ export class SatStormsLayer {
     void this.loadPast();
   }
 
+  /** Mientras se anima no se escriben los números: cambian en cada imagen y corren de lugar a los nombres de las ciudades. */
+  setAnimando(on: boolean) {
+    if (on === this.animando) return;
+    this.animando = on;
+    this.sync();
+  }
+  private animando = false;
+
+  /** Minutos que pasaron desde la imagen, mientras se anima: el círculo acompaña a la nube a su velocidad medida. */
+  setDesfase(min: number) {
+    if (min === this.desfase) return;
+    this.desfase = min;
+    if (this.visible && this.map.getSource(SRC)) ponerDatos(this.map, SRC, this.geojson());
+  }
+  private desfase = 0;
+
   private geojson() {
     type F = { type: 'Feature'; properties: Record<string, unknown>; geometry: { type: string; coordinates: unknown } };
     const out: F[] = [];
@@ -296,7 +312,7 @@ export class SatStormsLayer {
       const c = q ? colorPeligro(s.pel, q) || PEL_COLORS[0] : SIG_COLORS[Math.min(3, ns)];
       // Si la dibuja el seguimiento, el texto ya lo pone él: uno solo por tormenta.
       const label = this.tracking && this.tracked.has(s.id) ? '' : q ? etiqueta(s.pel, q) : `${n1(s.perMin)} rayos/min${ns ? ` · ${ns} señal${ns > 1 ? 'es' : ''}` : ''}`;
-      const sel = s === elegida ? 1 : 0;
+      const sel = s === elegida ? 1 : 0, n0 = out.length;
       if (sel && s.hull.length > 2) out.push({ type: 'Feature', properties: { k: 'hull', c }, geometry: { type: 'Polygon', coordinates: [[...s.hull, s.hull[0]]] } });
       // Seguimiento: camino a 60 min con marcas cada 15 y cono de desvío posible (±15°).
       if (!this.tracking && s.motion && s.motion.kmh >= 10) {
@@ -321,6 +337,10 @@ export class SatStormsLayer {
         }
       }
       out.push({ type: 'Feature', properties: { k: 'dot', ns, c, sel, label }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] } });
+      if (this.desfase && s.motion) {
+        const g = (s.motion.kmh * this.desfase) / 60 / 111.32, r = (s.motion.heading * Math.PI) / 180;
+        for (const f of out.slice(n0)) correr(f.geometry, (g * Math.sin(r)) / Math.cos((s.lat * Math.PI) / 180), g * Math.cos(r));
+      }
     }
     return { type: 'FeatureCollection' as const, features: out };
   }
@@ -328,7 +348,7 @@ export class SatStormsLayer {
   private sync() {
     if (!this.map.getSource(SRC)) return;
     ponerDatos(this.map, SRC, this.geojson());
-    for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible ? 'visible' : 'none');
+    for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible && !(this.animando && (id === L_TXT || id === L_TICKTXT)) ? 'visible' : 'none');
     const f = this.usada ? this.frame() : null;
     if (f && !this.byFrame.has(f.id) && !this.pending.has(f.id)) void this.load(false);
     if (this.box && this.sel !== null) this.renderBox();
