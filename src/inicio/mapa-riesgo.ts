@@ -20,8 +20,8 @@ import { riesgosDe, type RiesgoAhora } from './severo.ts';
 import { ZONAS, ZONAS_EN } from './zonas.ts';
 import { hora, nombreDia } from './texto.ts';
 
-const QUE: [Que, string, Icono | null][] = [['todo', 'Todo', null], ['granizo', 'Granizo', 'granizo'], ['rafagas', 'Ráfagas', 'viento'], ['supercelda', 'Superceldas', 'tormenta'], ['lluvia', 'Lluvia fuerte', 'lluvia'], ['potencial', 'Potencial', 'potencial']];
-const DICHO: Record<Que, string> = { todo: 'Tiempo severo', granizo: 'Granizo grande', rafagas: 'Ráfagas muy fuertes', supercelda: 'Superceldas', lluvia: 'Lluvia fuerte', potencial: 'Potencial de tormenta severa' };
+const QUE: [Que, string, Icono | null][] = [['todo', 'Todo', null], ['granizo', 'Granizo', 'granizo'], ['rafagas', 'Ráfagas de tormenta', 'viento'], ['supercelda', 'Superceldas', 'tormenta'], ['lluvia', 'Lluvia fuerte', 'lluvia'], ['potencial', 'Potencial', 'potencial']];
+const DICHO: Record<Que, string> = { todo: 'Tiempo severo', granizo: 'Granizo grande', rafagas: 'Ráfagas de tormenta', supercelda: 'Superceldas', lluvia: 'Lluvia fuerte', potencial: 'Potencial de tormenta severa' };
 /** Qué es cada cosa, sin números ni lugares (las cuentas están en como.ts). */
 const ES: Record<Exclude<Que, 'todo'>, string> = {
   granizo: 'Piedras de hielo que crecen dentro de la tormenta. Las grandes rompen vidrios, autos y techos.',
@@ -80,11 +80,6 @@ export class MapaRiesgo {
   /** Mirando el mapa que se había hecho para ayer. `false`: no quedó guardado. */
   private ayer: { hecho: string; d: Datos; ts: SeveraVista[] } | false | null = null;
   private enAyer = false;
-  /** El corredor y los tornados que ya pasaron: no es un pronóstico, se ve solo; se baja al abrirlo. */
-  private cor: typeof import('./corredor.ts') | null = null;
-  private enCorredor = false;
-  private corPuesto = false;
-  private real: number[] | null = null;
 
   constructor(host: HTMLElement, c: RiesgoCtx) {
     this.host = host;
@@ -215,26 +210,14 @@ export class MapaRiesgo {
     b.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${this.grande ? 'M6 6l12 12M18 6 6 18' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'}"/></svg>`;
     this.host.querySelector<HTMLElement>('[data-rc="yo"]')!.hidden = !this.s.lugar;
   }
-  /** Los botones de arriba: qué mirar. El corredor va último: es historia, no riesgo. */
+  /** Los botones de arriba: qué mirar. */
   private pintarQue() {
     const fila = () => this.host.querySelector<HTMLElement>('.mr-que'), corrido = fila()?.scrollLeft ?? 0;
-    this.poner('que', `<div class="mr-que" role="group" aria-label="Qué mirar">${QUE.map(([q, n, i]) => `<button type="button" data-rq="${q}" aria-pressed="${!this.enCorredor && q === this.que}">${i ? iconoSvg(i) : ''}${n}</button>`).join('')}<button type="button" data-cor aria-pressed="${this.enCorredor}">${iconoSvg('tornado')}Corredor de tornados</button></div>`);
+    this.poner('que', `<div class="mr-que" role="group" aria-label="Qué mirar">${QUE.map(([q, n, i]) => `<button type="button" data-rq="${q}" aria-pressed="${q === this.que}">${i ? iconoSvg(i) : ''}${n}</button>`).join('')}</div>`);
     if (corrido) fila()!.scrollLeft = corrido;
   }
-  /** Dónde y cuándo hubo tornados. Sin días, horas ni colores de riesgo, para que no se tome como un pronóstico. */
-  private pintarCorredor(c: NonNullable<MapaRiesgo['cor']>) {
-    this.poner('sub', 'Se ven <b>tornados que ya pasaron</b>, entre 1992 y 2020. Es historia, no un pronóstico.');
-    for (const r of ['dias', 'horas']) this.poner(r, '');
-    this.pintarQue();
-    this.poner('ley', '<span><i class="cor"></i>Corredor</span><span><i class="real"></i>Tornados que ya pasaron</span>');
-    this.poner('ficha', this.real ? c.fichaReal(this.real) : '');
-    this.poner('zonas', c.cuandoHtml());
-    this.mapa();
-  }
-
   private pintar() {
     this.pintarBotones();
-    if (this.enCorredor && this.cor) return this.pintarCorredor(this.cor);
     if (this.enAyer && this.ayer) return this.pintarAyer(this.ayer);
     const d = this.d;
     this.alDia(d);
@@ -292,11 +275,6 @@ export class MapaRiesgo {
       return null;
     }
     this.fondo.map.on('click', (e) => {
-      if (this.enCorredor) {
-        const ks = this.fondo!.realesEn(e.point);
-        this.real = ks.length ? ks : null;
-        return this.pintar();
-      }
       if (this.enAyer) return;
       this.parar();
       void this.tocar({ lon: e.lngLat.lng, lat: e.lngLat.lat });
@@ -323,14 +301,12 @@ export class MapaRiesgo {
     return this.hechas.get(k) ?? (this.hechas.set(k, manchas(d, que, parte)), this.hechas.get(k)!);
   }
   private mapa() {
-    const f = this.armar(), cor = this.enCorredor && !!this.cor, d = this.d;
-    this.host.querySelector('.mr-map')!.setAttribute('aria-label', cor ? 'El corredor de tornados de Sudamérica y los que ya pasaron. Abajo están los meses y las horas.' : d ? `${DICHO[this.que]}, ${this.enAyer ? 'ayer' : nombreDia(d.fecha, this.s.dia).toLowerCase()}. Las zonas están en la lista de abajo.` : 'Mapa cargando');
+    const f = this.armar(), d = this.d;
+    this.host.querySelector('.mr-map')!.setAttribute('aria-label', d ? `${DICHO[this.que]}, ${this.enAyer ? 'ayer' : nombreDia(d.fecha, this.s.dia).toLowerCase()}. Las zonas están en la lista de abajo.` : 'Mapa cargando');
     if (!f) return;
-    f.poner(d && !cor ? this.de(d, this.que, this.parte) : NADA);
-    if (cor !== this.corPuesto) f.corredor(cor ? { zona: this.cor!.ZONA, reales: this.cor!.REALES } : null);
-    this.corPuesto = cor;
-    const { lugar: l } = this.s, ts = cor ? [] : this.anillos(d);
-    const ms: Marca[] = [...ts.map((t) => ({ q: 'to' as const, lon: t.lon, lat: t.lat })), ...(l ? [{ q: 'yo' as const, lon: l.lon, lat: l.lat }] : []), ...(this.punto && !cor ? [{ q: 'punto' as const, ...this.punto }] : [])];
+    f.poner(d ? this.de(d, this.que, this.parte) : NADA);
+    const { lugar: l } = this.s, ts = this.anillos(d);
+    const ms: Marca[] = [...ts.map((t) => ({ q: 'to' as const, lon: t.lon, lat: t.lat })), ...(l ? [{ q: 'yo' as const, lon: l.lon, lat: l.lat }] : []), ...(this.punto ? [{ q: 'punto' as const, ...this.punto }] : [])];
     const k = JSON.stringify(ms);
     if (k !== this.marcado) f.marcas(ms);
     this.marcado = k;
@@ -442,20 +418,11 @@ export class MapaRiesgo {
     const q = de('rq') as Que | undefined, h = de('rh'), z = de('rz'), m = de('rm');
     if (q) {
       this.que = q;
-      this.enCorredor = false;
-      this.real = null;
       this.c.elige(q);
     }
     else if (h !== undefined) { this.parar(); this.parte = h === '-1' ? null : Number(h); this.elegida = this.s.dia > 0 || this.parte !== parteDe(Date.now()); }
     else if (de('rp') !== undefined) return this.play();
-    else if (de('rx') !== undefined) { if (this.enCorredor) this.real = null; else this.punto = this.ficha = null; }
-    else if (de('cor') !== undefined) {
-      this.parar();
-      this.enCorredor = !this.enCorredor;
-      this.enAyer = false;
-      this.real = null;
-      if (this.enCorredor && !this.cor) void import('./corredor.ts').then((m) => { this.cor = m; this.pintar(); }).catch(() => { this.enCorredor = false; this.pintar(); });
-    }
+    else if (de('rx') !== undefined) this.punto = this.ficha = null;
     else if (z) {
       const [lon, lat] = z.split(',').map(Number);
       void this.tocar({ lon, lat });

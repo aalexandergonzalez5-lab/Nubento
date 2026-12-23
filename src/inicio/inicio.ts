@@ -11,7 +11,7 @@ import type { WarningsResponse } from '../../shared/warnings.ts';
 import type { EstacionMeteo, HistorialEstacion, PuntoHist } from '../../shared/estaciones.ts';
 import { rumbo } from '../../shared/estaciones.ts';
 import { cosZenith } from '../../shared/sol.ts';
-import { CHANCE_TEXT, nivelTexto, chanceOf, consensusDay, dayLevel, dayTemps, KT_MS, type ModelsPointResponse } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, nivelTexto, chanceOf, consensusDay, dayLevel, dayProbs, dayTemps, type ModelsPointResponse } from '../../shared/modelos.ts';
 import { activeAt, groupWarnings, warningsAtPoint } from '../warnings/logic.ts';
 import type { ModelsCard } from '../ui/modelos.ts';
 import { esc } from '../ui/panel.ts';
@@ -85,8 +85,10 @@ const ICO = {
   campana: ico('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4zM10 20.6a2.2 2.2 0 0 0 4 0"/>'),
   ajustes: ico('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
 };
-type Vista = 'ahora' | 'severo' | 'dias' | 'tops' | 'cielo';
-const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['severo', 'Severo'], ['dias', 'Días'], ['tops', 'Tops'], ['cielo', 'Sol y Luna']];
+type Vista = 'ahora' | 'severo' | 'dias' | 'tops' | 'cielo' | 'clima';
+/** Las que no necesitan un lugar elegido. */
+const SIN_LUGAR: Vista[] = ['tops', 'cielo', 'clima'];
+const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['severo', 'Severo'], ['dias', 'Días'], ['tops', 'Tops'], ['cielo', 'Sol y Luna'], ['clima', 'Climatología']];
 const LEVEL_CORTO = ['', 'Tormentas posibles', 'Pueden ser fuertes', 'Pueden ser severas'];
 const DOCK: [Destino, string][] = [['satelite', 'Satélite'], ['lluvia', 'Seguimiento'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['sinoptica', 'Frentes'], ['rios', 'Ríos'], ['estaciones', 'Estaciones'], ['sondeos', 'Sondeos']];
 
@@ -137,6 +139,7 @@ export class Inicio {
         <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="modelos" class="ini-sec"></section></div>
         <section class="ini-sec tp" data-vista="tops" data-s="tops" role="tabpanel"></section>
         <div class="ini-cols" data-vista="cielo" role="tabpanel"><div><section data-s="sol" class="ini-sec"></section><section data-s="noche" class="ini-sec"></section></div><section data-s="luna" class="ini-sec"></section></div>
+        <section class="ini-sec cl" data-vista="clima" data-s="clima" role="tabpanel"></section>
         <footer data-s="pie" class="ini-pie"></footer>
       </main>
       <nav class="ini-dock" aria-label="Ir al mapa">${DOCK.map(([d, t]) => `<button type="button" data-ir="${d}">${ICO[d as keyof typeof ICO]}<span>${t}</span></button>`).join('')}</nav>`;
@@ -317,15 +320,24 @@ export class Inicio {
 
   private verVista() {
     // Sin lugar se pueden ver los tops y el cielo.
-    const v = this.lugar || this.vista === 'tops' ? this.vista : 'cielo';
+    const v = this.lugar || SIN_LUGAR.includes(this.vista) ? this.vista : 'cielo';
     for (const b of this.host.querySelectorAll<HTMLElement>('.ini-tabs button')) {
-      b.hidden = !this.lugar && b.dataset.v !== 'tops' && b.dataset.v !== 'cielo';
+      b.hidden = !this.lugar && !SIN_LUGAR.includes(b.dataset.v as Vista);
       b.setAttribute('aria-selected', String(b.dataset.v === v));
       b.tabIndex = b.dataset.v === v ? 0 : -1;
     }
+    // Con seis pestañas no entran todas en un celular angosto: la elegida queda a la vista.
+    const ts = this.host.querySelector<HTMLElement>('.ini-tabs')!, b = ts.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (b && ts.scrollWidth > ts.clientWidth) ts.scrollTo({ left: b.offsetLeft - ts.offsetLeft - (ts.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' });
     for (const x of this.host.querySelectorAll<HTMLElement>('[data-vista]')) x.hidden = x.dataset.vista !== v;
     if (v === 'severo') this.verRiesgo();
     if (v === 'tops') this.verTops();
+    if (v === 'clima') this.verClima();
+  }
+  private clima: Promise<import('./corredor.ts').Climatologia> | null = null;
+  private verClima() {
+    this.clima ??= import('./corredor.ts').then((m) => new m.Climatologia(this.host.querySelector<HTMLElement>('[data-s="clima"]')!));
+    void this.clima.then((c) => this.vista === 'clima' && c.ver()).catch(() => (this.clima = null));
   }
   private tops: Promise<import('./tops.ts').Tops> | null = null;
   private verTops() {
@@ -528,12 +540,12 @@ export class Inicio {
     const lo = Math.min(...ts.map((t) => t.tmin ?? 99)), hi = Math.max(...ts.map((t) => t.tmax ?? -99), lo + 1);
     const filas = fechas.map((f, i) => {
       const ds = r.models.flatMap((m) => m.days.filter((d) => d.date === f));
-      const L = dayLevel(ds), cd = consensusDay(ds), t = ts[i];
+      const L = dayLevel(ds), cd = consensusDay(ds), t = ts[i], rf = dayProbs(ds).sgust.c;
       const dia = nombreDia(f, i);
       const ext = [
         L.level ? ['tormenta', `Probabilidad ${CHANCE_TEXT[chanceOf(L.wet, L.of)].toLowerCase()}${cd.peakHour !== null ? `, cerca de las ${cd.peakHour} h` : ''}`] : null,
         cd.precip !== null && cd.precip >= 1 ? ['lluvia', `Unos ${n0(cd.precip)} mm`] : null,
-        L.level >= 2 && (cd.windex ?? 0) > 0 ? ['viento', `Ráfagas de hasta ${n0(cd.windex! * KT_MS * 3.6)} km/h si hay tormenta`] : cd.gust !== null && cd.gust * 3.6 >= 40 ? ['viento', `Ráfagas de ${n0(cd.gust * 3.6)} km/h`] : null,
+        L.level >= 2 && rf >= 2 ? ['viento', `Probabilidad ${CHANCE_TEXT[rf].toLowerCase()} de ráfagas con las tormentas`] : cd.gust !== null && cd.gust * 3.6 >= 40 ? ['viento', `Ráfagas de ${n0(cd.gust * 3.6)} km/h`] : null,
       ].filter((x): x is [Icono, string] => !!x);
       const bar = t.tmin !== null && t.tmax !== null ? `<span class="pd-t"><i>${n0(t.tmin)}°</i><s><u style="left:${(((t.tmin - lo) / (hi - lo)) * 100).toFixed(0)}%;right:${(((hi - t.tmax) / (hi - lo)) * 100).toFixed(0)}%"></u></s><b>${n0(t.tmax)}°</b></span>` : '';
       return `<li><div class="pd-c"><strong>${dia}</strong>${bar}</div><p class="pd-n l${L.level}">${L.level || ext.length ? nivelTexto(L) : 'Sin tormentas ni lluvia importante'}</p>${ext.length ? `<ul class="pd-x">${ext.map(([i, x]) => `<li>${iconoSvg(i)}${x}</li>`).join('')}</ul>` : ''}</li>`;

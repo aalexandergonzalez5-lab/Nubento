@@ -24,7 +24,7 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     'Los índices se miran a la hora de la tormenta, no en el peor momento del día. Así no suma un ambiente fuerte que nunca se junta con una tormenta.',
   ]),
   t(null, 'Cuándo dice «tormentas fuertes»', [
-    'Tienen que pasar dos cosas: que más de la mitad de los modelos dé tormentas, y que además coincidan en granizo grande o en ráfagas muy fuertes. Si no, dice «tormentas posibles», o «pocas chances» cuando las da uno solo de tres.',
+    'Tienen que pasar dos cosas: que más de la mitad de los modelos dé tormentas, y que además coincidan en granizo grande o en ráfagas de tormenta. Si no, dice «tormentas posibles», o «pocas chances» cuando las da uno solo de tres.',
     'El viento en altura solo no alcanza: en verano hay casi todos los días. Se ve aparte, en la fila de superceldas.',
   ]),
   t(null, 'Qué horas muestra', [
@@ -59,9 +59,10 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     `Un modelo cuenta si el SHIP llega a ${n1(SHIP_FAVORABLE)}, o a ${n1(SHIP_CON_SUP)} si además hay ambiente de supercelda.`,
     `El tamaño sale del mismo índice: desde ${n1(SHIP_CON_SUP)}, de ${TAMANO[2].cm}; desde ${n1(SHIP_CINCO_CM)}, ${TAMANO[3].cm}. Es lo que podría caer en la peor tormenta, no lo que va a caer en todos lados.`,
   ]),
-  t('viento', 'Ráfagas muy fuertes', [
+  t('viento', 'Ráfagas de tormenta', [
     `Se mira la ráfaga más fuerte que podría bajar de una tormenta (índice WINDEX) y la que da el propio modelo. Un modelo cuenta si llega a ${n0(GUST_SEVERE_MS * 3.6)} km/h.`,
     'Las superceldas también dan ráfagas destructivas y estos modelos no las ven venir: donde son probables, las ráfagas cuentan un escalón menos que ellas. Lo sumamos después del 21 de diciembre de 2026, cuando una supercelda dejó más de 120 km/h en el sur de Córdoba.',
+    'En las tormentas que ya están, la ráfaga se estima una por una: qué tan alta es la nube respecto de la tropopausa, cuántos rayos tiene, cuánto puede caer el aire (WINDEX) y el viento de altura. La forma viene de métodos publicados (Nakamura, 1996; Holleman, 2001) y los pesos, de 527 tormentas medidas en aeropuertos argentinos. Si una estación mide más, vale lo medido.',
     'El WINDEX es un máximo posible: sin viento en altura que organice la tormenta, la probabilidad no pasa de media.',
   ]),
   t('tormenta', 'Superceldas', [

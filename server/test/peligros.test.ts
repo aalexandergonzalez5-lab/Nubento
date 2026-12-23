@@ -29,7 +29,7 @@ test('peligros: hacen falta las dos cosas, señales en la tormenta y ambiente en
   // Poca energía y aire cálido muy profundo: baja.
   assert.ok(peligrosDe(storm({ signals: ['ot'], ot: { n: 1, minC: -70, maxDiffK: 7 } } as never), day({ ship: 0, cape: 100, shear: 5, shearStorm: 0, fzl: 5000 })).granizo.c === 0);
   assert.equal(nivel(0, 3), 1);
-  assert.equal(nivel(1, 5), 2);
+  assert.deepEqual([nivel(1, 5), nivel(2, 2), nivel(3, 2)], [1, 2, 3], 'el aire solo no la sube: hacen falta señales');
 });
 
 test('supercelda por satélite: el giro del viento suma aunque falte algo de energía; sin señales no alcanza', () => {
@@ -50,7 +50,7 @@ test('altura del tope: proporcional hasta la tropopausa y 1 km más cada 8 K por
 
 test('etiqueta: en palabras, con el tamaño posible, y nada si no hay nada', () => {
   const p = peligrosDe(storm(fuerte), day(), 15.234);
-  assert.equal(etiqueta(p, 'granizo'), 'Granizo: alta');
+  assert.equal(etiqueta(p, 'granizo'), 'Prob. de granizo: alta');
   assert.equal(etiqueta(p, 'altura'), 'Tope a 15,2 km');
   assert.equal(etiqueta(peligrosDe(storm(), null), 'granizo'), '');
   assert.equal(etiqueta(null, 'granizo'), '');
@@ -87,10 +87,10 @@ test('desvío: a la izquierda del viento cuenta para supercelda; a la derecha, n
 test('rayos según el viento, ráfagas con viento de altura y lluvia intensa', async () => {
   const { electricoEn, dejaria } = await import('../../shared/peligros.ts');
   assert.deepEqual([electricoEn(12, false, 21), electricoEn(12, false, 5), electricoEn(20, false, null), electricoEn(45, false, 5)], [1, 0, 1, 2]);
-  // Con viento fuerte en 500 hPa la ráfaga posible es mayor; sin ese dato no baja.
+  // La ficha da un rango: lo más común y hasta cuánto. Más viento en altura lo sube.
   const r = (n: object) => peligrosDe(storm(fuerte), day({ windex: 50 }), null, null, n);
-  assert.ok(r({ viento: { ...V, v5: 35 } }).rafagas.kmh! > r({}).rafagas.kmh!);
-  assert.equal(r({}).viento, r({}).rafagas.kmh);
+  assert.ok(r({ viento: { ...V, wi: 50, mu: 25, mv: 0 } }).viento! > r({ viento: { ...V, wi: 50, mu: 3, mv: 0 } }).viento!);
+  assert.ok(r({}).vientoDe! < r({}).viento!);
   // 30 mm/h en una zona de 20 km que va a 10 km/h: 2 horas.
   assert.equal(dejaria({ mmh: 40, media: 30, ancho: 20, h1: null }, 10), 60);
   const ll = (kmh: number, mmh: number) => peligrosDe(storm({ motion: { kmh, heading: 90 } } as never), day({ pwat: 50 }), null, null, { lluvia: { mmh, media: mmh * 0.7, ancho: 20, h1: null } }).intensa!;
@@ -99,4 +99,21 @@ test('rayos según el viento, ráfagas con viento de altura y lluvia intensa', a
   assert.equal(ll(60, 5).c, 1);
   // Sin lluvia estimada no queda en cero una tormenta con señales.
   assert.ok(peligrosDe(storm(fuerte), day({ pwat: 40 })).intensa!.c >= 2);
+});
+
+test('ráfaga: más con la nube más alta, más rayos y aire que puede caer; lo que falta no la cambia', async () => {
+  const { rafagaDe, RAFAGA_PROB } = await import('../../shared/peligros.ts');
+  const m = rafagaDe(16, 8.2, -3.4, 5);
+  assert.deepEqual(rafagaDe(null, null, null, 5), m);
+  for (const x of [rafagaDe(30, 8.2, -3.4, 5), rafagaDe(16, 20, -3.4, 5), rafagaDe(16, 8.2, 1, 5), rafagaDe(16, 8.2, -3.4, 30)]) assert.ok(x[1] > m[1] && x[0] >= m[0]);
+  // Una tormenta común no sale con ráfagas extremas, aunque el aire tenga un techo alto.
+  assert.ok(rafagaDe(28, 10, -4, 2)[1] < RAFAGA_PROB[2]);
+  assert.ok(rafagaDe(30, 15, 1.5, 25)[1] >= RAFAGA_PROB[2]);
+});
+
+test('ráfaga: una nube de frente casi sin rayos no sale con probabilidad alta aunque sople mucho en altura', () => {
+  const n = { viento: { ...V, wi: 20, mu: 40, mv: 0 } };
+  const p = peligrosDe(storm({ perMin: 0.1, minC: -52 }), day(), null, null, n);
+  assert.ok(p.rafagas.c <= 1 && p.viento! <= 70, `${p.rafagas.c} ${p.viento}`);
+  assert.ok(peligrosDe(storm({ ...fuerte, perMin: 20 }), day(), null, null, n).rafagas.c >= 2);
 });

@@ -197,7 +197,7 @@ test('aviso de tormenta: lo que se ve por satélite y la lluvia estimada, lo má
   const p = amenazaDe(h, 40);
   assert.match(p.donde, /^A \d+ km al oeste$/);
   // El satélite no ve el granizo: «posible», sin tamaño ni probabilidad.
-  assert.equal(p.riesgos, '🧊 posible granizo · ⚡ rayos en aumento · 🌧️ lluvia fuerte · 💨 ráfagas');
+  assert.equal(p.riesgos, '🧊 posible granizo · ⚡ rayos en aumento · 🌧️ lluvia fuerte · 💨 posibles ráfagas');
   assert.ok(p.fuerte);
   // Con los peligros calculados: el tamaño en palabras, sin números; con probabilidad baja no se nombra.
   const pel = { granizo: { c: 3, tam: 2 }, rafagas: { c: 1, kmh: 80 }, supercelda: { c: 0 }, altura: 15, ve: [], modelos: [] } as never;

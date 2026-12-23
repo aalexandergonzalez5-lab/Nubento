@@ -233,7 +233,7 @@ export function amenazaDe(h: StormHit, mmh: number | null = null, v?: Vivo | nul
   if (granizo) risks.push(`🧊 posible granizo${g && g.tam > 1 ? ` ${TAMANO[g.tam].corto}` : ''}`);
   risks.push((v || v === null ? !!v?.salto : s.signals.includes('salto')) ? '⚡ rayos en aumento' : perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
   if (llueve) risks.push('🌧️ lluvia fuerte');
-  if (clase > 0 && (r ? r.c >= 2 : fuerte)) risks.push(`💨 ráfagas${r?.kmh && r.kmh >= 70 ? ` de hasta ~${r.kmh} km/h` : ''}`);
+  if (clase > 0 && (r ? r.c >= 2 : fuerte)) risks.push('💨 posibles ráfagas');
   // Para la notificación: solo la probabilidad, sin tamaños ni valores (asustan y no entran); el detalle está en la web.
   const prob = clase > 0 ? probabilidades([[g ? g.c : granizo ? 2 : 0, 'granizo'], [r ? r.c : fuerte ? 2 : 0, 'ráfagas']], 2) : '';
   const aviso = prob || `Con rayos${llueve ? ' y lluvia fuerte' : ''}`;
