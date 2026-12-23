@@ -328,7 +328,7 @@ export class Inicio {
     if (this.cargandoRiesgo) return;
     this.cargandoRiesgo = true;
     void import('./mapa-riesgo.ts').then((m) => {
-      this.riesgo = new m.MapaRiesgo(this.host.querySelector<HTMLElement>('[data-s="sevmapa"]')!, { mirar: (l) => { this.c.mirar(l); this.verTab('ahora'); this.host.scrollTo({ top: 0 }); }, como: () => this.verComo() });
+      this.riesgo = new m.MapaRiesgo(this.host.querySelector<HTMLElement>('[data-s="sevmapa"]')!, { como: () => this.verComo() });
       this.verRiesgo();
     }).catch(() => (this.cargandoRiesgo = false));
   }

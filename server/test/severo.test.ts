@@ -89,17 +89,13 @@ test('sondeo cercano', () => {
   assert.equal(sondeoDe(d, -64.2, -45, NOW), null);
 });
 
-test('mapa de riesgo: la grilla dice lo mismo que el punto, y las zonas salen de ella', async () => {
+test('mapa de riesgo: la grilla dice lo mismo que el punto', async () => {
   const { calcularRiesgo } = await import('../riesgo.ts');
   const { cellOf } = await import('../providers/modelos/region.ts');
-  const { casilla, dichoZona, leer, nombreZona, probEn, resumenZonas, zonasDe } = await import('../../src/inicio/riesgo-cuentas.ts');
-  const { ZONAS, ZONAS_EN } = await import('../../src/inicio/zonas.ts');
+  const { leer, probEn } = await import('../../src/inicio/riesgo-cuentas.ts');
+  const { CAJA } = await import('../../shared/riesgo.ts');
+  const casilla = (lon: number, lat: number) => Math.round((CAJA.norte - lat) / CAJA.paso) * CAJA.ni + Math.round((lon - CAJA.oeste) / CAJA.paso);
   const cba: number[] = [];
-  const z = zonasDe(ZONAS_EN), iCba = ZONAS.indexOf('Córdoba') + 1;
-  assert.equal(z[casilla(-64.2, -31.4)], iCba);
-  assert.equal(z[casilla(-58.4, -34.6)], ZONAS.indexOf('Buenos Aires') + 1);
-  assert.equal(z[casilla(-56.2, -34)], ZONAS.indexOf('Uruguay') + 1);
-  assert.equal(z[casilla(-50, -40)], 0);
   // Tormenta en el norte de Córdoba, de tarde, según los tres; en el resto no llueve.
   const q = (cape: number) => ({ mm: 3, t: 20, cape });
   for (let lon = -66; lon <= -62; lon += 0.25) for (let lat = -31; lat <= -29.5; lat += 0.25) cba.push(cellOf(lon, lat));
@@ -108,15 +104,9 @@ test('mapa de riesgo: la grilla dice lo mismo que el punto, y las zonas salen de
   const k = casilla(-64, -30.5);
   assert.deepEqual([probEn(d, 'granizo', null, k), probEn(d, 'granizo', 1, k), probEn(d, 'granizo', 2, k), probEn(d, 'lluvia', null, k)], [3, 0, 3, 0]);
   assert.equal(probEn(d, 'todo', null, casilla(-60, -36)), 0);
-  const c = resumenZonas(d, 'todo', null, z, ZONAS).find((x) => x.nombre === 'Córdoba')!;
-  assert.equal(nombreZona(c), 'Norte de Córdoba');
-  assert.equal(c.c, 3);
-  assert.match(dichoZona(c), /^granizo grande.*superceldas/);
-  assert.deepEqual(resumenZonas(d, 'todo', 0, z, ZONAS), []);
   // Las manchas caen donde está el dato, y a la madrugada no hay ninguna.
   const m = manchas(d, 'todo', null).features.at(-1)!, ps = (m.geometry as GeoJSON.MultiPolygon).coordinates.flat(2);
   assert.equal(m.properties!.c, 3);
   assert.ok(ps.length > 10 && ps.every(([lon, lat]) => lon > -66.6 && lon < -61.4 && lat > -31.6 && lat < -28.9));
   assert.ok(manchas(d, 'todo', 0).features.every((f) => !(f.geometry as GeoJSON.MultiPolygon).coordinates.length));
-  assert.doesNotMatch(dichoZona(c), /\d/);
 });
