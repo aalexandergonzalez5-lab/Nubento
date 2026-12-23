@@ -20,6 +20,7 @@ const F = {
   windex: ['Índice WINDEX', 'McCann, 1994', 'https://www.spc.noaa.gov/publications/mccann/windex.pdf'],
   holleman: ['Estimar ráfagas de tormenta', 'Holleman, KNMI, 2001', 'https://cdn.knmi.nl/system/data_center_publications/files/000/066/635/original/ir_windgust_copy1.pdf'],
   rafagas: ['Ráfagas medidas en 527 tormentas', 'Ajuste de Nubento con aeropuertos argentinos (NOAA)', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/rafagas.md'],
+  radar: ['11.385 tormentas comparadas con el radar', 'Ajuste de Nubento con el radar de Estados Unidos (MRMS, NOAA)', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/calibracion-tormentas.md'],
   severa: ['Desde cuándo es severo', 'SPC, Estados Unidos', 'https://www.spc.noaa.gov/faq/'],
   brasil: ['Granizo y ráfagas en el sur de Brasil', 'dos Santos, Allen y Nascimento, 2025', 'https://par.nsf.gov/servlets/purl/10715339'],
   cordoba: ['Granizo en Córdoba', 'Elkins y Hence, 2024', 'https://par.nsf.gov/servlets/purl/10539954'],
@@ -36,10 +37,10 @@ type Id = keyof typeof F;
 const AHORA: Id[] = ['goes', 'lluvia', 'estaciones', 'acp', 'globos'];
 const MAPAS: { q: Que; ico: Icono | null; nombre: string; corto: string; datos: Id[]; estudios: Id[] }[] = [
   { q: 'todo', ico: null, nombre: 'Todo', corto: 'El riesgo más alto entre granizo, ráfagas, superceldas y lluvia', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['severa'] },
-  { q: 'granizo', ico: 'granizo', nombre: 'Granizo', corto: 'ECMWF, GFS y tormentas de ahora', datos: ['ecmwf', 'gfs', ...AHORA], estudios: ['ship', 'cordoba'] },
+  { q: 'granizo', ico: 'granizo', nombre: 'Granizo', corto: 'ECMWF, GFS y tormentas de ahora', datos: ['ecmwf', 'gfs', ...AHORA], estudios: ['ship', 'radar', 'cordoba'] },
   { q: 'rafagas', ico: 'viento', nombre: 'Ráfagas de tormenta', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['windex', 'holleman', 'rafagas', 'severa'] },
-  { q: 'supercelda', ico: 'tormenta', nombre: 'Superceldas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['scp', 'giro', 'lista', 'tornados', 'tornadosBr', 'era5'] },
-  { q: 'lluvia', ico: 'lluvia', nombre: 'Lluvia fuerte', corto: 'ECMWF, GFS, ICON y lluvia por satélite', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: [] },
+  { q: 'supercelda', ico: 'tormenta', nombre: 'Superceldas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['scp', 'giro', 'radar', 'lista', 'tornados', 'tornadosBr', 'era5'] },
+  { q: 'lluvia', ico: 'lluvia', nombre: 'Lluvia fuerte', corto: 'ECMWF, GFS, ICON y lluvia por satélite', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['radar'] },
   { q: 'potencial', ico: 'potencial', nombre: 'Potencial', corto: 'ECMWF y los frentes de la sinóptica', datos: ['ecmwf', 'globos'], estudios: ['brasil', 'cordoba', 'relampago'] },
 ];
 const lista = (titulo: string, ids: Id[]) => (ids.length ? `<h4>${titulo}</h4><ul>${ids.map((k) => { const [n, d, u] = F[k]; return `<li><a href="${u}" target="_blank" rel="noopener">${n}</a><span>${d}</span></li>`; }).join('')}</ul>` : '');
