@@ -1,6 +1,6 @@
 /**
- * Carta sinóptica sobre el satélite (shared/sinoptica.ts): frentes con sus símbolos, centros de alta y baja, isobaras y
- * corriente en chorro de la hora que se mira. Las cartas llegan hasta 48 h adelante: ahí ya no hay satélite, es pronóstico.
+ * Carta sinóptica sobre el satélite (shared/sinoptica.ts): frentes con sus símbolos, centros de alta y baja, isobaras,
+ * corriente en chorro y mapas por nivel de la hora que se mira. Las cartas llegan hasta 48 h adelante: ahí ya no hay satélite, es pronóstico.
  */
 import type { ExpressionSpecification, GeoJSONSource, Map as MlMap } from 'maplibre-gl';
 import { cartaDe, ENCIMA_KM, enTuZona, FRENTE_COLOR, FRENTE_TEXT, HORA_MS, type CartaHora, type CartaLineas, type SinopticaResponse, type TipoFrente } from '../../shared/sinoptica.ts';
@@ -9,7 +9,6 @@ import { CamposLayer, rumbo } from './campos-layer.ts';
 import { esc } from '../ui/panel.ts';
 
 const SRC = 'nb-sin', REFRESH_MS = 10 * 60_000;
-const CHORRO = ['#a78bfa', '#c084fc', '#f0abfc'];
 const FUENTE = ['Noto Sans Bold'];
 export interface QueSinoptica {
   frentes: boolean;
@@ -55,11 +54,13 @@ export class SinopticaLayer {
   private pedidoEn = 0;
   error: string | null = null;
   readonly campos: CamposLayer;
+  readonly chorro: CamposLayer;
 
   constructor(map: MlMap, onUpdate: () => void) {
     this.map = map;
     this.onUpdate = onUpdate;
     this.campos = new CamposLayer(map, () => this.run, onUpdate);
+    this.chorro = new CamposLayer(map, () => this.run, onUpdate, 'nb-jet');
     setInterval(() => {
       if (this.prendida && !document.hidden) void this.traer();
     }, REFRESH_MS);
@@ -76,7 +77,6 @@ export class SinopticaLayer {
     m.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Frentes y presión: Nubento con datos del ECMWF (CC BY 4.0) y boletines del SMN y la Marina de Brasil' });
     const de = (k: string): ExpressionSpecification => ['==', ['get', 'q'], k];
     const osc = document.documentElement.dataset.theme !== 'claro', tinta = osc ? '#f1f5f9' : '#0f172a', halo = osc ? '#0f172a' : '#ffffff';
-    m.addLayer({ id: 'nb-sin-chorro', type: 'fill', source: SRC, filter: de('chorro'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.24, 'fill-outline-color': ['get', 'c'] } }, beforeId);
     m.addLayer({ id: 'nb-sin-iso0', type: 'line', source: SRC, filter: de('iso'), paint: { 'line-color': halo, 'line-width': 2.8, 'line-opacity': 0.35 } }, beforeId);
     m.addLayer({ id: 'nb-sin-iso', type: 'line', source: SRC, filter: de('iso'), paint: { 'line-color': tinta, 'line-width': ['case', ['==', ['%', ['get', 'p'], 20], 0], 1.8, 1], 'line-opacity': 0.75 } }, beforeId);
     m.addLayer({ id: 'nb-sin-isot', type: 'symbol', source: SRC, filter: de('iso'), layout: { 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['to-string', ['get', 'p']], 'text-font': FUENTE, 'text-size': 11 }, paint: { 'text-color': tinta, 'text-halo-color': halo, 'text-halo-width': 1.6 } });
@@ -89,6 +89,7 @@ export class SinopticaLayer {
       paint: { 'text-color': ['get', 'c'], 'text-halo-color': halo, 'text-halo-width': 2 },
     });
     this.pintar();
+    this.chorro.attach(beforeId);
     this.campos.attach(beforeId);
   }
 
@@ -98,7 +99,16 @@ export class SinopticaLayer {
     this.t = t;
     if (this.prendida && Date.now() - this.pedidoEn > REFRESH_MS) void this.traer();
     this.pintar();
-    this.campos.show(que.campo, t, !!que.nubes);
+    this.mostrarMapas();
+  }
+  private mostrarMapas() {
+    const { campo, chorro, nubes } = this.que;
+    this.chorro.show(chorro ? 'chorro' : null, this.t, !!nubes || !!campo, campo === 'v250');
+    this.campos.show(campo, this.t, !!nubes);
+  }
+  /** Tocar el mapa: el valor de lo que esté prendido. */
+  tap(lon: number, lat: number): boolean {
+    return this.campos.tap(lon, lat) || this.chorro.tap(lon, lat);
   }
 
   /** Las horas de pronóstico para la barra de tiempo: cada 3 h desde ahora. */
@@ -111,12 +121,13 @@ export class SinopticaLayer {
   /** Para animar: las líneas de las horas que vienen, antes de llegar. */
   precargar(ts: number[]) {
     this.campos.precargar(ts);
-    if (this.que.isobaras || this.que.chorro) for (const t of ts) void this.pedirLineas(t);
+    this.chorro.precargar(ts);
+    if (this.que.isobaras) for (const t of ts) void this.pedirLineas(t);
   }
   /** ¿Está bajado todo lo de esa hora? */
   listo(t: number | null): boolean {
-    if (!this.campos.listo(t)) return false;
-    if (!this.que.isobaras && !this.que.chorro) return true;
+    if (!this.campos.listo(t) || !this.chorro.listo(t)) return false;
+    if (!this.que.isobaras) return true;
     const h = this.carta(t);
     return !h || this.lineas.has(this.clave(h.t));
   }
@@ -148,7 +159,7 @@ export class SinopticaLayer {
     }
     this.dibujado = '';
     this.pintar();
-    this.campos.show(this.que.campo, this.t, !!this.que.nubes);
+    this.mostrarMapas();
     this.onUpdate();
   }
 
@@ -173,17 +184,16 @@ export class SinopticaLayer {
     const s = this.map.getSource(SRC) as GeoJSONSource | undefined;
     if (!s) return;
     const h = this.prendida ? this.carta() : null, q = this.que, k = h ? this.clave(h.t) : '', l = h ? this.lineas.get(k) : null;
-    if (h && l === undefined && (q.isobaras || q.chorro)) {
+    if (h && l === undefined && q.isobaras) {
       void this.pedirLineas(h.t);
       // Mientras llegan quedan las de antes: prender y apagar marea.
       if (this.dibujado && this.map.getSource(SRC)) return;
     }
-    const id = `${k}|${q.frentes}${q.isobaras}${q.chorro}|${!!l}`;
+    const id = `${k}|${q.frentes}${q.isobaras}|${!!l}`;
     if (id === this.dibujado) return;
     this.dibujado = h ? id : '';
     const fs: unknown[] = [];
     const f = (type: string, coordinates: unknown, properties: object) => fs.push({ type: 'Feature', properties, geometry: { type, coordinates } });
-    if (q.chorro) for (const z of l?.chorro ?? []) f('Polygon', z.p, { q: 'chorro', c: CHORRO[z.n] });
     if (q.isobaras) for (const z of l?.isobaras ?? []) f('LineString', z.p, { q: 'iso', p: z.hPa });
     if (q.frentes) {
       // El frente cálido avanza hacia el aire frío: el recorrido se da vuelta para que el símbolo salga para ese lado.
@@ -224,35 +234,33 @@ const marca = (k: TipoFrente) =>
   `<span><svg width="34" height="16" viewBox="0 0 34 16" aria-hidden="true"><path d="M1 10h32" stroke="${FRENTE_COLOR[k]}" stroke-width="2.4"/>${k === 'caliente' ? `<path d="M6 10a5 5 0 0 1 10 0zM19 10a5 5 0 0 1 10 0z" fill="${FRENTE_COLOR[k]}"/>` : k === 'frio' ? `<path d="M6 10l5-8 5 8zM19 10l5-8 5 8z" fill="${FRENTE_COLOR[k]}"/>` : `<path d="M6 10l5-8 5 8zM19 10a5 5 0 0 0 10 0z" fill="${FRENTE_COLOR[k]}"/>`}</svg>${{ frio: 'frío', caliente: 'cálido', quieto: 'estacionario' }[k]}</span>`;
 
 /** La escala del mapa por nivel, qué hay en el lugar elegido y de dónde sale. */
-function campoHtml(l: SinopticaLayer, c: CampoId, t: number, futuro: boolean, lugar: { lon: number; lat: number } | null): string {
+function campoHtml(l: CamposLayer, c: CampoId, t: number, futuro: boolean, lugar: { lon: number; lat: number } | null): string {
   const i = CAMPOS[c], lo = i.escala[0][0], hi = i.escala[i.escala.length - 1][0], pos = (v: number) => (((v - lo) / (hi - lo)) * 100).toFixed(1);
   const grad = i.escala.map(([v]) => `rgba(${colorCampo(i.escala, v).map((x, k) => (k === 3 ? (x / 255).toFixed(2) : x)).join(',')}) ${pos(v)}%`).join(',');
-  const z = lugar && l.campos.leer(lugar.lon, lugar.lat), m = l.campos.medidos;
+  const z = lugar && l.leer(lugar.lon, lugar.lat), m = l.medidos;
   const medido = z?.medido ? ` El satélite midió ${z.medido.kmh} km/h del ${rumbo(z.medido.dir)} a ${z.medido.km < 10 ? 'menos de 10' : z.medido.km} km.` : '';
   return `<div class="rl-title"><span class="rl-t">${i.nombre} · ${i.unidad} <span class="muted">(${futuro ? 'pronóstico' : 'ECMWF'})</span></span></div>
     <div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div><div class="rl-ticks">${i.marcas.map((v) => `<span style="left:${pos(v)}%">${v}</span>`).join('')}</div>
-    ${l.campos.error ? '<p class="rl-zona">No se pudo bajar este mapa. Probá de nuevo en un rato.</p>' : z ? `<p class="rl-zona">En tu zona: <b>${esc(z.texto)}</b>.${medido}</p>` : ''}
-    ${esViento(c) ? `<div class="rl-types rl-clave">${m?.v.length ? `<span><i style="background:#facc15"></i>medido por satélite, ${HORA.format(m.t)}</span>` : ''}<span><i style="background:#94a3b8"></i>modelo</span></div>` : ''}`;
+    ${l.error ? '<p class="rl-zona">No se pudo bajar este mapa. Probá de nuevo en un rato.</p>' : z ? `<p class="rl-zona">En tu zona: <b>${esc(z.texto)}</b>.${medido}</p>` : ''}
+    ${esViento(c) && c !== 'chorro' ? `<div class="rl-types rl-clave">${m?.v.length ? `<span><i style="background:#facc15"></i>medido por satélite, ${HORA.format(m.t)}</span>` : ''}<span><i style="background:#94a3b8"></i>modelo</span></div>` : ''}`;
 }
 
 /** Referencias de la carta. `t`: hora que se mira; `futuro`: ya no hay satélite. */
 export function sinopticaLegendHtml(l: SinopticaLayer, que: QueSinoptica, t: number, futuro: boolean, lugar: { lon: number; lat: number } | null): string {
-  const lineas = que.frentes || que.isobaras || que.chorro, cab = !lineas ? '' : `<div class="rl-title${que.campo ? ' rl-fr' : ''}"><span class="rl-t">Sinóptica <span class="muted">(${futuro ? 'pronóstico' : 'análisis automático'}, no oficial)</span></span></div>`;
+  const lineas = que.frentes || que.isobaras, cab = !lineas ? '' : `<div class="rl-title${que.campo || que.chorro ? ' rl-fr' : ''}"><span class="rl-t">Sinóptica <span class="muted">(${futuro ? 'pronóstico' : 'análisis automático'}, no oficial)</span></span></div>`;
   if (!l.horas.length) return `<div class="rl-sat rl-sin">${cab}<div class="rl-words rl-static">${esc(l.error ?? 'Cargando la carta…')}</div></div>`;
   const run = l.run ? `${new Date(l.run).getUTCDate()}/${new Date(l.run).getUTCMonth() + 1} ${l.run.slice(11, 13)} UTC` : '';
   const guia = l.guia.map((g) => `${g.de === 'SMN' ? 'del SMN' : 'de la Marina de Brasil'} (${cuandoGuia(g.t)})`).join(' y ');
   const c = que.campo;
-  return `<div class="rl-sat rl-sin">${c ? campoHtml(l, c, t, futuro, lugar) : ''}${cab}
+  return `<div class="rl-sat rl-sin">${c ? campoHtml(l.campos, c, t, futuro, lugar) : ''}${que.chorro ? campoHtml(l.chorro, 'chorro', t, futuro, lugar) : ''}${cab}
     ${que.frentes ? `<div class="rl-types rl-clave">${marca('frio')}${marca('caliente')}${marca('quieto')}<span><b style="color:#60a5fa">A</b> alta</span><span><b style="color:#f87171">B</b> baja</span></div>` : ''}
-    ${que.chorro ? `<div class="rl-types rl-clave">${['144', '198', '252'].map((v, i) => `<span><i style="background:${CHORRO[i]}"></i>${v}+</span>`).join('')}<span>km/h a 10 km de altura</span></div>` : ''}
-    ${que.frentes && lugar ? `<p class="rl-zona${c ? ' rl-fr' : ''}">${textoZona(l.horas, t, lugar)}</p>` : ''}
+    ${que.frentes && lugar ? `<p class="rl-zona${c || que.chorro ? ' rl-fr' : ''}">${textoZona(l.horas, t, lugar)}</p>` : ''}
     <details class="rl-que"><summary>Qué es cada cosa</summary><div class="rl-words rl-static">
-      ${c ? `<p><b>${CAMPOS[c].nombre}:</b> ${CAMPOS[c].que} Tocá el mapa para ver el valor en cualquier lugar.</p>${CAMPOS[c].hPa ? '<p><b>Flechas amarillas:</b> viento medido. NOAA sigue nubes y humedad en tres imágenes seguidas del GOES-19 y publica a cuánto se movían, una vez por hora. Donde no hay nada que seguir, o en las horas por venir, van las del modelo. El color de fondo es siempre del modelo.</p>' : ''}` : ''}${lineas ? `
+      ${c ? `<p><b>${CAMPOS[c].nombre}:</b> ${CAMPOS[c].que} Tocá el mapa para ver el valor en cualquier lugar.</p>${esViento(c) && c !== 'v10' ? '<p><b>Flechas amarillas:</b> viento medido. NOAA sigue nubes y humedad en tres imágenes seguidas del GOES-19 y publica a cuánto se movían, una vez por hora. Donde no hay nada que seguir, o en las horas por venir, van las del modelo. El color de fondo es siempre del modelo.</p>' : ''}` : ''}${que.chorro ? `<p><b>${CAMPOS.chorro.nombre}:</b> ${CAMPOS.chorro.que}</p>` : ''}${lineas ? `
       <p><b>Frente frío:</b> aire más frío que empuja al cálido. Suele traer tormentas y después refresca.</p>
       <p><b>Frente cálido:</b> aire más cálido y húmedo que avanza. Suele traer nubes y lluvia, y a veces tormentas.</p>
       <p><b>Frente estacionario:</b> los dos aires se tocan y ninguno gana. Puede dejar lluvia muchas horas en el mismo lugar.</p>
       <p><b>A y B:</b> centros de alta y baja presión. La alta suele dar buen tiempo; cerca de la baja hay más nubes, viento y lluvia.</p>
-      <p><b>Isobaras:</b> líneas de igual presión (hPa). Cuanto más juntas, más viento.</p>
-      <p><b>Chorro:</b> el viento más fuerte de la altura. Ayuda a que las tormentas crezcan y se organicen.</p>` : ''}
+      <p><b>Isobaras:</b> líneas de igual presión (hPa). Cuanto más juntas, más viento.</p>` : ''}
       <p>El satélite muestra las nubes, pero no la presión ni las masas de aire: eso sale del modelo europeo (ECMWF, corrida ${run}). ${!lineas ? '' : (guia ? `Parte de los frentes sale del análisis ${guia}: el modelo los va moviendo desde ahí. Los demás los marca` : 'Los frentes los marca') + ' un cálculo de Nubento, no una persona: puede faltar alguno o quedar corrido unos 100 km o más.'} Para decidir, mirá los avisos del servicio meteorológico.</p></div></details></div>`;
 }

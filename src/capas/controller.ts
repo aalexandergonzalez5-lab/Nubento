@@ -444,10 +444,10 @@ export class CapasController {
   /** Toque en el mapa: un megarrayo o una tormenta abren su cartel y nada más; si no, se cierra el que hubiera. */
   tap(lng: number, lat: number, px: { x: number; y: number }): boolean {
     if (this.opts.megarrayos && this.largos?.tap(lng, lat)) return true;
-    const { campo, satelite, tormentasSat, peligro } = this.opts;
+    const { satelite, tormentasSat, peligro } = this.opts;
     // Mirando un mapa por nivel, sin nubes ni tormentas a la vista, el toque pregunta por ese mapa.
-    if (!this.futuro && (!campo || satelite || tormentasSat || peligro) && this.tsat?.tap(px)) return true;
-    if (this.sinop?.campos.tap(lng, lat)) {
+    if (!this.futuro && (!(this.opts.campo || this.opts.sinChorro) || satelite || tormentasSat || peligro) && this.tsat?.tap(px)) return true;
+    if (this.sinop?.tap(lng, lat)) {
       closePanel();
       return true;
     }
@@ -614,7 +614,7 @@ export class CapasController {
         const c = CAMPOS[campo], e = c.escala, rango: [number, number] = [e[0][0], e[e.length - 1][0]];
         return {
           title: `${c.nombre}${this.futuro ? ' (pronóstico)' : ''}`, time, unit: c.unidad, range: rango, ticks: c.marcas, dibujos: this.splitHooks?.conDibujos(),
-          linea: `${this.opts.sinoptica ? 'Frentes: Nubento, no oficial · ' : ''}${c.hPa && this.sinop?.campos.medidos?.v.length ? 'Flechas amarillas: viento medido, GOES-19 · Datos: ECMWF y NOAA' : `Datos: ECMWF${this.opts.satelite && !this.futuro ? ' y NOAA' : ''}`}`,
+          linea: `${this.opts.sinoptica ? 'Frentes: Nubento, no oficial · ' : ''}${campo !== 'chorro' && c.hPa && this.sinop?.campos.medidos?.v.length ? 'Flechas amarillas: viento medido, GOES-19 · Datos: ECMWF y NOAA' : `Datos: ECMWF${this.opts.satelite && !this.futuro ? ' y NOAA' : ''}`}`,
           pal: paletaCampo(e, c.unidad),
         };
       }
@@ -678,7 +678,7 @@ export class CapasController {
         return h > 120 ? { x: 0, y, w: R.width, h } : { x: 0, y: 0, w: R.width, h: R.height };
       },
       panels: () => [
-        { map: this.map, info: infoOf(this.principal, this.slots[this.index]?.time ?? null, this.vista ? this.paletaDe(this.vista) : null, this.opts.campo) },
+        { map: this.map, info: infoOf(this.principal, this.slots[this.index]?.time ?? null, this.vista ? this.paletaDe(this.vista) : null, this.opts.campo ?? (this.opts.sinChorro && !this.opts.peligro ? 'chorro' : null)) },
         ...(this.split?.captureList() ?? []).map((x) => ({ map: x.map, info: infoOf(x.vista, x.time, x.pal) })),
       ],
     };

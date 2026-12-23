@@ -83,7 +83,7 @@ test('sinóptica: la corrida nueva reemplaza lo que sigue y deja lo que ya pasó
   const now = Date.parse('2026-12-23T09:00:00Z'), pedidos: string[] = [];
   const s = new Sinoptica(null, undefined, async (run, a, b) => {
     pedidos.push(`${run.toISOString().slice(8, 13)}+${a}-${b}`);
-    return Array.from({ length: b - a + 1 }, (_, i): Carta => ({ hora: { t: run.getTime() + (a + i) * HORA_MS, frentes: [], centros: [{ k: 'A', lon: 0, lat: 0, hPa: run.getUTCHours() }] }, lineas: { isobaras: [], chorro: [] } }));
+    return Array.from({ length: b - a + 1 }, (_, i): Carta => ({ hora: { t: run.getTime() + (a + i) * HORA_MS, frentes: [], centros: [{ k: 'A', lon: 0, lat: 0, hPa: run.getUTCHours() }] }, lineas: { isobaras: [] } }));
   }, { text: async (u) => (u.includes('20261223/00z') || u.includes('20261222') ? '' : null), bytes: async () => new Uint8Array() });
   assert.equal(s.ver(now, null), null);
   await s.refresh(now);
@@ -120,7 +120,7 @@ test('sinóptica: lee los frentes de los boletines del SMN y la Marina de Brasil
 });
 
 test('sinóptica: el frente marcado manda sobre el del modelo y el viento lo mueve', () => {
-  const m = mundo(10), c = { ...m, mar: m.suelo, chorro: m.u }, t0 = 1000 * HORA_MS;
+  const m = mundo(10), c = { ...m, mar: m.suelo }, t0 = 1000 * HORA_MS;
   const hs: CartaHora[] = Array.from({ length: 31 }, (_, i) => ({ t: t0 + i * HORA_MS, frentes: [{ k: 'frio', p: [[-49, -25], [-49, -35], [-49, -45]] }], centros: [] }));
   // Lo marcaron de sur a norte, a las 3 h de la primera carta: queda con el aire cálido a la izquierda.
   const r = guiar(hs, () => c, [{ t: t0 + 3 * HORA_MS, de: 'SMN', k: 'frio', p: [[-50, -40], [-50, -30]] }]);
@@ -137,7 +137,7 @@ test('sinóptica: pide el boletín solo cuando toca uno nuevo', async () => {
   let n = 0;
   const net = { text: async (u: string) => (u.includes('sabm') ? (n++, SMN) : u.endsWith('.index') ? 'x' : null), bytes: async () => new Uint8Array() } as never;
   const corridas: number[] = [];
-  const s = new Sinoptica(null, () => {}, async (run, _d, _h, x) => (corridas.push(x.guias!.length), [{ hora: { t: run.getTime(), frentes: [], centros: [] }, lineas: { isobaras: [], chorro: [] } }]), net);
+  const s = new Sinoptica(null, () => {}, async (run, _d, _h, x) => (corridas.push(x.guias!.length), [{ hora: { t: run.getTime(), frentes: [], centros: [] }, lineas: { isobaras: [] } }]), net);
   await s.refresh(AHORA);
   const c = corridas.length;
   assert.deepEqual([n, corridas.at(-1)], [1, 2]);

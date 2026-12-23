@@ -74,6 +74,13 @@ export function fenomenos(wx: string): string | null {
   return s ? s[0].toUpperCase() + s.slice(1) : null;
 }
 
+/** Octavos cubiertos: cuenta la capa que más tapa. Sin capas informadas, undefined. */
+export function octavosDe(capas: string[]): number | undefined {
+  const O: Record<string, number> = { SKC: 0, CLR: 0, CAVOK: 0, NSC: 0, NCD: 0, FEW: 2, SCT: 4, BKN: 6, OVC: 8, OVX: 9, VV: 9 };
+  const xs = capas.map((x) => O[x]).filter((x) => x !== undefined);
+  return xs.length ? Math.max(...xs) : undefined;
+}
+
 export function leerMetar(z: Uint8Array, nombres: Map<string, string>): EstacionMeteo[] {
   const ls = abrir(z).split(/\r?\n/);
   const h = ls.findIndex((l) => l.startsWith('raw_text,'));
@@ -82,6 +89,7 @@ export function leerMetar(z: Uint8Array, nombres: Map<string, string>): Estacion
   const col = (k: string) => cab.indexOf(k);
   const C = Object.fromEntries(['station_id', 'observation_time', 'latitude', 'longitude', 'temp_c', 'dewpoint_c', 'wind_dir_degrees', 'wind_speed_kt', 'wind_gust_kt', 'altim_in_hg', 'wx_string', 'elevation_m'].map((k) => [k, col(k)]));
   if (C.station_id < 0 || C.temp_c < 0 || C.observation_time < 0) throw new Error('Cambió el formato de los METAR');
+  const capas = cab.flatMap((k, i) => (k === 'sky_cover' ? [i] : []));
   const out = new Map<string, EstacionMeteo>();
   for (const l of ls.slice(h + 1)) {
     if (!/^"?(METAR|SPECI)?\s*(COR\s+)?S[AUGCB]/.test(l)) continue;
@@ -99,6 +107,7 @@ export function leerMetar(z: Uint8Array, nombres: Map<string, string>): Estacion
     const kt = val(c[C.wind_speed_kt], 0, 150);
     const raf = val(c[C.wind_gust_kt], 1, 200);
     const inHg = val(c[C.altim_in_hg], 20, 33);
+    const nubes = octavosDe(capas.map((i) => c[i]));
     out.set(id, {
       id: `metar-${id}`,
       red: 'METAR',
@@ -121,6 +130,7 @@ export function leerMetar(z: Uint8Array, nombres: Map<string, string>): Estacion
       presionEn: 'mar',
       lluvia: null,
       cielo: fenomenos(c[C.wx_string] ?? ''),
+      ...(nubes === undefined ? {} : { nubes }),
     });
   }
   if (!out.size) throw new Error('Los METAR vinieron sin aeropuertos de la zona');

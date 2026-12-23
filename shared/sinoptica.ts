@@ -1,5 +1,5 @@
 /**
- * Carta sinóptica: frentes, centros de alta y baja, isobaras y corriente en chorro, hora por hora. Sale del ECMWF
+ * Carta sinóptica: frentes, centros de alta y baja e isobaras, hora por hora. Sale del ECMWF
  * (server/providers/sinoptica) y de los frentes que publican el SMN y la Marina de Brasil, y se dibuja sobre el satélite.
  * Es un análisis de Nubento, no una carta oficial.
  */
@@ -30,8 +30,6 @@ export interface CartaHora {
 /** Lo pesado de cada hora, que se pide aparte. */
 export interface CartaLineas {
   isobaras: { hPa: number; p: [number, number][] }[];
-  /** Viento fuerte a unos 10 km de altura (250 hPa): `n` 0, 1 o 2 (CHORRO_MS). */
-  chorro: { n: number; p: [number, number][][] }[];
 }
 export interface SinopticaResponse {
   /** Corrida del modelo (ISO). */
@@ -43,7 +41,6 @@ export interface SinopticaResponse {
 export const HORA_MS = 3600_000;
 /** Cuánto para atrás y para adelante hay cartas (h). */
 export const ATRAS_H = 24, ADELANTE_H = 48;
-export const CHORRO_MS = [40, 55, 70] as const;
 export const FRENTE_TEXT: Record<TipoFrente, string> = { frio: 'Frente frío', caliente: 'Frente cálido', quieto: 'Frente estacionario' };
 export const FRENTE_COLOR: Record<TipoFrente, string> = { frio: '#38bdf8', caliente: '#fb7185', quieto: '#c4b5fd' };
 

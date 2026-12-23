@@ -6,8 +6,9 @@ import type { CanvasSource, ExpressionSpecification, GeoJSONSource, Map as MlMap
 import { CAMPOS, colorCampo, esViento, KMH, PARTES, PASO_H, SIN, type CampoId, type Parte, type VientoMedido, type VientosResponse } from '../../shared/campos.ts';
 import { E, en, latDe, lineas, lonDe, N, NI, NJ, NO, O, PASO, S } from '../../shared/grilla.ts';
 import { HORA_MS } from '../../shared/sinoptica.ts';
+import { corriente, separacionLineas } from './corriente.ts';
 
-const SRC = 'nb-campo', FL = 'nb-campo-f', PASO_MS = PASO_H * HORA_MS;
+const PASO_MS = PASO_H * HORA_MS;
 /** Con el celu alcanza: el modelo tiene un dato cada 55 km y acá cada píxel son ~13. */
 const W = 600, merc = (lat: number) => Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360));
 const H = Math.round((W * (merc(NO) - merc(S))) / (((E - O) * Math.PI) / 180));
@@ -60,8 +61,27 @@ function flecha(relleno: string, borde: string): ImageData {
   return g.getImageData(0, 0, 32, 56);
 }
 
+/** Punta de flecha de las líneas del chorro, mirando al norte. */
+function punta(relleno: string, borde: string): ImageData {
+  const c = document.createElement('canvas');
+  c.width = c.height = 32;
+  const g = c.getContext('2d')!;
+  g.lineJoin = 'round';
+  g.beginPath();
+  g.moveTo(16, 4); g.lineTo(27, 26); g.lineTo(16, 20.5); g.lineTo(5, 26);
+  g.closePath();
+  g.strokeStyle = borde;
+  g.lineWidth = 3;
+  g.stroke();
+  g.fillStyle = relleno;
+  g.fill();
+  return g.getImageData(0, 0, 32, 32);
+}
+
 export class CamposLayer {
   private map: MlMap;
+  /** Nombre de sus capas: el mapa por nivel y el chorro pueden ir juntos. */
+  private src: string;
   private run: () => string | null;
   private onUpdate: () => void;
   private campo: CampoId | null = null;
@@ -75,10 +95,12 @@ export class CamposLayer {
   private hecho = '';
   private ahora: { v: Float32Array; u?: Float32Array; w?: Float32Array; m: Mapa } | null = null;
   private punto: [number, number] | null = null;
+  private fondo = 0.8;
   error = false;
 
-  constructor(map: MlMap, run: () => string | null, onUpdate: () => void) {
+  constructor(map: MlMap, run: () => string | null, onUpdate: () => void, src = 'nb-campo') {
     this.map = map;
+    this.src = src;
     this.run = run;
     this.onUpdate = onUpdate;
     this.lienzo.width = W;
@@ -94,27 +116,37 @@ export class CamposLayer {
 
   /** Las capas se crean la primera vez que hacen falta. */
   private poner() {
-    const m = this.map;
-    if (m.getSource(SRC)) return;
+    const m = this.map, FL = `${this.src}-f`;
+    if (m.getSource(this.src)) return;
     const osc = document.documentElement.dataset.theme !== 'claro', tinta = osc ? '#f1f5f9' : '#0f172a', halo = osc ? '#0f172a' : '#ffffff';
     for (const [k, im] of [['modelo', flecha(osc ? '#e2e8f0' : '#334155', osc ? 'rgba(15,23,42,.8)' : 'rgba(255,255,255,.85)')], ['sat', flecha('#facc15', '#1c1917')]] as const) if (!m.hasImage(`nb-fl-${k}`)) m.addImage(`nb-fl-${k}`, im, { pixelRatio: 2 });
-    m.addSource(SRC, { type: 'canvas', canvas: this.lienzo, animate: false, coordinates: [[O, NO], [E, NO], [E, S], [O, S]] });
+    m.addSource(this.src, { type: 'canvas', canvas: this.lienzo, animate: false, coordinates: [[O, NO], [E, NO], [E, S], [O, S]] });
     m.addSource(FL, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Mapas por nivel: ECMWF (CC BY 4.0) · Viento medido: NOAA GOES-19' });
-    const de = (k: string): ExpressionSpecification => ['==', ['get', 'q'], k], abajo = m.getLayer('nb-sin-chorro') ? 'nb-sin-chorro' : this.antes;
-    m.addLayer({ id: SRC, type: 'raster', source: SRC, paint: { 'raster-opacity': 0.8, 'raster-fade-duration': 0 } }, abajo);
-    m.addLayer({ id: 'nb-campo-l0', type: 'line', source: FL, filter: de('l'), paint: { 'line-color': halo, 'line-width': 3, 'line-opacity': 0.4 } }, abajo);
-    m.addLayer({ id: 'nb-campo-l', type: 'line', source: FL, filter: de('l'), paint: { 'line-color': tinta, 'line-width': 1.5, 'line-opacity': 0.85 } }, abajo);
-    m.addLayer({ id: 'nb-campo-lt', type: 'symbol', source: FL, filter: de('l'), layout: { 'symbol-placement': 'line', 'symbol-spacing': 300, 'text-field': ['to-string', ['get', 'h']], 'text-font': ['Noto Sans Bold'], 'text-size': 11 }, paint: { 'text-color': tinta, 'text-halo-color': halo, 'text-halo-width': 1.6 } });
-    m.addLayer({ id: 'nb-campo-fl', type: 'symbol', source: FL, filter: de('f'), layout: { 'icon-image': ['concat', 'nb-fl-', ['get', 'k']], 'icon-rotate': ['get', 'r'], 'icon-rotation-alignment': 'map', 'icon-size': ['get', 's'], 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-opacity': ['case', ['==', ['get', 'k'], 'sat'], 1, 0.75] } });
-    m.addLayer({ id: 'nb-campo-p', type: 'symbol', source: FL, filter: de('p'), layout: { 'text-field': ['concat', '•\n', ['get', 't']], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-max-width': 24, 'text-anchor': 'top', 'text-offset': [0, -0.75], 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': tinta, 'text-halo-color': halo, 'text-halo-width': 2.4 } });
+    const de = (k: string): ExpressionSpecification => ['==', ['get', 'q'], k], abajo = ['nb-jet', 'nb-sin-iso0'].find((l) => l !== this.src && m.getLayer(l)) ?? this.antes;
+    m.addLayer({ id: this.src, type: 'raster', source: this.src, paint: { 'raster-opacity': this.fondo, 'raster-fade-duration': 0 } }, abajo);
+    m.addLayer({ id: `${this.src}-l0`, type: 'line', source: FL, filter: de('l'), paint: { 'line-color': halo, 'line-width': 3, 'line-opacity': 0.4 } }, abajo);
+    m.addLayer({ id: `${this.src}-l`, type: 'line', source: FL, filter: de('l'), paint: { 'line-color': tinta, 'line-width': 1.5, 'line-opacity': 0.85 } }, abajo);
+    m.addLayer({ id: `${this.src}-lt`, type: 'symbol', source: FL, filter: de('l'), layout: { 'symbol-placement': 'line', 'symbol-spacing': 300, 'text-field': ['to-string', ['get', 'h']], 'text-font': ['Noto Sans Bold'], 'text-size': 11 }, paint: { 'text-color': tinta, 'text-halo-color': halo, 'text-halo-width': 1.6 } });
+    m.addLayer({ id: `${this.src}-fl`, type: 'symbol', source: FL, filter: de('f'), layout: { 'icon-image': ['concat', 'nb-fl-', ['get', 'k']], 'icon-rotate': ['get', 'r'], 'icon-rotation-alignment': 'map', 'icon-size': ['get', 's'], 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-opacity': ['case', ['==', ['get', 'k'], 'sat'], 1, 0.75] } });
+    if (this.src === 'nb-jet') {
+      const linea = osc ? '#ffffff' : '#4c1d95'; // en claro, distinto de las isobaras
+      if (!m.hasImage('nb-jet-p')) m.addImage('nb-jet-p', punta(linea, halo), { pixelRatio: 2 });
+      const grosor = (mas: number): ExpressionSpecification => ['interpolate', ['linear'], ['get', 's'], 120, 0.9 + mas, 180, 1.9 + mas, 260, 3.4 + mas], sin = { 'line-join': 'round', 'line-cap': 'round' } as const;
+      m.addLayer({ id: 'nb-jet-c0', type: 'line', source: FL, filter: de('c'), layout: sin, paint: { 'line-color': halo, 'line-width': grosor(2.2), 'line-opacity': 0.3 } }, abajo);
+      m.addLayer({ id: 'nb-jet-c', type: 'line', source: FL, filter: de('c'), layout: sin, paint: { 'line-color': linea, 'line-width': grosor(0) } }, abajo);
+      m.addLayer({ id: 'nb-jet-cp', type: 'symbol', source: FL, filter: de('cp'), layout: { 'icon-image': 'nb-jet-p', 'icon-rotate': ['get', 'r'], 'icon-rotation-alignment': 'map', 'icon-size': ['interpolate', ['linear'], ['get', 's'], 120, 0.6, 260, 1.05], 'icon-allow-overlap': true, 'icon-ignore-placement': true } }, abajo);
+      m.addLayer({ id: 'nb-jet-n', type: 'symbol', source: FL, filter: de('n'), layout: { 'text-field': ['concat', ['to-string', ['get', 'v']], ' km/h'], 'text-font': ['Noto Sans Bold'], 'text-size': 15, 'text-padding': 4 }, paint: { 'text-color': tinta, 'text-halo-color': halo, 'text-halo-width': 2.4 } });
+    }
+    m.addLayer({ id: `${this.src}-p`, type: 'symbol', source: FL, filter: de('p'), layout: { 'text-field': ['concat', '•\n', ['get', 't']], 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-max-width': 24, 'text-anchor': 'top', 'text-offset': [0, -0.75], 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': tinta, 'text-halo-color': halo, 'text-halo-width': 2.4 } });
   }
 
   /** `nubes`: hay nubes debajo, y el color las deja ver. */
-  show(campo: CampoId | null, t: number | null, nubes: boolean) {
+  show(campo: CampoId | null, t: number | null, nubes: boolean, soloLineas = false) {
     if (campo !== this.campo) this.punto = null;
     this.campo = campo;
     this.t = t;
-    if (this.map.getLayer(SRC)) this.map.setPaintProperty(SRC, 'raster-opacity', nubes ? 0.5 : 0.8);
+    if (this.map.getLayer(this.src)) this.map.setPaintProperty(this.src, 'raster-opacity', (this.fondo = soloLineas ? 0 : nubes ? 0.6 : 0.8));
+    else this.fondo = soloLineas ? 0 : nubes ? 0.6 : 0.8;
     this.pintar();
   }
 
@@ -183,10 +215,10 @@ export class CamposLayer {
   private pintar() {
     const c = this.campo, m = this.map;
     if (!c) {
-      if (this.hecho && m.getLayer(SRC)) {
+      if (this.hecho && m.getLayer(this.src)) {
         this.lienzo.getContext('2d')!.clearRect(0, 0, W, H);
         this.subir();
-        (m.getSource(FL) as GeoJSONSource).setData({ type: 'FeatureCollection', features: [] });
+        (m.getSource(this.src + '-f') as GeoJSONSource).setData({ type: 'FeatureCollection', features: [] });
       }
       this.hecho = '';
       this.ahora = null;
@@ -212,7 +244,7 @@ export class CamposLayer {
   }
 
   private subir() {
-    const s = this.map.getSource(SRC) as CanvasSource | undefined;
+    const s = this.map.getSource(this.src) as CanvasSource | undefined;
     s?.play();
     s?.pause();
   }
@@ -236,10 +268,15 @@ export class CamposLayer {
 
   /** Flechas, líneas y el punto tocado, solo de lo que está en pantalla. */
   private flechas() {
-    const s = this.map.getSource(FL) as GeoJSONSource | undefined, a = this.ahora, c = this.campo;
+    const s = this.map.getSource(this.src + '-f') as GeoJSONSource | undefined, a = this.ahora, c = this.campo;
     if (!s || !a || !c) return;
     const fs: unknown[] = [], f = (type: string, coordinates: unknown, properties: object) => fs.push({ type: 'Feature', properties, geometry: { type, coordinates } });
-    if (a.u) {
+    if (c === 'chorro') {
+      const x = corriente(a.v, a.u!, a.w!, separacionLineas(this.map.getZoom()), 120);
+      for (const l of x.tramos) f('LineString', l.p, { q: 'c', s: l.s });
+      for (const l of x.puntas) f('Point', l.p, { q: 'cp', r: l.r, s: l.s });
+      for (const l of x.nucleos) f('Point', l.p, { q: 'n', v: l.kmh });
+    } else if (a.u) {
       const n = cadaCuanto(this.map.getZoom()), lado = n * PASO, b = this.map.getBounds(), con = new Set<string>();
       const ve = (lon: number, lat: number) => lon > b.getWest() - 1 && lon < b.getEast() + 1 && lat > b.getSouth() - 1 && lat < b.getNorth() + 1;
       const tam = (kmh: number) => 0.62 + 0.38 * Math.min(1, kmh / CAMPOS[c].escala.at(-1)![0]);

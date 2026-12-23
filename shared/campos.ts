@@ -16,7 +16,7 @@ export const SIN = -32768;
 export const BYTES = N * 2;
 export const PASO_H = 3;
 
-export type CampoId = 'v10' | 'v925' | 'v850' | 'v700' | 'v500' | 'v250' | 'cape' | 'cizalla' | 'temp850' | 'alt500' | 'rocio' | 'agua' | 'giro';
+export type CampoId = 'v10' | 'v925' | 'v850' | 'v700' | 'v500' | 'v250' | 'cape' | 'cizalla' | 'temp850' | 'alt500' | 'rocio' | 'agua' | 'giro' | 'chorro';
 export interface CampoInfo {
   /** Nombre en la barra y las referencias. */
   nombre: string;
@@ -49,9 +49,10 @@ export const CAMPOS: Record<CampoId, CampoInfo> = {
   rocio: { nombre: 'Punto de rocío', unidad: '°C', partes: ['rocio'], escala: [[8, '#bef26400'], [13, '#a3e635b0'], [17, '#22c55ed0'], [21, '#0891b2e0'], [26, '#1e3a8af0']], marcas: [12, 16, 20, 24], que: 'La humedad cerca del suelo. Arriba de 18° se siente pesado y hay humedad de sobra para tormentas.' },
   agua: { nombre: 'Agua en el aire', unidad: 'mm', partes: ['agua'], escala: [[15, '#a5f3fc00'], [27, '#22d3eeb0'], [40, '#2563ebd4'], [55, '#7e22cee8'], [70, '#f0abfcf4']], marcas: [20, 35, 50, 65], que: 'Toda la humedad que hay desde el suelo hasta arriba. Con mucha, las tormentas pueden dejar más lluvia.' },
   giro: { nombre: 'Vorticidad a 500 hPa', unidad: '10⁻⁵/s', partes: ['giro', 'gh500'], escala: [[2, '#fde68a00'], [5, '#fbbf24c0'], [10, '#ea580cd8'], [16, '#b91c1ce8'], [26, '#4c0519f0']], marcas: [5, 10, 15, 20], que: 'Dónde gira el aire en altura en el sentido de las bajas. Delante de cada mancha el aire tiende a subir.' },
+  chorro: { nombre: 'Corriente en chorro', unidad: 'km/h', partes: ['u250', 'v250'], escala: [[100, '#7c3aed00'], [145, '#7c3aed90'], [190, '#c026d3c4'], [235, '#f43f5ed8'], [280, '#fb923ce4'], [340, '#fef08af0']], marcas: [150, 200, 250, 300], hPa: [250, 175, 325], que: 'El río de viento a unos 10 km de altura. Las líneas van por donde corre y son más gruesas donde sopla más. Empuja los frentes y ayuda a que las tormentas crezcan y se organicen.' },
 };
 export const NIVELES: CampoId[] = ['v10', 'v925', 'v850', 'v700', 'v500', 'v250'];
-export const esViento = (c: CampoId | null): boolean => !!c && NIVELES.includes(c);
+export const esViento = (c: CampoId | null): boolean => !!c && (c === 'chorro' || NIVELES.includes(c));
 export const KMH = 3.6;
 
 const hex = (c: string) => [1, 3, 5, 7].map((i) => (i < c.length ? parseInt(c.slice(i, i + 2), 16) : 230));
