@@ -2,6 +2,7 @@
 import { setImmediate as ceder } from 'node:timers/promises';
 import type { Parte } from '../shared/campos.ts';
 import { AYUDAS, FRENTE_KM, potencialDe, type Potencial } from '../shared/potencial.ts';
+import { perfilSur } from './providers/modelos/calc.ts';
 import type { Chance } from '../shared/modelos.ts';
 import { distanciaA, HORA_MS, type Frente } from '../shared/sinoptica.ts';
 import { latDe, lonDe, N, NI, NJ, NO, O, PASO } from '../shared/grilla.ts';
@@ -12,7 +13,9 @@ export interface FuentePot {
   frentes(t: number): Frente[] | null;
   mapas: { valores(t: number, partes: Parte[]): Promise<Record<string, Float32Array> | null> } | null;
 }
-const CAMPOS: Parte[] = ['cape', 'u10', 'v10', 'u500', 'v500', 'v850', 't850', 't500', 'rocio', 'giro'];
+const CAMPOS: Parte[] = ['cape', 'u10', 'v10', 'u500', 'v500', 'u925', 'v925', 'u850', 'v850', 'u700', 'v700', 'u250', 'v250', 't850', 't500', 'rocio', 'giro'];
+/** Altura típica de 925, 850, 700, 500 y 250 hPa (m): la helicidad casi no depende de estos valores. */
+const ALTURAS = [770, 1480, 3050, 5750, 10_600];
 /** Por casilla: potencial, energía, viento en altura y ayudas (un bit cada una). SIN: no se sabe. */
 type Capa = { c: Uint8Array; e: Uint8Array; v: Uint8Array; a: Uint8Array };
 const SIN = 255;
@@ -77,7 +80,8 @@ export class Potenciales {
         for (let i = 0; i < NI; i++) {
           if (lonDe(i) < REGION.oeste || lonDe(i) > REGION.este) continue;
           const k = j * NI + i, corte = Math.hypot(m.u500[k] - m.u10[k], m.v500[k] - m.v10[k]);
-          const p = potencialDe({ cape: m.cape[k], corte, rocio: m.rocio[k], norte: -m.v850[k], dT: m.t850[k] - m.t500[k], giro: m.giro[k], frente: fr[k] });
+          const rota = perfilSur(m.u10[k], m.v10[k], 0, ALTURAS, [m.u925[k], m.u850[k], m.u700[k], m.u500[k], m.u250[k]], [m.v925[k], m.v850[k], m.v700[k], m.v500[k], m.v250[k]], 3000)?.srh ?? NaN;
+          const p = potencialDe({ cape: m.cape[k], corte, rocio: m.rocio[k], norte: Number.isNaN(m.v925[k]) ? -m.v850[k] : Math.max(-m.v925[k], -m.v850[k]), dT: m.t850[k] - m.t500[k], giro: m.giro[k], frente: fr[k], rota });
           const orden = p ? p.c * 1e7 + m.cape[k] * corte : -1;
           if (!p || orden <= mejor[k]) continue;
           mejor[k] = orden;

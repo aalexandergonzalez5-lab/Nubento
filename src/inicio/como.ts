@@ -4,7 +4,7 @@
  */
 import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, STP_FAVORABLE, STP_MUY, SUP_CAPE, SUP_SHEAR_MS, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
-import { AYUDA_TEXT, FRENTE_KM, FRIO_C, FUERZA, GIRO, NORTE_MS, ROCIO_C } from '../../shared/potencial.ts';
+import { AYUDA_TEXT, FRENTE_KM, FRIO_C, GIRO, NORTE_MS, ROTA } from '../../shared/potencial.ts';
 import { DEJA_MM, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import { n0, n1 } from './texto.ts';
@@ -31,8 +31,10 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   ]),
   t('potencial', 'El potencial de cada zona', [
     'Dice qué tan fuerte podría ser una tormenta <b>si se forma</b> ahí. No dice que vaya a haber una. Sale de los mapas de la sinóptica (ECMWF, cada 3 horas).',
-    `La base es la energía (CAPE) por la diferencia de viento entre el suelo y 500 hPa. Pasa a bajo desde ${n0(FUERZA[0])}, a medio desde ${n0(FUERZA[1])} y a alto desde ${n0(FUERZA[2])} m³/s³. Multiplicar esas dos cosas para separar las tormentas severas de las comunes viene de Craven y Brooks (2004); los cortes son de Nubento.`,
-    `Después se mira qué ayuda: ${AYUDA_TEXT.frente} (${FRENTE_KM} km o menos), ${AYUDA_TEXT.norte} (${n0(NORTE_MS * 3.6)} km/h o más a unos 1500 m), ${AYUDA_TEXT.giro} (${GIRO} × 10⁻⁵ por segundo o más), ${AYUDA_TEXT.frio} (${FRIO_C} °C o más entre 850 y 500 hPa) y ${AYUDA_TEXT.humedo} (punto de rocío de ${ROCIO_C} °C o más). Para «alto» hacen falta dos, y si no hay ninguna baja un escalón.`,
+    'La base usa los mismos datos que se miran en Estados Unidos (energía y cambio del viento con la altura), pero con cortes sacados de tormentas de Sudamérica. Acá pesa más el viento en altura, y puede haber tormentas severas con menos energía, sobre todo en primavera.',
+    `Pasa a medio con la fórmula de dos Santos, Nascimento y Allen (2023), hecha con granizo grande y ráfagas del centro-sur de Brasil y usada para toda la región. A alto, si además el viento cambia ${n0(SUP_SHEAR_MS * 3.6)} km/h o más entre el suelo y 500 hPa, como en muchas tormentas con granizo de Córdoba (Elkins y Hence, 2024), y sobra energía.`,
+    'Esas fórmulas usan otra medida de la energía que la de los mapas. La equivalencia la medimos con más de 3600 globos de 2026, de diez observatorios de Argentina y el sur de Brasil.',
+    `Después se mira qué ayuda: ${AYUDA_TEXT.frente} (${FRENTE_KM} km o menos), ${AYUDA_TEXT.norte} (${n0(NORTE_MS * 3.6)} km/h o más entre 750 y 1500 m), ${AYUDA_TEXT.giro} (${GIRO} × 10⁻⁵ por segundo o más), ${AYUDA_TEXT.rota} (helicidad de ${ROTA} m²/s² o más) y ${AYUDA_TEXT.frio} (${FRIO_C} °C o más entre 850 y 500 hPa). Para «alto» hacen falta dos. Sin un frente, una vaguada o la corriente del norte, baja un escalón. Estos cortes son de Nubento.`,
     'En el granizo y las superceldas, un potencial muy bajo baja la probabilidad un escalón. Uno alto la sube uno, sin pasar de media y solo donde todos los modelos dan tormenta. Lo que no se sabe no cambia nada, y las tormentas que ya están nunca bajan.',
   ]),
   t(null, 'Las tormentas de ahora también cuentan', [

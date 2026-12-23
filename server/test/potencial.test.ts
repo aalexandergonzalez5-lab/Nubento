@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { potencialDe, type Aire } from '../../shared/potencial.ts';
+import { MEZCLADA, potencialDe, severa, type Aire } from '../../shared/potencial.ts';
 import { enParte, partesVivas, peligrosEn, quedan } from '../../shared/riesgo.ts';
 import { AYUDAS } from '../../shared/potencial.ts';
 import { Potenciales, potencialEn, type FuentePot } from '../potencial.ts';
@@ -11,17 +11,25 @@ import { diaSevero, tiraHtml } from '../../src/inicio/severo.ts';
 import type { ModelDay, ModelsPointResponse } from '../../shared/modelos.ts';
 import { latDe, lonDe, N, NI } from '../../shared/grilla.ts';
 
-const aire = (o: Partial<Aire> = {}): Aire => ({ cape: 3000, corte: 25, rocio: 22, norte: 5, dT: 25, giro: 0, frente: 100, ...o });
+const aire = (o: Partial<Aire> = {}): Aire => ({ cape: 3000, corte: 25, rocio: 22, norte: 5, dT: 25, giro: 0, frente: 100, rota: 200, ...o });
 
 test('potencial: pide energía, viento y algo que dispare; lo que falta medir no baja', () => {
   const c = (o: Partial<Aire>) => potencialDe(aire(o))?.c;
-  assert.deepEqual([c({}), c({ cape: 50 }), c({ corte: 5 }), c({ corte: 12 })], [3, 0, 1, 2]);
+  assert.deepEqual([c({}), c({ cape: 50 }), c({ corte: 5 }), c({ corte: 12 })], [3, 0, 0, 2]);
+  // Los números del estudio: con 20 m/s alcanza con unos 120 J/kg; con 10 m/s hacen falta más de 1700.
+  assert.deepEqual([severa(120, 20) >= 1, severa(110, 20) >= 1, severa(1800, 10) >= 1, severa(1700, 10) >= 1, severa(90, 40)], [true, false, true, false, 0]);
+  // Primavera: poca energía y mucho viento ya es «medio», nunca «alto»; mucha energía sin viento, no llega.
+  assert.deepEqual([c({ cape: 400, corte: 28 }), c({ cape: 5000, corte: 9 })], [2, 1]);
+  assert.equal(c({ rocio: 8 }), 0, 'con el suelo seco la energía está más arriba');
+  assert.equal(c({ rocio: NaN }), 3);
+  assert.ok(severa(3000 * MEZCLADA, 25) > 1);
   assert.equal(c({ frente: Infinity }), 2);
-  assert.equal(c({ frente: Infinity, rocio: 10 }), 2);
-  assert.equal(c({ frente: Infinity, rocio: 10, cape: 1500 }), 1);
+  assert.equal(c({ frente: Infinity, rota: 0, cape: 1000 }), 1);
+  assert.equal(c({ rota: 0 }), 2);
+  assert.equal(c({ rota: NaN }), 3);
   assert.equal(c({ frente: NaN }), 3);
   assert.equal(potencialDe(aire({ cape: NaN })), null);
-  assert.deepEqual(potencialDe(aire())!.a, ['frente', 'humedo']);
+  assert.deepEqual(potencialDe(aire())!.a, ['frente', 'rota']);
   assert.ok(AYUDAS.length <= 8);
 });
 
@@ -40,7 +48,7 @@ test('las tormentas de ahora cuentan en su parte del día y, cerca del cambio, e
 });
 
 test('de toda la región: una casilla dice lo mismo que la cuenta, y sin carta no se sabe', async () => {
-  const val: Record<string, number> = { cape: 3000, u10: 0, v10: 0, u500: 25, v500: 0, v850: -15, t850: 20, t500: -12, rocio: 22, giro: 0 };
+  const val: Record<string, number> = { cape: 3000, u10: 0, v10: 0, u500: 25, v500: 0, u925: 0, v925: -10, u850: 5, v850: -15, u700: 15, v700: -8, u250: 40, v250: 0, t850: 20, t500: -12, rocio: 22, giro: 0 };
   const t0 = Date.parse('2026-12-23T15:00:00Z');
   const f: FuentePot = {
     corrida: 1, frentes: () => [{ k: 'frio', p: [[-66, -33], [-62, -33]] }],
@@ -48,8 +56,8 @@ test('de toda la región: una casilla dice lo mismo que la cuenta, y sin carta n
   };
   const d = await new Potenciales(() => f).dia('2026-12-23');
   assert.deepEqual(d.map(Boolean), [false, false, true, false]);
-  assert.deepEqual(potencialEn(d[2], -64, -33.1), { c: 3, e: 3, v: 3, a: ['frente', 'norte', 'frio', 'humedo'] });
-  assert.deepEqual(potencialEn(d[2], -64, -25)!.a, ['norte', 'frio', 'humedo']);
+  assert.deepEqual(potencialEn(d[2], -64, -33.1), { c: 3, e: 3, v: 3, a: ['frente', 'norte', 'frio', 'rota'] });
+  assert.deepEqual(potencialEn(d[2], -64, -25)!.a, ['norte', 'frio', 'rota']);
   assert.equal(potencialEn(d[2], -64, -45)!.c, 0);
   assert.deepEqual([potencialEn(d[2], -58, -34), potencialEn(d[0], -64, -33), potencialEn(d[2], 20, 20)], [null, null, null]);
   assert.deepEqual(await new Potenciales(() => null).dia('2026-12-23'), [null, null, null, null]);
