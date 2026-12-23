@@ -15,7 +15,7 @@ const storm = (x: Partial<SatStorm> = {}) => ({
   id: 1, lon: -62, lat: -31, cx: -60, cy: -28, hull: caja(-60, -28, 5), areaKm2: 5e5, minC: -85, flashes10: 7000, perMin: 700, big: true, motion: null, cool: null, jump: null, cape: null, mega: null, place: 'X',
   ot: { n: 1, minC: -85, maxDiffK: 14 }, uv: { diffK: 8, km: 30 }, topes: [[-62, -31, 14]], signals: ['ot', 'uv'], ...x,
 }) as unknown as SatStorm;
-const dia = { cape: 4000, ship: 1.7, shear: 28, shearStorm: 28, windex: 40, fzl: 4000 } as unknown as ModelDay;
+const dia = { cape: 4000, ship: 1.7, shear: 28, shearStorm: 28, windex: 40, fzl: 4000, lr75: 7.6, rota: 4 } as unknown as ModelDay;
 const pel = (s: SatStorm): Peligros => peligrosDe(s, dia);
 const celdas = [
   { lon: -62, lat: -31, r: 20, perMin: 45, motion: { kmh: 60, heading: 90 } },
@@ -33,7 +33,8 @@ test('clase: de tormenta a severa; con rayos solos no alcanza para severa', () =
 test('núcleos: un sistema enorme se abre en sus celdas y las señales van a la que tiene el tope encima', () => {
   assert.deepEqual(ns.map((n) => n.clase), [3, 0]);
   assert.ok(ns[0].pel.granizo.c === 3 && ns[0].pel.supercelda.c === 3);
-  assert.ok(ns[1].pel.granizo.c <= 1);
+  // La otra, sin señales, queda más abajo. Con este aire no baja de «media» aunque tenga pocos rayos: 46 de cada 100 así tuvieron granizo (docs/calibracion-tormentas.md).
+  assert.ok(ns[1].pel.granizo.c < 3 && ns[1].pel.supercelda.c < 3);
 });
 
 test('núcleos: llega a lo que tiene adelante, no a lo de atrás ni al costado', () => {

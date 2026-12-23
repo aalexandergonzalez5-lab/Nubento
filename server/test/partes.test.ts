@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SAT_GRID as g, satTemp } from '../../shared/satelite.ts';
-import { claseDe, comoEs, peligrosDe, tamanoCm } from '../../shared/peligros.ts';
+import { claseDe, comoEs, peligrosDe, piedraDe } from '../../shared/peligros.ts';
 import type { ModelDay } from '../../shared/modelos.ts';
 import { porNucleo, type SatStorm } from '../../shared/tormentas-sat.ts';
 import { partesDe, type PartesDatos } from '../providers/goes/partes.ts';
@@ -49,15 +49,15 @@ test('las notificaciones usan las señales del núcleo con los rayos de ahora', 
   assert.deepEqual([n.id, n.perMin, n.pel.granizo.c, n.clase], [7, 50, 3, claseDe(partes[0], peligrosDe(partes[0], dia))]);
 });
 
-test('tamaño: siempre dentro de su rango, crece con la energía y el tope, y sin datos no se inventa', () => {
-  assert.equal(tamanoCm(2, 3, null, 0, null), null);
-  const xs = [500, 1500, 3000, 5000].map((c) => tamanoCm(2, 3, c, 0, null)!);
-  assert.ok(xs.every((x, i) => x >= 2 && x <= 4.5 && (!i || x >= xs[i - 1])), String(xs));
-  assert.ok(tamanoCm(3, 5, 6000, 25, null)! <= 8 && tamanoCm(3, 0, 100, 0, null)! >= 5 && tamanoCm(1, 5, 5000, 20, null)! <= 1.5);
+test('tamaño: crece con los rayos, la altura y el aire; no se va de lo que hubo en las tormentas medidas', () => {
+  const de = (x: object) => piedraDe({ sobre: -1, rayos: 1.4, ship: 0.6, lapso: 6.5, ...x }), [a, b] = de({});
+  assert.ok(a < b && de({ rayos: 3 })[0] > a && de({ sobre: 1 })[1] > b && de({ ship: 0.9 })[1] > b);
+  assert.deepEqual(de({ ship: 9, rayos: 99, sobre: 20, lapso: 30 }), de({ ship: 0.95, rayos: 3.48, sobre: 1, lapso: 8.22 }));
+  assert.ok(piedraDe({}).every((x) => x > 0.3 && x < 3), 'sin datos, lo de una tormenta común');
   assert.equal(comoEs(5), 'como un huevo');
 });
 
-test('granizo «alta» pide tres puntos de la tormenta', () => {
+test('granizo «alta» pide señales y ambiente', () => {
   const s = (perMin: number) => ({ ...madre, big: false, perMin, ot: null, uv: null, signals: [] }) as SatStorm;
   assert.equal(peligrosDe(s(60), dia).granizo.c, 2);
 });

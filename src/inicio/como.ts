@@ -5,7 +5,7 @@
 import { FUERZA, GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, SUP_CAPE, SUP_SHEAR_MS, SUP_SUR, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
 import { AYUDA_TEXT, FRENTE_KM, FRIO_C, GIRO, NORTE_MS, ROTA } from '../../shared/potencial.ts';
-import { DEJA_MM, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
+import { LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import { n0, n1 } from './texto.ts';
 
@@ -50,9 +50,10 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     '<b>Todo esto solo suma.</b> Si no hay una estación cerca, no informa o está tranquila, la tormenta no baja: el granizo puede caer a pocos kilómetros sin que ninguna lo mida.',
   ]),
   t(null, 'Lo propio de cada tormenta', [
-    'A cada núcleo se le mira además hacia dónde va. En este hemisferio las superceldas se corren a la izquierda del viento que las empuja: si una lo hace y sus vecinas no, suma para supercelda.',
-    'Los rayos pesan según el viento: con mucho cambio de viento en altura alcanzan 10 por minuto para sumar; con poco, hacen falta 40.',
-    `Lluvia intensa: cuánto llueve según el satélite (fuerte desde ${LLUVIA_MMH[0]} mm por hora), qué tan lento va, cuánto dejaría en un lugar (desde ${DEJA_MM[0]} mm suma) y cuánta agua hay en el aire. «Alta» pide mucha lluvia y que deje mucho a la vez, o que una estación ya haya medido mucha lluvia.`,
+    'A cada núcleo se le mira además hacia dónde va. En este hemisferio las superceldas se corren a la izquierda del viento que las empuja: si una lo hace y sus vecinas no, la ficha lo dice.',
+    'Granizo y superceldas: pesan qué tan alta es la nube respecto de la tropopausa, cuántos rayos tiene, cuánto se enfría el aire con la altura, el SHIP y cómo gira el viento. «Alta» pide además una señal en el tope o en los rayos.',
+    `Lluvia intensa: cuánto llueve según el satélite (fuerte desde ${LLUVIA_MMH[0]} mm por hora), qué tan ancha es esa zona, qué tan lento va, qué tan alta es la nube y cuántos rayos tiene. También cuenta lo que ya midió una estación o sumó en la última hora.`,
+    'Las cuentas de granizo, superceldas y lluvia intensa se ajustaron con 11.385 núcleos de tormenta vistos a la vez por satélite y por radar. Son de Estados Unidos, porque acá no hay un radar público para comparar: de cada 10 que decían «alta», entre 5 y 7 lo tuvieron.',
   ]),
   t('granizo', 'Granizo grande', [
     'Se usa el índice SHIP. Junta la energía, la humedad cerca del suelo, qué tan rápido se enfría el aire con la altura, el frío a unos 5 km y cómo cambia el viento con la altura.',
@@ -75,6 +76,6 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   t('lluvia', 'Lluvia fuerte', [`Un modelo cuenta si da ${LLUVIA_FUERTE_MM} mm o más en el día en ese lugar. Que se inunde depende además de lo rápido que caiga y de cada barrio.`]),
   t(null, 'Lo que el mapa no puede saber', [
     'Los modelos ven cuadros de unos 25 km y las tormentas son más chicas: pueden errar el lugar por decenas de kilómetros y la hora por un par de horas.',
-    'Los límites para cada nivel son un criterio de Nubento y todavía no se compararon con granizo y daños denunciados. Es información no oficial: las alertas y los avisos los da el SMN, y son los que valen.',
+    'Los límites para cada nivel son un criterio de Nubento y todavía no se compararon con daños denunciados. Es información no oficial: las alertas y los avisos los da el SMN, y son los que valen.',
   ]),
 ].join('')}</div>`;

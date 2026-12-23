@@ -1,44 +1,47 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alturaTope, etiqueta, nivel, peligrosDe } from '../../shared/peligros.ts';
+import { alturaTope, etiqueta, peligrosDe, proba } from '../../shared/peligros.ts';
 import type { ModelDay } from '../../shared/modelos.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import { SAT_GRID as g, satTemp } from '../../shared/satelite.ts';
 import { zonasDe } from '../providers/goes/zona.ts';
 
 const storm = (x: Partial<SatStorm> = {}) => ({ id: 1, lon: -60, lat: -34, minC: -70, perMin: 5, ot: null, uv: null, cool: null, motion: null, cape: null, signals: [], big: false, ...x }) as unknown as SatStorm;
-const day = (x: Partial<ModelDay> = {}) => ({ cape: 2500, ship: 1.6, shear: 26, shearStorm: 26, windex: 55, fzl: 3800, ...x }) as unknown as ModelDay;
-const fuerte = { ot: { n: 2, minC: -78, maxDiffK: 11 }, signals: ['ot', 'salto'] } as Partial<SatStorm>;
+const day = (x: Partial<ModelDay> = {}) => ({ cape: 2500, ship: 1.6, shear: 26, shearStorm: 26, windex: 55, fzl: 3800, lr75: 7.5, rota: 4, ...x }) as unknown as ModelDay;
+const fuerte = { ot: { n: 2, minC: -78, maxDiffK: 11 }, perMin: 20, signals: ['ot', 'salto'] } as Partial<SatStorm>;
 
 test('peligros: hacen falta las dos cosas, señales en la tormenta y ambiente en los modelos', () => {
   const p = peligrosDe(storm(fuerte), day());
   assert.deepEqual(p.granizo, { c: 3, tam: 3 });
-  assert.equal(p.rafagas.c, 2);
+  assert.ok(p.cmDe! >= 2 && p.cm! > p.cmDe! && p.cm! <= 6);
   assert.equal(p.rafagas.kmh, 100);
-  assert.equal(p.supercelda.c, 2);
-  // Sin señales, el mejor ambiente no pasa de «baja», y nunca con tamaño grande.
-  assert.deepEqual(peligrosDe(storm(), day()).granizo, { c: 1, tam: 1 });
-  // Señales sin modelos: no se inventan tamaño, ráfaga ni supercelda.
+  assert.equal(p.supercelda.c, 3);
+  // Sin señales, ni con el mejor ambiente llega a «alta».
+  const sin = peligrosDe(storm({ perMin: 90 }), day());
+  assert.deepEqual([sin.granizo.c, sin.supercelda.c], [2, 2]);
+  // Con pocos rayos y la nube baja, el mismo aire no alcanza.
+  assert.ok(peligrosDe(storm({ perMin: 0.5 }), day(), 9, null, { trop: 14 }).granizo.c <= 1);
+  // Señales sin modelos: no se inventan ráfaga ni supercelda, y el granizo no pasa de «baja».
   const s = peligrosDe(storm(fuerte), null);
-  assert.equal(s.granizo.tam, 1);
   assert.equal(s.rafagas.kmh, null);
   assert.equal(s.supercelda.c, 0);
   assert.equal(s.altura, null);
+  assert.ok(s.granizo.c <= 2 && s.granizo.tam < 3);
   // Un sistema enorme no es una supercelda.
   assert.ok(peligrosDe(storm({ ...fuerte, big: true }), day()).supercelda.c <= 1);
-  // Poca energía y aire cálido muy profundo: baja.
-  assert.ok(peligrosDe(storm({ signals: ['ot'], ot: { n: 1, minC: -70, maxDiffK: 7 } } as never), day({ ship: 0, cape: 100, shear: 5, shearStorm: 0, fzl: 5000 })).granizo.c === 0);
-  assert.equal(nivel(0, 3), 1);
-  assert.deepEqual([nivel(1, 5), nivel(2, 2), nivel(3, 2)], [1, 2, 3], 'el aire solo no la sube: hacen falta señales');
+  // Aire estable: muy baja.
+  assert.equal(peligrosDe(storm({ signals: ['ot'], ot: { n: 1, minC: -70, maxDiffK: 7 } } as never), day({ ship: 0, lr75: 5.3, shear: 5, rota: 0 })).granizo.c, 0);
 });
 
-test('supercelda por satélite: el giro del viento suma aunque falte algo de energía; sin señales no alcanza', () => {
-  const flojo = { cape: 800, shear: 19, shearStorm: 0 };
-  assert.equal(peligrosDe(storm(fuerte), day(flojo)).supercelda.c, 0);
-  assert.ok(peligrosDe(storm(fuerte), day({ ...flojo, rotaDia: 3 })).supercelda.c >= 2);
-  assert.ok(peligrosDe(storm({ signals: [] } as never), day({ ...flojo, rotaDia: 9 })).supercelda.c <= 1);
-  // Que el índice sea bajo no le saca nada a una tormenta que se está viendo.
-  assert.equal(peligrosDe(storm(fuerte), day({ rotaDia: 0 })).supercelda.c, peligrosDe(storm(fuerte), day()).supercelda.c);
+test('granizo y supercelda: lo que falta va con lo del medio, y lo que se ve la sube', () => {
+  const b = { sobre: -1.2, rayos: 1.38, ship: 0.4, lapso: 6.13 };
+  assert.equal(proba('granizo', {}), proba('granizo', b));
+  for (const [k, v] of [['sobre', 0.5], ['rayos', 3], ['ship', 0.9], ['lapso', 7.5]] as const) assert.ok(proba('granizo', { ...b, [k]: v }) > proba('granizo', b), k);
+  assert.equal(proba('granizo', { ...b, lapso: 20 }), proba('granizo', { ...b, lapso: 8.22 }), 'más allá de lo probado no sigue subiendo');
+  // Lento llueve más en un lugar.
+  assert.ok(proba('intensa', { vel: 10 }) > proba('intensa', { vel: 60 }));
+  // El giro del viento suma para supercelda.
+  assert.ok(proba('supercelda', { rota: 1.8 }) > proba('supercelda', { rota: 0 }));
 });
 
 test('altura del tope: proporcional hasta la tropopausa y 1 km más cada 8 K por encima', () => {
@@ -52,7 +55,7 @@ test('etiqueta: en palabras, con el tamaño posible, y nada si no hay nada', () 
   const p = peligrosDe(storm(fuerte), day(), 15.234);
   assert.equal(etiqueta(p, 'granizo'), 'Prob. de granizo: alta');
   assert.equal(etiqueta(p, 'altura'), 'Tope a 15,2 km');
-  assert.equal(etiqueta(peligrosDe(storm(), null), 'granizo'), '');
+  assert.equal(etiqueta(peligrosDe(storm({ perMin: 0.5 }), null), 'granizo'), '');
   assert.equal(etiqueta(null, 'granizo'), '');
 });
 
@@ -94,11 +97,13 @@ test('rayos según el viento, ráfagas con viento de altura y lluvia intensa', a
   // 30 mm/h en una zona de 20 km que va a 10 km/h: 2 horas.
   assert.equal(dejaria({ mmh: 40, media: 30, ancho: 20, h1: null }, 10), 60);
   const ll = (kmh: number, mmh: number) => peligrosDe(storm({ motion: { kmh, heading: 90 } } as never), day({ pwat: 50 }), null, null, { lluvia: { mmh, media: mmh * 0.7, ancho: 20, h1: null } }).intensa!;
-  assert.equal(ll(8, 40).c, 3);
-  assert.equal(ll(60, 27).c, 2);
-  assert.equal(ll(60, 5).c, 1);
+  assert.ok(ll(8, 40).c >= 2);
+  assert.ok(ll(8, 40).c > ll(60, 40).c && ll(60, 40).c >= ll(60, 5).c);
+  assert.equal(ll(60, 5).c, 0);
+  // Si ya sumó mucho en la última hora, por lo menos «media».
+  assert.ok(peligrosDe(storm({ motion: { kmh: 60, heading: 90 } } as never), day(), null, null, { lluvia: { mmh: 12, media: 11, ancho: 8, h1: 45 } }).intensa!.c >= 2);
   // Sin lluvia estimada no queda en cero una tormenta con señales.
-  assert.ok(peligrosDe(storm(fuerte), day({ pwat: 40 })).intensa!.c >= 2);
+  assert.ok(peligrosDe(storm(fuerte), day({ pwat: 40 })).intensa!.c >= 1);
 });
 
 test('ráfaga: más con la nube más alta, más rayos y aire que puede caer; lo que falta no la cambia', async () => {
