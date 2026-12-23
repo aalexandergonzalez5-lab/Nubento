@@ -10,6 +10,8 @@ import { analizar, GRUPOS_ANALISIS, nubes, resumir, shipDe, type Punto } from '.
 import { HUM_ALTA, HUM_BAJA, lugarEnBarra, nivelDe, VIENTO_FUERTE_KT, type Medida, type Nivel4 } from '../../shared/sondeo-niveles.ts';
 import { ICO, trazo } from '../ui/salida.ts';
 import { CAPAS, hodografa } from './hodografa.ts';
+import { grafico, graficos } from './graficos.ts';
+import { completarMapita, mapita, NOTA_MAPA } from './mapita.ts';
 import { dibujar, parcelaElegida } from './skewt.ts';
 import { cuandoSondeo, TZ } from './cuando.ts';
 import { capeColorSondeo, capeTexto } from './texto.ts';
@@ -123,9 +125,12 @@ function ficha(m: SondeosModel, e: SondeosResponse['estaciones'][0], t: string) 
   const { c, svg } = dibujar(r.d), s = r.d.sondeo;
   const viejo = m.now - Date.parse(t) > 26 * 3600_000;
   const g = c.mez && c.mas, ho = hodografa(r.d, c), q = parcelaElegida(), pa = c[q];
+  // Recién cuando la ficha está puesta.
+  setTimeout(() => void completarMapita(r.d!.estacion));
   const op = (k: string, n: string) => `<button type="button" data-sk-parc="${k}" aria-pressed="${k === q}">${n}</button>`;
   return `<section class="rio-ficha sk-ficha" style="--c:${capeColorSondeo(c.mez?.cape ?? null)}">${cab}${horas}
     <div class="sk-acc"><button type="button" data-sk-bajar>${trazo(ICO.bajar)}Descargar imagen</button><button type="button" data-sk-nubi="¿Qué dice este sondeo?">${trazo('<path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5h-7L8 20v-3.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5z"/>')}Preguntarle a Nubi</button></div>
+    <figure class="gr-fig"><h4 class="sec">De dónde es este sondeo</h4>${mapita(r.d, c)}<figcaption>${NOTA_MAPA}</figcaption></figure>
     <div class="sk-caja"><h4 class="sec">Temperatura y humedad (Skew-T)</h4>
       ${g ? `<div class="seg" role="group" aria-label="Aire que sube">${op('sup', 'Del suelo')}${op('mez', 'Mezclado')}${op('mas', 'Más inestable')}</div>` : ''}
       <p class="sk-lee" data-sk-lee>Pasá el dedo o el mouse por el dibujo para leer cada altura</p>${svg}
@@ -133,11 +138,12 @@ function ficha(m: SondeosModel, e: SondeosResponse['estaciones'][0], t: string) 
     <div class="sk-caja"><h4 class="sec"><span class="ot">Viento con la altura (hodógrafa)${infoBtn('p-hodo', 'la hodógrafa')}</span></h4>
       ${infoText('p-hodo', '<p>Es el viento visto desde arriba. Cada punto de la línea es una altura: cuanto más lejos del centro, más fuerte sopla, y el lado dice <strong>hacia dónde va</strong>. Los aros son nudos.</p><p><strong>Línea larga:</strong> el viento cambia mucho con la altura y las tormentas se organizan. <strong>Línea curva cerca del suelo:</strong> ayuda a que giren.</p><p><strong>Izquierda y Derecha</strong> son hacia dónde irían las superceldas (método de Bunkers). Acá, en el hemisferio sur, suele ser más fuerte la que se desvía a la izquierda. La zona sombreada es la helicidad de 0 a 3 km para esa.</p>')}
       ${ho ? `${ho}<p class="sk-ley ho-ley">${CAPAS.map((n, i) => `<span><i class="c${i}"></i>${n}</span>`).join('')}</p>` : '<p class="muted small">Este globo no mandó viento suficiente para dibujarla.</p>'}</div>
+    ${graficos(r.d, c, pa).map(grafico).join('')}
     ${analisis(c)}
     ${g ? `<h4 class="sec">Energía según de dónde sube el aire</h4>${parcelas(c, e.alt)}` : ''}
     ${grupos(c, e.alt).map((x) => `<h4 class="sec">${x.t}</h4><ul class="sk-v2">${x.xs.map(([k, v, h, nv]) => `<li><span>${k}</span><span class="va">${marcaNivel(nv ?? null)}<b>${v}</b></span>${h ? `<i>${h}</i>` : ''}</li>`).join('')}</ul>`).join('')}
     ${niveles(r.d, c)}
-    <p class="muted small">${viejo ? '<b>No es de hoy.</b> ' : ''}Es lo que midió el globo${s.largada ? `, soltado a las ${new Date(s.largada).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ })}` : ''}: el aire cambia durante el día. Los índices los calcula Nubento con esas mediciones. Alturas sobre el nivel del mar.</p>
+    <p class="muted small">${viejo ? '<b>No es de hoy.</b> ' : ''}Es lo que midió el globo${s.largada ? `, soltado a las ${new Date(s.largada).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: TZ })}` : ''}: el aire cambia durante el día. Los índices los calcula Nubento con esas mediciones. Alturas sobre el nivel del mar; en los gráficos, sobre el suelo.</p>
   </section>`;
 }
 

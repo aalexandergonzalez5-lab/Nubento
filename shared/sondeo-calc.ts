@@ -19,7 +19,8 @@ function lcl(tC: number, tdC: number, p: number) {
   const td = tdC + K0, T = tC + K0, tl = 1 / (1 / (td - 56) + Math.log(T / td) / 800) + 56;
   return { p: Math.min(p, p * (tl / T) ** (1 / KAPPA)), t: Math.min(T, tl) };
 }
-const thetaE = (tC: number, tdC: number, p: number) => {
+/** Temperatura potencial equivalente (K): calor y humedad juntos. */
+export const thetaE = (tC: number, tdC: number, p: number) => {
   const w = mezcla(tdC, p), L = lcl(tC, tdC, p);
   return (tC + K0) * (1000 / p) ** (0.2854 * (1 - 0.28 * w)) * Math.exp((3376 / L.t - 2.54) * w * (1 + 0.81 * w));
 };
