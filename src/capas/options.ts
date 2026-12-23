@@ -102,8 +102,10 @@ export const DEFAULT_OPTIONS: Opciones = {
   rayosGuardar: 6,
 };
 
-/** Tiempo entre cuadros de la animación (ms): rápida, sin opción. */
+/** Tiempo entre cuadros de la animación (ms) cuando cambian de golpe (mapas de modelos, severo). */
 export const FRAME_MS = 320;
+/** Lo que tarda en pasar de una imagen del satélite a la otra: con muchas, menos, para que la vuelta no se haga eterna. */
+export const pasoMs = (n: number) => Math.round(Math.min(620, Math.max(280, 12_000 / Math.max(1, n))));
 
 /** Donde se guarda, y donde se guardaba antes (de ahí se aprovecha la configuración que sigue existiendo). */
 const KEYS = ['nb.capas3', 'nb.capas2', 'nb.capas', 'nb.radar'];

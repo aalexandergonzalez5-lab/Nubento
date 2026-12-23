@@ -2,8 +2,8 @@
  * Guardar el mapa: foto (PNG) o animación (MP4 o GIF) en la medida elegida, con la hora, la escala de colores y la fuente.
  *
  * El mapa se rearma en esa medida (sin franjas a los costados) con todo lo que se veía. En la animación, de una imagen a la
- * siguiente se pasa con un fundido; los rayos se dibujan acá, cada uno en su minuto real, y por eso avanzan parejo. El
- * fundido no inventa posiciones: mezcla dos imágenes medidas.
+ * siguiente las nubes se desplazan según el movimiento medido entre las dos (fluir.ts), y lo demás se funde. La hora escrita es
+ * siempre la de la última imagen real. Los rayos se dibujan acá, cada uno en su minuto real, y por eso avanzan parejo.
  */
 import { AGE_CLASSES, SIZE_SCALE } from './rayos.ts';
 import type { Map as MlMap } from 'maplibre-gl';
@@ -46,7 +46,7 @@ export interface CaptureSource {
   /** Hora del cuadro i (ms). */
   time(i: number): number;
   /** Espera a que los paneles estén listos y frena la actualización automática (no puede cambiar la lista de cuadros a mitad del video). */
-  begin(): Promise<void>;
+  begin(video: boolean): Promise<void>;
   /** Se eligió «Animación»: ir bajando los datos mientras se termina de elegir. */
   adelantar(): void;
   end(): void;
@@ -55,6 +55,10 @@ export interface CaptureSource {
   /** Muestra el cuadro i (en todos los paneles) y espera a que esté cargado. */
   /** false: la imagen de esa hora no terminó de bajar. */
   go(i: number): Promise<boolean>;
+  /** Con el mapa en el cuadro `de`, espera a que esté bajado `a`. ¿Se puede ir corriendo las nubes de uno al otro? */
+  previa(de: number, a: number): Promise<boolean>;
+  /** Pone las nubes, y las tormentas que van encima, a mitad de camino (`f` de 0 a 1). */
+  entre(de: number, a: number, f: number): Promise<void>;
   /** El mapa principal primero; después los paneles de la pantalla dividida. */
   panels(): CapturePanel[];
   product(): string;
@@ -210,8 +214,8 @@ async function conMedida<T>(src: CaptureSource, f: Formato, fn: (rs: Rect[]) => 
 const lienzo = (w: number, h: number) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 /** Los mapas de este momento, cada uno en su lugar (sin textos ni rayos). */
-function mapas(ps: CapturePanel[], rs: Rect[], w: number, h: number): HTMLCanvasElement {
-  const c = lienzo(w, h), g = c.getContext('2d')!;
+function mapas(ps: CapturePanel[], rs: Rect[], w: number, h: number, c = lienzo(w, h)): HTMLCanvasElement {
+  const g = c.getContext('2d')!;
   ps.forEach((p, i) => {
     // Dibuja ya mismo y copia en el mismo paso: después el navegador puede vaciar el lienzo (saldría en blanco).
     p.map.redraw();
@@ -345,7 +349,7 @@ const FALTAN = 'las imágenes no terminaron de bajar. Probá de nuevo en un minu
 export async function crear(src: CaptureSource, q: Pedido, avance: (f: number) => void, corte: Corte): Promise<Archivo> {
   const volver = src.index(), { w, h } = FORMATOS[q.formato];
   await document.fonts.load("700 20px 'Archivo Variable'").catch(() => {});
-  await src.begin();
+  await src.begin(q.animacion && src.count() > 1);
   try {
     return await conMedida(src, q.formato, async (rs) => {
       const nombre = `nubento-${src.product()}-${stamp()}-${FORMATOS[q.formato].nombre.toLowerCase()}`;
@@ -387,7 +391,30 @@ export const suave = (f: number) => f * f * (3 - 2 * f);
 async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: number, sal: Salida, avance: (f: number) => void, corte: Corte) {
   const idx = videoFrames(src.count(), (i) => src.complete(i)), R = src.rayos();
   const out = lienzo(w, h), g = out.getContext('2d')!, n = Math.max(2, Math.round((PASO_MS[q.velocidad] / 1000) * Math.min(1, CUADROS_LARGO / idx.length) * sal.fps));
-  let hechos = 0, faltan = 0, a: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number } | null = null, rayos: ReturnType<typeof rayosEn> = () => {};
+  let hechos = 0, faltan = 0, a: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number; i: number } | null = null, rayos: ReturnType<typeof rayosEn> = () => {};
+  /** Con las nubes a mitad de camino; `cola`: cómo terminó el paso anterior, que se apaga (los frentes y avisos cambian de golpe). */
+  const medio = lienzo(w, h), cola = lienzo(w, h);
+  let hayCola = false;
+  const pintarMovido = (de: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number }, hasta: number, k: number, total: number) => {
+    const f = k / n, queda = 1 - (k + 1) / 5;
+    g.globalAlpha = 1;
+    g.drawImage(medio, 0, 0);
+    if (hayCola && queda > 0) {
+      g.globalAlpha = queda;
+      g.drawImage(cola, 0, 0);
+      g.globalAlpha = 1;
+    }
+    rayos(g, de.t + (hasta - de.t) * f, true);
+    g.drawImage(de.r, 0, 0);
+    marca(total);
+  };
+  const marca = (total: number) => {
+    // Por dónde va la animación.
+    g.fillStyle = 'rgba(255,255,255,.22)';
+    g.fillRect(0, h - 6, w, 6);
+    g.fillStyle = '#38bdf8';
+    g.fillRect(0, h - 6, w * total, 6);
+  };
   const pintar = (b: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number }, f: number, total: number) => {
     const de = a ?? b;
     g.globalAlpha = 1;
@@ -399,17 +426,25 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
     }
     rayos(g, de.t + (b.t - de.t) * f, true);
     g.drawImage((f < 0.5 ? de : b).r, 0, 0);
-    // Por dónde va la animación.
-    g.fillStyle = 'rgba(255,255,255,.22)';
-    g.fillRect(0, h - 6, w, 6);
-    g.fillStyle = '#38bdf8';
-    g.fillRect(0, h - 6, w * total, 6);
+    marca(total);
   };
-  // Mientras se arma el paso de una imagen a la otra, el mapa ya va poniendo la que sigue.
   let sigue: Promise<boolean> | null = null;
   try {
     for (const [j, i] of idx.entries()) {
       if (corte.cancelado) throw new Cancelado();
+      let movido = false;
+      if (a && !sigue && (await src.previa(a.i, i))) {
+        const ps = src.panels(), hasta = src.time(i);
+        for (let k = 1; k < n; k++) {
+          if (corte.cancelado) throw new Cancelado();
+          await src.entre(a.i, i, k / n);
+          mapas(ps, rs, w, h, medio);
+          pintarMovido(a, hasta, k, (j - 1 + k / n) / (idx.length - 1));
+          await sal.cuadro(out, 1);
+        }
+        cola.getContext('2d')!.drawImage(medio, 0, 0);
+        movido = hayCola = true;
+      }
       const lista: boolean = await (sigue ?? src.go(i));
       sigue = null;
       // Una imagen que no terminó de bajar se saltea: mejor un cuadro menos que uno vacío.
@@ -421,11 +456,17 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
       hechos++;
       const ps = src.panels(), t = src.time(i);
       if (hechos === 1) rayos = rayosEn(R, ps, rs, t, src.time(idx.at(-1)!));
-      const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t) + (src.faltanAvisos(t) ? SIN_AVISOS : '')), t };
-      if (j + 1 < idx.length) sigue = src.go(idx[j + 1]!);
+      const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t) + (src.faltanAvisos(t) ? SIN_AVISOS : '')), t, i };
+      // Sin nubes que correr se pasa con un fundido, y mientras tanto el mapa ya va poniendo la que sigue.
+      if (a && !movido && j + 1 < idx.length) sigue = src.go(idx[j + 1]!);
       if (!a) {
         pintar(b, 0, 0);
         await sal.cuadro(out, Math.round(sal.fps * 0.4));
+      } else if (movido) {
+        // El primer cuadro del paso que sigue ya se corre: acá va la imagen real, con lo que cambió encima apagándose.
+        medio.getContext('2d')!.drawImage(b.c, 0, 0);
+        pintarMovido(b, b.t, 0, j / (idx.length - 1));
+        await sal.cuadro(out, 1);
       } else
         for (let k = 1; k <= n; k++) {
           if (corte.cancelado) throw new Cancelado();
@@ -440,6 +481,7 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
     await (sigue as Promise<boolean> | null)?.catch(() => false);
   }
   if (hechos < 2) throw new Error(FALTAN);
+  if (hayCola && a) for (let k = 1; k < 5; k++) (pintarMovido(a, (a as { t: number }).t, k, 1), await sal.cuadro(out, 1));
   await sal.cuadro(out, Math.round(sal.fps * 1.6));
 }
 
@@ -448,7 +490,7 @@ export const canMakeVideo = () => typeof VideoEncoder !== 'undefined';
 
 /** MP4 H.264 estándar (cuadros fijos, índice al principio): lo abren la galería del celu, WhatsApp, Instagram, etc. */
 async function mp4(w: number, h: number): Promise<Salida> {
-  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_HIGH, canEncodeVideo } = await import('mediabunny');
+  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_VERY_HIGH, canEncodeVideo } = await import('mediabunny');
   const FPS = 30;
   // La medida más grande que acepta el codificador del equipo (siempre par).
   let W = 0, H = 0;
@@ -462,7 +504,8 @@ async function mp4(w: number, h: number): Promise<Salida> {
   if (!W) throw new Error('este navegador no puede armar el video. Elegí GIF');
   const vc = lienzo(W, H), g = vc.getContext('2d', { alpha: false })!;
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
-  const video = new CanvasSource(vc, { codec: 'avc', bitrate: QUALITY_HIGH, keyFrameInterval: 2 });
+  // Con menos calidad, o empezando de cero más seguido, la imagen «late» en las nubes lisas.
+  const video = new CanvasSource(vc, { codec: 'avc', bitrate: QUALITY_VERY_HIGH, keyFrameInterval: 10 });
   output.addVideoTrack(video, { frameRate: FPS });
   await output.start();
   let t = 0;

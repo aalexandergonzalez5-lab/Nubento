@@ -5,6 +5,7 @@
 import type { Map as MlMap } from 'maplibre-gl';
 import { RAIN_CREDIT, type RainFrame, type RainProductId } from '../../shared/lluvia.ts';
 import { SAT_REGION } from '../../shared/satelite.ts';
+import { Fluir, movimientoEntre } from './fluir.ts';
 import type { Opciones } from './options.ts';
 import type { Palette } from './paletas.ts';
 import { lutDe } from './pintar.ts';
@@ -13,6 +14,7 @@ import { prepararVariante } from './pintor.ts';
 /** La lluvia va debajo de los bordes de los avisos y de los nombres del mapa. */
 const ABOVE = ['nb-alert-line'];
 const srcId = (k: string) => `nb-lluvia-${k}`;
+const FLUIR = 'nb-lluviaf';
 export const frameKey = (f: RainFrame) => `${f.id}-${f.v}`;
 
 /** Deja lista la tabla de colores y devuelve la variante (para la dirección de las teselas). */
@@ -31,6 +33,9 @@ export class LluviaLayer {
   private beforeId: string | undefined;
   private grupo = '';
   private quieta = false;
+  /** Como en el satélite: el paso de un cuadro al otro lo dibuja fluir.ts. */
+  private fluir: Fluir | null = null;
+  private fluyendo = false;
 
   constructor(map: MlMap) {
     this.map = map;
@@ -41,6 +46,19 @@ export class LluviaLayer {
     this.shown.clear();
     this.visible = null;
     this.beforeId = ABOVE.find((l) => this.map.getLayer(l)) ?? fallbackBeforeId;
+    this.fluyendo = false;
+    if (!this.map.getLayer(FLUIR)) this.map.addLayer((this.fluir = new Fluir(this.map, FLUIR)), this.beforeId);
+  }
+
+  /** Pasar de un cuadro al otro (`f` de 0 a 1); null: el cuadro real, quieto. */
+  entre(p: { de: RainFrame | null; a: RainFrame | null; f: number } | null): boolean {
+    const x = p?.de, y = p?.a, si = !!p && !!x && !!y && x !== y && this.shown.has(frameKey(x)) && this.shown.has(frameKey(y));
+    this.fluir?.poner(si ? { a: srcId(frameKey(x)), b: srcId(frameKey(y)), f: p.f, op: this.opacity, mov: movimientoEntre(Date.parse(x.time), Date.parse(y.time)) ?? null } : null);
+    if (si !== this.fluyendo) {
+      this.fluyendo = si;
+      if (this.visible && this.shown.has(this.visible)) this.map.setPaintProperty(srcId(this.visible), 'raster-opacity', si ? 0 : this.opacity);
+    }
+    return si;
   }
 
   private add(k: string, f: RainFrame, p: RainProductId, v: string, o: Opciones) {
@@ -54,7 +72,7 @@ export class LluviaLayer {
       attribution: RAIN_CREDIT,
     });
     this.map.addLayer(
-      { id: srcId(k), type: 'raster', source: srcId(k), paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': o.smooth ? 'linear' : 'nearest' } },
+      { id: srcId(k), type: 'raster', source: srcId(k), paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': o.smooth ? 'linear' : 'nearest' } },
       this.beforeId && this.map.getLayer(this.beforeId) ? this.beforeId : undefined,
     );
     this.shown.add(k);
@@ -80,7 +98,7 @@ export class LluviaLayer {
     if (this.quieta) this.ocultas(ver);
     if (ver === this.visible && o.opacity === this.opacity) return;
     if (this.visible && this.visible !== ver && this.shown.has(this.visible)) this.map.setPaintProperty(srcId(this.visible), 'raster-opacity', 0);
-    if (ver && this.shown.has(ver)) this.map.setPaintProperty(srcId(ver), 'raster-opacity', o.opacity);
+    if (ver && this.shown.has(ver)) this.map.setPaintProperty(srcId(ver), 'raster-opacity', this.fluyendo ? 0 : o.opacity);
     this.visible = ver;
     this.opacity = o.opacity;
   }

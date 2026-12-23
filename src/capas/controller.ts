@@ -29,7 +29,7 @@ import { ago, cuadrosDe, hhmm, hhmmDia, ventana, type Cuadro } from './logic.ts'
 import { LAPIZ } from '../dibujo/icono.ts';
 import { CAPAS, CATEGORIAS, JUNTO, SUB, type Categoria } from './menu.ts';
 import { acumHeadline, exagera, lluviaHeadline, satHeadline, stormClass, type PointCtx } from './mezcla.ts';
-import { DEFAULT_OPTIONS, FRAME_MS, GUARDADAS, loadOptions, saveOptions, type Opciones } from './options.ts';
+import { DEFAULT_OPTIONS, FRAME_MS, pasoMs, GUARDADAS, loadOptions, saveOptions, type Opciones } from './options.ts';
 import { draftFrom, draftGradient, draftPalette, editorView, importView, muestras, paletteSection, setStopColor, type Draft } from './paleta-ui.ts';
 import { deleteCustom, saveCustom, selectedPalette } from './paletas-store.ts';
 import { ESCALA, esSat, familyOf, PalError, parsePal, toPal, type Family, type Palette } from './paletas.ts';
@@ -110,7 +110,6 @@ export class CapasController {
   private playing = false;
   /** Una vez que se animó, se mantienen cargados todos los cuadros para volver a animar sin esperas. */
   private animated = false;
-  private timer: number | undefined;
   /** De qué son los cuadros que hay (producto y minutos). */
   private pedido = '';
   private lastFetch = 0;
@@ -381,10 +380,13 @@ export class CapasController {
     this.satOt?.show(o.tormentasSat && !pel && hay, t);
     this.largos?.show(o.megarrayos && hay, t);
     this.tsat?.setPeligro(pel);
+    this.tsat?.setDesfase(this.desfase);
+    this.trayectorias?.setDesfase(this.desfase);
+    this.split?.setDesfase(this.desfase);
     this.tsat?.show((o.tormentasSat && hay) || Boolean(pel), t, hay);
     this.peligro?.show(pel, this.tsat?.current() ?? null);
     this.rayos?.setActive(this.conRayos && hay);
-    if (hay) this.rayos?.setMapTime(t);
+    if (hay) this.rayos?.setMapTime(t === null ? t : t + this.desfase * 60_000);
     this.splitHooks?.hora(t);
   }
 
@@ -655,23 +657,44 @@ export class CapasController {
         if (this.conRayos) void this.rayos?.completar();
         void this.splitHooks?.avisos.listos();
       },
-      begin: async () => {
+      begin: async (video) => {
         this.capturing = true;
         this.congelar(false);
         this.pause();
         for (let t = 0; t < 40 && this.loading; t++) await new Promise((r) => setTimeout(r, 150));
         await Promise.all([this.sat?.lista(), this.split?.prepared(), this.tsat?.precargar(this.horas), this.sinop?.precargar(this.slots.map((c) => c.time)), this.conRayos && this.rayos?.completar(), this.splitHooks?.avisos.listos()]);
         this.rayos?.ocultar(true);
+        this.animando(video);
       },
       end: () => {
         this.capturing = false;
+        this.animando(false);
+        this.entre(0, 0, null);
+        this.desfase = 0;
         this.rayos?.ocultar(false);
         void this.refresh();
       },
       complete: (i) => (adelante || ((!this.opts.lluvia || this.slots[i]!.f !== null) && (!this.opts.satelite || !this.sat || this.sat.current(this.slots[i]!.time) !== null))) && (this.split?.hasAll(this.slots[de() + i]!.time) ?? true),
       go: async (i) => {
+        this.entre(0, 0, null);
+        this.desfase = 0;
         this.stepTo(de() + i);
         return wait();
+      },
+      previa: async (de, a) => {
+        // El pronóstico no se corre: son mapas de modelos.
+        if (adelante) return false;
+        for (let t = 0; t < 120 && !this.cargado(a, true); t++) await new Promise((r) => setTimeout(r, 100));
+        return this.entre(de, a, 0);
+      },
+      entre: async (de, a, f) => {
+        this.entre(de, a, f);
+        const min = Math.round(f * 7) * ((this.slots[a].time - this.slots[de].time) / 420_000);
+        if (min === this.desfase) return;
+        this.desfasar(min);
+        // Las figuras las prepara otro hilo: se esperan, o quedarían atrasadas respecto de la nube.
+        const ms = this.mapas();
+        for (let t = 0; t < 60 && !ms.every((m) => m.areTilesLoaded()); t++) await new Promise((r) => setTimeout(r, 4));
       },
       product: () => this.principal ?? 'mapa',
       rayos: () => {
@@ -772,40 +795,97 @@ export class CapasController {
     if (this.slots.length < 2) return;
     this.congelar(false);
     this.playing = true;
+    this.animando(true);
     this.animated = true;
     this.sinop?.precargar(this.slots.map((c) => c.time));
     void this.tsat?.precargar(this.horas);
     if (this.index >= this.slots.length - 1) this.index = 0;
     this.apply();
-    let hold = 0;
-    let waited = 0;
-    const tick = () => {
+    let antes = performance.now(), espera = 700, trabado = 0, cuarto = 0;
+    /** Pasando de una imagen a la otra; si no, quieto en una. */
+    let paso: { de: number; a: number; fluye: boolean } | null = null;
+    // En un equipo modesto, menos cuadros por segundo: parejo y lento se ve mejor que a los saltos.
+    const cada = liviano() ? 36 : 12;
+    const tick = (ahora: number) => {
       if (!this.playing) return;
+      this.cuadro = requestAnimationFrame(tick);
+      const dt = Math.min(120, ahora - antes);
+      if (dt < cada) return;
+      antes = ahora;
       // Volvió al inicio: el mapa tapado no se anima.
       if (document.documentElement.classList.contains('en-inicio')) return this.pause();
       // Con el dedo en el mapa la animación espera: mover y animar a la vez traba.
-      if (this.map.isMoving()) return void (this.timer = window.setTimeout(tick, 150));
-      const step = FRAME_MS;
-      const last = this.index >= this.slots.length - 1;
-      // Pausa en el último cuadro (el más reciente) antes de volver a empezar.
-      if (last && ++hold < 3) return void (this.timer = window.setTimeout(tick, step));
-      const next = last ? 0 : this.index + 1;
-      const slot = this.slots[next];
-      // No se pasa a un cuadro que todavía se está cargando (se vería a medias): se espera un poco, con tope.
-      const listo = (!this.opts.lluvia || (this.lluvia?.isLoaded(slot.f) ?? true)) && (next >= this.pasados || (this.sat?.listo(slot.time) ?? true)) && (this.sinop?.listo(slot.time) ?? true) && (!this.split?.active || this.split.listo(slot.time));
-      if (!listo && waited < 3000) {
-        waited += 150;
-        if (waited >= 600) this.setLoadingHint(true);
-        return void (this.timer = window.setTimeout(tick, 150));
+      if (this.map.isMoving()) return;
+      const n = this.slots.length;
+      if (!paso) {
+        if ((espera -= dt) > 0) return;
+        const last = this.index >= n - 1, next = last ? 0 : this.index + 1, de = this.slots[this.index], a = this.slots[next];
+        if (!de || !a) return this.pause();
+        // No se pasa a un cuadro que todavía se está cargando (se vería a medias): se espera un poco, con tope.
+        if (trabado < 3000 && !this.cargado(next, trabado < 1500 && !last)) {
+          espera = 100;
+          trabado += 100;
+          if (trabado >= 600) this.setLoadingHint(true);
+          return;
+        }
+        trabado = 0;
+        this.setLoadingHint(false);
+        // Ir pidiendo cómo se mueven las nubes en los pasos que vienen.
+        for (let k = next; k < Math.min(n - 1, next + 5); k++) this.sat?.movListo(this.slots[k].time, this.slots[k + 1].time);
+        paso = { de: this.index, a: next, fluye: this.entre(this.index, next, 0) };
+        this.f = cuarto = 0;
       }
-      waited = 0;
-      hold = 0;
-      this.setLoadingHint(false);
-      this.index = next;
+      this.f += dt / (paso.fluye ? pasoMs(this.pasados) : FRAME_MS);
+      if (this.f < 1) {
+        if (!paso.fluye) return;
+        this.entre(paso.de, paso.a, this.f);
+        // Lo que va encima acompaña, pero de a saltitos: rehacerlo en cada cuadro trabaría el celular.
+        const q = liviano() || paso.a < paso.de ? 0 : Math.floor(this.f * 4) / 4;
+        if (q !== cuarto) this.desfasar(((cuarto = q) * (this.slots[paso.a].time - this.slots[paso.de].time)) / 60_000);
+        return;
+      }
+      const sobra = paso.fluye ? this.f - 1 : 0;
+      this.index = paso.a;
+      paso = null;
+      this.f = 0;
+      this.desfase = 0;
+      this.entre(0, 0, null);
       this.showFrame();
-      this.timer = window.setTimeout(tick, step);
+      // Pausa en el último cuadro (el más reciente) antes de volver a empezar.
+      espera = this.index >= this.slots.length - 1 ? 1100 : -sobra;
     };
-    this.timer = window.setTimeout(tick, FRAME_MS);
+    this.cuadro = requestAnimationFrame(tick);
+  }
+
+  private cuadro = 0;
+  /** Por dónde va entre una imagen y la que sigue (0 a 1). */
+  private f = 0;
+  /** Minutos desde la imagen: los rayos caen en su minuto real; las tormentas siguen a la velocidad que se les midió. */
+  private desfase = 0;
+  private animando(si: boolean) {
+    this.tsat?.setAnimando(si);
+    this.trayectorias?.setAnimando(si);
+    this.split?.setAnimando(si);
+  }
+  private desfasar(min: number) {
+    this.desfase = min;
+    this.tsat?.setDesfase(min);
+    this.trayectorias?.setDesfase(min);
+    this.split?.setDesfase(min);
+    if (this.hora !== null) this.rayos?.setMapTime(this.hora + min * 60_000);
+  }
+
+  /** Corre las nubes y la lluvia de un cuadro al otro (`f` null: la imagen real, quieta). false: no hay nada que correr. */
+  private entre(de: number, a: number, f: number | null): boolean {
+    const x = this.slots[de], y = this.slots[a], va = f !== null && x && y && de < this.pasados && a < this.pasados ? { de: x.time, a: y.time, f } : null;
+    const s = this.sat?.entre(va) ?? false, l = this.lluvia?.entre(va && this.opts.lluvia ? { de: x.f, a: y.f, f: va.f } : null) ?? false, p = this.split?.active ? this.split.entre(va) : false;
+    return s || l || p;
+  }
+
+  /** ¿Ese cuadro ya está entero? `mov`: también cómo se movieron las nubes desde el actual. */
+  private cargado(i: number, mov: boolean): boolean {
+    const s = this.slots[i], t = s.time, de = this.slots[this.index].time;
+    return (!this.opts.lluvia || (this.lluvia?.isLoaded(s.f) ?? true)) && (i >= this.pasados || (this.sat?.listo(t) ?? true)) && (this.sinop?.listo(t) ?? true) && (!this.split?.active || this.split.listo(t)) && (!mov || (this.sat?.movListo(de, t) ?? true));
   }
 
   /** Paso liviano de la animación: cambia las capas de lluvia y nubes, y el texto de la barra; nada más. */
@@ -835,9 +915,18 @@ export class CapasController {
   }
 
   private pause() {
+    const iba = this.playing;
     this.playing = false;
     this.setLoadingHint(false);
-    clearTimeout(this.timer);
+    cancelAnimationFrame(this.cuadro);
+    if (iba) {
+      // Queda en la imagen real más cercana.
+      if (this.f >= 0.5 && this.index < this.slots.length - 1) this.index++;
+      this.f = this.desfase = 0;
+      this.animando(false);
+      this.entre(0, 0, null);
+      this.showFrame();
+    }
     this.render();
   }
 
@@ -1382,7 +1471,7 @@ export class CapasController {
   private tabMapa(sw: SwFn, seg: SegFn): string {
     const o = this.opts;
     return `${grupo('Satélite', `
-      ${sw('satelite', 'Mostrar las nubes', 'Las ve el satélite GOES-19 de NOAA, cada 10 minutos. El infrarrojo mide la temperatura del tope, de día y de noche: cuanto más fría, más alta la nube. La foto (canal visible) solo sale de día. Hay imágenes de las últimas 2 horas.')}
+      ${sw('satelite', 'Mostrar las nubes', 'Las ve el satélite GOES-19 de NOAA, cada 10 minutos. El infrarrojo mide la temperatura del tope, de día y de noche: cuanto más fría, más alta la nube. La foto (canal visible) solo sale de día. Al animar, entre una imagen y la otra las nubes se desplazan según cuánto se movieron: es para verlo fluido; en pausa siempre se ve la imagen real.')}
       ${o.satelite ? `${optCol('r-est', 'Cómo se ven', '', seg('satEstilo', [['color', 'Infrarrojo'], ['combo', 'Foto color'], ['foto', 'Foto'], ['vapor', 'Vapor']], 'seg4'))}
       <label class="opt col"><span class="ot"><strong>Opacidad</strong> <span class="muted">${Math.round(o.satOpacity * 100)} %</span></span>
         <input type="range" name="satOpacity" min="20" max="100" step="5" value="${Math.round(o.satOpacity * 100)}"></label>

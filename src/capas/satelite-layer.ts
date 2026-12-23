@@ -9,6 +9,7 @@ import type { Map as MlMap } from 'maplibre-gl';
 import { FOTO_ZMAX, IR_STOPS, irWord, SAT_REGION, SAT_ZMAX, type SatFrame } from '../../shared/satelite.ts';
 
 import { liviano } from '../map/fluidez.ts';
+import { Fluir, movimientoEntre } from './fluir.ts';
 import { cuadroDe } from '../../shared/historia.ts';
 import { historia, pedirCuadros } from './cuadros-sat.ts';
 import { ventana } from './logic.ts';
@@ -37,6 +38,7 @@ const ANCHOR = 'nb-sat-anchor';
 /** Lo que va debajo de las nubes (el ambiente de «Severo»). */
 export const FONDO = 'nb-fondo-anchor';
 const src = (id: string) => `nb-sat-${id}`;
+const FLUIR = 'nb-satf';
 /** Imágenes cargadas a la vez: con las 24 h (48) no entran en la memoria de un celular; se van cargando las que siguen. */
 const maxCargadas = () => (liviano() ? 12 : 24);
 
@@ -48,6 +50,9 @@ export class SatLayer {
   private visibleId: string | null = null;
   private visible = false;
   private quieta = false;
+  /** Mientras se pasa de una imagen a la otra la dibuja esta capa, y las dos fuentes quedan transparentes. */
+  private fluir: Fluir | null = null;
+  private fluyendo = false;
   private time: number | null = null;
   /** Las horas de la barra de tiempo (la animación): solo se bajan esas imágenes. */
   private horas: number[] = [];
@@ -84,6 +89,8 @@ export class SatLayer {
       this.map.addLayer({ id: ANCHOR, type: 'background', layout: { visibility: 'none' }, paint: { 'background-opacity': 0 } }, before);
       this.map.addLayer({ id: FONDO, type: 'background', layout: { visibility: 'none' }, paint: { 'background-opacity': 0 } }, ANCHOR);
     }
+    this.fluyendo = false;
+    if (!this.map.getLayer(FLUIR)) this.map.addLayer((this.fluir = new Fluir(this.map, FLUIR)), ANCHOR);
     this.sync();
   }
 
@@ -110,7 +117,30 @@ export class SatLayer {
     this.horas = horas;
     if (on && (Date.now() - this.lastFetch > REFRESH_MS || this.hv !== historia.v)) void this.load();
     this.sync();
-    if (otraOpacidad && this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', opacity);
+    if (otraOpacidad && this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', this.op);
+  }
+
+  /**
+   * Pasar de la imagen de una hora a la de otra (`f` de 0 a 1); null: la imagen real, quieta. false: no hay con qué (alguna
+   * no está cargada o es la misma) y queda la que está.
+   */
+  entre(p: { de: number; a: number; f: number } | null): boolean {
+    const x = p && this.visible ? this.current(p.de) : null, y = p && this.visible ? this.current(p.a) : null;
+    const si = !!p && !!x && !!y && x !== y && this.shown.has(x.id) && this.shown.has(y.id);
+    this.fluir?.poner(si ? { a: src(x.id), b: src(y.id), f: p.f, op: this.opacity, mov: movimientoEntre(Date.parse(x.time), Date.parse(y.time)) ?? null } : null);
+    if (si !== this.fluyendo) {
+      this.fluyendo = si;
+      if (this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', this.op);
+    }
+    return si;
+  }
+  /** ¿Ya se sabe cómo se movieron las nubes entre esas dos horas? (Si no se puede saber, también es «sí».) */
+  movListo(de: number, a: number): boolean {
+    const x = this.visible ? this.current(de) : null, y = this.visible ? this.current(a) : null;
+    return !x || !y || x === y || movimientoEntre(Date.parse(x.time), Date.parse(y.time)) !== undefined;
+  }
+  private get op() {
+    return this.fluyendo ? 0 : this.opacity;
   }
 
   /** Para animar: bajar ya todas las imágenes de la barra, sin esperar. */
@@ -226,7 +256,7 @@ export class SatLayer {
         bounds: [SAT_REGION.w, SAT_REGION.s, SAT_REGION.e, SAT_REGION.n],
         attribution: vapor ? 'Vapor de agua: NOAA GOES-19' : 'Nubes: NOAA GOES-19',
       });
-      this.map.addLayer({ id: src(f.id), type: 'raster', source: src(f.id), paint: { 'raster-opacity': 0, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, ANCHOR);
+      this.map.addLayer({ id: src(f.id), type: 'raster', source: src(f.id), paint: { 'raster-opacity': 0, 'raster-opacity-transition': { duration: 0, delay: 0 }, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, ANCHOR);
       this.shown.add(f.id);
       this.keyOf.set(f.id, keyFor(f));
     }
@@ -234,7 +264,7 @@ export class SatLayer {
     if (this.quieta) this.ocultas(id);
     if (id === this.visibleId) return;
     if (this.visibleId && this.map.getLayer(src(this.visibleId))) this.map.setPaintProperty(src(this.visibleId), 'raster-opacity', 0);
-    if (id) this.map.setPaintProperty(src(id), 'raster-opacity', this.opacity);
+    if (id) this.map.setPaintProperty(src(id), 'raster-opacity', this.op);
     this.visibleId = id;
   }
 
