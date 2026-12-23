@@ -1,14 +1,20 @@
 /**
  * Carta sinóptica: frentes, centros de alta y baja, isobaras y corriente en chorro, hora por hora. Sale del ECMWF
- * (server/providers/sinoptica) y se dibuja sobre el satélite. Es un análisis automático de Nubento, no una carta oficial.
+ * (server/providers/sinoptica) y de los frentes que publican el SMN y la Marina de Brasil, y se dibuja sobre el satélite.
+ * Es un análisis de Nubento, no una carta oficial.
  */
 export type TipoFrente = 'frio' | 'caliente' | 'quieto';
+/** Servicios que marcan frentes a mano y los publican con coordenadas (server/providers/sinoptica/oficial.ts). */
+export type FuenteFrente = 'SMN' | 'Marina de Brasil';
 export interface Frente {
   k: TipoFrente;
   /** [lon, lat], siempre con el aire cálido a la izquierda del recorrido: los símbolos salen hacia donde avanza. */
   p: [number, number][];
   /** Cuánto del frente tiene nubes altas en la última imagen del satélite (0–1); solo en la hora de ahora. */
   nubes?: number;
+  /** Lo marcó un servicio meteorológico a la hora `en` (ms); desde ahí lo mueve el modelo. */
+  de?: FuenteFrente;
+  en?: number;
 }
 export interface Centro {
   k: 'A' | 'B';
@@ -31,6 +37,8 @@ export interface SinopticaResponse {
   /** Corrida del modelo (ISO). */
   run: string;
   horas: CartaHora[];
+  /** De qué análisis salen los frentes marcados que se ven ahora. */
+  guia?: { de: FuenteFrente; t: number }[];
 }
 export const HORA_MS = 3600_000;
 /** Cuánto para atrás y para adelante hay cartas (h). */
@@ -64,7 +72,7 @@ export function distanciaA(p: [number, number][], lon: number, lat: number): { k
 export const ENCIMA_KM = 70;
 export interface EnTuZona {
   /** El frente más cercano a esa hora. */
-  cerca: { k: TipoFrente; km: number; rumbo: number } | null;
+  cerca: { k: TipoFrente; km: number; rumbo: number; de?: FuenteFrente } | null;
   /** El próximo que pasaría por el lugar. */
   pasa: { k: TipoFrente; t: number } | null;
 }
@@ -74,7 +82,7 @@ export function enTuZona(horas: CartaHora[], t: number, lon: number, lat: number
     let b: EnTuZona['cerca'] = null;
     for (const f of h.frentes) {
       const d = distanciaA(f.p, lon, lat);
-      if (!b || d.km < b.km) b = { k: f.k, ...d };
+      if (!b || d.km < b.km) b = { k: f.k, de: f.de, ...d };
     }
     return b;
   };

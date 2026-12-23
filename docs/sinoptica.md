@@ -19,7 +19,7 @@ La idea es la de Hewson (1998) y Berry, Reeder y Jakob (2011): en la temperatura
 parámetro térmico del frente, TFP = −∇|∇θw| · ∇θw/|∇θw|, es máximo en el borde cálido de la franja donde cambia el aire. La
 línea va por ese máximo.
 
-Criterio de Nubento, elegido mirando cartas de diciembre de 2026 (no está comparado con cartas oficiales):
+Criterio de Nubento, elegido mirando cartas de diciembre de 2026:
 
 - θw suavizada ~120 km; TFP de 0,9 × 10⁻¹¹ K/m² o más y un cambio de 1,5 K cada 100 km o más en los 320 km de atrás;
 - 500 km de largo o más, sin rulos, y presente en al menos dos de las cuatro horas vecinas;
@@ -30,4 +30,23 @@ Criterio de Nubento, elegido mirando cartas de diciembre de 2026 (no está compa
 Los centros son el valor más alto o más bajo en ~550 km a la redonda, separado 1,5 hPa o más de lo que lo rodea. Isobaras cada
 4 hPa. Chorro: 40, 55 y 70 m/s a 250 hPa.
 
-Es un análisis automático y no oficial, y la página lo dice.
+## Frentes marcados por meteorólogos
+
+Solo con el modelo se escapan frentes: el 22/12/2026 a las 21 UTC el SMN tenía dos fríos en el Atlántico y la Patagonia y el
+cálculo no había puesto ningún frente frío ahí. Por eso se usan de guía los boletines para navegantes, que dan cada frente con coordenadas
+(`oficial.ts`):
+
+- SMN argentino, METAREA VI (`WWST01 SABM`, dos por día, con el análisis de las 09 y las 21 UTC);
+- Marina de Brasil, METAREA V (`FQST01` y `FQST02 SBBR`).
+
+Los dos se bajan del servidor de la NOAA que reparte los mensajes meteorológicos (https://tgftp.nws.noaa.gov/data/raw/). Se
+pide uno nuevo recién cuando toca: 13 h y media después del último análisis del SMN, y cada media hora hasta que sale (14 h y
+cada 3 h el de Brasil). La página de cartas del SMN no deja entrar a programas y no se usa.
+
+- Manda el frente marcado: del que da el modelo queda solo lo que está a más de 350 km. Si están los dos servicios, manda el SMN.
+- Se mueve hora por hora con el 75 % del viento a 850 hPa que lo empuja (los estacionarios, con un tercio de eso), y se acerca de a
+  poco al frente del modelo si hay uno a menos de 350 km. Sirve 24 h, o hasta el próximo boletín; 6 h para atrás si es el primero.
+- Los boletines cubren el mar y la costa. En el norte y el centro del país casi todos los frentes siguen saliendo del modelo.
+
+Los porcentajes, las distancias y las horas son criterio de Nubento: el movimiento todavía no está medido contra los boletines
+siguientes. Es un análisis no oficial, y la página lo dice.

@@ -37,6 +37,7 @@ test('historial de avisos: cada hora muestra lo que estaba publicado', async () 
     // A las 25 h de terminado se olvida.
     await b.anotar('acp', [], true, T0 + 27 * H);
     assert.equal(b.datos(T0 + 27 * H).cerrados.some((c) => c.f.properties.id === 'acp1'), false);
+    await b.escrito();
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

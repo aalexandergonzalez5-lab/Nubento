@@ -245,7 +245,7 @@ export class PushService {
     this.lastTest.set(s.sub.endpoint, Date.now());
     const ok = await this.push(s, {
       title: '✅ Avisos de Nubento prendidos',
-      body: 'Te avisamos poco y solo lo de tu zona: si el satélite ve que viene una tormenta, cuando está por llegar y cuando pasó.',
+      body: 'Te avisamos poco y solo lo de tu zona: cuando viene una tormenta, cuando llega y cuando pasó.',
       tag: 'prueba',
       url: this.deps.url,
     });

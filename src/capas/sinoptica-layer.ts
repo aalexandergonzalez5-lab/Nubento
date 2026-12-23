@@ -65,7 +65,7 @@ export class SinopticaLayer {
     this.dibujado = '';
     for (const k of ['frio', 'caliente', 'quieto'] as const) if (!m.hasImage(`nb-fr-${k}`)) m.addImage(`nb-fr-${k}`, simbolo(k), { pixelRatio: 2 });
     if (m.getSource(SRC)) return;
-    m.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Frentes y presión: Nubento con datos del ECMWF (CC BY 4.0)' });
+    m.addSource(SRC, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Frentes y presión: Nubento con datos del ECMWF (CC BY 4.0) y boletines del SMN y la Marina de Brasil' });
     const de = (k: string): ExpressionSpecification => ['==', ['get', 'q'], k];
     const osc = document.documentElement.dataset.theme !== 'claro', tinta = osc ? '#f1f5f9' : '#0f172a', halo = osc ? '#0f172a' : '#ffffff';
     m.addLayer({ id: 'nb-sin-chorro', type: 'fill', source: SRC, filter: de('chorro'), paint: { 'fill-color': ['get', 'c'], 'fill-opacity': 0.24, 'fill-outline-color': ['get', 'c'] } }, beforeId);
@@ -114,6 +114,9 @@ export class SinopticaLayer {
   }
   get horas() {
     return this.data?.horas ?? [];
+  }
+  get guia() {
+    return this.data?.guia ?? [];
   }
   get run() {
     return this.data?.run ?? null;
@@ -188,12 +191,16 @@ export const cuandoCarta = (t: number, now = Date.now()) => {
   return `${dia} ${Number(v('hour')) === 1 ? 'a la 1' : `a las ${Number(v('hour'))}`}`;
 };
 
+const HORA = new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' });
+const cuandoGuia = (t: number) => `${FECHA.format(t)}, ${HORA.format(t)}`;
+
 /** Qué pasa con los frentes en un lugar, en una o dos frases. */
 export function textoZona(horas: CartaHora[], t: number, p: { lon: number; lat: number }): string {
   const z = enTuZona(horas, t, p.lon, p.lat), c = z.cerca;
   if (!c) return 'No hay ningún frente marcado a esta hora.';
   const n = FRENTE_TEXT[c.k].toLowerCase();
-  const donde = c.km <= ENCIMA_KM ? `Tenés un ${n} casi encima.` : c.km > 1500 ? 'No hay frentes cerca de tu zona.' : `El más cercano es un ${n}, a unos ${Math.round(c.km / 50) * 50} km ${RUMBOS[Math.round(c.rumbo / 45) % 8]}.`;
+  const marco = c.de ? ` (lo marcó ${c.de === 'SMN' ? 'el SMN' : 'la Marina de Brasil'})` : '';
+  const donde = c.km <= ENCIMA_KM ? `Tenés un ${n}${marco} casi encima.` : c.km > 1500 ? 'No hay frentes cerca de tu zona.' : `El más cercano es un ${n}${marco}, a unos ${Math.round(c.km / 50) * 50} km ${RUMBOS[Math.round(c.rumbo / 45) % 8]}.`;
   const pasa = z.pasa ? ` Pasaría un ${FRENTE_TEXT[z.pasa.k].toLowerCase()} ${cuandoCarta(z.pasa.t)}, más o menos.` : c.km > ENCIMA_KM ? ' No se ve que pase uno por tu zona en lo que llega la carta.' : '';
   const f = horas.find((h) => h.t === cartaDe(horas, t)?.t)?.frentes.filter((x) => x.nubes !== undefined && x.k === c.k) ?? [];
   const nb = c.km <= 1500 && f.length === 1 ? f[0].nubes! : null;
@@ -208,6 +215,7 @@ export function sinopticaLegendHtml(l: SinopticaLayer, que: QueSinoptica, t: num
   const cab = `<div class="rl-title"><span class="rl-t">Sinóptica <span class="muted">(${futuro ? 'pronóstico' : 'análisis automático'}, no oficial)</span></span></div>`;
   if (!l.horas.length) return `<div class="rl-sat rl-sin">${cab}<div class="rl-words rl-static">${esc(l.error ?? 'Cargando la carta…')}</div></div>`;
   const run = l.run ? `${new Date(l.run).getUTCDate()}/${new Date(l.run).getUTCMonth() + 1} ${l.run.slice(11, 13)} UTC` : '';
+  const guia = l.guia.map((g) => `${g.de === 'SMN' ? 'del SMN' : 'de la Marina de Brasil'} (${cuandoGuia(g.t)})`).join(' y ');
   return `<div class="rl-sat rl-sin">${cab}
     ${que.frentes ? `<div class="rl-types rl-clave">${marca('frio')}${marca('caliente')}${marca('quieto')}<span><b style="color:#60a5fa">A</b> alta</span><span><b style="color:#f87171">B</b> baja</span></div>` : ''}
     ${que.chorro ? `<div class="rl-types rl-clave">${['144', '198', '252'].map((v, i) => `<span><i style="background:${CHORRO[i]}"></i>${v}+</span>`).join('')}<span>km/h a 10 km de altura</span></div>` : ''}
@@ -219,5 +227,5 @@ export function sinopticaLegendHtml(l: SinopticaLayer, que: QueSinoptica, t: num
       <p><b>A y B:</b> centros de alta y baja presión. La alta suele dar buen tiempo; cerca de la baja hay más nubes, viento y lluvia.</p>
       <p><b>Isobaras:</b> líneas de igual presión (hPa). Cuanto más juntas, más viento.</p>
       <p><b>Chorro:</b> el viento más fuerte de la altura. Ayuda a que las tormentas crezcan y se organicen.</p>
-      <p>El satélite muestra las nubes, pero no la presión ni las masas de aire: eso sale del modelo europeo (ECMWF, corrida ${run}). Los frentes los marca un cálculo de Nubento, no una persona: puede faltar alguno o quedar corrido unos 100 km o más. Para decidir, mirá los avisos del servicio meteorológico.</p></div></details></div>`;
+      <p>El satélite muestra las nubes, pero no la presión ni las masas de aire: eso sale del modelo europeo (ECMWF, corrida ${run}). ${guia ? `Parte de los frentes sale del análisis ${guia}: el modelo los va moviendo desde ahí. Los demás los marca` : 'Los frentes los marca'} un cálculo de Nubento, no una persona: puede faltar alguno o quedar corrido unos 100 km o más. Para decidir, mirá los avisos del servicio meteorológico.</p></div></details></div>`;
 }

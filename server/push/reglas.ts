@@ -21,7 +21,7 @@
 import type { WarningFeature } from '../../shared/warnings.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import { SAFE_WAIT_MIN, type NearLightning } from '../../shared/rayos.ts';
-import { cambioTexto, esActual, esRioDeLaPlata, metros, rioTexto, type EstacionRio } from '../../shared/rios.ts';
+import { esActual, esRioDeLaPlata, type EstacionRio } from '../../shared/rios.ts';
 import type { PushPayload, PushPrefs } from '../../shared/avisos-push.ts';
 import { LEVEL_ORDER, activeAt, warningsAtPoint } from '../../src/warnings/logic.ts';
 import { fenomenoDe } from '../../src/warnings/fenomeno.ts';
@@ -320,15 +320,16 @@ export function riosPayload(es: { e: EstacionRio; previsto: boolean }[], url: st
   const alto = e.estado === 3;
   const nivel = alto ? (e.pais === 'BR' ? 'inundación' : 'evacuación') : 'alerta';
   const title = previsto
-    ? `🌊 ${plata ? 'Posible sudestada' : 'Crecida prevista'}: ${e.nombre} llegaría a nivel de alerta`
+    ? `🌊 ${plata ? 'Posible sudestada' : 'Posible crecida'}: ${e.nombre} llegaría a nivel de alerta`
     : `${alto ? '🚨' : '🌊'} ${plata ? 'Río de la Plata crecido' : 'Río crecido'}: ${e.nombre}, en nivel de ${nivel}`;
-  const ref = alto ? e.evac : e.alerta;
-  const datos = `${e.rio ? cap1(rioTexto(e.rio)) : e.nombre}${e.h !== null ? `: ${metros(e.h)}` : ''}${ref !== null ? ` (${nivel}: ${metros(ref)})` : ''}${e.d24 !== null ? ` · ${cambioTexto(e.d24)} en 24 h` : ''}`;
-  const pr = e.pr && (previsto || (e.h !== null && e.pr.max > e.h)) ? `Llegaría a ${metros(e.pr.max)} ${cuando(Date.parse(e.pr.t))} (INA)` : '';
-  const otras = es.length > 1 ? `También ${es.slice(1, 4).map((x) => x.e.nombre).join(', ')}` : '';
+  // Sin metros: los valores están en la web, al tocar.
+  const sigue = previsto
+    ? `Sería ${cuando(Date.parse(e.pr!.t))}`
+    : e.pr && e.h !== null && e.pr.max > e.h ? 'Se espera que siga subiendo' : e.d24 !== null && e.d24 >= 0.02 ? 'Viene subiendo' : e.d24 !== null && e.d24 <= -0.02 ? 'Ya está bajando' : '';
+  const otras = es.length > 1 ? `También ${lista(es.slice(1, 4).map((x) => x.e.nombre))}` : '';
   return {
     title,
-    body: [datos, pr, otras, 'Alejate de la costa y hacele caso a Defensa Civil.'].filter(Boolean).join('. '),
+    body: `${[sigue, otras, 'Alejate de la orilla y hacele caso a Defensa Civil'].filter(Boolean).join('. ')}.`,
     tag: `rio-${e.id}`,
     url,
     important: alto,
@@ -493,7 +494,7 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
       });
     } else if (!w && mem.rayo) {
       mem.rayo = null;
-      out.push({ title: '✅ 30 min sin rayos cerca', body: `Si volvés a escuchar truenos, adentro de nuevo.`, tag: 'tormenta', url: x.url, silent: true });
+      out.push({ title: '✅ 30 min sin rayos cerca', body: `Si volvés a escuchar truenos, volvé adentro.`, tag: 'tormenta', url: x.url, silent: true });
     }
   }
 

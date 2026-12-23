@@ -104,14 +104,14 @@ test('historial: junta METAR, lo guardado y el año del SMN', async () => {
 const x = (es: EstacionMeteo[], o: Partial<EntradaMedido> = {}): EntradaMedido => ({ now: NOW, lon: -58.45, lat: -34.62, estaciones: es, storms: [], url: 'u', ...o });
 const nube = (o: Partial<SatStorm> = {}) => ({ id: 1, cx: -58.45, cy: -34.75, hull: [], areaKm2: 300, motion: null, signals: [], perMin: 5, ...o }) as unknown as SatStorm;
 
-test('medido: la ráfaga dice cuánto y dónde', () => {
-  assert.match(medidoNuevo({}, x([est({ rafaga: 96 })]))!.title, /^💨 Ráfaga de 96 km\/h a 9 km de vos$/);
+test('medido: la ráfaga dice dónde, sin el número', () => {
+  assert.match(medidoNuevo({}, x([est({ rafaga: 96 })]))!.title, /^💨 Ráfagas muy fuertes a 9 km de vos$/);
 });
 
 test('medido: ráfaga con tormenta desde 74; vieja, lejos o que se aleja, no', () => {
   const t = { cielo: 'Tormenta con lluvia' };
   assert.equal(medidoNuevo({}, x([est({ rafaga: 78 })])), null, 'viento común');
-  assert.match(medidoNuevo({}, x([est({ rafaga: 78, ...t })]))!.body, /Medido en Ezeiza, al sur, a las 18:30, con tormenta/);
+  assert.match(medidoNuevo({}, x([est({ rafaga: 78, ...t })]))!.body, /Las midió la estación Ezeiza, al sur, a las 18:30, con tormenta/);
   assert.ok(medidoNuevo({}, x([est({ rafaga: 78 })], { storms: [nube()] })));
   assert.equal(medidoNuevo({}, x([est({ rafaga: 73, ...t })])), null);
   assert.equal(medidoNuevo({}, x([est({ rafaga: 99, ...t, t: new Date(NOW - H).toISOString() })])), null);
@@ -134,8 +134,8 @@ test('medido: no repite salvo que suba de nivel', () => {
 
 test('medido: lluvia de 1 y 24 h; pluviómetro roto o lluvia que ya paró, no', () => {
   const ll = (mm: number, o: Partial<EstacionMeteo> = {}) => est({ red: 'INA', id: 'ina-1', lluvia: { mm, que: 'hora' }, ...o });
-  assert.match(medidoNuevo({}, x([ll(35)]))!.title, /35 mm en 1 hora a 9 km/);
-  assert.match(medidoNuevo({}, x([ll(4, { lluvia24: 112 })]))!.title, /112 mm en 24 horas/);
+  assert.match(medidoNuevo({}, x([ll(35)]))!.title, /Mucha lluvia en una hora a 9 km/);
+  assert.match(medidoNuevo({}, x([ll(4, { lluvia24: 112 })]))!.title, /Mucha lluvia en el día/);
   assert.equal(medidoNuevo({}, x([ll(0, { lluvia24: 112 })])), null);
   assert.equal(medidoNuevo({}, x([ll(60, { hum: 30 })])), null);
   assert.equal(medidoNuevo({}, x([est({ lluvia: { mm: 90, que: 'dato' } })])), null, 'no se sabe de cuánto tiempo es');
@@ -149,7 +149,7 @@ test('medido: apagado no avisa, y con un ACP va en el mismo aviso', () => {
   const acp = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[[-58.45 - d, -34.62 - d], [-58.45 + d, -34.62 - d], [-58.45 + d, -34.62 + d], [-58.45 - d, -34.62 + d], [-58.45 - d, -34.62 - d]]] }, properties: { id: 'a', capId: 'a', kind: 'acp', event: 'TORMENTAS FUERTES', level: 'naranja', onset: new Date(NOW - H).toISOString(), effective: new Date(NOW - H).toISOString(), expires: new Date(NOW + H).toISOString(), areaName: '', description: '' } };
   const out = check(emptyMemory(), { ...base, features: [acp as never] });
   assert.equal(out.length, 1);
-  assert.match(out[0].body, /Ráfaga de 96 km\/h/);
+  assert.match(out[0].body, /Ráfagas muy fuertes/);
 });
 
 test('ficha del historial: extremas, gráfico, y nada inventado si faltan datos', () => {

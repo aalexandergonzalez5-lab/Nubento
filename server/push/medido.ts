@@ -37,7 +37,6 @@ export interface EntradaMedido {
 }
 
 const nivel = (v: number | null | undefined, u: readonly [number, number]) => (v == null ? 0 : v >= u[1] ? 2 : v >= u[0] ? 1 : 0);
-const mm = (x: number) => String(Math.round(x));
 const hora = (t: string) => new Date(t).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires', hour12: false });
 
 /** Tormenta en la estación: la informa el aeropuerto, o el satélite ve una nube con rayos a 30 km o menos. */
@@ -82,9 +81,10 @@ export function medidoNuevo(m: MemoriaMedido, x: EntradaMedido): PushPayload | n
   if (!c) return null;
   m[c.tipo] = { n: c.n, t: x.now };
   const a = c.km < 1.5 ? 'al lado tuyo' : `a ${Math.round(c.km)} km de vos`;
-  const donde = `Medido en ${c.e.nombre}${c.km < 1.5 ? '' : `, al ${rumbo(bearing(x.lon, x.lat, c.e.lon, c.e.lat))}`}, a las ${hora(c.e.t)}`;
+  // Sin valores: están en la web, al tocar.
+  const donde = `la estación ${c.e.nombre}${c.km < 1.5 ? '' : `, al ${rumbo(bearing(x.lon, x.lat, c.e.lon, c.e.lat))}`}, a las ${hora(c.e.t)}`;
   const base = { url: x.url, important: c.n === 2 };
   if (c.tipo === 'rafaga')
-    return { ...base, tag: 'medido-viento', title: `💨 Ráfaga de ${c.v} km/h ${a}`, body: `${donde}${c.tormenta ? ', con tormenta' : ''}.` };
-  return { ...base, tag: 'medido-lluvia', title: `🌧️ ${mm(c.v)} mm en ${c.tipo === 'h1' ? '1 hora' : '24 horas'} ${a}`, body: `${donde}. No cruces calles inundadas.` };
+    return { ...base, tag: 'medido-viento', title: `💨 Ráfagas ${c.n === 2 ? 'muy fuertes' : 'fuertes'} ${a}`, body: `Las midió ${donde}${c.tormenta ? ', con tormenta' : ''}.` };
+  return { ...base, tag: 'medido-lluvia', title: `🌧️ ${c.n === 2 ? 'Muchísima' : 'Mucha'} lluvia en ${c.tipo === 'h1' ? 'una hora' : 'el día'} ${a}`, body: `La midió ${donde}. No cruces calles inundadas.` };
 }
