@@ -46,12 +46,13 @@ const DIA = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'numeric',
 /** Como hhmm, pero si no es de hoy dice de qué día: "ayer 21:40". */
 export function hhmmDia(t: number, now = Date.now()): string {
   const d = DIA.format(t);
-  return d === DIA.format(now) ? hhmm(t) : `${d === DIA.format(now - 86_400_000) ? 'ayer' : d} ${hhmm(t)}`;
+  return d === DIA.format(now) ? hhmm(t) : `${d === DIA.format(now - 86_400_000) ? 'ayer' : d === DIA.format(now + 86_400_000) ? 'mañana' : d} ${hhmm(t)}`;
 }
 
 /** Antigüedad en palabras: "recién", "hace 12 min", "hace 2 h". */
 export function ago(t: number, now: number): string {
   const m = Math.round((now - t) / 60_000);
+  if (m <= -30) return `en ${Math.max(1, Math.round(-m / 60))} h`;
   if (m < 1) return 'recién';
   if (m < 60) return `hace ${m} min`;
   return `hace ${Math.round(m / 60)} h`;

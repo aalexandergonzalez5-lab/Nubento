@@ -4,6 +4,7 @@
  * (granizo, flechas…) son dibujos de ejemplo. Los valores están recortados de antes (escena/*.webp, un campo por canal;
  * scripts/escena-satelite.ts) y acá solo se pintan, con la paleta que cada uno eligió. Se bajan al abrir el menú.
  */
+import { FRENTE_COLOR } from '../../shared/sinoptica.ts';
 import { capeColor, CAPE_MIN } from '../../shared/inestabilidad.ts';
 import { irColor, irEnhanced } from '../../shared/satelite.ts';
 import { LARGO_COLORS } from './largos-layer.ts';
@@ -11,7 +12,7 @@ import { colorDe, type Palette } from './paletas.ts';
 import { AGE_CLASSES, DENS_CLASSES } from './rayos.ts';
 import { RAYOS } from './escena/rayos.ts';
 
-export type Capa = 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'combo' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas' | 'granizo' | 'rafagas' | 'supercelda' | 'tornado' | 'altura';
+export type Capa = 'sinoptica' | 'sinIsobaras' | 'sinChorro' | 'lluvia' | 'acum1' | 'acum3' | 'acum24' | 'foto' | 'color' | 'combo' | 'vapor' | 'capeSat' | 'rayos' | 'rayosDensidad' | 'megarrayos' | 'tormentasSat' | 'nowcast' | 'alertas' | 'granizo' | 'rafagas' | 'supercelda' | 'tornado' | 'altura';
 type Tema = 'claro' | 'oscuro';
 
 const W = 798, H = 498;
@@ -240,6 +241,53 @@ async function capa(g: CanvasRenderingContext2D, id: Capa, pal: Palette | null):
       g.globalAlpha = 1;
       return;
     }
+    case 'sinoptica':
+    case 'sinIsobaras':
+    case 'sinChorro':
+      await foto(g, 0.6);
+      return () => {
+        // Un frente y sus símbolos, isobaras o el chorro: dibujos de ejemplo.
+        const linea = (y0: number, amp: number) => Array.from({ length: 13 }, (_, i) => [i * 66 - 10, y0 - amp * Math.sin(i / 4.2) + i * 6]);
+        g.lineCap = g.lineJoin = 'round';
+        if (id === 'sinChorro') {
+          for (const [ancho, c] of [[150, 'rgba(167,139,250,.32)'], [92, 'rgba(192,132,252,.4)'], [40, 'rgba(240,171,252,.55)']] as const) {
+            curva(g, linea(270, 70));
+            g.lineWidth = ancho;
+            g.strokeStyle = c;
+            g.stroke();
+          }
+          return;
+        }
+        if (id === 'sinIsobaras') {
+          for (let k = -2; k < 6; k++) {
+            curva(g, linea(110 + k * 62, 80));
+            g.lineWidth = 5;
+            g.strokeStyle = '#f1f5f9';
+            g.stroke();
+          }
+          return;
+        }
+        const f = linea(290, 80);
+        for (const [ancho, c] of [[15, 'rgba(15,23,42,.8)'], [8, FRENTE_COLOR.frio]] as const) {
+          curva(g, f);
+          g.lineWidth = ancho;
+          g.strokeStyle = c;
+          g.stroke();
+        }
+        g.fillStyle = FRENTE_COLOR.frio;
+        for (let i = 1; i < f.length - 1; i++) {
+          const a = Math.atan2(f[i + 1][1] - f[i - 1][1], f[i + 1][0] - f[i - 1][0]);
+          g.save();
+          g.translate(f[i][0], f[i][1]);
+          g.rotate(a);
+          g.beginPath();
+          g.moveTo(-20, 0);
+          g.lineTo(0, -32);
+          g.lineTo(20, 0);
+          g.fill();
+          g.restore();
+        }
+      };
     case 'megarrayos':
       await foto(g, 0.6);
       return () => {

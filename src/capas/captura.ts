@@ -233,7 +233,7 @@ function rotulos(ps: CapturePanel[], rs: Rect[], w: number, h: number, extra: st
     letra(500, 9.5);
     g.fillStyle = '#a9b4c6';
     g.textBaseline = 'bottom';
-    g.fillText(`${i.linea}${extra} · Datos: NOAA`, px, by + bh - 7 * s, col);
+    g.fillText(`${i.linea}${extra}${i.linea.includes('Datos:') ? '' : ' · Datos: NOAA'}`, px, by + bh - 7 * s, col);
   });
   const s = Math.min(w, h) / 560;
   g.font = `700 ${Math.round(13 * s)}px 'Archivo Variable', system-ui, sans-serif`;
