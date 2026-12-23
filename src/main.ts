@@ -265,7 +265,7 @@ async function initMap() {
     capas.setAlertsShown(prefs.mostrarAlertas);
     capas.setSplitHooks({
       basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos),
-      pick: (lng, lat) => pickAt(new ml.LngLat(lng, lat)),
+      pick: (lng, lat) => capas?.tap(lng, lat, map.project([lng, lat])) || pickAt(new ml.LngLat(lng, lat)),
       lugar: () => state.probe ?? state.user,
       hora: (t) => {
         horaMapa = t;

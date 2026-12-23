@@ -33,7 +33,7 @@ export const CAPAS: Record<Categoria, Boton[]> = {
   ],
   seguimiento: [
     { q: 'lluvia:ahora', esc: 'lluvia', nombre: 'Lluvia', frase: 'Cuánto estaría lloviendo, en milímetros por hora.' },
-    { q: 'tormentasSat', esc: 'tormentasSat', nombre: 'Tormentas', frase: 'Cada tormenta con rayos, y qué tan fuerte parece. Tocá su círculo para ver la ficha.' },
+    { q: 'tormentasSat', esc: 'tormentasSat', nombre: 'Tormentas', frase: 'Cada tormenta con rayos, y qué tan fuerte parece. Tocá una para ver todos sus datos.' },
     { q: 'nowcast', esc: 'nowcast', nombre: 'Adónde van', frase: 'Por dónde pasaría cada una en la próxima hora si sigue igual.', calc: true },
     { q: 'alertas', esc: 'alertas', nombre: 'Alertas', frase: 'Las zonas con alerta oficial.' },
     { q: 'lluvia:1', esc: 'acum1', nombre: 'Cayó en 1 h', frase: 'La lluvia que habría caído en la última hora.' },

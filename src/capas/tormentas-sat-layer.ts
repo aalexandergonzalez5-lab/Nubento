@@ -73,7 +73,7 @@ export class SatStormsLayer {
     this.map = map;
     this.onUpdate = onUpdate;
     setInterval(() => {
-      if ((this.visible || this.tracking) && !document.hidden) void this.load(true);
+      if (this.usada && !document.hidden) void this.load(true);
     }, REFRESH_MS);
     document.addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-tsat]');
@@ -150,11 +150,17 @@ export class SatStormsLayer {
 
   /** Se está mirando el mapa de tornado: solo ahí la ficha lo nombra. */
   private tornado = false;
-  show(on: boolean, t: number | null, tornado = false) {
+  /** Se pueden tocar los núcleos aunque no estén dibujados (toda la ficha sale con un toque, sin prender nada). */
+  private tocable = false;
+  private get usada() {
+    return this.visible || this.tracking || this.tocable;
+  }
+  show(on: boolean, t: number | null, tornado = false, tocable = on) {
     this.tornado = tornado;
+    this.tocable = tocable;
     this.visible = on;
     this.time = t;
-    if (on || this.tracking) void this.load(false);
+    if (this.usada) void this.load(false);
     else this.closeBox();
     this.sync();
   }
@@ -325,7 +331,7 @@ export class SatStormsLayer {
     if (!src) return;
     src.setData(this.geojson());
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible ? 'visible' : 'none');
-    const f = this.visible || this.tracking ? this.frame() : null;
+    const f = this.usada ? this.frame() : null;
     if (f && !this.byFrame.has(f.id) && !this.pending.has(f.id)) void this.load(false);
     if (this.box && this.sel !== null) this.renderBox();
   }
@@ -350,24 +356,20 @@ export class SatStormsLayer {
     return c && km(c) <= 45 ? c : null;
   }
 
-  /** La tormenta tocada: el punto a menos de ~24 px de su círculo, o adentro de su polígono. */
+  /** El núcleo tocado: a menos de ~28 px de su centro, o en cualquier parte de él. Lo demás de la nube lee el punto. */
   at(px?: { x: number; y: number }): SatStorm | null {
-    const r = this.visible || this.tracking ? this.current() : null;
+    const r = this.usada ? this.current() : null;
     if (!r) return null;
-    let best: SatStorm | null = null, bd = 24;
+    let best: SatStorm | null = null, bd = 28;
     if (px)
       for (const s of porNucleo(r.storms)) {
-        if (!this.visible && !this.tracked.has(s.id)) continue;
         const p = this.map.project([s.lon, s.lat]);
         const d = Math.hypot(p.x - px.x, p.y - px.y);
         if (d < bd) (bd = d), (best = s);
       }
-    if (!best && px && this.peligro) {
-      const { lng, lat } = this.map.unproject([px.x, px.y]);
-      best = porNucleo(r.storms).find((s) => colorPeligro(s.pel, this.peligro!) && s.zonas?.some((z) => adentro(lng, lat, z))) ?? null;
-    }
-    // Tocar la nube fuera del círculo lee la lluvia de ese punto (un sistema grande tapa varias provincias).
-    return best;
+    if (best || !px) return best;
+    const { lng, lat } = this.map.unproject([px.x, px.y]);
+    return nucleoEn(porNucleo(r.storms), lng, lat);
   }
 
   /** Tocar el mapa: si hay una tormenta ahí, abre su ficha (y el toque no abre nada más). */
@@ -424,6 +426,12 @@ export class SatStormsLayer {
     this.box.innerHTML = stormCardHtml(s.place ? s : { ...s, place: nearPlace(this.map, s.lon, s.lat) }, this.current()!, this.tornado, abierto);
     this.box.scrollTop = y;
   }
+}
+
+/** El núcleo que ocupa ese punto: su zona fría o donde caen sus rayos. Si hay varios, el de centro más cercano. */
+export function nucleoEn(xs: SatStorm[], lng: number, lat: number): SatStorm | null {
+  const km = (s: SatStorm) => Math.hypot((s.lon - lng) * 111.32 * Math.cos((lat * Math.PI) / 180), (s.lat - lat) * 111.32);
+  return xs.filter((s) => km(s) <= (s.r ?? 0) || s.zonas?.some((z) => adentro(lng, lat, z))).sort((a, b) => km(a) - km(b))[0] ?? null;
 }
 
 /** ¿Está el punto adentro del polígono? */

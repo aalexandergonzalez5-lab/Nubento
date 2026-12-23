@@ -1,6 +1,6 @@
 # Tipo de tormenta
 
-Al tocar una tormenta, la ficha dice qué tipo es lo más probable, qué otra cosa podría ser y por qué (`shared/tipo-tormenta.ts`).
+Al tocar una tormenta (cualquier parte del núcleo, sin prender ninguna capa), la ficha dice qué tipo es lo más probable, qué otra cosa podría ser y por qué (`shared/tipo-tormenta.ts`).
 **Es un criterio de Nubento y no está comparado con radar.** El satélite no ve la rotación ni la estructura de la lluvia, por eso
 una supercelda nunca pasa de «probable».
 
