@@ -16,7 +16,7 @@ const FALTA_KM = 12;
 const cerca = (e: EstacionMeteo, lon: number, lat: number): EstacionCerca => ({ ...e, km: Math.round(distKm(lon, lat, e.lon, e.lat) * 10) / 10, hacia: Math.round(bearing(lon, lat, e.lon, e.lat)) });
 
 /** La estación principal (con temperatura, de hace 2 h o menos) y hasta `n` más, una por cada dirección y anillo. */
-export function estacionesDe(es: EstacionMeteo[], lon: number, lat: number, now: number, n = 9): { estacion: EstacionCerca | null; vecinas: EstacionCerca[] } {
+export function estacionesDe(es: EstacionMeteo[], lon: number, lat: number, now: number, n = 9): { estacion: EstacionCerca | null; vecinas: EstacionCerca[]; cercanas: EstacionCerca[] } {
   const utiles = es
     .filter((e) => e.temp !== null && now - Date.parse(e.t) <= VIEJA_MS && Math.abs(e.lat - lat) < 2)
     .map((e) => cerca(e, lon, lat))
@@ -34,7 +34,7 @@ export function estacionesDe(es: EstacionMeteo[], lon: number, lat: number, now:
     vecinas.push(e);
     if (vecinas.length >= n) break;
   }
-  return { estacion, vecinas };
+  return { estacion, vecinas, cercanas: utiles.filter((e) => e.id !== estacion?.id).slice(0, 5) };
 }
 
 /** Tormentas por satélite a ALREDEDOR_KM o menos, de la más cercana a la más lejana. */

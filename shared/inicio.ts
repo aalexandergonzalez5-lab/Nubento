@@ -63,6 +63,8 @@ export interface InicioResponse {
   estacion: EstacionCerca | null;
   /** Otras oficiales alrededor, repartidas para que no se amontonen en el dibujo. */
   vecinas: EstacionCerca[];
+  /** Las que siguen en distancia a la principal, sin repartir. */
+  cercanas?: EstacionCerca[];
   /** null: todavía no hay imagen del satélite. */
   tormentas: { hora: string; lista: TormentaCerca[] } | null;
   rayos: NearLightning | null;

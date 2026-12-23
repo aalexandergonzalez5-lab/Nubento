@@ -51,6 +51,39 @@
 .ini-num sup { font-size: .5em; font-weight: 500; vertical-align: .62em; line-height: 0; letter-spacing: 0; }
 .ini-temp div p { font-size: 15.5px; line-height: 1.4; color: var(--muted); }
 .ini-temp .ini-cie { color: var(--fg); font-size: 18px; font-weight: 650; }
+/* Lo de ahora de un vistazo, debajo de la temperatura. */
+.ini-dat { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 16px 0 0; border-radius: 16px; overflow: hidden; background: var(--border); }
+.ini-dat > div { padding: 10px 6px 9px 12px; background: var(--bg); }
+.ini-dat dt { font-size: 12.5px; color: var(--muted); }
+.ini-dat dd { margin: 1px 0 0; }
+.ini-dat b { display: block; font-size: 17px; font-weight: 680; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ini-dat span { display: block; font-size: 12.5px; line-height: 1.3; color: var(--muted); }
+/* Estaciones cerca */
+.ec { list-style: none; margin: 8px 0 0; padding: 0; }
+.ec li { border-top: 1px solid var(--border); }
+.ec button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.ec span { flex: 1; min-width: 0; }
+.ec b { display: block; font-size: 16px; }
+.ec small { display: block; font-size: 13.5px; line-height: 1.4; color: var(--muted); }
+.ec strong { flex: none; font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+/* Las próximas horas */
+.ph { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); gap: 8px; list-style: none; margin: 10px -18px 0; padding: 0 18px; overflow-x: auto; scrollbar-width: none; text-align: center; }
+.ph::-webkit-scrollbar { display: none; }
+.ph li { padding: 12px 6px 11px; border-radius: 16px; background: var(--bg); --tt-bg: var(--bg); }
+.ph b { display: block; font-size: 15px; }
+.ph small, .ph span { display: block; font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+.ph .tt { width: 32px; height: 32px; margin: 6px auto 2px; }
+.ph strong { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.ph .tt-tormenta { color: #d9680c; }
+/* Cada modelo por su lado */
+.mo-t { width: 100%; table-layout: fixed; margin-top: 16px; border-collapse: collapse; font-size: 15px; font-variant-numeric: tabular-nums; }
+.mo-t th, .mo-t td { padding: 8px 0; text-align: right; white-space: nowrap; }
+.mo-t th:first-child { text-align: left; }
+.mo-t thead th { padding-bottom: 5px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.mo-t thead th:first-child { font-size: 17px; font-weight: 700; color: var(--fg); }
+.mo-t tbody tr { border-top: 1px solid var(--border); }
+.mo-t tbody th { font-weight: 550; }
+.mo-x { font-size: 13.5px; color: var(--muted); }
 .ini-med { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; margin: 16px 0 0; }
 .ini-med > div { padding: 9px 0; border-top: 1px solid var(--border); }
 .ini-med dt { font-size: 13px; color: var(--muted); }
@@ -266,6 +299,12 @@ button.ini-ver { cursor: pointer; }
 [data-s='sevmapa'] summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 14.5px; font-weight: 600; cursor: pointer; }
 @media (min-width: 860px) { .mr-que { flex-wrap: wrap; margin-inline: 0; padding-inline: 0; } }
 @media (max-width: 859px) {
+  /* Las horas del mapa de riesgo: las que ya pasaron no ocupan lugar y el texto entra entero. */
+  .mr-horas { display: flex; gap: 6px; }
+  .mr-horas button { flex: 1 1 0; font-size: 12.5px; }
+  .mr-horas b { font-size: 13.5px; font-stretch: 100%; }
+  .mr-horas .mr-play { flex: 0 0 48px; }
+  .mr-horas button:disabled { display: none; }
   .sv-orden:not([hidden]) { display: flex; flex-direction: column; }
   .sv-orden > div { display: contents; }
   .sv-orden [data-s='sevmapa'] { order: -1; }
@@ -280,10 +319,14 @@ button.ini-ver { cursor: pointer; }
 .sv-q li { padding: 3px 0; }
 
 /* Barra para ir al mapa: siempre a mano. */
-.ini-dock { position: fixed; z-index: 7; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: 1.25fr 1.2fr repeat(5, minmax(0, 1fr)); gap: 2px; padding: 7px 8px calc(7px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
-.ini-dock button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 52px; padding: 0; border: 0; border-radius: 12px; background: none; color: var(--fg); font-size: 11.5px; font-weight: 550; cursor: pointer; }
-.ini-dock [data-ir='lluvia'] span, .ini-dock [data-ir='estaciones'] span, .ini-dock [data-ir='sondeos'] span { font-stretch: 78%; }
-.ini-dock [data-ir='satelite'] { background: var(--accent); color: var(--on-accent); font-size: 13.5px; font-weight: 700; }
+.ini-dock { position: fixed; z-index: 7; left: 0; right: 0; bottom: 0; display: flex; gap: 2px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding: 7px 8px calc(7px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
+.ini-dock button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; flex: 1 0 auto; min-width: 58px; min-height: 54px; padding: 0 5px; border: 0; border-radius: 12px; background: none; color: var(--fg); font-size: 13px; font-weight: 550; cursor: pointer; }
+.ini-dock::-webkit-scrollbar { display: none; }
+.ini-dock::before, .ini-dock::after { position: sticky; z-index: 1; flex: none; align-self: stretch; width: 30px; display: flex; align-items: center; color: var(--muted); font-size: 24px; line-height: 1; opacity: 0; pointer-events: none; transition: opacity .15s; }
+.ini-dock::before { content: '‹'; left: -8px; margin-right: -32px; background: linear-gradient(90deg, var(--bg) 45%, transparent); padding-left: 4px; box-sizing: border-box; }
+.ini-dock::after { content: '›'; right: -8px; margin-left: -32px; justify-content: flex-end; background: linear-gradient(270deg, var(--bg) 45%, transparent); padding-right: 4px; box-sizing: border-box; }
+.ini-dock.izq::before, .ini-dock.der::after { opacity: 1; }
+.ini-dock [data-ir='satelite'] { background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .ini-dock .hay::after { content: ''; position: absolute; top: 5px; left: calc(50% + 9px); width: 9px; height: 9px; border-radius: 50%; background: #dc2626; box-shadow: 0 0 0 2px var(--bg); }
 
 @media (hover: hover) {
@@ -293,6 +336,7 @@ button.ini-ver { cursor: pointer; }
   .ini-suelo { padding: 0 28px 120px; }
   .ini-top { padding-inline: 28px; }
   .ini-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 64px; }
+  .ini-dat { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .ini-tabs { max-width: 480px; }
   .ini-ver { padding: 20px 24px; }
   .ini-dock { left: 50%; right: auto; bottom: 16px; width: 700px; margin-left: -350px; border: 1px solid var(--border); border-radius: 18px; box-shadow: var(--shadow); }
@@ -330,7 +374,7 @@ button.ini-ver { cursor: pointer; }
 .ini-ray > svg { flex: none; color: #d97706; }
 .ini-ray span { flex: 1; min-width: 0; }
 .ini-ray b { display: block; font-size: 15.5px; }
-.ini-ray small { display: block; color: var(--muted); font-size: 13px; line-height: 1.35; }
+.ini-ray small { text-wrap: balance; display: block; color: var(--muted); font-size: 13px; line-height: 1.35; }
 .ini-ray > i { flex: none; color: var(--muted); font-size: 22px; font-style: normal; line-height: 1; }
 .ini-ray.cerca { box-shadow: inset 0 0 0 2px #dc2626; }
 .ini-ray.cerca > svg { color: #dc2626; }
