@@ -1,9 +1,13 @@
 /** Los campos del ECMWF que hacen falta (datos abiertos, CC BY 4.0, copia oficial en Google Cloud), paso por paso. */
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { deserialize, serialize } from 'node:v8';
 import { contours } from 'd3-contour';
 import { decodeGrib2 } from '../gfs/grib2.ts';
 import type { Net } from '../modelos/fuentes.ts';
-import { HORA_MS, type CartaHora, type CartaLineas } from '../../../shared/sinoptica.ts';
+import { HORA_MS, type CartaHora, type CartaLineas, type Frente } from '../../../shared/sinoptica.ts';
 import { cartaHora, entre, lineasDe, persistentes, twDe, type Campos } from './carta.ts';
+import { guiar, type Guia } from './oficial.ts';
 import { limite, NI, NJ, tomar } from './grilla.ts';
 
 const url = (run: Date, h: number, ext: string) => {
@@ -39,17 +43,48 @@ export interface Carta {
   hora: CartaHora;
   lineas: CartaLineas;
 }
+/** Lo que guía los frentes: boletines, los que ya venían moviéndose, y dónde guardar los campos para no bajarlos dos veces. */
+export interface Extra {
+  guias?: Guia[];
+  previos?: Frente[];
+  carpeta?: string | null;
+}
+/** Un paso guardado de la corrida, o bajado y guardado. */
+async function paso(net: Net, run: Date, h: number, carpeta?: string | null): Promise<Campos> {
+  if (!carpeta) return bajarPaso(net, run, h);
+  const f = join(carpeta, `${run.toISOString().slice(0, 13)}-${h}.bin`);
+  try {
+    return deserialize(await readFile(f)) as Campos;
+  } catch {
+    const c = await bajarPaso(net, run, h);
+    await writeFile(f, serialize(c)).catch(() => {});
+    return c;
+  }
+}
+
 /** Todas las horas de `desde` a `hasta` (horas de la corrida, múltiplos de 3). */
-export async function calcular(net: Net, run: Date, desde: number, hasta: number): Promise<Carta[]> {
-  const out: Carta[] = [];
+export async function calcular(net: Net, run: Date, desde: number, hasta: number, x: Extra = {}): Promise<Carta[]> {
+  const out: Carta[] = [], pasos: Campos[] = [];
+  if (x.carpeta) {
+    await mkdir(x.carpeta, { recursive: true });
+    // Solo sirve la última corrida.
+    for (const f of await readdir(x.carpeta)) if (!f.startsWith(run.toISOString().slice(0, 13))) await rm(join(x.carpeta, f), { force: true });
+  }
   const una = (h: number, c: Campos) => out.push({ hora: cartaHora(run.getTime() + h * HORA_MS, c), lineas: lineasDe(c, poligonos) });
-  let a = await bajarPaso(net, run, desde);
+  let a = await paso(net, run, desde, x.carpeta);
+  pasos.push(a);
   una(desde, a);
   for (let h = desde + 3; h <= hasta; h += 3) {
-    const b = await bajarPaso(net, run, h);
+    const b = await paso(net, run, h, x.carpeta);
+    pasos.push(b);
     for (const k of [1, 2, 3]) una(h - 3 + k, k === 3 ? b : entre(a, b, k / 3));
     a = b;
   }
-  const hs = persistentes(out.map((x) => x.hora));
+  let ult: [number, Campos] | null = null;
+  const campos = (i: number): Campos => {
+    if (ult?.[0] !== i) ult = [i, i % 3 ? entre(pasos[Math.floor(i / 3)], pasos[Math.floor(i / 3) + 1], (i % 3) / 3) : pasos[i / 3]];
+    return ult[1];
+  };
+  const hs = guiar(persistentes(out.map((x) => x.hora)), campos, x.guias ?? [], x.previos);
   return out.map((x, i) => ({ ...x, hora: hs[i] }));
 }

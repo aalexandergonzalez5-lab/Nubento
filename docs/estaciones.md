@@ -37,7 +37,7 @@ personal y no comercial, y no alcanzaban para mostrarlas en un sitio público. N
 - La lluvia de la DMH no se suma: no dice de cuánto tiempo es. El SMN y los METAR no publican lluvia en estos archivos.
 
 ## Notificaciones por lo medido
-Usan solo el dato de la estación oficial.
+Usan solo el dato de la estación oficial. El aviso dice «ráfagas muy fuertes» o «mucha lluvia», sin el valor, que está en la web.
 - **Ráfaga** (hasta 25 km, de hace 45 min o menos): 74 km/h si hay tormenta ahí (la informa el aeropuerto o hay nube con
   rayos en el satélite) y 93 km/h siempre. Son 46 y 58 mph: aviso por viento y tormenta severa del NWS
   (https://www.weather.gov/ctp/wwacriteria). No se avisa si la tormenta se aleja de la persona.

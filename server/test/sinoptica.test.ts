@@ -4,6 +4,7 @@ import { bulboHumedo, centros, frentes, persistentes } from '../providers/sinopt
 import { latDe, lineas, lonDe, N, NI, NJ } from '../providers/sinoptica/grilla.ts';
 import { conNubes, Sinoptica } from '../providers/sinoptica/index.ts';
 import type { Carta } from '../providers/sinoptica/datos.ts';
+import { guiar, leerBoletin } from '../providers/sinoptica/oficial.ts';
 import { thetaE } from '../providers/modelos/calc.ts';
 import { cartaDe, distanciaA, enTuZona, HORA_MS, type CartaHora, type Frente } from '../../shared/sinoptica.ts';
 import { cuandoCarta, textoZona } from '../../src/capas/sinoptica-layer.ts';
@@ -86,7 +87,7 @@ test('sinóptica: la corrida nueva reemplaza lo que sigue y deja lo que ya pasó
   }, { text: async (u) => (u.includes('20261223/00z') || u.includes('20261222') ? '' : null), bytes: async () => new Uint8Array() });
   assert.equal(s.ver(now, null), null);
   await s.refresh(now);
-  assert.deepEqual(pedidos, ['23T00+0-72', '22T12+0-12', '22T00+0-12']);
+  assert.deepEqual(pedidos, ['22T00+0-12', '22T12+0-12', '23T00+0-72']);
   const r = s.ver(now, null)!;
   assert.equal(r.horas.length, 73);
   assert.equal(r.horas.find((h) => h.t === Date.parse('2026-12-23T00:00:00Z'))!.centros[0].hPa, 0);
@@ -95,4 +96,51 @@ test('sinóptica: la corrida nueva reemplaza lo que sigue y deja lo que ya pasó
   assert.equal(pedidos.length, 3);
   // Días sin poder bajar nada: mejor nada que una carta vieja.
   assert.equal(s.ver(now + 5 * 24 * HORA_MS, null), null);
+});
+
+const SMN = `WWST01 SABM 230000\n2 PARTE SINOPSIS GENERAL A LAS 21:00UTC
+DEPRESION 999HPA 45S 50W MOV E WKN EXP 45S 40W EL 23/2100 EXTIENDE CFNT EN 44S
+47W 40S 48W 37S 56W
+ANTICICLON 1005HPA 50S 51W MOV E
+DEPRESION 990HPA 48S 68W MOV SE DPN EXP 55S 62W EL 23/2100 EXTIENDE WFNT EN 47S
+66W 45S 65W 41S 65W
+SEA ICE AND TEMPANOS REPORT 221400 UTC\nCFNT EN 10S 20W 30S 40W`;
+const AHORA = Date.UTC(2026, 11, 23, 4);
+
+test('sinóptica: lee los frentes de los boletines del SMN y la Marina de Brasil', () => {
+  assert.deepEqual(leerBoletin(SMN, 'SMN', AHORA), [
+    { t: Date.UTC(2026, 11, 22, 21), de: 'SMN', k: 'frio', p: [[-47, -44], [-48, -40], [-56, -37]] },
+    { t: Date.UTC(2026, 11, 22, 21), de: 'SMN', k: 'caliente', p: [[-66, -47], [-65, -45], [-65, -41]] },
+  ]);
+  const br = leerBoletin('PARTE DOIS - ANÁLISE DO TEMPO EM 190000: ALTA 1018 EM 29S032W. FRENTE FRIA EM 24S032W, 25S028W E 27S024W MOVENDO-SE PARA E/NE COM 5 NOS. FRENTE QUENTE EM 28S021W E 29S018W.', 'Marina de Brasil', AHORA);
+  assert.deepEqual(br.map((g) => [g.k, g.p, g.t]), [['frio', [[-32, -24], [-28, -25], [-24, -27]], Date.UTC(2026, 11, 19)], ['caliente', [[-21, -28], [-18, -29]], Date.UTC(2026, 11, 19)]]);
+  const g = leerBoletin('WEATHER ANALYSIS AT 220000: LOW 1010 AT 32S031W. FRONTOGENESIS AT 28S041W, 30S034W AND 32S031W MOVING', 'Marina de Brasil', AHORA);
+  assert.deepEqual([g.length, g[0].k, g[0].p.length], [1, null, 3]);
+  for (const x of ['', '<html>403</html>', 'WWST01 SABM 230000 SIN FRENTES']) assert.equal(leerBoletin(x, 'SMN', AHORA).length, 0);
+});
+
+test('sinóptica: el frente marcado manda sobre el del modelo y el viento lo mueve', () => {
+  const m = mundo(10), c = { ...m, mar: m.suelo, chorro: m.u }, t0 = 1000 * HORA_MS;
+  const hs: CartaHora[] = Array.from({ length: 31 }, (_, i) => ({ t: t0 + i * HORA_MS, frentes: [{ k: 'frio', p: [[-49, -25], [-49, -35], [-49, -45]] }], centros: [] }));
+  // Lo marcaron de sur a norte, a las 3 h de la primera carta: queda con el aire cálido a la izquierda.
+  const r = guiar(hs, () => c, [{ t: t0 + 3 * HORA_MS, de: 'SMN', k: 'frio', p: [[-50, -40], [-50, -30]] }]);
+  const f = r[3].frentes;
+  assert.deepEqual(f.map((x) => x.de), ['SMN'], 'el del modelo era el mismo');
+  assert.ok(f[0].p[0][1] > f[0].p.at(-1)![1]);
+  const lon = (i: number) => r[i].frentes[0].p[4][0];
+  assert.ok(lon(3) < lon(6) && lon(0) < lon(3), 'avanza al este y para atrás estaba más al oeste');
+  assert.equal(r[28].frentes[0].de, undefined, 'pasado un día ya no se usa');
+  assert.equal(guiar(hs, () => c, []), hs);
+});
+
+test('sinóptica: pide el boletín solo cuando toca uno nuevo', async () => {
+  let n = 0;
+  const net = { text: async (u: string) => (u.includes('sabm') ? (n++, SMN) : u.endsWith('.index') ? 'x' : null), bytes: async () => new Uint8Array() } as never;
+  const corridas: number[] = [];
+  const s = new Sinoptica(null, () => {}, async (run, _d, _h, x) => (corridas.push(x.guias!.length), [{ hora: { t: run.getTime(), frentes: [], centros: [] }, lineas: { isobaras: [], chorro: [] } }]), net);
+  await s.refresh(AHORA);
+  const c = corridas.length;
+  assert.deepEqual([n, corridas.at(-1)], [1, 2]);
+  for (let k = 1; k < 30; k++) await s.refresh(AHORA + k * 10 * 60_000);
+  assert.deepEqual([n, corridas.length], [1, c], 'hasta 13 h y media después del análisis no se vuelve a pedir');
 });

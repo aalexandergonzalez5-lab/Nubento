@@ -101,7 +101,7 @@ test('Notificación: avisa al subir de nivel, no repite, ni lejos, ni con datos 
   assert.equal(va([est({})]).length, 0);
   const [p] = va([est({ estado: 2, h: 6.6 })]);
   assert.match(p.title, /Río crecido: Corrientes, en nivel de alerta/);
-  assert.match(p.body, /Río Paraná: 6,60 m \(alerta: 6,50 m\) · subió 4 cm/);
+  assert.equal(p.body, 'Viene subiendo. Alejate de la orilla y hacele caso a Defensa Civil.');
   assert.equal(va([est({ estado: 2, h: 6.7 })]).length, 0, 'no repite');
   assert.equal(va([est({ estado: 0 })], NOW + H).length, 0);
   assert.equal(va([est({ estado: 2, h: 6.5 })], NOW + 2 * H).length, 0, 'justo en el límite no avisa a cada rato');
@@ -120,7 +120,7 @@ test('Notificación: avisa al subir de nivel, no repite, ni lejos, ni con datos 
   const pr = { max: 3.2, t: new Date(NOW + 9 * H).toISOString(), emitido: '', alerta: new Date(NOW + 8 * H).toISOString() };
   const s = va([est({ id: 'ina-52', nombre: 'San Fernando', rio: 'Luján', pr })], NOW, emptyMemory());
   assert.match(s[0].title, /Posible sudestada: San Fernando llegaría/);
-  assert.match(s[0].body, /Llegaría a 3,20 m el .*\(INA\)/);
+  assert.match(s[0].body, /^Sería el \S+ \d+ a las .*\. Alejate/);
 });
 
 test('Orilla: distancia al agua en una tesela real (Corrientes), con caché', async () => {

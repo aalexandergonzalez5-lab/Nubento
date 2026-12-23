@@ -44,7 +44,9 @@ const TFP_MIN = 0.9e-11, ZONA_MIN = 1.5e-5;
 const DETRAS = [80_000, 160_000, 240_000, 320_000];
 /** Con menos presión que esta el suelo está cerca o arriba de los 850 hPa: ahí el nivel no existe. */
 const SUELO_MIN = 890;
-const LARGO_MIN_KM = 500;
+export const LARGO_MIN_KM = 500;
+/** Cerca de un frente que marcó un meteorólogo alcanza con menos. */
+const FLOJO = 0.5;
 /** Aire frío avanzando a más de esto (m/s): frente frío; cálido avanzando: cálido; en el medio, estacionario. */
 const AVANZA = 2;
 /** Entre los trópicos el contraste es de humedad, no de masas de aire. */
@@ -53,20 +55,21 @@ const NORTE = -18, SUR = -63;
 const M_GRADO = 111_320;
 const aGeo = ([x, y]: [number, number]): [number, number] => [lonDe(0) + x * PASO, latDe(0) - y * PASO];
 const km = (a: [number, number], b: [number, number]) => Math.hypot((a[0] - b[0]) * Math.cos((((a[1] + b[1]) / 2) * Math.PI) / 180), a[1] - b[1]) * 111.32;
-const largo = (p: [number, number][]) => p.reduce((s, x, i) => (i ? s + km(p[i - 1], x) : 0), 0);
+export const largo = (p: [number, number][]) => p.reduce((s, x, i) => (i ? s + km(p[i - 1], x) : 0), 0);
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
 /** Media móvil de los puntos (los extremos quedan) y uno cada ~40 km. */
-function alisar(p: [number, number][]): [number, number][] {
+export function alisar(p: [number, number][], veces = 4): [number, number][] {
   let q = p;
-  for (let k = 0; k < 4; k++) q = q.map((x, i) => (i === 0 || i === q.length - 1 ? x : [(q[i - 1][0] + 2 * x[0] + q[i + 1][0]) / 4, (q[i - 1][1] + 2 * x[1] + q[i + 1][1]) / 4]));
+  for (let k = 0; k < veces; k++) q = q.map((x, i) => (i === 0 || i === q.length - 1 ? x : [(q[i - 1][0] + 2 * x[0] + q[i + 1][0]) / 4, (q[i - 1][1] + 2 * x[1] + q[i + 1][1]) / 4]));
   const out = [q[0]];
   for (const x of q.slice(1, -1)) if (km(out[out.length - 1], x) >= 40) out.push(x);
   out.push(q[q.length - 1]);
   return out.map(([x, y]) => [r2(x), r2(y)]);
 }
 
-export function frentes(c: Pick<Campos, 'tw' | 'u' | 'v' | 'suelo'>): Frente[] {
+export function frentes(c: Pick<Campos, 'tw' | 'u' | 'v' | 'suelo'>, flojo = false): Frente[] {
+  const pide = flojo ? FLOJO : 1;
   const tw = suavizar(c.tw, SUAVE), [gx, gy] = gradiente(tw);
   const mag = new Float32Array(N), nx = new Float32Array(N), ny = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -87,11 +90,11 @@ export function frentes(c: Pick<Campos, 'tw' | 'u' | 'v' | 'suelo'>): Frente[] {
     const ok = l.map(([x, y], i) => {
       const [, lat] = g[i];
       if (lat > NORTE || lat < SUR || x < 2 || x > NI - 3) return false;
-      if (en(tfp, x, y) < TFP_MIN || en(c.suelo, x, y) < SUELO_MIN) return false;
+      if (en(tfp, x, y) < TFP_MIN * pide || en(c.suelo, x, y) < SUELO_MIN) return false;
       const a = en(nx, x, y), b = en(ny, x, y), h = Math.hypot(a, b) || 1, cos = Math.cos((lat * Math.PI) / 180);
       const zona = DETRAS.map((d) => [x - ((a / h) * d) / (M_GRADO * cos * PASO), y + ((b / h) * d) / (M_GRADO * PASO)] as const);
       // Si detrás está la cordillera, el cambio es por el relieve y no por un frente.
-      return zona.every(([x, y]) => en(c.suelo, x, y) >= SUELO_MIN) && Math.max(...zona.map(([x, y]) => en(mag, x, y))) >= ZONA_MIN;
+      return zona.every(([x, y]) => en(c.suelo, x, y) >= SUELO_MIN) && Math.max(...zona.map(([x, y]) => en(mag, x, y))) >= ZONA_MIN * pide;
     });
     // Huecos de hasta tres puntos no cortan la línea.
     for (let i = 0; i < ok.length; ) {
@@ -101,7 +104,7 @@ export function frentes(c: Pick<Campos, 'tw' | 'u' | 'v' | 'suelo'>): Frente[] {
       }
       let f = i;
       for (let j = i + 1; j < ok.length && j - f <= 4; j++) if (ok[j]) f = j;
-      if (f - i >= 4 && largo(g.slice(i, f + 1)) >= LARGO_MIN_KM) out.push(...tipos(l.slice(i, f + 1), g.slice(i, f + 1), nx, ny, us, vs));
+      if (f - i >= 4 && largo(g.slice(i, f + 1)) >= LARGO_MIN_KM * pide) out.push(...tipos(l.slice(i, f + 1), g.slice(i, f + 1), nx, ny, us, vs));
       i = f + 1;
     }
   }
