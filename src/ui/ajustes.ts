@@ -93,7 +93,7 @@ export function fondoView(p: Prefs, theme: Theme): string {
     <div class="sheet" role="document">
       <div class="sheet-head"><h2>Mapa de fondo</h2><button type="button" class="link" data-aj="close">Listo</button></div>
       ${fondos(p, theme)}
-      <p class="muted small">${esc(BASEMAPS[resolveBase(theme, p.mapaBase)].help)}</p>
+      <p class="muted small bm-ay">${esc(BASEMAPS[resolveBase(theme, p.mapaBase)].help)}</p>
     </div>`;
 }
 

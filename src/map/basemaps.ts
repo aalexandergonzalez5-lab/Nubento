@@ -51,7 +51,7 @@ function ponerFoto(style: StyleSpecification) {
     type: 'raster', tiles: ['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'], tileSize: 256, maxzoom: 14,
     attribution: '<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> por <a href="https://eox.at" target="_blank" rel="noopener">EOX IT Services GmbH</a> (contiene datos Copernicus Sentinel 2016 modificados), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>',
   };
-  style.layers = [{ id: 'nb-foto', type: 'raster', source: 'nb-foto' }, ...style.layers.filter((l) => l.type === 'symbol' || l.id.startsWith('boundary'))];
+  style.layers = [{ id: 'nb-foto-fondo', type: 'background', paint: { 'background-color': '#26352c' } }, { id: 'nb-foto', type: 'raster', source: 'nb-foto' }, ...style.layers.filter((l) => l.type === 'symbol' || l.id.startsWith('boundary'))];
 }
 
 /** Qué mapa usar: el elegido, o el claro/oscuro según el tema. */
@@ -62,6 +62,9 @@ export interface PreparedStyle {
   /** Id de la primera capa que debe quedar por encima de los datos meteorológicos. */
   beforeId: string | undefined;
 }
+
+/** Capa vacía que marca el lugar de los datos: lo de abajo es el terreno y lo de arriba, límites y nombres. Está en todos los fondos. */
+export const ANCLA = 'nb-ancla';
 
 const cache = new Map<string, Promise<StyleSpecification>>();
 
@@ -86,11 +89,12 @@ export async function loadBasemap(theme: Theme, enhanced = true, base: BaseId = 
   // el mapa oscuro son líneas negras y rayaban los colores del satélite).
   const arriba = (l: LayerSpecification) => l.id.startsWith('boundary') || l.type === 'symbol';
   style.layers = [...style.layers.filter((l) => !arriba(l)), ...style.layers.filter(arriba)];
-  const before = style.layers.find(arriba);
   if (bm.foto) ponerFoto(style);
   if (bm.terreno) await (await import('./terreno.ts')).ponerTerreno(style, bm.terreno, bm.tone);
   if (enhanced) enhance(style, bm.tone, pueblos);
-  return { style, beforeId: before?.id };
+  const i = style.layers.findIndex(arriba);
+  style.layers.splice(i < 0 ? style.layers.length : i, 0, { id: ANCLA, type: 'background', layout: { visibility: 'none' } });
+  return { style, beforeId: ANCLA };
 }
 
 // ---------------- límites y ciudades resaltados ----------------

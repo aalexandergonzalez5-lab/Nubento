@@ -31,7 +31,7 @@ function urlCurvas(): Promise<string> {
 }
 
 export async function ponerTerreno(style: StyleSpecification, modo: 'sombra' | 'topo', tone: Theme) {
-  style.sources['nb-altura'] = { type: 'raster-dem', tiles: [TESELAS], encoding: 'terrarium', tileSize: 256, maxzoom: ZOOM_MAX, attribution: CREDITO };
+  style.sources['nb-altura'] = { type: 'raster-dem', tiles: [TESELAS], encoding: 'terrarium', tileSize: 512, maxzoom: ZOOM_MAX, attribution: CREDITO };
   const topo = modo === 'topo';
   const claro = tone === 'claro';
   const capas: LayerSpecification[] = [];

@@ -6,7 +6,9 @@
  * Todo va sincronizado: mover o hacer zoom en cualquiera mueve a todos, la hora es la del cuadro del principal y el
  * punto tocado se marca en todos con una cruz.
  */
-import type { Map as MlMap, Marker, StyleSpecification } from 'maplibre-gl';
+import type { Map as MlMap, Marker } from 'maplibre-gl';
+import type { PreparedStyle } from '../map/basemaps.ts';
+import { cambiarFondo } from '../map/cambiar.ts';
 import type { RainFrame, RainFramesResponse } from '../../shared/lluvia.ts';
 import { LluviaLayer } from './lluvia-layer.ts';
 import { cercano, cuadrosDe, hhmm, ventana, type Cuadro } from './logic.ts';
@@ -26,7 +28,7 @@ export interface SplitHost {
   opts(): Opciones;
   /** Deja lista la paleta de ese producto y devuelve su variante (para las teselas). */
   variante(p: VistaId): string;
-  basemap(): Promise<{ style: StyleSpecification; beforeId?: string }>;
+  basemap(): Promise<PreparedStyle>;
   /** Se tocó un punto en un panel: lo mismo que tocar el mapa principal. */
   pick(lng: number, lat: number): void;
   /** Qué muestra el mapa principal y a qué hora (para su etiqueta). */
@@ -43,6 +45,7 @@ const MAX_LAYERS = 24;
 class Pane {
   el = document.createElement('div');
   map: MlMap | null = null;
+  fondo: PreparedStyle | null = null;
   lluvia: LluviaLayer | null = null;
   sat: SatLayer | null = null;
   peligro: PeligroLayer | null = null;
@@ -128,7 +131,7 @@ export class SplitView {
     pane.el.dataset.n = String(n);
     pane.el.innerHTML = `<div class="rpane-map"></div><div class="rpane-chip"></div>`;
     document.body.append(pane.el);
-    const { style, beforeId } = await this.host.basemap();
+    const fondo = (pane.fondo = await this.host.basemap()), { style, beforeId } = fondo;
     const map = new ml.Map({
       container: pane.el.querySelector<HTMLElement>('.rpane-map')!,
       style,
@@ -327,12 +330,15 @@ export class SplitView {
   }
 
   /** Cambio de tema o de mapa base: los paneles cambian de estilo y vuelven a poner sus capas. */
-  async restyle() {
+  async restyle(soloFondo = false) {
     if (!this.panes.length) return;
-    const { style, beforeId } = await this.host.basemap();
+    const fondo = await this.host.basemap(), { style, beforeId } = fondo;
     for (const pane of this.panes) {
       const map = pane.map;
       if (!map) continue;
+      const viejo = pane.fondo;
+      pane.fondo = fondo;
+      if (soloFondo && pane.ready && viejo && cambiarFondo(map, viejo, fondo)) continue;
       pane.ready = false;
       map.setStyle(style, { diff: false });
       map.once('style.load', () => {

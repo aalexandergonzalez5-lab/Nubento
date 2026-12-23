@@ -1,9 +1,9 @@
 /** Diagrama Skew-T: temperatura, punto de rocío, la parcela y el viento, de 1050 a 100 hPa. */
-import { cuentas, enP, saturado, type Cuentas } from '../../shared/sondeo-calc.ts';
+import { bulbo, cuentas, enP, saturado, type Cuentas } from '../../shared/sondeo-calc.ts';
 import type { PerfilResponse } from '../../shared/sondeos.ts';
 import { n0, n1 } from '../inicio/texto.ts';
 
-const W = 360, H = 430, L = 30, R = 38, T = 8, B = 22;
+const W = 360, H = 480, L = 30, R = 38, T = 8, B = 22;
 const P0 = 1050, P1 = 100, T0 = -40, T1 = 45;
 const y = (p: number) => T + ((H - T - B) * Math.log(p / P1)) / Math.log(P0 / P1);
 /** Inclinación: a 100 hPa las isotermas quedan corridas casi un ancho entero. */
@@ -43,22 +43,36 @@ function barba(px: number, py: number, dir: number, ms: number): string {
   return `<path d="${d}"/>${lleno ? `<path d="${lleno}" class="ll"/>` : ''}`;
 }
 
-const memo = new WeakMap<PerfilResponse, { c: Cuentas; svg: string }>();
+/** Qué aire que sube se dibuja: el de los 100 hPa más bajos mezclado, el del suelo o el más inestable. */
+export type Cual = 'mez' | 'sup' | 'mas';
+let cual: Cual = 'mez';
+export const parcelaElegida = () => cual;
+let ultimo: PerfilResponse | null = null;
+/** Botones de la parcela: cambia el dibujo sin rearmar el panel. */
+export function elegirParcela(b: HTMLElement, q: Cual) {
+  cual = q;
+  for (const x of b.parentElement!.children) x.setAttribute('aria-pressed', String(x === b));
+  const svg = b.closest('.sk-ficha')?.querySelector('[data-sk]');
+  if (svg && ultimo) svg.outerHTML = dibujar(ultimo).svg;
+}
+
+const memo = new WeakMap<PerfilResponse, { c: Cuentas; svg: string; q: Cual }>();
 export function dibujar(d: PerfilResponse): { c: Cuentas; svg: string } {
+  ultimo = d;
   const hit = memo.get(d);
-  if (hit) return hit;
-  const c = cuentas(d.sondeo.niveles), ps = c.perfil.filter((q) => q.p >= P1);
+  if (hit?.q === cual) return hit;
+  const c = hit?.c ?? cuentas(d.sondeo.niveles), pa = c[cual], ps = c.perfil.filter((q) => q.p >= P1);
   fondo ||= armarFondo();
-  const cam = c.mez?.camino.filter((q) => q.p >= P1) ?? [];
+  const cam = pa?.camino.filter((q) => q.p >= P1) ?? [];
   // Área entre la parcela y el ambiente: energía (CAPE) y tapa (CIN).
   const area = (sig: 1 | -1) => {
-    if (!c.mez || c.mez.pLfc === null) return '';
+    if (!pa || pa.pLfc === null) return '';
     let s = '';
     for (let i = 1; i < cam.length; i++) {
       const a = cam[i - 1], b = cam[i], ea = enP(ps, a.p, 't'), eb = enP(ps, b.p, 't'), va = ps.find((q) => q.p === a.p)?.tv, vb = ps.find((q) => q.p === b.p)?.tv;
       if (ea === null || eb === null || va === undefined || vb === undefined) continue;
-      const dif = (a.tv - va + b.tv - vb) / 2, arriba = b.p < c.mez.pLfc!;
-      if (sig === 1 ? dif > 0 && b.p < c.mez.pLcl : dif < 0 && !arriba) s += `M${f(x(ea, a.p))} ${f(y(a.p))}L${f(x(a.t, a.p))} ${f(y(a.p))}L${f(x(b.t, b.p))} ${f(y(b.p))}L${f(x(eb, b.p))} ${f(y(b.p))}Z`;
+      const dif = (a.tv - va + b.tv - vb) / 2, arriba = b.p < pa.pLfc!;
+      if (sig === 1 ? dif > 0 && b.p < pa.pLcl : dif < 0 && !arriba) s += `M${f(x(ea, a.p))} ${f(y(a.p))}L${f(x(a.t, a.p))} ${f(y(a.p))}L${f(x(b.t, b.p))} ${f(y(b.p))}L${f(x(eb, b.p))} ${f(y(b.p))}Z`;
     }
     return s;
   };
@@ -72,19 +86,22 @@ export function dibujar(d: PerfilResponse): { c: Cuentas; svg: string } {
   const presiones = [1000, 850, 700, 500, 400, 300, 200, 150, 100];
   const marca = (p: number | null, t: string) => (p === null || p < P1 ? '' : `<g class="sk-m"><path d="M${W - R - 9} ${f(y(p))}h9"/><text x="${W - R - 11}" y="${f(y(p) + 3)}" text-anchor="end">${t}</text></g>`);
   const rot = (k: 't' | 'td', p: number, dx: number, anc: string, cls: string, tx: string) => { const v = enP(ps, p, k); return v === null ? '' : `<text x="${f(x(v, p) + dx)}" y="${f(y(p) + 3)}" text-anchor="${anc}" class="${cls}">${tx}</text>`; };
+  // Alturas sobre el suelo, del lado de adentro.
+  const kms = [1, 3, 6, 9, 12, 15].map((k) => { const q = ps.find((a) => a.z >= k * 1000); return q ? `<g class="sk-km"><path d="M${L} ${f(y(q.p))}h5"/><text x="${L + 7}" y="${f(y(q.p) + 3)}">${k} km</text></g>` : ''; }).join('');
   const ini = ps[0], alt = ini ? `Skew-T: en superficie ${n1(ini.t)} °C y punto de rocío ${n1(ini.td)} °C` : 'Skew-T';
   const svg = `<svg viewBox="0 0 ${W} ${H}" class="sk" data-sk role="img" aria-label="${alt}">
     <defs><clipPath id="sk-c"><rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}"/></clipPath></defs>
     <g clip-path="url(#sk-c)">${fondo}<path d="${area(1)}" class="sk-e"/><path d="${area(-1)}" class="sk-n"/>
-      <path d="${linea(cam)}" class="sk-p"/><path d="${linea(ps.map((q) => ({ p: q.p, t: q.td })))}" class="sk-d"/><path d="${linea(ps)}" class="sk-t"/></g>
+      <path d="${linea(ps.filter((q) => q.p >= 300).map((q) => ({ p: q.p, t: bulbo(q.t, q.td, q.p) })))}" class="sk-w"/><path d="${linea(cam)}" class="sk-p"/><path d="${linea(ps.map((q) => ({ p: q.p, t: q.td })))}" class="sk-d"/><path d="${linea(ps)}" class="sk-t"/></g>
     ${presiones.map((p) => `<path d="M${L} ${f(y(p))}H${W - R}" class="sk-l"/><text x="${L - 4}" y="${f(y(p) + 3)}" text-anchor="end">${p}</text>`).join('')}
     ${[-40, -20, 0, 20, 40].map((t) => `<text x="${f(x(t, P0))}" y="${H - 8}" text-anchor="middle">${t}°</text>`).join('')}
     <rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" class="sk-b"/>
     ${rot('t', 600, 6, 'start', 'sk-rt', 'Temperatura')}${rot('td', 430, -6, 'end', 'sk-rd', 'Rocío')}
-    ${c.mez && c.mez.cape >= 100 ? marca(c.mez.pEl, 'techo') + marca(c.mez.pLfc, c.mez.pLfc !== null && y(c.mez.pLcl) - y(c.mez.pLfc) < 12 ? 'arranque y base' : 'arranque') + (c.mez.pLfc !== null && y(c.mez.pLcl) - y(c.mez.pLfc) >= 12 ? marca(c.mez.pLcl, 'base') : '') : ''}
+    ${kms}
+    ${pa && pa.cape >= 100 ? marca(pa.pEl, 'techo (EL)') + marca(pa.pLfc, pa.pLfc !== null && y(pa.pLcl) - y(pa.pLfc) < 12 ? 'LFC y LCL' : 'arranque (LFC)') + (pa.pLfc !== null && y(pa.pLcl) - y(pa.pLfc) >= 12 ? marca(pa.pLcl, 'base (LCL)') : '') : ''}
     <g class="sk-v">${barbas}</g>
     <g data-sk-cur hidden><path class="sk-cl"/><circle r="4" class="sk-ct"/><circle r="4" class="sk-cd"/></g></svg>`;
-  const out = { c, svg };
+  const out = { c, svg, q: cual };
   memo.set(d, out);
   return out;
 }
