@@ -63,10 +63,6 @@ export interface PushDeps {
   /** Pronóstico de los modelos en el punto (para el resumen de la mañana). */
   modelos?(lon: number, lat: number): ModelsPointResponse | null;
   url: string;
-  /** Dirección de la foto del satélite para ese punto (y la tormenta que se le sigue). null: no hay imagen. */
-  foto?(lon: number, lat: number, tormenta: number | null): string | null;
-  /** Hora de la última imagen del satélite (ms). */
-  satHora?(): number | null;
   send?: (sub: Sub['sub'], body: string) => Promise<{ statusCode: number }>;
   log?: (m: string) => void;
 }
@@ -95,9 +91,6 @@ function parsePrefs(p: unknown): PushPrefs {
     medido: o.medido !== false,
   };
 }
-
-/** Llevan foto los avisos de tormentas (también los oficiales); no los finales, ni calor, viento o ríos. */
-export const llevaFoto = (p: PushPayload) => (p.tag === 'tormenta' && !p.silent) || (/-(acp|alerta)/.test(p.tag) && /torment|rayo|tempestade/i.test(`${p.title} ${p.body}`));
 
 export class PushService {
   private subs = new Map<string, Sub>();
@@ -252,9 +245,8 @@ export class PushService {
     this.lastTest.set(s.sub.endpoint, Date.now());
     const ok = await this.push(s, {
       title: '✅ Avisos de Nubento prendidos',
-      body: 'Te avisamos poco y solo lo de tu zona: si el satélite ve que viene una tormenta, cuando está por llegar y cuando pasó. La foto es tu zona ahora.',
+      body: 'Te avisamos poco y solo lo de tu zona: si el satélite ve que viene una tormenta, cuando está por llegar y cuando pasó.',
       tag: 'prueba',
-      foto: this.deps.foto?.(s.lon, s.lat, null) ?? undefined,
       url: this.deps.url,
     });
     return ok ? { ok: true } : { ok: false, error: 'El servicio de notificaciones del navegador no la aceptó' };
@@ -309,12 +301,11 @@ export class PushService {
         const naciente = near?.nearest && near.nearest.km <= 40 && near.nearest.minAgo <= 15;
         const lluvia = naciente ? (this.deps.lluvia?.(s.lon, s.lat) ?? null) : null;
         const orillaKm = s.prefs.rios && this.deps.orilla && hayRioCerca({ now, lon: s.lon, lat: s.lat, rios }) ? await this.deps.orilla(s.lon, s.lat).catch(() => null) : null;
-        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, lluvia, lluviaEn: this.deps.lluviaEn, vivo: this.deps.vivo, modelos, rios, orillaKm, estaciones, url: this.deps.url, sat: this.deps.satHora?.() ?? null });
+        const out = check(s.mem, { now, lon: s.lon, lat: s.lat, prefs: s.prefs, features, storms, near, lluvia, lluviaEn: this.deps.lluviaEn, vivo: this.deps.vivo, modelos, rios, orillaKm, estaciones, url: this.deps.url });
         if (JSON.stringify(s.mem) !== before) changed = true;
         // Silenciado: se sigue la tormenta igual, pero no se manda nada.
         if ((s.mem.silencio ?? 0) > now) continue;
         for (const p of out.slice(0, 3)) {
-          if (llevaFoto(p)) p.foto = this.deps.foto?.(s.lon, s.lat, s.mem.tormenta?.hilo?.id ?? null) ?? undefined;
           if (await this.push(s, p)) mandados++;
           else fallados++;
         }

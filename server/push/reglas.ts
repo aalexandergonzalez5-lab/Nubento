@@ -28,9 +28,9 @@ import { fenomenoDe } from '../../src/warnings/fenomeno.ts';
 import { medidoNuevo, type MemoriaMedido } from './medido.ts';
 import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import { LLEGA_KM, seguir, type Amenaza, type MemoriaTormenta } from './seguimiento.ts';
-import { CLASE_TEXT, claseDe, TAMANO, type Clase } from '../../shared/peligros.ts';
+import { CLASE_TEXT, claseDe, esAncha, TAMANO, type Clase } from '../../shared/peligros.ts';
 import type { Vivo } from '../../shared/inicio.ts';
-import { CHANCE_TEXT, dayLevel, dayProbs, KT_MS, LEVEL_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, dayLevel, dayProbs, LEVEL_TEXT, type Chance, type ModelsPointResponse } from '../../shared/modelos.ts';
 
 export const STORM_ETA_MIN = 90;
 const STORM_LOOK_KM = 150;
@@ -73,7 +73,13 @@ export function wantsSummary(mem: PushMemory, now: number) {
   return h >= SUMMARY_FROM_H && h < SUMMARY_TO_H && mem.resumen !== arDate(now);
 }
 
-const fmt = (x: number, d = 0) => x.toFixed(d).replace('.', ',');
+/** «a, b y c». */
+const lista = (xs: string[]) => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} y ${xs.at(-1)}`);
+/** «Alta probabilidad de granizo y ráfagas, media de lluvia»: de la más alta a la más baja, desde `min`. */
+export function probabilidades(xs: [Chance, string][], min: Chance): string {
+  const de = ([3, 2, 1] as const).filter((c) => c >= min).flatMap((c) => { const y = xs.filter((x) => x[0] === c).map((x) => x[1]); return y.length ? [[CHANCE_TEXT[c], lista(y)]] : []; });
+  return de.map(([c, t], i) => (i ? `${c.toLowerCase()} de ${t}` : `${c} probabilidad de ${t}`)).join(', ');
+}
 
 /**
  * El resumen del día para el celu, o null si no hay nada para avisar. Arriba lo de mayor potencial; después una
@@ -89,28 +95,10 @@ export function summaryPayload(r: ModelsPointResponse, date: string, url: string
   const cd = k.cd;
   const icon = level >= 3 ? '⛈️' : level === 2 ? '🌩️' : '🌦️';
   const title = `${icon} ${place ? `${place} hoy` : 'Hoy'}: ${LEVEL_TEXT[level].toLowerCase()}`;
-  const pr = (c: Chance) => CHANCE_TEXT[c].toLowerCase();
-  const kmh = cd.windex === null ? null : Math.round(cd.windex * KT_MS * 3.6);
-  const rows: { c: Chance; name: string; extra?: string }[] = [
-    { c: k.hail.c, name: 'Granizo grande' },
-    { c: k.sgust.c, name: 'Ráfagas de tormenta', extra: kmh ? ` · hasta ≈${kmh} km/h` : '' },
-    { c: k.sup.c, name: 'Superceldas' },
-    { c: k.gust.c, name: 'Viento fuerte' },
-  ]
-    .filter((x) => x.c > 0)
-    .sort((a, b) => b.c - a.c);
-  // Corto: los riesgos en una línea, la hora y un consejo. El detalle queda en la web.
-  const risks = [`tormentas (${pr(k.storm.c)})`, ...rows.map((x) => `${x.name.toLowerCase()} (${pr(x.c)})`)];
-  const lines = [`Riesgos: ${risks.join(' · ')}.`];
-  const extra: string[] = [];
-  if (wet && cd.peakHour !== null) extra.push(`Más probable cerca de las ${cd.peakHour} h`);
-  if (cd.precip !== null && cd.precip >= 0.5) extra.push(`lluvia ≈${fmt(cd.precip, cd.precip < 10 ? 1 : 0)} mm`);
-  if (extra.length) lines.push(`${extra.join(' · ')}.`);
-  const kinds: TipKind[] = k.hail.c >= 2 ? ['granizo', 'rayos'] : k.sgust.c >= 2 || k.gust.c >= 2 ? ['viento', 'rayos'] : ['rayos'];
-  lines.push(tipFor(kinds, Date.parse(date) / 86_400_000));
-  lines.push('Pronóstico, no observación. Tocá para ver el detalle.');
-  void kmh;
-  return { title, body: lines.join('\n'), tag: 'resumen-modelos', url, silent: true };
+  // Muy corto: solo la probabilidad de cada cosa. Los valores y el porqué quedan en la web.
+  const frase = probabilidades([[k.storm.c, 'tormentas'], [k.hail.c, 'granizo'], [Math.max(k.sgust.c, k.gust.c) as Chance, 'viento fuerte']], 1);
+  const pico = wet && cd.peakHour !== null ? ` Más cerca de las ${cd.peakHour} h.` : '';
+  return { title, body: `${frase}.${pico} Es un pronóstico.`, tag: 'resumen-modelos', url, silent: true };
 }
 
 const R = 6371;
@@ -222,7 +210,7 @@ export function amenazaRapida(q: LluviaFuerte, x: { lon: number; lat: number }):
     que: 'tormenta',
     donde: `A ${Math.round(q.km)} km al ${rumbo(bearing(x.lon, x.lat, q.lon, q.lat))}`,
     riesgos: ['⚡ rayos', ...((q.ajustada ?? q.mmh) >= FUERTE_MMH ? ['🌧️ lluvia fuerte'] : [])].join(' · '),
-    consejo: tipFor(['rayos'], Math.round(q.km)),
+    aviso: 'Con rayos',
   };
 }
 
@@ -231,37 +219,25 @@ export function amenazaRapida(q: LluviaFuerte, x: { lon: number; lat: number }):
  * estima NOAA (`mmh`: la más fuerte adentro de la nube). El satélite no ve el granizo: si el tope sobresale del yunque
  * (corriente ascendente muy intensa) o los peligros calculados con los modelos (shared/peligros.ts) dan media o alta, se
  * dice «posible» y el tamaño en palabras, sin números. Lo más peligroso primero.
- * `v`: de un sistema enorme, lo que llega a ese lugar (server/nucleos.ts); null: lo fuerte no pasa por ahí.
+ * `v`: de una nube ancha, lo que llega a ese lugar (server/nucleos.ts); null: lo fuerte no pasa por ahí.
  */
 export function amenazaDe(h: StormHit, mmh: number | null = null, v?: Vivo | null): Amenaza {
   const { s } = h;
   const g = v ? v.granizo : s.pel?.granizo, r = v ? v.rafagas : s.pel?.rafagas, perMin = v ? v.rayosMin : v === null ? 0 : s.perMin;
-  const clase = (v ? v.clase : v === null ? Math.min(1, claseDe(s, s.pel)) : claseDe(s, s.pel)) as Clase, fuerte = clase >= 2;
-  const km = v ? v.km : h.km, eta = v ? v.eta || null : v === null ? null : h.eta;
-  const granizo = v !== null && (g ? g.c >= 2 : s.signals.includes('ot')), llueve = mmh !== null && mmh >= FUERTE_MMH;
+  // Lo fuerte de la nube no pasa por ahí: es una tormenta común, aunque a 300 km la misma nube sea severa.
+  const clase: Clase = v ? v.clase : v === null ? 0 : claseDe(s, s.pel), fuerte = clase >= 2;
+  const km = v ? v.km : h.km, eta = v ? v.eta || null : v === null && s.big ? null : h.eta;
+  // Con una tormenta común no se nombra granizo ni ráfagas: sería contradecir el título.
+  const granizo = clase > 0 && (g ? g.c >= 2 : s.signals.includes('ot')), llueve = mmh !== null && mmh >= FUERTE_MMH;
   const risks: string[] = [];
   if (granizo) risks.push(`🧊 posible granizo${g && g.tam > 1 ? ` ${TAMANO[g.tam].corto}` : ''}`);
   risks.push((v || v === null ? !!v?.salto : s.signals.includes('salto')) ? '⚡ rayos en aumento' : perMin >= 10 ? '⚡ muchos rayos' : '⚡ rayos');
   if (llueve) risks.push('🌧️ lluvia fuerte');
-  if (v !== null && (r ? r.c >= 2 : fuerte)) risks.push(`💨 ráfagas${r?.kmh && r.kmh >= 70 ? ` de hasta ~${r.kmh} km/h` : ''}`);
-  const kind: TipKind[] = fuerte && granizo ? ['granizo', 'rayos'] : llueve ? ['rayos', 'lluvia'] : ['rayos'];
-  return { id: s.id, km, eta, fuerte, clase, que: CLASE_TEXT[clase].toLowerCase(), donde: `A ${Math.round(km)} km al ${rumbo(v ? v.hacia : h.from)}`, riesgos: risks.join(' · '), consejo: tipFor(kind, s.id) };
-}
-
-export type TipKind = 'granizo' | 'rayos' | 'lluvia' | 'viento' | 'calor' | 'frio';
-/** Consejos cortos (los de siempre de Defensa Civil y el SMN). */
-const TIPS: Record<TipKind, string[]> = {
-  granizo: ['🚗 Guardá el auto bajo techo.', '🚗 Si podés, mové el auto a un garaje o cubrilo.', '🪟 Alejate de ventanas y claraboyas.'],
-  rayos: ['🏠 Si estás afuera, buscá un techo cerrado cerca. Debajo de árboles NO.', '⚡ Salí del agua y de lugares abiertos.', '🏠 Quedate adentro hasta 30 min después del último trueno.'],
-  lluvia: ['🚫 No cruces calles inundadas, ni a pie ni en auto.', '🧹 Revisá que las rejillas y canaletas no estén tapadas.'],
-  viento: ['🪴 Entrá macetas y cosas sueltas del balcón o el patio.', '🌳 No te quedes debajo de árboles ni carteles.'],
-  calor: ['💧 Tomá agua seguido, aunque no tengas sed.', '☀️ Evitá el sol de 11 a 17 h.'],
-  frio: ['🧥 Abrigate en capas.', '🔥 Si usás estufa, ventilá el ambiente.'],
-};
-export function tipFor(kinds: TipKind[], seed: number): string {
-  const k = kinds[Math.abs(seed) % kinds.length]!;
-  const list = TIPS[k];
-  return list[Math.abs(Math.floor(seed / kinds.length)) % list.length]!;
+  if (clase > 0 && (r ? r.c >= 2 : fuerte)) risks.push(`💨 ráfagas${r?.kmh && r.kmh >= 70 ? ` de hasta ~${r.kmh} km/h` : ''}`);
+  // Para la notificación: solo la probabilidad, sin tamaños ni valores (asustan y no entran); el detalle está en la web.
+  const prob = clase > 0 ? probabilidades([[g ? g.c : granizo ? 2 : 0, 'granizo'], [r ? r.c : fuerte ? 2 : 0, 'ráfagas']], 2) : '';
+  const aviso = prob || `Con rayos${llueve ? ' y lluvia fuerte' : ''}`;
+  return { id: s.id, km, eta, fuerte, clase, que: CLASE_TEXT[clase].toLowerCase(), donde: `A ${Math.round(km)} km al ${rumbo(v ? v.hacia : h.from)}`, riesgos: risks.join(' · '), aviso };
 }
 
 /** El SMN escribe muchas cosas en mayúsculas: se pasan a oración para que se lean mejor en el celu. */
@@ -294,23 +270,16 @@ export function warningPayload(f: WarningFeature, update: boolean, url: string):
   const desc = calm((p.description || p.headline || '').replace(/\s+/g, ' ').trim());
   const area = placeCase(p.areaName ?? '').replace(/[.\s]+$/, '');
   const when = `${from}${until}`.trim();
-  const short = desc.length > 150 ? `${desc.slice(0, 147).replace(/\s+\S*$/, '')}…` : desc;
+  const short = desc.length > 90 ? `${desc.slice(0, 87).replace(/\s+\S*$/, '')}…` : desc;
   const ev = `${p.event} ${desc}`.toLowerCase();
-  const kinds: TipKind[] = [];
-  if (/granizo/.test(ev)) kinds.push('granizo');
-  if (/tormenta|rayo|el[eé]ctric/.test(ev)) kinds.push('rayos');
-  if (/lluvia|precipitaci/.test(ev)) kinds.push('lluvia');
-  if (/viento|r[aá]faga|zonda/.test(ev)) kinds.push('viento');
-  if (/calor|temperatura.*alta/.test(ev)) kinds.push('calor');
-  if (/fr[ií]o|nieve|helada/.test(ev)) kinds.push('frio');
-  const tip = kinds.length ? tipFor(kinds, Date.parse(p.expires ?? '') || 0) : '';
   // Un ACP puede nombrar diez departamentos: si la lista es larga alcanza con que toca tu zona (el resto está en la web).
-  const head = [area.length > 60 ? 'Toca tu zona' : area, when].filter(Boolean).join(' · ');
+  const head = [when && cap1(when), area.length > 40 ? 'en tu zona' : area].filter(Boolean).join(', ');
   // Los riesgos que nombra el SMN, en una línea; si no nombra ninguno conocido, su texto cortito.
-  const rk: [RegExp, string][] = [[/granizo/, '🧊 granizo'], [/el[eé]ctric|rayo/, '⚡ rayos'], [/r[aá]faga|viento/, '💨 ráfagas'], [/lluvia|agua|precipitaci/, '🌧️ lluvia'], [/nieve/, 'nieve'], [/helada/, 'heladas'], [/calor|temperatura.*alta/, 'calor extremo'], [/niebla/, 'niebla'], [/humo/, 'humo'], [/polvo/, 'polvo en suspensión']];
+  const rk: [RegExp, string][] = [[/granizo/, 'granizo'], [/el[eé]ctric|rayo/, 'rayos'], [/r[aá]faga|viento/, 'ráfagas'], [/lluvia|agua|precipitaci/, 'lluvia'], [/nieve/, 'nieve'], [/helada/, 'heladas'], [/calor|temperatura.*alta/, 'calor extremo'], [/niebla/, 'niebla'], [/humo/, 'humo'], [/polvo/, 'polvo en suspensión']];
   const found = rk.filter(([re]) => re.test(ev)).map(([, t]) => t);
-  const what = found.length ? found.join(' · ') : short && `${short.replace(/[.…\s]+$/, '')}${short.endsWith('…') ? '…' : '.'}`;
-  const body = [[head && `📍 ${head}`, what].filter(Boolean).join(' · '), tip].filter(Boolean).join('\n');
+  const what = found.length ? `Puede haber ${lista(found)}` : short.replace(/[.\s]+$/, '');
+  // Corto y corrido: qué, hasta cuándo y dónde.
+  const body = `${[what, head].filter(Boolean).join('. ')}.`.replace(/…\.$/, '…');
   return { title, body, tag: `${p.pais ?? 'smn'}-${p.kind}`, url, important: acp || p.level === 'rojo', silent: !acp && p.level === 'amarillo' };
 }
 
@@ -337,8 +306,6 @@ export interface CheckInput {
   /** Km a la orilla más cercana (Infinity: lejos). null: no se pudo saber. */
   orillaKm?: number | null;
   url: string;
-  /** Hora de la última imagen del satélite (ms). */
-  sat?: number | null;
 }
 
 export const RIO_KM = 25;
@@ -356,12 +323,12 @@ export function riosPayload(es: { e: EstacionRio; previsto: boolean }[], url: st
     ? `🌊 ${plata ? 'Posible sudestada' : 'Crecida prevista'}: ${e.nombre} llegaría a nivel de alerta`
     : `${alto ? '🚨' : '🌊'} ${plata ? 'Río de la Plata crecido' : 'Río crecido'}: ${e.nombre}, en nivel de ${nivel}`;
   const ref = alto ? e.evac : e.alerta;
-  const datos = `📍 ${e.rio ? cap1(rioTexto(e.rio)) : e.nombre}${e.h !== null ? `: ${metros(e.h)}` : ''}${ref !== null ? ` (${nivel}: ${metros(ref)})` : ''}${e.d24 !== null ? ` · ${cambioTexto(e.d24)} en 24 h` : ''}`;
-  const pr = e.pr && (previsto || (e.h !== null && e.pr.max > e.h)) ? `📈 Llegaría a ${metros(e.pr.max)} ${cuando(Date.parse(e.pr.t))} (INA)` : '';
-  const otras = es.length > 1 ? `También: ${es.slice(1, 4).map((x) => x.e.nombre).join(', ')}.` : '';
+  const datos = `${e.rio ? cap1(rioTexto(e.rio)) : e.nombre}${e.h !== null ? `: ${metros(e.h)}` : ''}${ref !== null ? ` (${nivel}: ${metros(ref)})` : ''}${e.d24 !== null ? ` · ${cambioTexto(e.d24)} en 24 h` : ''}`;
+  const pr = e.pr && (previsto || (e.h !== null && e.pr.max > e.h)) ? `Llegaría a ${metros(e.pr.max)} ${cuando(Date.parse(e.pr.t))} (INA)` : '';
+  const otras = es.length > 1 ? `También ${es.slice(1, 4).map((x) => x.e.nombre).join(', ')}` : '';
   return {
     title,
-    body: [datos, pr, otras, '⚠️ Alejate de la costa y hacele caso a Defensa Civil.'].filter(Boolean).join('\n'),
+    body: [datos, pr, otras, 'Alejate de la costa y hacele caso a Defensa Civil.'].filter(Boolean).join('. '),
     tag: `rio-${e.id}`,
     url,
     important: alto,
@@ -456,7 +423,7 @@ function oficiales(mem: PushMemory, x: CheckInput): PushPayload[] {
   const al = nuevos.filter((f) => f.properties.kind !== 'acp');
   if (al.length) {
     const p = warningPayload(al[0], false, x.url);
-    if (al.length > 1) p.body = `${p.body.split('\n')[0]}\nTambién: ${al.slice(1, 4).map((f) => `${calm(f.properties.event).toLowerCase()}${LEVEL_TXT[f.properties.level] ? ` (${LEVEL_TXT[f.properties.level]})` : ''}`).join(', ')}`;
+    if (al.length > 1) p.body = `${p.body.split('. ')[0]}. También: ${al.slice(1, 4).map((f) => `${calm(f.properties.event).toLowerCase()}${LEVEL_TXT[f.properties.level] ? ` (${LEVEL_TXT[f.properties.level]})` : ''}`).join(', ')}`;
     out.push(p);
   }
   return out;
@@ -478,7 +445,13 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
     const avisada = (tor.hilo?.e ?? 0) > 0;
     const propios = x.storms ? stormsFor(x.storms, x.lon, x.lat, avisada ? 'todas' : x.prefs.tormentas) : [], { vivo } = x;
     const hits = x.storms && vivo ? conSistemas(propios, x.storms, (s) => vivo(s, x.lon, x.lat)) : propios;
-    const am = hits.map((h) => amenazaDe(h, x.lluviaEn?.(h.s) ?? null, h.s.big ? x.vivo?.(h.s, x.lon, x.lat) : undefined));
+    const am = hits
+      .map((h) => {
+        // De una nube ancha, la lluvia más fuerte puede estar a 300 km: vale la que hay cerca de la persona.
+        const v = esAncha(h.s) ? x.vivo?.(h.s, x.lon, x.lat) : undefined;
+        return amenazaDe(h, v === undefined ? (x.lluviaEn?.(h.s) ?? null) : (x.lluvia?.ajustada ?? x.lluvia?.mmh ?? null), v);
+      })
+      .filter((y) => avisada || x.prefs.tormentas === 'todas' || y.clase > 0);
     // La que llega primero; si hay una fuerte en camino, esa.
     let a = [...am].sort((y, z) => z.clase - y.clase).find((y) => y.fuerte) ?? am[0] ?? null;
     if (!a) {
@@ -488,7 +461,7 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
     const p = seguir(tor, a, x);
     // Un ACP recién salido habla de lo mismo: va todo en ese aviso.
     const acp = out.find((o) => o.tag.endsWith('-acp'));
-    if (p && acp && !p.silent) acp.body = `${acp.body.split('\n')[0]}\n⏱️ ${tor.hilo?.e === 2 ? 'Ya llega a tu zona' : `Llega a tu zona ${/≈\S+/.exec(p.title)?.[0] ?? ''}`.trim()}`;
+    if (p && acp && !p.silent) acp.body = `${acp.body.split('. ')[0]}. ${tor.hilo?.e === 2 ? 'Ya llega a tu zona' : `Llega a tu zona ${/≈\S+/.exec(p.title)?.[0] ?? ''}`.trim()}`;
     else if (p) out.push(p);
   } else mem.tormenta = {};
 
@@ -497,7 +470,7 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
     const m = medidoNuevo((mem.medido ??= {}), x);
     const junto = m && out.find((o) => !o.silent && (o.tag === 'tormenta' || o.tag.endsWith('-acp')));
     if (junto) {
-      junto.body += `\n${m.title}`;
+      junto.body = `${m.title.replace(/^\P{L}+/u, '')}. ${junto.body}`;
       junto.important ||= m.important;
     } else if (m) out.push(m);
   }

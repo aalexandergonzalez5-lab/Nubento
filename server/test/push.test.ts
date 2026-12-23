@@ -7,10 +7,6 @@ import type { WarningFeature } from '../../shared/warnings.ts';
 import type { TextFile } from '../github-file.ts';
 import { DEFAULT_PUSH_PREFS } from '../../shared/avisos-push.ts';
 
-import { SAT_GRID, satCode } from '../../shared/satelite.ts';
-import { fotoAviso } from '../push/foto.ts';
-import { llevaFoto } from '../push/index.ts';
-import { decodePngRgba } from '../png.ts';
 const box = (lon: number, lat: number, d: number): [number, number][] => [[lon - d, lat - d], [lon + d, lat - d], [lon + d, lat + d], [lon - d, lat + d]];
 const storm = (o: Partial<SatStorm>): SatStorm =>
   ({ id: 1, lon: -60, lat: -34, cx: -60, cy: -34, areaKm2: 2000, minC: -70, flashes10: 50, perMin: 5, rates: null, jump: null, jumpOk: true, ot: null, uv: null, mega: null, cool: null, motion: null, ageMin: 30, cape: null, place: null, hull: box(-60, -34, 0.1), signals: [], big: false, ...o }) as SatStorm;
@@ -57,9 +53,10 @@ test('una tormenta entera: viene, llega y pasó; aunque cambie de número y caig
     // El satélite le cambia el número cada 14 min; de los rayos cerca se encarga el mismo hilo.
     return { storms: km > -25 ? [alOeste(Math.max(km, -4), { id: Math.floor(m / 14) + 1 })] : [], near: km < 20 && km > -40 ? cerca : lejos };
   });
-  assert.deepEqual(out.map((p) => p.title.replace(/≈.*/, '')), ['🌩️ Viene una tormenta · llega ', '🌩️ Ya llega a tu zona: tormenta', '✅ La tormenta ya pasó']);
-  assert.match(out[0].body, /^📍 A \d+ km al oeste · ~\d+ min\nPuede traer: ⚡ rayos$/);
-  assert.doesNotMatch(out[1].body, /⚡ rayos/, 'los riesgos ya se dijeron');
+  assert.deepEqual(out.map((p) => p.title.replace(/≈.*/, '')), ['🌩️ Tormenta · llega ', '🌩️ Ya llega: tormenta', '✅ La tormenta ya pasó']);
+  assert.match(out[0].body, /^Con rayos\. A \d+ km al oeste\. Tocá para ver el detalle\.$/);
+  assert.match(out[1].body, /^Con rayos\. /, 'el aviso nuevo tapa al anterior: los riesgos van de nuevo');
+  assert.ok(out.every((p) => !p.body.includes('\n') && p.title.length <= 45 && p.body.length <= 130), 'texto corrido y corto');
   assert.deepEqual(out.map((p) => !!p.silent), [false, false, true]);
   assert.ok(out.every((p) => p.tag === 'tormenta'), 'cada aviso reemplaza al anterior');
 });
@@ -67,7 +64,7 @@ test('una tormenta entera: viene, llega y pasó; aunque cambie de número y caig
 test('se debilita o se desvía: un final sin sonido', () => {
   const debil = simular(90, (m) => ({ storms: m < 20 ? [alOeste(70 - m)] : [] })).out;
   assert.equal(debil.length, 2);
-  assert.match(debil[0].title, /Viene una tormenta/);
+  assert.match(debil[0].title, /^🌩️ Tormenta · llega/);
   assert.match(debil[1].title, /se debilitó/);
   const desvio = simular(90, (m) => ({ storms: [alOeste(70 - Math.min(m, 20), m < 20 ? {} : { motion: { kmh: 60, heading: 0 } })] })).out;
   assert.match(desvio[1].title, /se desvió/);
@@ -90,14 +87,14 @@ test('no molesta: cerca pero va para otro lado, rumbo de una sola imagen, rebrot
 test('si se pone fuerte avisa una sola vez más', () => {
   const { out } = simular(40, (m) => ({ storms: [alOeste(80 - m, { signals: m < 14 ? [] : m % 4 ? ['ot', 'salto'] : ['ot'] })] }));
   assert.equal(out.length, 2);
-  assert.match(out[1].title, /se puso más fuerte/);
+  assert.match(out[1].title, /ahora es muy fuerte/);
 });
 
 test('ACP y tormenta a la vez: un solo aviso, con la hora de llegada', () => {
   const { out } = simular(20, () => ({ storms: [alOeste(25)], features: [aviso({})] }));
   assert.equal(out.length, 1);
   assert.match(out[0].title, /ACP del SMN/);
-  assert.match(out[0].body, /\n⏱️ Llega a tu zona ≈\d\d:\d\d$/);
+  assert.match(out[0].body, /\. Llega a tu zona ≈\d\d:\d\d$/);
 });
 
 test('rayo suelto: avisa si no hay tormenta en seguimiento, y no más de una vez cada 3 h', () => {
@@ -177,7 +174,7 @@ test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', a
   const p = summaryPayload(resp([day({ ship: 1.6, precip: 4 }), day({}), day({ ship: null })]), '2026-12-18', 'u')!;
   assert.match(p.title, /tormentas fuertes/);
   // El granizo nunca sale más probable que la tormenta que lo trae.
-  assert.match(p.body, /^Riesgos: tormentas \(baja\) · granizo grande \(baja\)/);
+  assert.match(p.body, /^Baja probabilidad de tormentas y granizo\./);
   assert.match(p.body, /cerca de las 18 h/);
   assert.doesNotMatch(p.body, /Lluvia/);
 
@@ -217,8 +214,8 @@ test('aviso rápido: lluvia fuerte estimada + rayos pegados a ella; sin rayos no
   assert.equal(tormentaNaciente({ near, lluvia: { ...lluvia, mmh: 4 } }), null);
   const mem = emptyMemory(), x = { ...base, near, prefs: { ...DEFAULT_PUSH_PREFS, rayos: false }, features: [], storms: [], url: 'x' };
   const out = check(mem, x);
-  assert.match(out[0].title, /Ya llega a tu zona: tormenta/);
-  assert.match(out[0].body, /A 13 km al norte/);
+  assert.match(out[0].title, /Ya llega: tormenta/);
+  assert.match(out[0].body, /\. A 13 km al norte/);
   assert.equal(check(mem, x).length, 0);
 });
 
@@ -272,27 +269,24 @@ test('en la ruta: moverse un poco no repite los avisos, y un corte de red se rei
   assert.equal(n, 2);
 });
 
-test('la foto del satélite: PNG de 720×360, con el punto de la persona, y solo en los avisos de tormentas', () => {
-  const ir = new Uint8Array(SAT_GRID.W * SAT_GRID.H).fill(satCode(290));
-  const png = fotoAviso(ir, -60, -34, { lon: -60.6, lat: -34, motion: { kmh: 50, heading: 90 } } as never);
-  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [720, 360]);
-  const im = decodePngRgba(png)!;
-  const en = (x: number, y: number) => [...im.rgba.slice((y * 720 + x) * 4, (y * 720 + x) * 4 + 3)];
-  const azul = Array.from({ length: 720 }, (_, x) => en(x, 180)).filter(([r, g, b]) => r < 40 && g > 60 && g < 100 && b > 200).length;
-  assert.ok(azul > 15 && azul < 30, `${azul}`);
-  assert.ok(llevaFoto({ title: '🌩️ Viene una tormenta', body: '', tag: 'tormenta', url: '' }));
-  assert.ok(llevaFoto({ title: '🚨 ACP del SMN: tormentas fuertes', body: '', tag: 'smn-acp', url: '' }));
-  assert.ok(!llevaFoto({ title: '⚠️ Alerta amarilla del SMN: calor', body: '', tag: 'smn-alerta', url: '' }));
-  assert.ok(!llevaFoto({ title: '✅ La tormenta ya pasó', body: '', tag: 'tormenta', url: '', silent: true }));
-});
-
-test('el aviso dice a qué hora la vio el satélite', () => {
-  const { out } = simular(20, () => ({ storms: [alOeste(40)], sat: T0 }));
-  assert.match(out[0].body, /\n🛰️ Satélite de las \d\d:\d\d$/);
-});
-
 test('un ACP con muchos departamentos no llena la notificación', () => {
   const f = aviso({});
   const largo = { ...f, properties: { ...f.properties, areaName: 'SANTA FE: CASTELLANOS - GARAY - LA CAPITAL - LAS COLONIAS - SAN CRISTOBAL. ENTRE RIOS: LA PAZ.' } };
-  assert.match(warningPayload(largo, false, 'u').body, /^📍 Toca tu zona/);
+  assert.match(warningPayload(largo, false, 'u').body, /^Puede haber granizo\. Hasta las \d\d:\d\d, en tu zona\.$/);
+});
+
+test('bajo el borde de un sistema enorme con lo severo lejos: es «tormenta», sin granizo ni lluvia de la otra punta', () => {
+  // El caso del 23/12/2026 en el AMBA: rayos sueltos y lluvia débil, con la parte severa en Santa Fe.
+  const s = storm({ big: true, areaKm2: 613_000, perMin: 684, signals: ['ot', 'uv', 'salto'], ot: { n: 3, minC: -93, maxDiffK: 12 }, hull: box(-60, -32, 5) });
+  const near = { latest: null, complete: true, nearest: { km: 20, minAgo: 6, lon: -60.2, lat: -34 }, within: null };
+  const { out } = simular(10, () => ({ storms: [s], near, vivo: () => null, lluviaEn: () => 60 }));
+  assert.equal(out.length, 1);
+  assert.equal(out[0].title, '🌩️ Ya llega: tormenta');
+  assert.match(out[0].body, /^Con rayos\. En tu zona\./);
+  // Quien pidió solo las fuertes no la recibe; con una celda severa en camino, los dos.
+  assert.equal(simular(10, () => ({ storms: [s], near, vivo: () => null }), { tormentas: 'fuertes' }).out.length, 0);
+  const v = { id: 1, clase: 3, eta: 40, km: 45, hacia: 315, rayosMin: 50, salto: false, granizo: { c: 3, tam: 3 }, rafagas: { c: 2, kmh: 95 }, supercelda: { c: 2 } } as const;
+  const sev = simular(10, () => ({ storms: [s], near, vivo: () => v }), { tormentas: 'fuertes' }).out;
+  assert.match(sev[0].title, /^⛈️ Tormenta severa · llega ≈/);
+  assert.match(sev[0].body, /^Alta probabilidad de granizo, media de ráfagas\. A 45 km al noroeste\. /);
 });
