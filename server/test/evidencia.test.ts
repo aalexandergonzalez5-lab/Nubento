@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { baseMedida, evidenciaDe, preparar, type Contexto } from '../evidencia.ts';
+import { evidenciaDe, preparar, type Contexto } from '../evidencia.ts';
 import { claseDe, peligrosDe } from '../../shared/peligros.ts';
 import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import type { ModelDay } from '../../shared/modelos.ts';
@@ -39,14 +39,6 @@ test('evidencia: la estación por donde la tormenta ya pasó también cuenta', (
   const e = est({ rafaga: 96, lon: -60.75, t: new Date(T - 40 * MIN).toISOString() });
   assert.equal(pel(con([e]), storm()).abajo, undefined);
   assert.equal(pel(con([e]), storm({ motion: { kmh: 70, heading: 90 } })).rafagas.c, 3);
-});
-
-test('base de la nube: la medida cerca, sin las estaciones con lluvia ni las viejas', () => {
-  const l = (o: object) => con([est({ temp: 31, hum: 40, ...o })]).estaciones;
-  assert.ok(Math.abs(baseMedida(l({}), -60, -34, T)! - 1900) < 60);
-  assert.equal(baseMedida(l({ cielo: 'Lluvia' }), -60, -34, T), null);
-  assert.equal(baseMedida(l({}), -62, -34, T), null, 'a más de 60 km no');
-  assert.equal(baseMedida(l({}), -60, -34, T + 3 * 60 * MIN), null);
 });
 
 test('evidencia: bajón de temperatura, aire con más energía, globo y ACP', () => {

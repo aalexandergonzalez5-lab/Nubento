@@ -8,7 +8,6 @@ import type { SatStorm } from './tormentas-sat.ts';
 import type { Chance } from './modelos.ts';
 
 export type TipoId = 'simple' | 'multicelda' | 'supercelda' | 'linea' | 'scm';
-export type VarianteId = 'lp' | 'clasica' | 'hp';
 /** Qué tan seguro: 1 podría ser, 2 probable, 3 muy probable. */
 export type Seguro = 1 | 2 | 3;
 
@@ -21,8 +20,6 @@ export interface TipoTormenta {
   adentro?: Seguro;
   /** Nube del tamaño de un complejo convectivo de mesoescala (Maddox 1980). */
   ccm?: boolean;
-  /** Hacia qué clase de supercelda tiende. */
-  variante?: VarianteId;
   ve: string[];
   /** Qué dato faltó. */
   falta?: string;
@@ -34,11 +31,6 @@ export const TIPO: Record<TipoId, { nombre: string; es: string }> = {
   supercelda: { nombre: 'Supercelda', es: 'Una sola corriente que sube y rota. Dura mucho y es la que más granizo grande puede dar.' },
   linea: { nombre: 'Línea de tormentas', es: 'Muchas tormentas en fila que avanzan juntas (es un SCM con forma de línea). Lo típico son las ráfagas en el borde de adelante.' },
   scm: { nombre: 'SCM', es: 'Sistema convectivo de mesoescala: muchas tormentas unidas en más de 100 km. Puede llover fuerte durante horas.' },
-};
-export const VARIANTE: Record<VarianteId, string> = {
-  lp: 'podría ser LP (de poca lluvia: abajo llovería bastante menos de lo que estima el satélite, pero igual puede caer granizo)',
-  clasica: 'tendería a clásica',
-  hp: 'tendería a HP (muy lluviosa, la lluvia tapa todo)',
 };
 export const SEGURO: Record<Seguro, string> = { 1: 'podría ser', 2: 'probable', 3: 'muy probable' };
 
@@ -53,14 +45,6 @@ export interface Forma {
 export interface AmbienteTipo {
   /** Cortante 0–6 km (m/s). null: no hay modelos. */
   shear: number | null;
-  /** Viento en 250 hPa (m/s) respecto de la tormenta. null: falta el viento o el movimiento. */
-  arriba: number | null;
-  /** Base de la nube (m sobre el suelo), velocidad (km/h) y ancho de la zona con lluvia (km). Lo que falta no cuenta. */
-  base?: number | null;
-  kmh?: number | null;
-  ancho?: number | null;
-  /** Probabilidad alta de lluvia intensa: no se dice LP. */
-  mucha?: boolean;
 }
 
 /** SCM: zona de tormentas de 100 km o más (Glosario de la AMS). */
@@ -70,30 +54,6 @@ const SCM_KM2 = 10_000;
 const LINEA_X = 3;
 /** Cortante (m/s): menos de esto no organiza (NWS: 20 nudos). */
 const SHEAR_POCO = 10;
-/**
- * LP y HP: con mucho viento arriba respecto de la tormenta la lluvia cae lejos (Rasmussen y Straka 1998). Ese dato solo no alcanza, así
- * que se cuentan señales. En 847 superceldas de radar, con 0 a 4 señales de LP fueron de poca lluvia (menos de 30 mm en 1 h) el 9, 18,
- * 23, 36 y 69 %; con las 3 de HP, el 69 % pasó los 50 mm (docs/tipo-tormenta.md). Cortes de Nubento.
- */
-const LP = { arriba: 25, base: 1500, kmh: 45, ancho: 20 }, HP = { arriba: 18, kmh: 30, ancho: 30 };
-function varianteDe(a: AmbienteTipo): { v: VarianteId; ve: string[] } | null {
-  const { arriba, base = null, kmh = null, ancho = null } = a, hay = [arriba, base, kmh, ancho].filter((x) => x !== null).length;
-  const lp = [
-    arriba !== null && arriba >= LP.arriba && 'viento muy fuerte arriba respecto de la tormenta',
-    base !== null && base >= LP.base && `base alta (unos ${n0(base / 100)}00 m): abajo el aire es seco`,
-    kmh !== null && kmh >= LP.kmh && 'avanza rápido',
-    ancho !== null && ancho < LP.ancho && 'zona de lluvia angosta',
-  ].filter((x): x is string => !!x);
-  if (lp.length >= 3 && !a.mucha) return { v: 'lp', ve: lp };
-  if (arriba !== null && arriba < HP.arriba && kmh !== null && kmh < HP.kmh && ancho !== null && ancho >= HP.ancho) return { v: 'hp', ve: ['poco viento arriba, avanza lento y zona de lluvia ancha'] };
-  return hay >= 3 ? { v: 'clasica', ve: [] } : null;
-}
-/** Base de la nube (m sobre el suelo) con la temperatura y la humedad de abajo: 125 m por cada grado entre temperatura y rocío. */
-export function baseNube(tC: number, hum: number): number {
-  const g = Math.log(Math.max(1, Math.min(100, hum)) / 100) + (17.62 * tC) / (243.12 + tC);
-  return Math.max(0, 125 * (tC - (243.12 * g) / (17.62 - g)));
-}
-
 const n0 = (x: number) => numero(Math.round(x));
 
 /** Largo y ancho de una nube de puntos (km), sin el 5 % de cada punta. */
@@ -155,18 +115,14 @@ export function tipoDe(s: Mirada, f: Forma, a: AmbienteTipo): TipoTormenta {
 
   const adentro = id !== 'supercelda' && f.celdas >= 2 && f.sup >= 2;
   const otra = dif < 2 && p[seg] >= 1 && !(adentro && seg === 'supercelda') ? seg : null;
-  // Si la supercelda es lo segundo más probable, la clase solo se nombra cuando es LP: son las que menos se notan desde arriba.
-  const cual = id === 'supercelda' || adentro || otra === 'supercelda' ? varianteDe(a) : null, variante = cual && (id === 'supercelda' || adentro || cual.v === 'lp') ? cual : null;
-  if (variante?.ve.length) ve.push(`${variante.v.toUpperCase()}: ${variante.ve.join(', ')}`);
   return {
     id, c, ve,
     ...(otra ? { otra } : {}),
     ...(adentro ? { adentro: (f.sup - 1) as Seguro } : {}),
     ...(s.big ? { ccm: true } : {}),
-    ...(variante ? { variante: variante.v } : {}),
     ...(sh === null ? { falta: 'Faltan los modelos: no se puede saber si podría ser una supercelda.' } : {}),
   };
 }
 
 /** En una frase corta, para Nubi. */
-export const tipoCorto = (t: TipoTormenta): string => `${TIPO[t.id].nombre} (${SEGURO[t.c]})${t.adentro ? `, ${t.adentro > 1 ? 'probablemente' : 'quizás'} con una supercelda adentro` : ''}${t.id === 'supercelda' && t.variante && t.variante !== 'clasica' ? `, quizás ${t.variante.toUpperCase()}` : ''}`;
+export const tipoCorto = (t: TipoTormenta): string => `${TIPO[t.id].nombre} (${SEGURO[t.c]})${t.adentro ? `, ${t.adentro > 1 ? 'probablemente' : 'quizás'} con una supercelda adentro` : ''}`;

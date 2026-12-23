@@ -3,12 +3,12 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readdir, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { baseNube, medir, tipoDe, type AmbienteTipo, type Forma } from '../../shared/tipo-tormenta.ts';
+import { medir, tipoDe, type AmbienteTipo, type Forma } from '../../shared/tipo-tormenta.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import { limpiar } from '../limpieza.ts';
 
 const t = (s: Partial<SatStorm>, f: Partial<Forma> = {}, a: Partial<AmbienteTipo> = {}) =>
-  tipoDe({ areaKm2: 900, big: false, ageMin: 30, ot: null, signals: [], ...s } as SatStorm, { zona: null, celdas: 1, sup: 0, ...f }, { shear: 8, arriba: null, ...a });
+  tipoDe({ areaKm2: 900, big: false, ageMin: 30, ot: null, signals: [], ...s } as SatStorm, { zona: null, celdas: 1, sup: 0, ...f }, { shear: 8, ...a });
 const ot = (n: number) => ({ n, minC: -75, maxDiffK: 9 });
 
 test('tipo: cada forma con su nombre', () => {
@@ -20,8 +20,8 @@ test('tipo: cada forma con su nombre', () => {
 });
 
 test('tipo: supercelda, sola o adentro de un sistema, y nunca «muy probable»', () => {
-  const s = t({ areaKm2: 5000, ageMin: 100, ot: ot(1), signals: ['ot', 'uv'] }, { sup: 3 }, { shear: 27, arriba: 34 });
-  assert.deepEqual([s.id, s.c, s.variante], ['supercelda', 2, undefined]);
+  const s = t({ areaKm2: 5000, ageMin: 100, ot: ot(1), signals: ['ot', 'uv'] }, { sup: 3 }, { shear: 27 });
+  assert.deepEqual([s.id, s.c], ['supercelda', 2]);
   const m = t({ areaKm2: 90_000 }, { celdas: 7, zona: { largo: 250, ancho: 160 }, sup: 3 }, { shear: 27 });
   assert.deepEqual([m.id, m.adentro, m.otra], ['scm', 2, undefined]);
 });
@@ -35,21 +35,6 @@ test('tipo: varias zonas de rayos no tapan a una supercelda (La Rioja, 23/12/202
   assert.equal(t({ ...s, areaKm2: 45_000 }, { ...f, sup: 3 }, { shear: 35 }).id, 'supercelda', 'el yunque grande no la hace un SCM');
   // Una multicelda común sigue siendo eso, aunque tenga muchos topes.
   assert.equal(t({ ...s, ot: ot(4) }, { ...f, sup: 1 }, { shear: 12 }).id, 'multicelda');
-});
-
-test('tipo: LP, clásica o HP piden varias señales', () => {
-  const v = (a: Partial<AmbienteTipo>, sup: 1 | 2 | 3 = 2) => t({ areaKm2: 5000, ageMin: 100, signals: ['salto'] }, { sup }, { shear: 35, ...a }).variante;
-  assert.equal(v({ arriba: 32, base: 1700, kmh: 75, ancho: 30 }), 'lp');
-  assert.equal(v({ arriba: 32, base: 1700, kmh: 75, ancho: 30, mucha: true }), 'clasica', 'con lluvia intensa muy probable no es de poca lluvia');
-  assert.equal(v({ arriba: 32 }), undefined, 'el viento de arriba solo no alcanza');
-  assert.equal(v({ arriba: 12, base: 700, kmh: 20, ancho: 35 }), 'hp');
-  assert.equal(v({ arriba: 22, base: 1000, kmh: 40, ancho: 25 }), 'clasica');
-  // Zona norte del GBA, 23/12/2026: chance baja, pero con todas las señales de LP se nombra como posibilidad; una clásica no.
-  const zn = (a: Partial<AmbienteTipo>, sup: 0 | 1) => t({ areaKm2: 6635, ageMin: 90, signals: ['salto'] }, { sup }, { shear: 38, ...a });
-  assert.deepEqual([zn({ arriba: 32, base: 1850, kmh: 75 }, 1).otra, zn({ arriba: 32, base: 1850, kmh: 75 }, 1).variante], ['supercelda', 'lp']);
-  assert.equal(zn({ arriba: 20, base: 900, kmh: 35 }, 1).variante, undefined);
-  assert.equal(zn({ arriba: 32, base: 1850, kmh: 75 }, 0).variante, undefined, 'sin chance de supercelda no se nombra');
-  assert.ok(Math.abs(baseNube(31, 40) - 1900) < 150 && baseNube(20, 100) < 5);
 });
 
 test('tipo: sin modelos se avisa y no se asegura', () => {

@@ -26,7 +26,7 @@ for(const e of JSON.parse(readFileSync(M+'sel.json','utf8'))){
  const viento=(lon:number,lat:number)=>{const c=cellOf(lon,lat);if(c<0)return null;const o=Object.fromEntries(Object.entries(f.viento).map(([k,a]:any)=>[k,a[c]]));return Number.isFinite(o.mu)?o:null};
  const ms={point:(lon:number,lat:number)=>({models:[{days:[dia(lon,lat)].filter(Boolean)}]}),viento};
  const pel=crearPeligros({modelos:()=>ms as never,gfs:()=>iso,topes:tops,cuadros:()=>fr,lluvia:(a:number,b:number,t:number)=>rain.nucleo(a,b,t)} as never);
- const st=new SatStorms(sat as never,{tops:(id:string)=>tops.get(id),flashesBetween:entre,longFlashes:()=>null,dsi:()=>null,ambiente:pel.vientoEn.bind(pel),peligros:(s:any,k:number,tt:number,r:number)=>pel.de(s,k,tt,r)} as never);
+ const st=new SatStorms(sat as never,{tops:(id:string)=>tops.get(id),flashesBetween:entre,longFlashes:()=>null,dsi:()=>null,shear:pel.shearEn.bind(pel),peligros:(s:any,k:number,tt:number,r:number)=>pel.de(s,k,tt,r)} as never);
  for(const id of ['1','2'])st.get(id);
  const x=st.get('3');for(const s of x.storms)for(const p of (s.partes??[s])){if(p.lat>-26||p.lat<-49)continue;const n=nivelesAt(iso,p.lon,p.lat);
   out.push({sc:e.i,p:{...p,hull:undefined,zonas:undefined},d:dia(p.lon,p.lat),v:viento(p.lon,p.lat),n:{trop:n.hTrop/1000},l:p.big?null:rain.nucleo(p.lon,p.lat,T),nube:s.areaKm2});}
