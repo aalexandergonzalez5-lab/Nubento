@@ -1,31 +1,28 @@
-/** Estaciones en el mapa: un círculo con la temperatura; la punta señala hacia dónde va el viento. */
+/** Estaciones en el mapa: solo el número medido, sin colores, para que se vea lo de abajo. Con el viento, una flechita señala hacia dónde va. */
 import type { GeoJSONSource, Map as MlMap, PointLike } from 'maplibre-gl';
 import { VIEJA_MS, type EstacionMeteo } from '../../shared/estaciones.ts';
-import { banda, corto, type Vista } from './ver.ts';
+import { corto, type Vista } from './ver.ts';
 
 const SRC = 'nb-est';
 const CAPA = 'nb-est';
 
-/** Dibuja el símbolo a 3x: círculo y, si hay viento, la punta hacia arriba (se gira al dibujarlo). */
-function simbolo(color: string, punta: boolean): ImageData {
-  const n = 132;
-  const c = document.createElement('canvas');
+const FLECHA = 'nb-est-flecha';
+/** La flechita, a 3x y corrida del centro: al girarla da la vuelta alrededor del número. */
+function flecha(): ImageData {
+  const n = 132, c = document.createElement('canvas');
   c.width = c.height = n;
-  const g = c.getContext('2d')!;
-  const m = n / 2;
-  const r = 38;
+  const g = c.getContext('2d')!, m = n / 2;
   g.beginPath();
-  if (punta) {
-    g.moveTo(m, m - r - 22);
-    g.lineTo(m + 15, m - r + 6);
-    g.arc(m, m, r, -1.17, Math.PI + 1.17);
-    g.closePath();
-  } else g.arc(m, m, r, 0, Math.PI * 2);
+  g.moveTo(m, 6);
+  g.lineTo(m + 12, 30);
+  g.lineTo(m, 24);
+  g.lineTo(m - 12, 30);
+  g.closePath();
   g.lineJoin = 'round';
-  g.lineWidth = 12;
-  g.strokeStyle = '#ffffff';
+  g.lineWidth = 8;
+  g.strokeStyle = '#0f172a';
   g.stroke();
-  g.fillStyle = color;
+  g.fillStyle = '#ffffff';
   g.fill();
   return g.getImageData(0, 0, n, n);
 }
@@ -34,6 +31,8 @@ export function ponerEstaciones(map: MlMap, es: EstacionMeteo[] | null, vista: V
   const src = map.getSource(SRC) as GeoJSONSource | undefined;
   if (!es && !src) return;
   const now = Date.now();
+  // Al cambiar el mapa base se pierden las imágenes: se repone acá.
+  if (!map.hasImage(FLECHA)) map.addImage(FLECHA, flecha(), { pixelRatio: 3 });
   const data = {
     type: 'FeatureCollection' as const,
     features: (es ?? [])
@@ -41,20 +40,15 @@ export function ponerEstaciones(map: MlMap, es: EstacionMeteo[] | null, vista: V
       .map((e) => ({ e, x: vista.de(e) }))
       .filter((p): p is { e: EstacionMeteo; x: { v: number; t: number } } => p.x !== null)
       .map(({ e, x: { v } }) => {
-        const [, color, blanco] = vista.escala[banda(v, vista.escala)];
         const punta = !!vista.punta && e.dir !== null && !!e.viento;
-        const icono = `nb-est-${color}-${punta ? 1 : 0}`;
-        // Al cambiar el mapa base se pierden las imágenes: se reponen acá.
-        if (!map.hasImage(icono)) map.addImage(icono, simbolo(color, punta), { pixelRatio: 3 });
         return {
           type: 'Feature' as const,
           geometry: { type: 'Point' as const, coordinates: [e.lon, e.lat] },
           properties: {
             id: e.id,
-            icono,
+            icono: punta ? FLECHA : '',
             giro: punta ? (e.dir! + 180) % 360 : 0,
-            tx: corto(v, vista),
-            c: blanco ? '#ffffff' : '#0f172a',
+            tx: `${corto(v, vista)}${vista.un === '°C' ? '°' : ''}`,
             op: !vista.periodo && now - Date.parse(e.t) > VIEJA_MS ? 0.5 : 1,
             // Si se pisan gana el valor más extremo (ráfagas, lluvia…). En lo demás, las que tienen dato nuevo.
             o: vista.gana === 0 ? -Math.abs(v) : vista.gana ? -v * vista.gana : (e.red === 'INA' ? 1 : 0) + (now - Date.parse(e.t) > VIEJA_MS ? 2 : 0),
@@ -79,11 +73,11 @@ export function ponerEstaciones(map: MlMap, es: EstacionMeteo[] | null, vista: V
       'icon-padding': 0,
       'text-field': ['get', 'tx'],
       'text-font': ['Noto Sans Bold'],
-      'text-size': ['interpolate', ['linear'], ['zoom'], 3, 9.5, 7, 13],
-      'text-padding': 0,
+      'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 7, 15],
+      'text-padding': 3,
       'symbol-sort-key': ['get', 'o'],
     },
-    paint: { 'text-color': ['get', 'c'], 'icon-opacity': ['get', 'op'], 'text-opacity': ['get', 'op'] },
+    paint: { 'text-color': '#ffffff', 'text-halo-color': '#0f172a', 'text-halo-width': 1.6, 'icon-opacity': ['get', 'op'], 'text-opacity': ['get', 'op'] },
   });
 }
 

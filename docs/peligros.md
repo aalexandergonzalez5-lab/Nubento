@@ -1,6 +1,8 @@
 # Tiempo severo: qué puede traer cada tormenta
 
-Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda, tornado y altura del tope. Se ve uno a la vez (para comparar, pantalla dividida): la zona más fuerte de la tormenta va rayada con el color de la probabilidad, y la línea de hacia dónde va toma ese color, con el texto arriba. Código: `shared/peligros.ts` (el cálculo), `server/peligros.ts` y `src/capas/peligro-layer.ts`.
+Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda, tornado y altura del tope. Se ve uno a la vez (para comparar, pantalla dividida): lo más fuerte de la tormenta es un polígono rayado con el color de la probabilidad, y la línea de hacia dónde va toma ese color, con el texto arriba. Código: `shared/peligros.ts` (el cálculo), `server/peligros.ts`, `server/providers/goes/zona.ts` (los polígonos) y `src/capas/peligro-layer.ts`.
+
+**El polígono:** desde cada tope que sobresale (o el punto más frío) se junta la nube pegada que está hasta 5 °C menos fría, a 15 km o menos; los que se tocan van en uno. Es dónde está el núcleo, no granizo medido. Se puede sumar lluvia y rayos encima.
 
 **Es un criterio propio de Nubento y todavía no está comparado con granizo ni viento denunciados.** El satélite no ve el granizo, la rotación ni el viento en el suelo. Por eso se dice en palabras (muy baja, baja, media, alta), nunca con porcentaje.
 
@@ -21,7 +23,6 @@ Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, supercelda
 - **Cuatro nombres** (`claseDe`): tormenta, fuerte, muy fuerte y severa. Cada señal del tope, los rayos y un tope 10 °C más frío que el yunque suman puntos: 1 fuerte, 2 muy fuerte, 4 con dos señales severa. Con rayos solos, sin señales del tope, es «tormenta», y «fuerte» desde 40 por minuto. También es severa con probabilidad alta de granizo grande, ráfagas o supercelda.
 - **Lo que está pasando se suma al riesgo de hoy** (`server/nucleos.ts`): un sistema enorme se abre en sus celdas de rayos, cada una con los topes que tiene a 30 km o menos y el ambiente de los modelos en ese lugar. Se proyecta 2 horas; desde los 90 minutos baja un escalón. En el mapa y en cada lugar vale lo más probable entre eso y los modelos. El tornado y la lluvia no cambian.
 - **Altura del tope:** temperatura del tope más frío contra la isoterma de −20 °C y la tropopausa del GFS; por encima de la tropopausa, 1 km más cada 8 °C.
-- **Mancha de fondo:** dónde los modelos dan hoy ese ambiente, solo donde alguno da lluvia con energía.
 - **Lila:** topes que sobresalen de las 2 horas anteriores: por dónde pasó lo más fuerte. No es granizo medido.
 
 Una nube de 5000 km² o más junta tormentas muy distintas: a cada lugar se le nombra la celda que le llega. Si ninguna fuerte pasa por ahí, es «tormenta» (antes decía «fuerte» como mínimo: el 23/12/2026 el AMBA recibió ese aviso con lluvia débil y rayos, bajo el borde de un sistema con lo severo en Santa Fe).

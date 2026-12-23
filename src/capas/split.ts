@@ -161,7 +161,7 @@ export class SplitView {
       pane.sat.attach(beforeId);
       pane.lluvia = new LluviaLayer(map);
       pane.lluvia.attach(beforeId);
-      pane.peligro = new PeligroLayer(map, () => {}, true);
+      pane.peligro = new PeligroLayer(map, true);
       pane.peligro.attach(beforeId);
       pane.caminos = new TrayectoriasLayer(map);
       pane.caminos.attach(beforeId);

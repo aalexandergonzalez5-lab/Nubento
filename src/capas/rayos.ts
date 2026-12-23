@@ -141,7 +141,7 @@ export class Lightning {
         type: 'fill',
         source: SRC_D,
         layout: { visibility: 'none' },
-        paint: { 'fill-color': densColor(), 'fill-opacity': 0.72, 'fill-outline-color': 'rgba(0,0,0,0.25)' },
+        paint: { 'fill-color': densColor(), 'fill-opacity': 0.6, 'fill-outline-color': 'rgba(0,0,0,0.25)' },
       },
       beforeId,
     );
@@ -197,8 +197,7 @@ export class Lightning {
     // Chiquitos por defecto: ~7 px alejado, ~11 px de cerca (× el tamaño elegido).
     this.map.setLayoutProperty(L_BOLT, 'icon-size', ['interpolate', ['linear'], ['zoom'], 3, 0.6 * s, 9, s] as never);
     this.map.setPaintProperty(L_DOT, 'circle-radius', ['interpolate', ['linear'], ['zoom'], 3, 1.4 * s, 9, 2.6 * s] as never);
-    // Con la densidad, los cuadros reemplazan a cada rayo (si no, se tapan).
-    const each = this.active && !o.rayosDensidad && !this.oculto;
+    const each = this.active && o.rayos && !this.oculto;
     this.map.setLayoutProperty(L_BOLT, 'visibility', each && o.rayosSimbolo === 'rayo' ? 'visible' : 'none');
     this.map.setLayoutProperty(L_DOT, 'visibility', each && o.rayosSimbolo === 'punto' ? 'visible' : 'none');
     this.map.setLayoutProperty(L_DENS, 'visibility', this.active && o.rayosDensidad ? 'visible' : 'none');
@@ -401,6 +400,7 @@ export class Lightning {
   private pulse() {
     const on =
       this.active &&
+      this.opts().rayos &&
       !this.oculto &&
       this.opts().rayosDestello &&
       this.freshCount > 0 &&
