@@ -202,7 +202,11 @@ export function dejaAmbiente(ship: number | null, lapso: number | null, rota: nu
  * tope de ahora (es «alta») y el 48 % con el de hace un rato («media» por lo menos). Para el tamaño y la supercelda se cuentan por lo menos estos rayos por
  * minuto: con el tope de ahora, o con el de antes (docs/calibracion-tormentas.md).
  */
-export const TOPE_CLARO = { ship: 0.5, rayos: [15, 8] } as const;
+export const TOPE_CLARO = {
+  ship: 0.5, rayos: [15, 8],
+  /** El tamaño que tuvieron (cm), lo de la mitad y lo que pasó 1 de cada 10: 3 y 5,4 en las 58 con el tope de ahora; 2,3 y 4,9 en las 56 con el de antes. De ahí no baja. */
+  cm: [[3, 5.5], [2.5, 5]],
+} as const;
 const chance = (q: keyof typeof CORTES, p: number) => CORTES[q].filter((x) => p >= x).length as Chance;
 /** El granizo de la cuenta (cm): el de la mitad de los casos y el que superó 1 de cada 10. */
 export const piedraDe = (d: Datos): [number, number] => [Math.exp(cuenta('comun', d)), Math.exp(cuenta('hasta', d))];
@@ -320,7 +324,7 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   if (frena.length) modelos.push(`a esta hora ${v?.shMin !== undefined && ship !== null && ship >= AMBIENTE.ship[1] && v.shMin < AMBIENTE.ship[1] ? 'los modelos no coinciden en que el aire acompañe' : 'el aire no acompaña'} para ${frena.length > 1 ? 'granizo ni supercelda' : frena[0]}`);
   // La supercelda, igual.
   // Si el aire medido tiene más energía que el del modelo, suma un poco (criterio de Nubento).
-  const cg = propio(Math.max(chance('granizo', proba('granizo', dg, x?.aire ? 0.3 : 0)), claro ? (s.ot!.hace ? 2 : 3) : 0) as Chance, deja.granizo), [g0, g1] = piedraDe(dg), medio = (v: number) => Math.min(6, Math.max(0.5, Math.round(v * 2) / 2)), cm = medio(g1), cmDe = Math.min(cm, medio(g0));
+  const cg = propio(Math.max(chance('granizo', proba('granizo', dg, x?.aire ? 0.3 : 0)), claro ? (s.ot!.hace ? 2 : 3) : 0) as Chance, deja.granizo), [g0, g1] = piedraDe(dg), medio = (v: number) => Math.min(6, Math.max(0.5, Math.round(v * 2) / 2)), [c0, c1] = claro ? TOPE_CLARO.cm[s.ot!.hace ? 1 : 0] : [0, 0], cm = Math.max(c1, medio(g1)), cmDe = Math.min(cm, Math.max(c0, medio(g0)));
   // «Grande» y «muy grande» van por la cuenta de 4 cm o más, donde manda el tope: con el tope recién en la tropopausa no llega a «muy grande».
   const pg = proba('grande', dg), tam: Tamano = cg === 3 && pg >= GRANDE[1] ? 3 : pg >= GRANDE[0] || cmDe > 2 || claro ? 2 : 1;
   // Un sistema enorme no es una supercelda. Sin el ambiente de los modelos no se dice nada: el satélite no ve la rotación.
