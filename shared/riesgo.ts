@@ -3,7 +3,7 @@
  * El mapa, la tira del inicio y la ficha de un punto salen de las mismas cuentas, así nunca se contradicen.
  */
 import {
-  chanceOf, consensus, dayProbs, SHIP_CINCO_CM, SHIP_CON_SUP, STORM_MM, WET_CAPE, type Chance, type ModelDay,
+  ambienteTornado, chanceOf, consensus, dayProbs, SHIP_CINCO_CM, SHIP_CON_SUP, STORM_MM, WET_CAPE, type Chance, type ModelDay,
 } from './modelos.ts';
 import type { Clase, Tamano } from './peligros.ts';
 import type { Potencial } from './potencial.ts';
@@ -56,6 +56,12 @@ export function partesDe(ds: ModelDay[], dia: Chance = dayProbs(ds).storm.c): ({
   });
 }
 
+/** Ambiente para tornados a la hora de la tormenta, en cada parte del día. null: ningún modelo lo da por parte. */
+export const tornadoPartes = (ds: ModelDay[], ps = partesDe(ds)): (Chance | null)[] => PARTES.map((_, k) => {
+  const xs = ds.flatMap((d) => { const v = d.partes?.[k]?.tor; return typeof v === 'number' ? [v] : []; });
+  return xs.length && ps[k] ? ambienteTornado(xs, ps[k].c) : null;
+});
+
 /** La parte del día (0 a 3) de un momento, en hora argentina. */
 export const parteDe = (now: number) => Math.floor(new Date(now - 3 * 3600_000).getUTCHours() / 6);
 /** Las partes de `fecha` en que están las tormentas de una imagen: la de esa hora y, si falta menos de una hora, la que sigue. */
@@ -82,8 +88,9 @@ export function enParte(id: RiesgoId, c: number, tormenta: number, pot: number |
 export function peligrosEn(ds: ModelDay[], pots: (Potencial | null)[] | undefined, ks: number[]): (Record<RiesgoId, Chance> & { tormenta: Chance }) | null {
   const p = peligrosDia(ds), ps = partesDe(ds, p.tormenta.c);
   if (!ks.length || ks.some((k) => !ps[k])) return null;
+  const ts = tornadoPartes(ds, ps);
   const max = (f: (k: number) => number) => Math.max(...ks.map(f)) as Chance;
-  return { tormenta: max((k) => ps[k]!.c), ...(Object.fromEntries(RIESGOS.map((id) => [id, max((k) => enParte(id, p[id].c, ps[k]!.c, pots?.[k]?.c ?? null))])) as Record<RiesgoId, Chance>) };
+  return { tormenta: max((k) => ps[k]!.c), ...(Object.fromEntries(RIESGOS.map((id) => [id, max((k) => (id === 'tornado' ? ts[k] : null) ?? enParte(id, p[id].c, ps[k]!.c, pots?.[k]?.c ?? null))])) as Record<RiesgoId, Chance>) };
 }
 /** El mayor potencial de esas partes. */
 export const potencialDe = (pots: (Potencial | null)[] | undefined, ks: number[]): Potencial | null => ks.reduce<Potencial | null>((a, k) => { const q = pots?.[k]; return q && (!a || q.c > a.c) ? q : a; }, null);
@@ -98,8 +105,8 @@ export const CAJA = { oeste: -76, norte: -20, paso: 0.25, ni: 121, nj: 145 };
 export const lonDe = (i: number) => CAJA.oeste + i * CAJA.paso;
 export const latDe = (j: number) => CAJA.norte - j * CAJA.paso;
 
-/** Una capa: un byte por casilla, 0 a 3. p*: tormenta en cada parte del día; q*: potencial. */
-export const CAPAS = ['tormenta', 'granizo', 'rafagas', 'supercelda', 'tornado', 'lluvia', 'p0', 'p1', 'p2', 'p3', 'q0', 'q1', 'q2', 'q3'] as const;
+/** Una capa: un byte por casilla, 0 a 3. p*: tormenta en cada parte del día; q*: potencial; t*: ambiente para tornados en cada parte. */
+export const CAPAS = ['tormenta', 'granizo', 'rafagas', 'supercelda', 'tornado', 'lluvia', 'p0', 'p1', 'p2', 'p3', 'q0', 'q1', 'q2', 'q3', 't0', 't1', 't2', 't3'] as const;
 export type CapaRiesgo = (typeof CAPAS)[number];
 export const SIN_DATO = 255;
 export interface RiesgoResponse {

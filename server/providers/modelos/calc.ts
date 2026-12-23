@@ -121,14 +121,10 @@ export function lclM(tC: number, wG: number, p: number): number {
 }
 
 /**
- * Helicidad 0–1 km (m²/s²) para una supercelda del hemisferio SUR, que se desvía a la izquierda del viento: movimiento de
- * Bunkers y otros (2000), viento medio 0–6 km más 7,5 m/s a la izquierda de la cortante 0–6 km. Positiva: favorece el giro.
- * El GFS publica una helicidad, pero con el movimiento del hemisferio norte: acá daría al revés, por eso no se usa.
- */
-export const srh01Sur = (u10: number, v10: number, ground: number, levelsZ: number[], levelsU: number[], levelsV: number[]): number | null => perfilSur(u10, v10, ground, levelsZ, levelsU, levelsV, 1000)?.srh ?? null;
-/**
  * Viento medio 0–6 km (mu, mv), cortante de Bunkers (cu, cv: de los primeros 500 m a 5,5–6 km) y helicidad de 0 a `hasta` metros, todo en m/s.
- * El movimiento que tendría una supercelda de este hemisferio es (mu, mv) más 7,5 m/s a la izquierda de (cu, cv).
+ * El movimiento que tendría una supercelda de este hemisferio es (mu, mv) más 7,5 m/s a la izquierda de (cu, cv) (Bunkers y
+ * otros 2000, al revés que en el norte). Helicidad positiva: favorece el giro. La que publica el GFS usa el movimiento del
+ * hemisferio norte: acá daría al revés, por eso no se usa.
  */
 export function perfilSur(u10: number, v10: number, ground: number, levelsZ: number[], levelsU: number[], levelsV: number[], hasta: number): { mu: number; mv: number; cu: number; cv: number; srh: number } | null {
   const zs = [ground + 10], us = [u10], vs = [v10];
@@ -147,19 +143,16 @@ export function perfilSur(u10: number, v10: number, ground: number, levelsZ: num
   return { mu, mv, cu: su, cv: sv, srh: -h };
 }
 
-/** Más energía que esta no suma para tornados (J/kg): el GFS da a veces valores exagerados. Criterio de Nubento. */
-const STP_CAPE_MAX = 3000;
-/** Aire de la superficie hasta esto (K) más pobre que el de más arriba: la tormenta se alimenta desde el suelo. Criterio de Nubento. */
-export const BASE_EN_SUELO_K = 3;
 /**
- * Índice de tornado significativo (STP de capa fija; Thompson, Edwards y Mead 2004; topes como en MetPy, `significant_tornado`):
- *   (CAPE/1500) × ((2000 − base de la nube)/1000) × (helicidad 0–1 km/150) × (cortante 0–6 km/20)
- * base < 1000 m vale 1 y > 2000 m, 0; cortante < 12,5 m/s vale 0 y > 30 m/s, 1,5. Desde 1, ambiente favorable.
- * Dos cuidados propios: tope a la CAPE, y 0 si la tormenta no se alimentaría desde el suelo (`enSuelo`): de noche el aire de
- * abajo se enfría y el CAPE más inestable está arriba, donde casi no hay tornados.
+ * Índice de tornado de Nubento para Sudamérica:
+ *   √(CAPE/1000) × ((2000 − base de la nube)/1000) × (helicidad 0–3 km/170) × (cortante 0–6 km/20)
+ * Mismos ingredientes que el STP de Estados Unidos (Thompson, Edwards y Mead 2004), con los valores típicos de los tornados de
+ * acá: menos energía, base más baja y mucho viento en altura (Veloso-Aguila y otros 2024; dos Santos y otros 2023). La raíz
+ * es porque acá muchos se dan con poca CAPE. Topes: CAPE 3000 J/kg, cortante 30 m/s; base < 1000 m vale 1 y > 2000 m, 0.
+ * Cómo se eligió y cuánto acierta: docs/tornados.md.
  */
-export function stp(cape: number, lcl: number, srh: number, shear: number, enSuelo: boolean): number | null {
-  if (![cape, lcl, srh, shear].every(Number.isFinite)) return null;
-  if (!enSuelo || shear < 12.5 || srh <= 0) return 0;
-  return (Math.min(STP_CAPE_MAX, Math.max(0, cape)) / 1500) * ((2000 - Math.min(2000, Math.max(1000, lcl))) / 1000) * (srh / 150) * (Math.min(30, shear) / 20);
+export function tornadoSur(cape: number, lcl: number, srh3: number, shear: number): number | null {
+  if (![cape, lcl, srh3, shear].every(Number.isFinite)) return null;
+  if (cape < 100 || srh3 <= 0) return 0;
+  return Math.sqrt(Math.min(3000, cape) / 1000) * ((2000 - Math.min(2000, Math.max(1000, lcl))) / 1000) * (srh3 / 170) * (Math.min(30, shear) / 20);
 }

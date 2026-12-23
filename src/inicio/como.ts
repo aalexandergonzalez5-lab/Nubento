@@ -2,7 +2,7 @@
  * «Cómo se calcula»: el único lugar de la pestaña Severo con números. El mapa, las zonas y las fichas dicen el lugar, el
  * peligro y qué tan probable es; acá está de dónde sale cada cosa, con los mismos valores que usa la cuenta.
  */
-import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, STP_FAVORABLE, STP_MUY, SUP_CAPE, SUP_SHEAR_MS, WET_CAPE } from '../../shared/modelos.ts';
+import { GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, SUP_CAPE, SUP_SHEAR_MS, TORNADO_NIVEL, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
 import { AYUDA_TEXT, FRENTE_KM, FRIO_C, GIRO, NORTE_MS, ROTA } from '../../shared/potencial.ts';
 import { DEJA_MM, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
@@ -68,8 +68,9 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   t('tornado', 'Ambiente para tornados', [
     'Se ve solo en su mapa: no suma en «Todo» y Nubento no manda avisos por esto. Los avisos oficiales son los del SMN.',
     'Acá no hay una probabilidad: dice qué tan favorable es el ambiente. Nadie puede saber con un día de anticipación dónde va a haber un tornado.',
-    'Se usa el índice STP. Junta la energía, el giro del viento en el primer kilómetro, el cambio del viento hasta los 6 km y la altura de la base de la nube. El giro se calcula para el hemisferio sur.',
-    `Hace falta ambiente de supercelda y un STP de ${n1(STP_FAVORABLE)} o más para «favorable», y de ${n1(STP_MUY)} o más, con todos de acuerdo, para «muy favorable». Aun así, casi ninguna tormenta da un tornado.`,
+    'Se usa un índice propio para Sudamérica. Junta la energía, la altura de la base de la nube, el giro del viento en los primeros 3 km y su cambio hasta los 6 km. El giro se calcula para el hemisferio sur. Antes usábamos el STP de Estados Unidos, que acá dejaba pasar a la mayoría: nuestros tornados se dan con menos energía y más viento.',
+    `Lo comparamos con 76 tornados registrados entre 1992 y 2020 en Argentina, Uruguay, Paraguay y Brasil. Desde ${TORNADO_NIVEL[1]} es «favorable»: lo tenían 57 de cada 100 tornados, contra 8 de cada 100 lugares con tormenta en otros días. Desde ${TORNADO_NIVEL[2]} es «muy favorable»: 38 de cada 100 tornados, contra menos de 3 de cada 100 lugares. Uno de cada cinco tornados no llegó ni a «poco favorable».`,
+    'El color marca donde los modelos dan tormenta, y mira hasta unos 75 km alrededor porque los tornados se suelen dar al costado del mejor ambiente. Aun en «muy favorable», casi ninguna tormenta da uno.',
   ]),
   t('lluvia', 'Lluvia fuerte', [`Un modelo cuenta si da ${LLUVIA_FUERTE_MM} mm o más en el día en ese lugar. Que se inunde depende además de lo rápido que caiga y de cada barrio.`]),
   t(null, 'Lo que el mapa no puede saber', [

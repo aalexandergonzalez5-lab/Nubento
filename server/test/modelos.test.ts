@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ModelStore } from '../providers/modelos/index.ts';
 import { cellOf, N } from '../providers/modelos/region.ts';
-import { srh01Sur, ship, stp } from '../providers/modelos/calc.ts';
-import type { ModelSource, StepFields } from '../providers/modelos/fuentes.ts';
+import { perfilSur, ship, tornadoSur } from '../providers/modelos/calc.ts';
+import { alrededor, type ModelSource, type StepFields } from '../providers/modelos/fuentes.ts';
 
 test('SHIP: fórmula y ajustes del SPC', () => {
   // 3000 J/kg, 13 g/kg, 7 °C/km, −12 °C, 25 m/s → 3000·13·7·12·25/42e6 = 1,95
@@ -16,22 +16,32 @@ test('SHIP: fórmula y ajustes del SPC', () => {
   assert.equal(ship(0, 12, 7, -10, 20, 3000), 0);
 });
 
-test('STP: la fórmula y sus topes', () => {
-  // Todo en el valor de referencia: 1. La base a 1000 m o menos no suma más; a 2000 m, sin cortante o sin giro, nada.
-  assert.ok(Math.abs(stp(1500, 1000, 150, 20, true)! - 1) < 1e-6);
-  assert.ok(Math.abs(stp(1500, 400, 150, 20, true)! - 1) < 1e-6);
-  assert.equal(stp(1500, 2000, 150, 20, true), 0);
-  assert.equal(stp(1500, 1000, 150, 12, true), 0);
-  assert.ok(Math.abs(stp(1500, 1000, 150, 40, true)! - 1.5) < 1e-6);
-  assert.equal(stp(1500, 1000, -50, 20, true), 0);
-  // La CAPE exagerada tiene tope, y si la tormenta no se alimenta desde el suelo no hay índice.
-  assert.equal(stp(6000, 1000, 150, 20, true), 2);
-  assert.equal(stp(1500, 1000, 150, 20, false), 0);
+test('índice de tornado: la fórmula y sus topes', () => {
+  const da = (x: number | null, y: number) => assert.ok(Math.abs(x! - y) < 1e-6, `${x} ≠ ${y}`);
+  // Todo en el valor de referencia: 1. La base a 1000 m o menos no suma más; a 2000 m, sin giro o sin energía, nada.
+  da(tornadoSur(1000, 1000, 170, 20), 1);
+  da(tornadoSur(1000, 400, 170, 20), 1);
+  da(tornadoSur(1000, 2000, 170, 20), 0);
+  da(tornadoSur(1000, 1000, -50, 20), 0);
+  da(tornadoSur(90, 500, 300, 30), 0);
+  // La CAPE exagerada y la cortante tienen tope; con poca energía baja despacio.
+  da(tornadoSur(6000, 1000, 170, 60), Math.sqrt(3) * 1.5);
+  da(tornadoSur(250, 1000, 170, 20), 0.5);
+  assert.equal(tornadoSur(NaN, 1000, 170, 20), null);
+});
+
+test('el índice de tornado mira unos 75 km alrededor, y no más', () => {
+  const a = new Float32Array(N), c = cellOf(-60, -33);
+  a[c] = 4;
+  a[cellOf(-45, -33)] = NaN;
+  const o = alrededor(a);
+  assert.deepEqual([o[c], o[cellOf(-60, -32.5)], o[cellOf(-59.25, -33)], o[cellOf(-60, -32)], o[cellOf(-58.75, -33)]], [4, 4, 4, 0, 0]);
+  assert.equal(o[cellOf(-45, -33)], 0);
 });
 
 test('giro cerca del suelo en el hemisferio sur: norte abajo y oeste arriba favorece; al revés, no', () => {
   const z = [500, 1000, 2000, 4000, 6000, 7000];
-  const giro = (s: number) => srh01Sur(0, -8 * s, 0, z, [4, 9, 14, 20, 26, 28], [-10 * s, -8 * s, -4 * s, 0, 0, 0])!;
+  const giro = (s: number) => perfilSur(0, -8 * s, 0, z, [4, 9, 14, 20, 26, 28], [-10 * s, -8 * s, -4 * s, 0, 0, 0], 1000)!.srh;
   assert.ok(giro(1) > 50, String(giro(1)));
   assert.ok(giro(-1) < giro(1) - 50, String(giro(-1)));
 });
@@ -253,4 +263,28 @@ test('modelos: lo guardado en el celu se muestra sin los días que ya pasaron', 
   assert.equal(vigente(d, Date.parse('2026-12-22T01:00:00Z'))!.models[0].days.length, 2);
   assert.equal(vigente(d, Date.parse('2026-12-22T12:00:00Z'))!.models[0].days.length, 1);
   assert.equal(vigente(d, Date.parse('2026-12-24T12:00:00Z')), null);
+});
+
+test('una corrida guardada con campos que ya no existen se lee igual, sin correr los demás', async () => {
+  const { encodeRun, decodeRun } = await import('../providers/modelos/guardado.ts');
+  const { brotliCompressSync, brotliDecompressSync } = await import('node:zlib');
+  const f = (v: number) => new Float32Array(N).fill(v);
+  const d = { date: '2026-12-23', steps: 8, cape: f(1500), ship: f(1), capeStorm: f(900), tor: f(2), shipDia: f(1.5), ca2: f(700) } as never;
+  const raw = brotliDecompressSync(encodeRun({ run: new Date('2026-12-23T00:00:00Z'), days: [d] }));
+  // Como la guardaba la versión anterior: el índice se llamaba de otra manera.
+  const viejo = Buffer.from(raw);
+  viejo.write('"stp"', viejo.indexOf('"tor"'));
+  const back = decodeRun(brotliCompressSync(viejo))!.days[0];
+  assert.deepEqual([back.cape[5], back.capeStorm![5], back.tor, back.shipDia![5], back.ca2![5]], [1500, 900, null, 1.5, 700]);
+});
+
+test('índice de tornado por tramo: promedio entre que empieza y termina, solo con tormenta, y el de cada parte', async () => {
+  const { computeRun } = await import('../providers/modelos/index.ts');
+  const f = (v: number) => new Float32Array(N).fill(v);
+  const tor: Record<number, number> = { 3: 2, 6: 4, 9: 1, 12: 8, 15: 6 }, mm: Record<number, number> = { 3: 0, 6: 5, 9: 10, 12: 10, 15: 10 };
+  const src = { id: 'gfs', name: 'GFS', capeKind: 'MU', steps: [3, 6, 9, 12, 15], everyH: 12, latestRun: async () => null,
+    step: async (_: Date, h: number): Promise<StepFields> => ({ cape: f(1500), gust: f(9), precip: f(mm[h]), t2: f(20), shear: f(25), fzl: f(4000), ship: null, tor: f(tor[h]), lr75: null, shear01: null, pwat: null, windex: null }) } as ModelSource;
+  // Corrida de las 6 de la mañana: llueve de 9 a 12 (mañana) y de 12 a 15 (tarde); de 15 en adelante, no.
+  const [a] = await computeRun(src, new Date('2026-12-18T09:00:00Z'), 0);
+  assert.deepEqual([a.tor![0], a.torDia![0], a.to2![0]], [3, 8, 2.5]);
 });

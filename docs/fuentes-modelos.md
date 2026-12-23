@@ -67,12 +67,11 @@ del ICON vienen comprimidos con CCSDS/AEC: el decodificador (`server/providers/g
 Valores: los de la **casilla del punto** (el máximo de los pasos del día). Antes se tomaba el máximo de las casillas
 vecinas y eso inflaba el SHIP; se cambió.
 
-**STP (índice de tornado significativo), capa fija** (ECMWF y GFS, `calc.ts`): Thompson, Edwards y Mead (2004), con los topes
-de [MetPy](https://github.com/Unidata/MetPy/blob/main/src/metpy/calc/indices.py):
-(CAPE/1500) × ((2000 − base de la nube)/1000) × (helicidad 0–1 km/150) × (cortante 0–6 km/20). La helicidad se calcula para una supercelda
-del hemisferio sur (se desvía a la izquierda; Bunkers y otros 2000): la que publica el GFS es del norte. Criterios de Nubento: tope
-de 3000 J/kg a la CAPE, y 0 si la tormenta no se alimentaría desde el suelo. Se guarda el valor en los pasos con tormenta, y el más alto del
-día para las tormentas que el satélite ya ve. No está comparado con tornados ocurridos.
+**Índice de tornado para Sudamérica** (ECMWF y GFS, `tornadoSur` en `calc.ts`):
+√(CAPE/1000) × ((2000 − base de la nube)/1000) × (helicidad 0–3 km/170) × (cortante 0–6 km/20), el más alto a unos 75 km.
+La helicidad es para una supercelda del hemisferio sur (se desvía a la izquierda; Bunkers y otros 2000). Se guarda el valor en
+los pasos con tormenta (del día y de cada parte) y el más alto del día para las tormentas que el satélite ya ve. De dónde sale y
+cuánto acierta: [tornados.md](tornados.md).
 
 **Qué no se calcula**: el SCP (supercell composite) y el STP de capa efectiva del SPC necesitan capas efectivas,
 CIN, altura de la base de la nube y el movimiento de la tormenta, que no salen bien de los datos abiertos; por eso

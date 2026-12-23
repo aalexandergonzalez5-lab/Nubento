@@ -33,11 +33,11 @@ test('peligros: hacen falta las dos cosas, señales en la tormenta y ambiente en
 });
 
 test('tornado por satélite: nunca más que la supercelda, y solo se escribe si es favorable', () => {
-  const p = peligrosDe(storm(fuerte), day({ stp: 1.4 }));
+  const p = peligrosDe(storm(fuerte), day({ tor: 2.4 }));
   assert.equal(p.tornado!.c, 2);
   assert.equal(etiqueta(p, 'tornado'), 'Tornado: ambiente favorable');
-  assert.equal(etiqueta(peligrosDe(storm(fuerte), day({ stp: 0.6 })), 'tornado'), '');
-  assert.equal(peligrosDe(storm(fuerte), day({ stp: 4, shear: 5, shearStorm: 5 })).tornado!.c, 0);
+  assert.equal(etiqueta(peligrosDe(storm(fuerte), day({ tor: 1.2 })), 'tornado'), '');
+  assert.equal(peligrosDe(storm(fuerte), day({ tor: 4, shear: 5, shearStorm: 5 })).tornado!.c, 0);
   assert.equal(peligrosDe(storm(fuerte), null).tornado!.c, 0);
 });
 
