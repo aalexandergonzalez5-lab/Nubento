@@ -45,6 +45,7 @@ import { anterior, contestarSondeo, datosSondeo, esDelSondeo, sondeoCerca } from
 import { Orilla } from './providers/rios/orilla.ts';
 import type { Bajar } from './providers/estaciones/comun.ts';
 import { PERIODOS } from '../shared/estaciones.ts';
+import { PERIODOS_TOP } from '../shared/tops.ts';
 import { Estaciones } from './providers/estaciones/index.ts';
 import { placeAt } from './geo/zonas.ts';
 import { GlmFeed, httpGlm, type GlmUpstream } from './providers/glm/index.ts';
@@ -291,6 +292,20 @@ export function createApi(opts: ApiOptions): Api {
       if (!e || !dias) return json({ error: 'No hay historial de esa estación' }, 404);
       try {
         return json(await estaciones.historial.get(e, dias), 200, { 'cache-control': 'public, max-age=300' });
+      } catch (x) {
+        return json({ error: (x as Error).message }, 502, { 'cache-control': 'no-store' });
+      }
+    }
+    if (url.pathname === '/api/estaciones/una') {
+      const e = estaciones.buscar(url.searchParams.get('id') ?? '');
+      return e ? json(e, 200, { 'cache-control': 'public, max-age=60' }) : json({ error: 'No está esa estación' }, 404);
+    }
+    if (url.pathname === '/api/estaciones/tops') {
+      const p = PERIODOS_TOP.find((x) => x === url.searchParams.get('p'));
+      if (!p) return json({ error: 'No hay ese período' }, 404);
+      try {
+        const r = await estaciones.tops(p);
+        return r ? json(r, 200, { 'cache-control': 'public, max-age=300' }) : json({ error: 'cargando' }, 503, { 'retry-after': '5', 'cache-control': 'no-store' });
       } catch (x) {
         return json({ error: (x as Error).message }, 502, { 'cache-control': 'no-store' });
       }

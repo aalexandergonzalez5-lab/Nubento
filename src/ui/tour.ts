@@ -18,7 +18,7 @@ const PASOS: Record<Recorrido, Paso[]> = {
     { sel: '.ini-ahora', t: 'El tiempo ahora', d: 'Lo que mide la estación oficial más cercana. Lo que no mide lo completa un modelo, y te lo aclara.' },
     { sel: '[data-s="veredicto"]', t: '¿Viene algo?', d: 'El resumen de tu zona: avisos oficiales y tormentas que se acercan, con el tiempo que les falta.' },
     { sel: '[data-s="nubi"]', t: 'Nubi, tu asistente', d: 'Preguntale lo que quieras: si llueve, si colgás la ropa, si hoy se come asado…' },
-    { sel: '.ini-tabs', t: 'Para ver más', d: '<b>Ahora:</b> próximas horas y estaciones. <b>Severo:</b> mapa de riesgo. <b>Días:</b> pronóstico y cada modelo. <b>Sol y Luna:</b> el cielo.' },
+    { sel: '.ini-tabs', t: 'Para ver más', d: '<b>Ahora:</b> próximas horas y estaciones. <b>Severo:</b> mapa de riesgo. <b>Días:</b> pronóstico y cada modelo. <b>Tops:</b> dónde hizo más calor, frío, viento o llovió más, y los ríos que más crecieron. <b>Sol y Luna:</b> el cielo.' },
     { sel: '.ini-dock', t: 'El mapa', d: 'Satélite, seguimiento de tormentas, rayos, frentes, alertas, ríos, estaciones y sondeos. Tocá uno y se abre.' },
     { sel: '[data-i="campana"]', t: 'Avisos', d: 'Prendé la campanita y te avisamos si algo se acerca a tu zona.' },
     { sel: '[data-i="ajustes"]', t: 'Ajustes', d: 'Tema claro u oscuro y más. Este tutorial también queda ahí.' },

@@ -1,5 +1,5 @@
 /** Pestaña Ríos: altura de los ríos, crecidas y sudestada. */
-import { DIAS_CURVA, type DiasCurva, cambioTexto, estadoTexto, metros, rioTexto, esActual, esRioDeLaPlata, type CurvaRio, type EstacionRio, type RiosResponse } from '../../shared/rios.ts';
+import { alDia, DIAS_CURVA, type DiasCurva, cambioTexto, estadoTexto, metros, rioTexto, esActual, esRioDeLaPlata, type CurvaRio, type EstacionRio, type RiosResponse } from '../../shared/rios.ts';
 import { esc } from '../ui/panel.ts';
 import { infoBtn, infoText } from '../ui/info.ts';
 import { PAISES, relativeAgo, whenWord } from '../warnings/logic.ts';
@@ -22,6 +22,8 @@ export interface RiosModel {
   enMapa: boolean;
   /** Qué muestra el mapa (id de ver.ts), el río abierto entero y los días de la curva. */
   ver: string;
+  /** Mostrar en el mapa también las que no tienen una medición reciente. */
+  viejos: boolean;
   perfil: RioPerfil | null;
   dias: DiasCurva;
 }
@@ -110,6 +112,7 @@ export function riosTab(m: RiosModel): string {
   const n2 = dePais.filter((e) => e.estado === 2).length;
   const paises = (['AR', 'PY', 'UY', 'BR'] as const).filter((p) => es.some((e) => e.pais === p));
   const plata = m.pais && m.pais !== 'AR' && m.pais !== 'UY' ? [] : sudestada(es, m.now);
+  const frescos = es.filter((e) => alDia(e, m.now));
   const vacio = m.filtro === 'altos' ? 'Ninguna estación está en nivel de alerta.' : m.filtro === 'suben' ? 'Ninguna estación subió 5 cm o más en 24 h.' : 'No hay estaciones para mostrar.';
   return `
   <div class="sec-row"><span class="ot"><span class="muted">Altura de los ríos · ${es.length} estaciones</span>${infoBtn('p-rios', 'la altura de los ríos')}</span><label class="msw"><span>En el mapa</span>
@@ -120,8 +123,9 @@ export function riosTab(m: RiosModel): string {
   )}
   ${m.elegida ? ficha(m) : ''}
   ${sudestadaHtml(plata, m.now)}
-  ${verRiosHtml(m.ver, es, m.now)}
-  ${perfilHtml(es, m.perfil, m.now)}
+  ${verRiosHtml(m.ver, m.viejos ? es : frescos, m.now)}
+  ${es.length > frescos.length ? `<div class="ev-c ev-m"><button type="button" data-rviejos aria-pressed="${m.viejos}">${m.viejos ? 'Ocultar datos viejos' : 'Mostrar datos viejos'}</button><span class="muted small">${es.length - frescos.length} estaciones no tienen una medición reciente (12 horas, o la lectura diaria).</span></div>` : ''}
+  ${perfilHtml(frescos, m.perfil, m.now)}
   ${n3 || n2 ? `<p class="rio-res">${[n3 ? `<b style="--c:${rioColor(3)}">${n3} en evacuación${paises.includes('BR') && (!m.pais || m.pais === 'BR') ? ' o inundación' : ''}</b>` : '', n2 ? `<b style="--c:${rioColor(2)}">${n2} en alerta</b>` : ''].filter(Boolean).join('')}</p>` : ''}
   ${cerca.length ? `<h3 class="rio-h">Las más cercanas</h3><ul class="rio-l">${cerca.map((x) => fila(x.e, m.now, x.km)).join('')}</ul>` : ''}
   <nav class="times rio-f" aria-label="Qué estaciones">${f('altos', 'Alerta o más')}${f('suben', 'Las que más suben')}${f('todas', 'Todas')}</nav>

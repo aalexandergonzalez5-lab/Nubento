@@ -106,9 +106,10 @@ export const ZONA = { sur: -56, norte: NORTE, oeste: -76.5, este: -39 };
 export const enZona = (lon: number, lat: number): boolean => lat >= ZONA.sur && lat <= ZONA.norte && lon >= ZONA.oeste && lon <= ZONA.este;
 
 const HORA = 3600_000;
-/** Más vieja que esto no se muestra; desde VIEJA_MS se dibuja apagada (criterio de Nubento). */
+/** Desde VIEJA_MS no es un dato de «ahora»: en el mapa sale solo si la persona lo pide, apagada. Desde VENCE_MS, nunca (criterio de Nubento). */
 export const VENCE_MS = 6 * HORA;
 export const VIEJA_MS = 2 * HORA;
+export const reciente = (e: Pick<EstacionMeteo, 't'>, now: number): boolean => now - Date.parse(e.t) <= VIEJA_MS;
 
 const RUMBOS = ['norte', 'noreste', 'este', 'sudeste', 'sur', 'sudoeste', 'oeste', 'noroeste'];
 export const rumbo = (g: number): string => RUMBOS[Math.round((((g % 360) + 360) % 360) / 45) % 8];

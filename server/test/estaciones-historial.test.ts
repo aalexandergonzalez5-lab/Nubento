@@ -28,7 +28,7 @@ test('SMN: archivo horario y extremas de 365 días', () => {
   assert.deepEqual(h.get('smn-SABE')![0], [Date.parse('2026-12-20T03:00:00Z'), 24.8, 70, 22, null, null, 1010.5]);
   assert.equal(h.get('smn-SABE')![1][1], null, 'el dato que falta no corre las columnas');
   const d = leer365('FECHA    TMAX  TMIN  NOMBRE\n20122026  29.5  21.7 AEROPARQUE AERO     \n19122026        -1.2 AEROPARQUE AERO  ', lista);
-  assert.deepEqual(d.get('smn-SABE'), [['2026-12-20', 29.5, 21.7], ['2026-12-19', null, -1.2]]);
+  assert.deepEqual(d.get('smn-SABE'), [['2026-12-19', null, -1.2], ['2026-12-20', 29.5, 21.7]], 'del más viejo al más nuevo');
 });
 
 test('Red Hidrológica: catálogo, lluvia de 1 y 24 h, y nombres', async () => {
@@ -41,7 +41,9 @@ test('Red Hidrológica: catálogo, lluvia de 1 y 24 h, y nombres', async () => {
     const v = /var_id=(\d+)/.exec(u)?.[1];
     if (v) return new TextEncoder().encode(JSON.stringify({ rows: v === '27' ? [serie(1, 9), serie(5, 10, { red: { id: 3 } })] : v === '53' ? [serie(2, 9)] : [] }));
     const f = (id: number, h: number, x: number) => `${id},x,${new Date(Date.parse('2026-12-21T20:00:00Z') - h * H).toISOString()},${x}`;
-    return new TextEncoder().encode(/series_id=1&/.test(u) ? [f(1, 0, 35), f(1, 1, 10), f(1, 20, 5), f(1, 0, 35)].slice(0, 3).join('\n') : [f(2, 0, 21.5), f(2, 1, 99)].join('\n'));
+    // Como el INA: devuelve las series que se le piden, juntas o por separado.
+    const ids = /series_id=([\d,]+)/.exec(u)![1]!.split(',');
+    return new TextEncoder().encode([...(ids.includes('1') ? [f(1, 0, 35), f(1, 1, 10), f(1, 20, 5)] : []), ...(ids.includes('2') ? [f(2, 0, 21.5), f(2, 1, 99)] : [])].join('\n'));
   });
   const [e, ...mas] = await ina.refresh(NOW);
   assert.equal(mas.length, 0, 'las de otra red no entran');

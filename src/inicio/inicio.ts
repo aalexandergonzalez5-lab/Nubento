@@ -48,6 +48,8 @@ export interface InicioCtx {
   /** `en`: centrar ahí en vez de en tu lugar. */
   abrir(d: Destino, en?: { lon: number; lat: number }): void;
   abrirEstacion(e: EstacionMeteo): void;
+  /** Una estación del ranking: el mapa va ahí y la ficha se abre cuando llegan los datos. */
+  abrirTop(f: { id: string; lon: number; lat: number }): void;
   /** El mapa con un peligro marcado; `en`: centrado en esa tormenta. */
   abrirPeligro(q: PeligroId, en?: { lon: number; lat: number }): void;
   abrirRio(id: string): void;
@@ -82,8 +84,8 @@ const ICO = {
   campana: ico('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4zM10 20.6a2.2 2.2 0 0 0 4 0"/>'),
   ajustes: ico('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
 };
-type Vista = 'ahora' | 'severo' | 'dias' | 'cielo';
-const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['severo', 'Severo'], ['dias', 'Días'], ['cielo', 'Sol y Luna']];
+type Vista = 'ahora' | 'severo' | 'dias' | 'tops' | 'cielo';
+const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['severo', 'Severo'], ['dias', 'Días'], ['tops', 'Tops'], ['cielo', 'Sol y Luna']];
 const LEVEL_CORTO = ['', 'Tormentas posibles', 'Pueden ser fuertes', 'Pueden ser severas'];
 const DOCK: [Destino, string][] = [['satelite', 'Satélite'], ['lluvia', 'Seguimiento'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['sinoptica', 'Frentes'], ['rios', 'Ríos'], ['estaciones', 'Estaciones'], ['sondeos', 'Sondeos']];
 
@@ -132,6 +134,7 @@ export class Inicio {
         <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="proximas" class="ini-sec"></section><section data-s="medido" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div><div><section data-s="alrededor" class="ini-sec"></section><section data-s="cercanas" class="ini-sec"></section></div></div>
         <div class="ini-cols sv-orden" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section><section data-s="sevcomo" class="ini-sec">${comoHtml()}</section></div></div>
         <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="modelos" class="ini-sec"></section></div>
+        <section class="ini-sec tp" data-vista="tops" data-s="tops" role="tabpanel"></section>
         <div class="ini-cols" data-vista="cielo" role="tabpanel"><div><section data-s="sol" class="ini-sec"></section><section data-s="noche" class="ini-sec"></section></div><section data-s="luna" class="ini-sec"></section></div>
         <footer data-s="pie" class="ini-pie"></footer>
       </main>
@@ -312,15 +315,21 @@ export class Inicio {
   }
 
   private verVista() {
-    // Sin lugar solo hay cielo para mostrar.
-    const v = this.lugar ? this.vista : 'cielo';
-    this.host.querySelector<HTMLElement>('.ini-tabs')!.hidden = !this.lugar;
+    // Sin lugar se pueden ver los tops y el cielo.
+    const v = this.lugar || this.vista === 'tops' ? this.vista : 'cielo';
     for (const b of this.host.querySelectorAll<HTMLElement>('.ini-tabs button')) {
+      b.hidden = !this.lugar && b.dataset.v !== 'tops' && b.dataset.v !== 'cielo';
       b.setAttribute('aria-selected', String(b.dataset.v === v));
       b.tabIndex = b.dataset.v === v ? 0 : -1;
     }
     for (const x of this.host.querySelectorAll<HTMLElement>('[data-vista]')) x.hidden = x.dataset.vista !== v;
     if (v === 'severo') this.verRiesgo();
+    if (v === 'tops') this.verTops();
+  }
+  private tops: Promise<import('./tops.ts').Tops> | null = null;
+  private verTops() {
+    this.tops ??= import('./tops.ts').then((m) => new m.Tops(this.host.querySelector<HTMLElement>('[data-s="tops"]')!, { lugar: () => this.lugar, abrirEstacion: (f) => this.c.abrirTop(f), abrirRio: (id) => this.c.abrirRio(id) }));
+    void this.tops.then((t) => t.ver()).catch(() => (this.tops = null));
   }
   private verRiesgo() {
     const p = this.lugar, fechas = p ? fechasDe(this.c.modelos.punto(p.lon, p.lat)?.data ?? null) : [];

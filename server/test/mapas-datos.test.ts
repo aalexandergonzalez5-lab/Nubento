@@ -2,14 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { baseNubes, bulboHumedo, deltaT, frioViento, indiceCalor, ith, lectura, rocioDe, sensacion, tres30 } from '../../src/estaciones/calculos.ts';
 import { colorDe, interpolar } from '../../src/estaciones/mancha.ts';
-import { TEMPS, VISTAS, corto, filtrar, resumenVista, verHtml, vistaDe } from '../../src/estaciones/ver.ts';
+import { TEMPS, VISTAS, corto, filtrar, recientes, resumenVista, verHtml, vistaDe } from '../../src/estaciones/ver.ts';
 import { VISTAS_RIO, diasHastaAlerta, verRiosHtml, vistaRio } from '../../src/rios/ver.ts';
 import { orden, perfilHtml, puertos } from '../../src/rios/perfil.ts';
 import { curvaSvg, miniSvg } from '../../src/rios/curva.ts';
 import { cada3, cambio } from '../providers/rios/ina.ts';
 import { resumir } from '../providers/estaciones/resumen.ts';
 import type { EstacionMeteo, PuntoHist } from '../../shared/estaciones.ts';
-import type { EstacionRio } from '../../shared/rios.ts';
+import { alDia, type EstacionRio } from '../../shared/rios.ts';
 
 const H = 3600_000, NOW = Date.parse('2026-12-23T18:00:00Z');
 const cerca = (a: number | null, b: number, d: number) => assert.ok(a !== null && Math.abs(a - b) <= d, `${a} no es ~${b}`);
@@ -51,6 +51,14 @@ test('estaciones: cada mapa tiene explicación, colores en orden y panel sano', 
   assert.deepEqual([corto(4.2, x), corto(-3.6, x), corto(0.2, x)], ['+4', '−4', '0']);
   assert.match(resumenVista(vistaDe('temp'), filtrar(es, vistaDe('temp'), '')), /&lt;b&gt;/);
   assert.match(lectura(es[1]!).join(' '), /bajó 7 °C en 3 horas/);
+});
+
+test('en el mapa va lo medido hace poco; lo viejo, solo en las sumas largas', () => {
+  const es = [est(), est({ id: 'v', t: new Date(NOW - 3 * H).toISOString() })];
+  assert.deepEqual(recientes(es, vistaDe('temp'), NOW).map((e) => e.id), ['a']);
+  assert.equal(recientes(es, vistaDe('mm72'), NOW).length, 2);
+  assert.match(verHtml(vistaDe('temp'), '', filtrar(es, vistaDe('temp'), ''), NOW, true, { n: 1, on: false }), /Mostrar datos viejos/);
+  assert.deepEqual([alDia(rio(), NOW), alDia(rio({ t: new Date(NOW - 13 * H).toISOString() }), NOW), alDia(rio({ dia: true, t: new Date(NOW - 30 * H).toISOString() }), NOW), alDia(rio({ t: null }), NOW)], [true, false, true, true]);
 });
 
 test('fondo de color: respeta lo medido y no pinta lejos', () => {
