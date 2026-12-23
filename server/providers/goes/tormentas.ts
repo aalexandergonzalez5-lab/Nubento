@@ -6,8 +6,8 @@
  *   (Vila y otros 2008, Weather and Forecasting 23:233–245; lo usa el INPE en Brasil). Se cuenta como **tormenta**
  *   solo si tiene rayos del GLM en los últimos 10 min (si hay rayos, hay truenos).
  * - **Seguimiento**: la misma tormenta en la imagen anterior es la que más se superpone con ella (ForTraCC:
- *   superposición de áreas entre imágenes seguidas). El movimiento se da solo si la relación es uno a uno (si se
- *   unieron o se partieron, el centro salta y la velocidad no sería real).
+ *   superposición de áreas entre imágenes seguidas).
+ * - **Rumbo**: el de sus celdas con rayos, junto con el viento y las tormentas vecinas (server/rumbo.ts).
  * - **Señales de tormenta severa** (cada una con su método publicado):
  *   · tope que sobresale (Bedka y otros 2010, shared/topes.ts);
  *   · U/V fría junto a ese tope (shared/topes.ts);
@@ -24,7 +24,8 @@ import type { OtResponse } from '../../../shared/topes.ts';
 import type { LongFlashesResponse } from '../../../shared/rayos.ts';
 import type { Peligros } from '../../../shared/peligros.ts';
 import { medir, tipoDe } from '../../../shared/tipo-tormenta.ts';
-import { celdasRayos } from '../../celdas-rayos.ts';
+import type { CeldaRayos } from '../../celdas-rayos.ts';
+import { Celdas, deV, type VientoEn } from '../../rumbo.ts';
 import { cercaDe, esGrande } from '../../geo/buscar.ts';
 import type { SatStorm, SatStormsResponse } from '../../../shared/tormentas-sat.ts';
 import type { Flash } from '../glm/parse.ts';
@@ -56,6 +57,8 @@ export interface StormsDeps {
   tops(id: string): OtResponse;
   flashesBetween(from: number, to: number): Flash[] | null;
   longFlashes(): LongFlashesResponse | null;
+  /** El viento de los modelos, para el rumbo. */
+  viento?: VientoEn;
   dsi(lon: number, lat: number): { cape: number; li: number; time: string } | null;
   /** Qué puede traer, juntando la tormenta con los modelos. `topK`: su tope más frío (K). */
   peligros?(s: SatStorm, topK: number, t: number, r?: number): Peligros;
@@ -125,6 +128,7 @@ export function label(ir: Uint8Array): { lab: Int32Array; comps: Comp[] } {
 export class SatStorms {
   private sat: StormsSat;
   private deps: StormsDeps;
+  readonly celdas: Celdas;
   private labeled = new Map<string, Labeled>();
   private cache = new Map<string, SatStormsResponse>();
   private nextTrack: number;
@@ -134,6 +138,7 @@ export class SatStorms {
     this.nextTrack = primero;
     this.sat = sat;
     this.deps = deps;
+    this.celdas = new Celdas((a, b) => deps.flashesBetween(a, b), deps.viento);
   }
 
   /** Las imágenes en orden; se etiquetan (y se siguen) de la más vieja a la pedida. */
@@ -258,6 +263,12 @@ export class SatStorms {
       if (!b) bins.set(c, (b = new Array(BINS).fill(0)));
       b[Math.min(BINS - 1, Math.max(0, Math.floor((x.t - from) / (BIN_MIN * MIN))))]++;
     }
+    // Celdas con rayos de cada nube, con su rumbo.
+    const porNube = new Map<number, CeldaRayos[]>();
+    for (const q of this.celdas.en(scan) ?? []) {
+      const c = compAt(q.lon, q.lat, 2 * FLASH_PAD);
+      if (c >= 0) porNube.set(c, [...(porNube.get(c) ?? []), q]);
+    }
     // Topes que sobresalen y U/V fría de esta imagen.
     const ots = new Map<number, OtResponse['tops']>();
     for (const t of this.deps.tops(fid).tops) {
@@ -304,10 +315,14 @@ export class SatStorms {
           if (cool && (otherNowCount(pc, L, c) || otherPrevCount(comp, prev, pi))) cool = { ...cool, merged: true };
         }
       }
-      // Movimiento: el corrimiento que mejor calza el dibujo de la nube con la imagen anterior (correlación espacial,
-      // el otro método de seguimiento que describe ForTraCC). Funciona aunque la nube se una o se parta.
       const pf = fi > 0 ? this.sat.irFrame(frames[fi - 1].id) : null;
-      if (pf && fr.time - pf.time <= 21 * MIN) motion = shiftMotion(comp, fr.ir, pf.ir, (fr.time - pf.time) / MIN, cos);
+      // Movimiento: el de sus celdas con rayos (server/rumbo.ts), no el de la nube, que el viento de arriba estira para otro lado.
+      const celdas = porNube.get(c) ?? [];
+      if (celdas.length) {
+        const v = celdas.reduce((a, q) => (q.motion ? [a[0] + q.perMin * q.motion.kmh * Math.sin((q.motion.heading * Math.PI) / 180), a[1] + q.perMin * q.motion.kmh * Math.cos((q.motion.heading * Math.PI) / 180), a[2] + q.perMin] : a), [0, 0, 0]);
+        if (v[2]) motion = deV([v[0] / v[2] / 3.6, v[1] / v[2] / 3.6]);
+      } else motion = this.celdas.rumbo({ lon, lat }, scan);
+      const suyo = celdas.length === 1 ? celdas[0].medido : null;
       let cape: SatStorm['cape'] = null;
       if (live) {
         // CAPE: el satélite lo mide solo con cielo despejado; se busca alrededor de la nube, cada vez más lejos.
@@ -348,6 +363,7 @@ export class SatStorms {
         mega: megas.has(c) ? { n: megas.get(c)!.length, maxKm: Math.round(Math.max(...megas.get(c)!)) } : null,
         cool,
         motion,
+        ...(suyo ? { medido: suyo } : motion ? { prestado: true } : {}),
         ageMin: Math.round((fr.time - L.since[c]) / MIN),
         cape,
         place: place ? `${place.nombre}, ${place.provincia}` : null,
@@ -358,9 +374,9 @@ export class SatStorms {
       };
       st.zonas = zonasDe(fr.ir, L.lab, c, o.length ? o.map((t) => Math.floor((g.n - t.lat) / g.step) * g.W + Math.floor((t.lon - g.w) / g.step)).filter((k) => L.lab[k] === c) : [comp.minAt]);
       st.pel = this.deps.peligros?.(st, comp.minK, scan) ?? null;
-      const fl = suyos.get(c) ?? [], celdas = celdasRayos(fl, scan);
+      const fl = suyos.get(c) ?? [];
       const partes = partesDe(st, {
-        celdas, topes: o, rayos: fl, completos: !!flashes, scan, ir: fr.ir, lab: L.lab, c, lugar: lugarDeNucleo,
+        celdas, rumbo: (x, y) => this.celdas.rumbo({ lon: x, lat: y }, scan), topes: o, rayos: fl, completos: !!flashes, scan, ir: fr.ir, lab: L.lab, c, lugar: lugarDeNucleo,
         topesAntes: frames.slice(Math.max(0, fi - 3), Math.max(0, fi)).reverse().map((f) => ({ min: (fr.time - Date.parse(f.time)) / MIN, tops: this.deps.tops(f.id).tops })).filter((x) => x.min <= 31),
         previa: pf && fr.time - pf.time <= 21 * MIN ? { ir: pf.ir, min: (fr.time - pf.time) / MIN } : null,
       });
@@ -376,7 +392,7 @@ export class SatStorms {
     return body;
   }
 
-  private tipo(s: SatStorm, fl: Flash[], cs: ReturnType<typeof celdasRayos>, scan: number): SatStorm['tipo'] {
+  private tipo(s: SatStorm, fl: Flash[], cs: CeldaRayos[], scan: number): SatStorm['tipo'] {
     const amb = this.deps.ambiente?.(s.lon, s.lat) ?? { shear: null, alto: null };
     const sup = (x: SatStorm) => x.pel?.supercelda.c ?? 0, top = [...(s.partes ?? [])].sort((a, b) => sup(b) - sup(a) || b.perMin - a.perMin)[0];
     const m = top ? top.motion : (cs[0]?.motion ?? s.motion);
@@ -399,9 +415,6 @@ function lugarDeNucleo(lon: number, lat: number): string | null {
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
 
-/** Hasta cuántas celdas se corre (8 × 2,5 km = 20 km: ~120 km/h entre imágenes de 10 min). */
-const MAX_SHIFT = 8;
-
 function otherNowCount(pc: Comp, L: Labeled, c: number): number {
   const s = new Set<number>();
   for (const k of pc.cells) {
@@ -417,40 +430,6 @@ function otherPrevCount(comp: Comp, prev: Labeled, pi: number): number {
     if (q >= 0 && q !== pi && prev.comps[q].n >= MIN_CELLS) s.add(q);
   }
   return s.size;
-}
-
-/**
- * Corrimiento (en celdas) que minimiza la diferencia de temperatura entre la nube de ahora y la imagen anterior.
- * Se usan como mucho 2500 celdas de la nube (repartidas). Si el mejor está en el borde de lo probado, o no mejora
- * claramente a quedarse quieto, no se da movimiento.
- */
-export function shiftMotion(comp: Comp, now: Uint8Array, prev: Uint8Array, minutes: number, cos: number): { kmh: number; heading: number } | null {
-  const stride = Math.max(1, Math.floor(comp.n / 2500));
-  const ks: number[] = [];
-  for (let q = 0; q < comp.n; q += stride) ks.push(comp.cells[q]);
-  let best = Infinity, bx = 0, by = 0, still = Infinity;
-  for (let dy = -MAX_SHIFT; dy <= MAX_SHIFT; dy++)
-    for (let dx = -MAX_SHIFT; dx <= MAX_SHIFT; dx++) {
-      let sum = 0, n = 0;
-      for (const k of ks) {
-        const i = (k % g.W) - dx, j = Math.floor(k / g.W) - dy;
-        if (i < 0 || j < 0 || i >= g.W || j >= g.H) continue;
-        const a = now[k], b = prev[j * g.W + i];
-        if (!a || !b) continue;
-        sum += Math.abs(a - b);
-        n++;
-      }
-      if (n < ks.length / 2) continue;
-      const m = sum / n;
-      if (!dx && !dy) still = m;
-      if (m < best) (best = m), (bx = dx), (by = dy);
-    }
-  if (!Number.isFinite(best) || Math.abs(bx) === MAX_SHIFT || Math.abs(by) === MAX_SHIFT) return null;
-  if (!bx && !by) return { kmh: 0, heading: 0 };
-  if (!(best < still)) return null;
-  // dx: celdas al este; dy: celdas al sur (las filas crecen hacia el sur).
-  const kmE = bx * g.step * KM * cos, kmN = -by * g.step * KM;
-  return { kmh: Math.round((Math.hypot(kmE, kmN) / minutes) * 60), heading: Math.round(((Math.atan2(kmE, kmN) * 180) / Math.PI + 360) % 360) };
 }
 
 /** Contorno simplificado de la nube (envolvente convexa de sus celdas), para dibujarla al elegirla. */

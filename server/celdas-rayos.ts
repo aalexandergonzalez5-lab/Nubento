@@ -11,6 +11,8 @@ export interface CeldaRayos {
   perMin: number;
   /** null: no se puede saber (celda nueva, o cambió demasiado). */
   motion: { kmh: number; heading: number } | null;
+  /** Lo que midieron sus propios rayos, sin juntarlo con nada (rumbo.ts). */
+  medido?: { kmh: number; heading: number } | null;
 }
 interface Rayo {
   lon: number;
@@ -18,11 +20,13 @@ interface Rayo {
   t: number;
 }
 const MIN = 60_000;
-const PASO = 6, SEPARAR_KM = 35, MINIMO = 10;
+const PASO = 6, SEPARAR_KM = 30, MINIMO = 10;
 /** Minutos entre las dos ventanas que se comparan, y lo más rápido que se acepta (km/h). */
 const ENTRE = 15;
 export const VEL_MAX = 110;
 const PARECIDO = 0.55;
+/** Para toda la región: con 40, en un día activo quedaban afuera un tercio de las tormentas fuertes. */
+const MAX = 300;
 
 export function celdasRayos(fl: Rayo[], hasta: number): CeldaRayos[] {
   if (!fl.length) return [];
@@ -52,7 +56,7 @@ export function celdasRayos(fl: Rayo[], hasta: number): CeldaRayos[] {
     const x = ya.reduce((a, f) => a + f.p[0], 0) / ya.length, y = ya.reduce((a, f) => a + f.p[1], 0) / ya.length;
     const ds = ya.map((f) => Math.hypot(f.p[0] - x, f.p[1] - y)).sort((a, b) => a - b);
     out.push({ lon: c.lon + x / (111.32 * cos(c.lat)), lat: c.lat + y / kLat, r: Math.min(25, Math.max(8, ds[Math.floor(ds.length * 0.85)])), perMin: ya.length / 10, motion: mover(cerca, x, y) });
-    if (out.length >= 40) break;
+    if (out.length >= MAX) break;
   }
   return out;
 }

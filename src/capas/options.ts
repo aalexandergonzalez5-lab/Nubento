@@ -45,7 +45,7 @@ export interface Opciones {
   satOpacity: number;
   /** Minutos hacia atrás de la barra de tiempo (animación y arrastre). */
   minutes: (typeof RR_HISTORY)[number];
-  /** Hacia dónde van las tormentas si siguen igual (estimado con la imagen anterior). Solo en el último cuadro. */
+  /** Hacia dónde van las tormentas si siguen igual (server/rumbo.ts). Solo en el último cuadro. */
   nowcast: boolean;
   nowcastMin: 30 | 60;
   nowcastStyle: 'barras' | 'zona' | 'linea' | 'ambas';

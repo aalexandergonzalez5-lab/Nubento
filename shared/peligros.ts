@@ -202,11 +202,11 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   if (cae && s.ot) ve.push('el tope se calienta rápido: puede estar largando el aire frío');
 
   // El rumbo de la nube entera de un sistema, o el prestado de otro núcleo, no dice nada de este.
-  const izq = s.big || s.prestado ? null : desvio(s.motion, v);
+  const suyo = s.medido ?? s.motion, izq = s.big || s.prestado ? null : desvio(suyo, v);
   // En un sistema, todo el conjunto puede ir corrido: cuenta el que además se separa de los otros núcleos.
-  const aparte = !s.resto || !v || !s.motion ? 99 : (() => {
+  const aparte = !s.resto || !v || !suyo ? 99 : (() => {
     const h = (m: { kmh: number; heading: number }) => { const a = (m.heading * Math.PI) / 180; return ((m.kmh / 3.6) * (Math.cos(a) * v.cu - Math.sin(a) * v.cv)) / Math.hypot(v.cu, v.cv); };
-    return h(s.motion) - h(s.resto);
+    return h(suyo) - h(s.resto);
   })();
   const gira = izq !== null && izq >= DESVIO_MS && izq <= 16 && aparte >= DESVIO_MS;
   if (gira) ve.push('se corre a la izquierda del viento que la empuja, como suelen hacer las superceldas en este hemisferio');

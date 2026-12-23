@@ -7,7 +7,7 @@
  *   /api/priv/*              → PRIV (acceso privado): por ahora, zonas de alerta cargadas a mano (ver server/editor.ts)
  *   GET /api/lugar?lat=&lon= → departamento/provincia del punto (límites IGN), sin registro
  *   GET /api/buscar?q= → localidades que coinciden (INDEC), para elegir tu lugar sin compartir la ubicación
- *   GET /api/lluvia/cuadros?producto=lluvia|acum1|acum3|acum24&min=120 → imágenes de lluvia estimada (NOAA)
+ *   GET /api/lluvia/cuadros?producto=lluvia|acum1|acum3|acum24&min=120 → imágenes de lluvia estimada
  *   GET /api/lluvia/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas con el valor codificado (shared/lluvia.ts)
  *   GET /api/satelite/cuadros · /api/satelite/teselas/{foto|ir}/{id}/{z}/{x}/{y}.png (con el valor codificado) · /api/satelite/punto?id=&lon=&lat=
  *   GET /api/satelite/topes?id= (topes que sobresalen y sus rayos) · /api/satelite/tormentas?id= (cada tormenta y sus señales)
@@ -24,7 +24,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { buscar, cercaDe, ciudadesGrandes } from './geo/buscar.ts';
 import { cazarAhora, cazarDia, type DatosCaza } from './caza.ts';
-import { celdasRayos } from './celdas-rayos.ts';
+import { vientoDeMapas } from './viento-rumbo.ts';
 import { createHash } from 'node:crypto';
 import type { WarningFeature, WarningsResponse } from '../shared/warnings.ts';
 import { PushService } from './push/index.ts';
@@ -66,7 +66,7 @@ import { crearPeligros } from './peligros.ts';
 import { preparar, type Contexto as Evidencias } from './evidencia.ts';
 import { cartaDe } from '../shared/sinoptica.ts';
 import { SatStorms } from './providers/goes/tormentas.ts';
-import { idTime, SatRainNoaa } from './providers/lluvia/index.ts';
+import { idTime, SatRain } from './providers/lluvia/index.ts';
 import { cuadroDe, DIA_MIN } from '../shared/historia.ts';
 import { isRain, RR_HISTORY } from '../shared/lluvia.ts';
 import { ptypeOf } from '../shared/tipo-precip.ts';
@@ -92,8 +92,8 @@ import type { TextFile } from './github-file.ts';
 
 export interface ApiOptions {
   fetcher?: Fetcher;
-  /** Lluvia estimada por satélite (NOAA); `dir`: dónde guarda la historia. Para pruebas, `rain`. */
-  lluvia?: { dir?: string; rain?: SatRainNoaa };
+  /** Lluvia estimada por satélite; `dir`: dónde guarda la historia. Para pruebas, `rain`. */
+  lluvia?: { dir?: string; rain?: SatRain };
   /** Dónde guardar las últimas 24 h de nubes, tormentas y rayos (null: no se guardan). */
   historia?: string | null;
   /** Rayos (GOES-19 GLM); por defecto, el bucket público de NOAA. */
@@ -176,8 +176,11 @@ export function createApi(opts: ApiOptions): Api {
   const histSat = opts.polling && opts.historia ? new HistoriaSat(join(opts.historia, 'nubes')) : null;
   sat.hist = histSat;
   if (opts.polling && opts.historia) glm.hist = new HistoriaRayos(join(opts.historia, 'rayos'));
-  // Lluvia estimada (NOAA). Sin proceso persistente alcanza con las últimas 3 h.
-  const rain = opts.lluvia?.rain ?? new SatRainNoaa({ up: opts.glmUpstream, read: abiProcess().rr, dir: opts.lluvia?.dir, hours: opts.polling ? 24 : 3, pluvios: () => estaciones?.pluvios() ?? [] });
+  // Lluvia estimada, con las nubes y los rayos de arriba. Sin proceso persistente alcanza con las últimas 3 h.
+  const rain = opts.lluvia?.rain ?? new SatRain({
+    imagenes: () => sat.guardadas(), ir: (id) => sat.irFrame(id)?.ir ?? null, rayos: (a, b) => glm.flashesBetween(a, b),
+    dir: opts.lluvia?.dir, hours: opts.polling ? 24 : 3, pluvios: () => estaciones?.pluvios() ?? [],
+  });
   if (opts.polling) rain.start();
   if (opts.polling && opts.historia) limpiarSiempre([join(opts.historia, 'nubes'), join(opts.historia, 'rayos'), ...(opts.lluvia?.dir ? [opts.lluvia.dir] : [])]);
   /** Tipo de precipitación (lluvia, nieve…) según el perfil de temperatura del GFS. */
@@ -219,6 +222,7 @@ export function createApi(opts: ApiOptions): Api {
   const satStorms = new SatStorms(sat, {
     peligros: (s, k, t, r) => peligros.de(s, k, t, r),
     ambiente: (lon, lat) => peligros.vientoEn(lon, lat),
+    viento: vientoDeMapas(() => opts.sinoptica?.mapas ?? null),
     tops: (id) => satTops.get(id),
     flashesBetween: (a, b) => glm.flashesBetween(a, b),
     longFlashes: () => (glm.latest() ? glm.longFlashes(30) : null),
@@ -438,11 +442,10 @@ export function createApi(opts: ApiOptions): Api {
     if (!hora || now - hora > 45 * 60_000 || !hasta || now - hasta > 10 * 60_000) return null;
     const k = `${st.time}|${Math.floor(hasta / 60_000)}|${modelos?.version() ?? ''}`;
     if (nucleosHechos?.k === k) return nucleosHechos;
-    const rayos = glm.flashesBetween(hasta - 30 * 60_000, hasta);
-    return rayos ? (nucleosHechos = { k, hora: hasta, ns: nucleosDe(st.storms, celdasRayos(rayos, hasta), (s, r) => peligros.de(s, s.minC + 273.15, hasta, r)) }) : null;
+    const cs = satStorms.celdas.en(hasta);
+    return cs ? (nucleosHechos = { k, hora: hasta, ns: nucleosDe(st.storms, cs, (s, r) => peligros.de(s, s.minC + 273.15, hasta, r)) }) : null;
   }
 
-  let celdasDe: { hasta: number; lista: ReturnType<typeof celdasRayos> } | null = null;
   /** «¿Qué tormenta cazo?»: cuál conviene mirar y desde dónde (server/caza.ts). */
   async function caza(y: Entendido, p: { lat: number; lon: number }, now: number): Promise<Respuesta> {
     const x: Entendido = { ...y, temas: ['potencial'] };
@@ -450,9 +453,8 @@ export function createApi(opts: ApiOptions): Api {
     if (!dia) await inicioDe(p.lat, p.lon, now);
     const st = satStorms.get(null), hora = st.time ? Date.parse(st.time) : 0, hasta = glm.latest();
     const rayos = hasta && now - hasta < 10 * 60_000 ? glm.flashesBetween(hasta - 30 * 60_000, hasta) : null;
-    if (rayos && !dia && celdasDe?.hasta !== hasta) celdasDe = { hasta, lista: celdasRayos(rayos, hasta) };
     const d: DatosCaza = {
-      now, p, celdas: { hora: hasta, lista: rayos && !dia ? celdasDe!.lista : [] }, avisos: snap ? lastFeatures : null,
+      now, p, celdas: { hora: hasta, lista: rayos && !dia ? (satStorms.celdas.en(hasta) ?? []) : [] }, avisos: snap ? lastFeatures : null,
       sat: hora && now - hora < 40 * 60_000 ? { hora, lista: st.storms } : null,
       rayos,
       modelos: modelos ? (lon, lat) => modelos.point(lon, lat, now, 8) : null,
@@ -760,7 +762,7 @@ export function createApi(opts: ApiOptions): Api {
       const p = url.searchParams.get('producto') ?? 'lluvia';
       if (!isRain(p)) return json({ error: 'producto desconocido' }, 400);
       const min = Number(url.searchParams.get('min'));
-      if (!opts.polling || !rain.newest()) await Promise.race([rain.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
+      if (!opts.polling || !rain.newest()) await Promise.race([(opts.lluvia?.rain ? Promise.resolve() : Promise.all([sat.refresh(), glm.refresh(Date.now(), 30)])).then(() => rain.refresh()), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
       const body = await rain.frames(p, (RR_HISTORY as readonly number[]).includes(min) ? min : 120);
       return json(body, 200, body.frames.length ? { 'cache-control': 'public, max-age=60', ...cdn(60, 60) } : { 'cache-control': 'no-store' });
     }
@@ -768,7 +770,7 @@ export function createApi(opts: ApiOptions): Api {
     if (!m || !isRain(m[1])) return new Response(null, { status: 404 });
     const [z, x, y] = m.slice(3).map(Number);
     if (z > 8 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
-    const t = rain.tile(m[1], m[2], z, x, y);
+    const t = rain.tile(m[1], m[2], z, x, y, url.searchParams.has('s'));
     const cache = { 'cache-control': 'public, max-age=86400, immutable' };
     if (t.status === 204) return new Response(null, { status: 204, headers: cache });
     if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });

@@ -339,14 +339,14 @@ function pointCard(m: PanelModel) {
 function sourceLine(s: SourceStatus, now: number) {
   const state = s.ok ? 'ok' : 'err';
   const what =
-    s.id === 'noaa-lluvia'
+    s.id === 'lluvia'
       ? `${s.items} imágenes (una cada 10 min)`
       : s.id === 'goes-glm'
         ? `${s.items} archivos del satélite (uno cada 20 s)`
         : s.id === 'ina' || s.id === 'dmh' || s.id === 'sgb'
           ? `${s.items} estaciones`
           : `${s.items} ${s.items === 1 ? 'aviso publicado' : 'avisos publicados'}`;
-  const note = s.id === 'noaa-lluvia' && s.note ? `<br><span class="muted">${esc(s.note)}</span>` : '';
+  const note = s.id === 'lluvia' && s.note ? `<br><span class="muted">${esc(s.note)}</span>` : '';
   const detail = s.ok
     ? `actualizado ${relativeAgo(s.lastSuccess, now)} · ${what}${note}`
     : `error: ${esc(s.error ?? 'desconocido')}${s.lastSuccess ? ` · último dato ${relativeAgo(s.lastSuccess, now)}` : ''}`;
@@ -468,7 +468,7 @@ export function renderPanel(m: PanelModel): string {
     <p class="muted small">Avisos de Argentina: Servicio Meteorológico Nacional (SMN), licencia CC BY 4.0. Los de otros países son del organismo oficial que figura en cada uno. Nubento muestra la información oficial sin modificarla y no la reemplaza: ante una emergencia, seguí las indicaciones de las autoridades.</p>
     ${m.riosHtml ? '<p class="muted small">Ríos: Instituto Nacional del Agua (INA, Argentina) con las escalas de Prefectura Naval, Dirección de Meteorología e Hidrología (Paraguay) y Serviço Geológico do Brasil. Son datos sin validar, tal como los publica cada organismo.</p>' : ''}
     ${m.extraSources?.some((s) => s.id === 'goes-glm') ? '<p class="muted small">Rayos: GOES-19 GLM, NOAA (datos abiertos, dominio público), leídos con h5wasm (NIST). El satélite detecta el destello de todos los rayos, entre nubes y a tierra; no mide su polaridad.</p>' : ''}
-    <p class="muted small">Nubes, rayos y lluvia por satélite: datos abiertos de NOAA (GOES-19 y Enterprise Rain Rate). La lluvia es una estimación a partir de las nubes, no lluvia medida ni pronóstico.</p>
+    <p class="muted small">Nubes, rayos y lluvia por satélite: datos abiertos del GOES-19 (NOAA). La lluvia es una estimación de Nubento con las nubes y los rayos, no lluvia medida ni pronóstico.</p>
   </details>
   ${m.error ? `<p class="warn small">Última actualización falló: ${esc(m.error)}. Se muestran los datos anteriores.</p>` : ''}`;
 }

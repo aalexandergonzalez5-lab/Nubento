@@ -38,14 +38,14 @@ export type AbiReader = (url: string, t: number) => Promise<Uint8Array>;
  * Lectores que corren en un proceso aparte con prioridad baja (ver abi-proc.ts): el resto no se traba y la memoria
  * se libera cuando el proceso termina (se cierra solo a los 60 s sin trabajo y se vuelve a abrir al necesitarlo).
  */
-type AbiReaders = { ir: AbiReader; vis: AbiReader; wv: AbiReader; dsi: AbiReader; rr: AbiReader; dmw: AbiReader };
+type AbiReaders = { ir: AbiReader; vis: AbiReader; wv: AbiReader; dsi: AbiReader; dmw: AbiReader };
 let sharedReaders: AbiReaders | null = null;
 /** Un solo proceso lector para todo (nubes, vapor, estabilidad): se pide de a un archivo. */
 export function abiProcess(): AbiReaders {
   return (sharedReaders ??= startAbiProcess());
 }
 function startAbiProcess(): AbiReaders {
-  type Job = { id: number; band: 'C01' | 'C09' | 'C13' | 'DSI' | 'RR' | 'DMW'; url: string; t: number; ok: (d: Uint8Array) => void; fail: (e: Error) => void };
+  type Job = { id: number; band: 'C01' | 'C09' | 'C13' | 'DSI' | 'DMW'; url: string; t: number; ok: (d: Uint8Array) => void; fail: (e: Error) => void };
   let child: ChildProcess | null = null;
   let seq = 0;
   /** Se manda un archivo por vez: el lector puede cerrarse después de cualquiera (ver abi-proc.ts) sin perder otros. */
@@ -100,7 +100,7 @@ function startAbiProcess(): AbiReaders {
       queue.push({ id: ++seq, band, url, t, ok, fail });
       pump();
     });
-  return { ir: run('C13'), vis: run('C01'), wv: run('C09'), dsi: run('DSI'), rr: run('RR'), dmw: run('DMW') };
+  return { ir: run('C13'), vis: run('C01'), wv: run('C09'), dsi: run('DSI'), dmw: run('DMW') };
 }
 
 /** ir: temperatura del tope · wv: vapor de agua · foto: temperatura, brillo visible y cuánto es de día. */
@@ -350,6 +350,12 @@ export class GoesSat {
   irFrame(id: string): { time: number; ir: Uint8Array } | null {
     const f = this.imagen(id);
     return f ? { time: f.time, ir: f.ir } : null;
+  }
+
+  /** Todas las que hay, en memoria y en el disco, sin ralear. */
+  guardadas(): { id: string; t: number }[] {
+    const m = new Map([...(this.hist?.imagenes() ?? []), ...[...this.data].map(([id, f]) => [id, f.time] as [string, number])]);
+    return [...m].map(([id, t]) => ({ id, t })).sort((a, b) => a.t - b.t);
   }
 
   private imagen(id: string): Frame | null {

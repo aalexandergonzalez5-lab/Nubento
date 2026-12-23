@@ -61,6 +61,8 @@ export interface Trayecto {
   /** En la punta de la línea: rumbo y velocidad. Arriba de la tormenta: rayos por minuto, o qué puede traer. Debajo, nada. */
   label: string;
   badge: string;
+  /** Cuánto importa su cartel frente a los de al lado. */
+  peso?: number;
 }
 
 export class TrayectoriasLayer {
@@ -101,8 +103,8 @@ export class TrayectoriasLayer {
           'fill-color': col(dark ? '#f1f5f9' : '#0f172a'),
           // De cerca la zona ocupa media pantalla: más transparente para que se siga viendo lo de abajo.
           'fill-opacity': ['interpolate', ['linear'], ['zoom'],
-            7, ['case', ['==', ['get', 'part'], 'near'], dark ? 0.16 : 0.2, dark ? 0.2 : 0.26],
-            10, ['case', ['==', ['get', 'part'], 'near'], dark ? 0.07 : 0.09, dark ? 0.09 : 0.11],
+            7, ['*', ['to-number', ['get', 'f']], ['case', ['==', ['get', 'part'], 'near'], dark ? 0.16 : 0.2, dark ? 0.2 : 0.26]],
+            10, ['*', ['to-number', ['get', 'f']], ['case', ['==', ['get', 'part'], 'near'], dark ? 0.07 : 0.09, dark ? 0.09 : 0.11]],
           ] as never,
           'fill-antialias': true,
         },
@@ -260,8 +262,9 @@ export class TrayectoriasLayer {
         'text-size': ['interpolate', ['linear'], ['zoom'], 5, ['case', ['==', ['get', 'j'], '1'], 10.5, 9] as never, 9, ['case', ['==', ['get', 'j'], '1'], 13, 11] as never] as never,
         'text-offset': [0, -1.3],
         'text-max-width': 20,
-        'text-allow-overlap': true,
-        'symbol-sort-key': ['case', ['==', ['get', 'j'], '1'], 0, 1] as never,
+        'text-allow-overlap': false,
+        // Donde se amontonan se escribe el que más importa: el del salto y el de más rayos.
+        'symbol-sort-key': ['to-number', ['get', 'o']] as never,
       },
       paint: { 'text-color': ['case', ['==', ['get', 'j'], '1'], dark ? '#fbbf24' : '#b45309', ink] as never, 'text-halo-color': halo, 'text-halo-width': 1.8 },
     });
@@ -301,13 +304,16 @@ export class TrayectoriasLayer {
     const zone = this.style === 'zona' || this.style === 'ambas';
     const line = this.style !== 'zona';
     for (const t of this.tracks) {
-      if (t.badge) features.push({ type: 'Feature', properties: { k: 'badge', label: t.badge, j: t.badge.includes('SALTO') ? '1' : '0' }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
+      if (t.badge) features.push({ type: 'Feature', properties: { k: 'badge', label: t.badge, j: t.badge.includes('SALTO') ? '1' : '0', o: String(-(t.peso ?? 0) - (t.badge.includes('SALTO') ? 1e4 : 0)) }, geometry: { type: 'Point', coordinates: [t.lon, t.lat] } });
       const punta = (n: number) => `${n * STEP_MIN} min${this.labels ? `\n${t.label}` : ''}`;
       // Las casi quietas no se dibujan (un círculo suelto confunde).
       if (!t.path.length) continue;
       if (zone) {
-        features.push({ type: 'Feature', properties: { k: 'cone', part: 'far', c: t.color }, geometry: { type: 'Polygon', coordinates: [t.cone] } });
-        features.push({ type: 'Feature', properties: { k: 'cone', part: 'near', c: t.color }, geometry: { type: 'Polygon', coordinates: [t.coneNear] } });
+        // Con varias tormentas juntas las zonas se enciman y taparían el mapa: cada una va más clara.
+        const cos = Math.cos((t.lat * Math.PI) / 180), al = this.tracks.filter((o) => o.path.length && Math.hypot((o.lon - t.lon) * cos, o.lat - t.lat) < 0.8).length;
+        const f = (1 / Math.max(1, al)).toFixed(2);
+        features.push({ type: 'Feature', properties: { k: 'cone', part: 'far', c: t.color, f }, geometry: { type: 'Polygon', coordinates: [t.cone] } });
+        features.push({ type: 'Feature', properties: { k: 'cone', part: 'near', c: t.color, f }, geometry: { type: 'Polygon', coordinates: [t.coneNear] } });
       }
       if (t.past.length) features.push({ type: 'Feature', properties: { k: 'past' }, geometry: { type: 'LineString', coordinates: [...t.past, [t.lon, t.lat]] } });
       for (const p of t.past) features.push({ type: 'Feature', properties: { k: 'pastdot' }, geometry: { type: 'Point', coordinates: p } });

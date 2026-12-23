@@ -1,7 +1,7 @@
 /**
  * Seguimiento de tormentas por satélite (el dibujo está en trayectorias-layer.ts): convierte cada tormenta del
- * GOES-19 (server/providers/goes/tormentas.ts) en una trayectoria. El movimiento lo mide el servidor comparando la
- * nube con la imagen anterior; acá solo se proyecta. Funciones puras, sin mapa.
+ * GOES-19 (server/providers/goes/tormentas.ts) en una trayectoria. El rumbo lo calcula el servidor con los rayos, el
+ * viento y las tormentas vecinas (server/rumbo.ts); acá solo se proyecta. Funciones puras, sin mapa.
  */
 import { colorPeligro, etiqueta, type PeligroId } from '../../shared/peligros.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
@@ -10,7 +10,7 @@ import { conePolygon, frontBars, headingShort, uncertainty } from './trayectoria
 
 const KM = 111.32;
 const STEP_MIN = 15;
-/** Más lento que esto no se dibuja: el píxel del satélite (~2–3 km cada 10 min) no distingue menos. */
+/** Más lento que esto no se dibuja la flecha: con menos no se distingue para dónde va. */
 export const SAT_MIN_KMH = 10;
 /** Más rápido es casi seguro una mala coincidencia. */
 const MAX_KMH = 120;
@@ -65,9 +65,10 @@ export function satTracks(storms: SatStorm[], past: { min: number; storms: SatSt
       cone: moves ? ring(horizon) : [],
       coneNear: moves ? ring(horizon / 2) : [],
       color: (que && colorPeligro(s.pel, que)) || '',
-      label: `${headingShort(mv.heading)} ${Math.round(mv.kmh)} km/h`,
+      label: moves ? `${headingShort(mv.heading)} ${Math.round(mv.kmh)} km/h` : 'casi quieta',
       // Con un parámetro de «Severo», la línea dice eso; si no hay nada que decir de esta tormenta, no se escribe.
       badge: que ? pel || '' : jump ? `SALTO DE RAYOS · ${n1(s.perMin)}/min` : `${n1(s.perMin)} rayos/min`,
+      peso: s.perMin,
     });
   }
   return out;

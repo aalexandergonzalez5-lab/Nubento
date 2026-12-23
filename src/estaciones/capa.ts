@@ -97,11 +97,10 @@ function ponerModelos(map: MlMap, es: EstacionMeteo[]) {
   texto('f', T.raf, 'top-left', 9, 11, 11);
 }
 
-/** Los carteles de las tormentas que se seguían dibujando encima: con estaciones completas dejan su lugar libre. */
+/** Los carteles de las tormentas: con estaciones completas dejan su lugar libre. */
 const CARTELES = 'nb-nowcast-badge';
 function despejar(map: MlMap, si: boolean) {
   if (!map.getLayer(CARTELES)) return;
-  map.setLayoutProperty(CARTELES, 'text-allow-overlap', !si);
   // Se ubica primero lo que está más arriba.
   if (si) for (const l of map.getLayersOrder().filter((x) => x.startsWith('nb-esm'))) map.moveLayer(l);
 }

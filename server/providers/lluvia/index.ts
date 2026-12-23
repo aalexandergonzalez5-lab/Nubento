@@ -1,11 +1,10 @@
 /**
- * Lluvia estimada por satélite: producto operativo «Enterprise Rain Rate» de NOAA (RRQPE, compuesto global de los
- * satélites geoestacionarios, 0,02° y cada 10 min), del bucket público de AWS `noaa-enterprise-rainrate-pds`.
+ * Lluvia estimada por satélite, calculada por Nubento (calculo.ts) con cada imagen del GOES-19 y los rayos de esos minutos. No baja nada:
+ * usa lo que ya se guardó de nubes y rayos.
  *
- * Se baja una imagen nueva cada 10 min (~5 MB), se recorta a la región y se guarda en un byte por celda, comprimida.
- * Con 24 h de imágenes se suman los acumulados, y se ajustan con los pluviómetros oficiales (ajuste.ts): sin eso no se
- * muestran, porque el satélite puede dar muchas veces más de lo que llovió. Al navegador le llegan teselas PNG donde el gris ES el código del valor
- * (ver shared/lluvia.ts), y las pinta con la paleta elegida.
+ * Se guarda un byte por celda, comprimido. Con 24 h de imágenes se suman los acumulados, y se ajustan con los pluviómetros oficiales
+ * (ajuste.ts): sin eso no se muestran. Al navegador le llegan teselas PNG donde el gris ES el código del valor (ver shared/lluvia.ts), y
+ * las pinta con la paleta elegida.
  */
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -16,27 +15,23 @@ import { accHours, RR_GRID, RR_STEP_MIN, rrCode, rrValue, type RainFrame, type R
 import { ralear } from '../../../shared/historia.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { encodePngIndexed } from '../../png.ts';
-import { errorText, httpGlm, listKeys, type GlmUpstream } from '../glm/index.ts';
-import type { AbiReader } from '../goes/index.ts';
+import { errorText } from '../glm/index.ts';
+import type { Flash } from '../glm/parse.ts';
 import { ajustar, campo, type Pluvio } from './ajuste.ts';
+import { VENTANA_MIN } from './calculo.ts';
+import { calcularEnHilo, type Calcular } from './hilo.ts';
 
-export const RR_BUCKET = 'https://noaa-enterprise-rainrate-pds.s3.amazonaws.com';
-const PRODUCT = 'BLEND/RainRate-Blend-INST';
 const STEP = RR_STEP_MIN * 60_000;
-const MIN_REFRESH_MS = 60_000;
-const POLL_MS = 150_000;
+const MIN_REFRESH_MS = 20_000;
+const POLL_MS = 45_000;
+/** Los rayos que se usan terminan un poco después de que el satélite barre la región (a los ~7,5 min de empezar la imagen). */
+const FIN_RAYOS_MS = 9.5 * 60_000;
 const MAX_TILE_BYTES = 12 * 1024 * 1024;
 /** Un acumulado sin al menos esta parte de sus imágenes no se muestra: daría de menos sin avisar. */
 export const MIN_COVERAGE = 0.5;
 const deflateP = promisify(deflate);
-
-const pad = (n: number) => String(n).padStart(2, '0');
-export const hourDir = (ms: number): string => {
-  const d = new Date(ms);
-  return `${PRODUCT}/${d.getUTCFullYear()}/${pad(d.getUTCMonth() + 1)}/${pad(d.getUTCDate())}/${pad(d.getUTCHours())}/`;
-};
-/** «…_s202612221350000_…» → «202612221350». */
-export const rrId = (key: string): string => /_s(\d{12})\d*_/.exec(key)?.[1] ?? '';
+/** AAAAMMDDhhmm (UTC) de una imagen, al turno de 10 minutos. */
+export const idDe = (ms: number): string => new Date(Math.floor(ms / STEP) * STEP).toISOString().replace(/\D/g, '').slice(0, 12);
 export const idTime = (id: string): number => Date.UTC(+id.slice(0, 4), +id.slice(4, 6) - 1, +id.slice(6, 8), +id.slice(8, 10), +id.slice(10, 12));
 
 const MM = Float32Array.from({ length: 256 }, (_, c) => (c ? rrValue(c) : 0));
@@ -46,8 +41,12 @@ const pausa = () => new Promise<void>((r) => setImmediate(r));
 type Acc = { id: string; n: number; pluvios: number; campo: ReturnType<typeof campo>; at: number; grids: Record<number, { g: Uint8Array; coverage: number }> };
 
 export interface RainOptions {
-  up?: GlmUpstream;
-  read: AbiReader;
+  /** Las imágenes de nubes que hay (identificador y hora de inicio), y una de ellas. */
+  imagenes: () => { id: string; t: number }[];
+  ir: (id: string) => Uint8Array | null;
+  /** Rayos entre dos horas; null si faltan. */
+  rayos: (desde: number, hasta: number) => Pick<Flash, 'lon' | 'lat' | 't'>[] | null;
+  calcular?: Calcular;
   /** Carpeta donde se guarda la historia (sobrevive a un reinicio). Sin esto, solo memoria. */
   dir?: string | null;
   /** Horas de historia. */
@@ -56,9 +55,9 @@ export interface RainOptions {
   pluvios?: () => Pluvio[];
 }
 
-export class SatRainNoaa {
-  private up: GlmUpstream;
-  private read: AbiReader;
+export class SatRain {
+  private o: RainOptions;
+  private calcular: Calcular;
   private dir: string | null;
   private keep: number;
   private pluvios: () => Pluvio[];
@@ -75,23 +74,23 @@ export class SatRainNoaa {
   private inflight: Promise<void> | null = null;
   private filling: Promise<void> | null = null;
   private loaded: Promise<void> | null = null;
-  /** Archivos que no se pudieron leer: se prueban un par de veces y no más. */
+  /** Imágenes que no se pudieron calcular: se prueban un par de veces y no más. */
   private failed = new Map<string, number>();
   status: SourceStatus = {
-    id: 'noaa-lluvia',
-    label: 'NOAA · Lluvia estimada por satélite (Enterprise Rain Rate)',
-    url: `${RR_BUCKET}/index.html#${PRODUCT}/`,
+    id: 'lluvia',
+    label: 'Nubento · Lluvia estimada con GOES-19',
+    url: 'https://registry.opendata.aws/noaa-goes/',
     ok: false,
     lastSuccess: null,
     lastAttempt: null,
     error: null,
     items: 0,
-    note: 'Estimación a partir de las nubes, no una medición.',
+    note: 'Cálculo propio a partir de las nubes y los rayos, no una medición.',
   };
 
   constructor(o: RainOptions) {
-    this.up = o.up ?? httpGlm();
-    this.read = o.read;
+    this.o = o;
+    this.calcular = o.calcular ?? calcularEnHilo;
     this.dir = o.dir ?? null;
     this.keep = (o.hours ?? 24) * 3600_000;
     this.pluvios = o.pluvios ?? (() => []);
@@ -117,40 +116,31 @@ export class SatRainNoaa {
     if (!this.dir) return;
     await mkdir(this.dir, { recursive: true });
     for (const f of await readdir(this.dir)) {
-      const id = /^(\d{12})\.bin$/.exec(f)?.[1];
-      if (!id) continue;
-      if (Date.now() - idTime(id) > this.keep + 3600_000) await unlink(join(this.dir, f)).catch(() => undefined);
-      else this.packed.set(id, await readFile(join(this.dir, f)));
+      const id = /^(\d{12})\.mm$/.exec(f)?.[1];
+      // Los .bin eran de la estimación de la NOAA, que se dejó de usar.
+      if (!id ? /\.bin$/.test(f) : Date.now() - idTime(id) > this.keep + 3600_000) await unlink(join(this.dir, f)).catch(() => undefined);
+      else if (id) this.packed.set(id, await readFile(join(this.dir, f)));
     }
-  }
-
-  private async list(from: number, to: number): Promise<Map<string, string>> {
-    const dirs = new Set<string>();
-    for (let t = from; t <= to; t += 3600_000) dirs.add(hourDir(t));
-    dirs.add(hourDir(to));
-    const out = new Map<string, string>();
-    const all = [...dirs];
-    for (let i = 0; i < all.length; i += 6) {
-      const xs = await Promise.all(all.slice(i, i + 6).map((d) => this.up.text(`${RR_BUCKET}/?list-type=2&prefix=${d}`)));
-      for (const k of xs.flatMap(listKeys)) if (rrId(k)) out.set(rrId(k), k);
-    }
-    return out;
   }
 
   private async doRefresh(now: number) {
     this.status.lastAttempt = new Date(now).toISOString();
     try {
       await (this.loaded ??= this.fromDisk().catch(() => undefined));
-      // Lo último (la hora actual y la anterior); la historia que falte se completa de fondo.
-      const recent = await this.list(now - 2 * 3600_000, now);
-      const ids = [...recent.keys()].sort();
-      if (!ids.length) throw new Error('NOAA no publicó lluvia en las últimas horas');
-      await this.load(ids[ids.length - 1], recent.get(ids[ids.length - 1])!);
       this.prune(now);
-      this.filling ??= this.fill(now).catch(() => undefined).finally(() => (this.filling = null));
+      const faltan = () => {
+        const xs = this.o.imagenes().filter((f) => now - f.t <= this.keep && !this.packed.has(idDe(f.t)) && (this.failed.get(idDe(f.t)) ?? 0) < 3);
+        return xs.sort((a, b) => b.t - a.t);
+      };
+      // La más nueva se espera (si sus rayos ya están); la historia que falte se completa de fondo, de lo más nuevo a lo más viejo.
+      for (const f of faltan().slice(0, 2)) if (await this.hacer(f, now)) break;
+      this.filling ??= (async () => {
+        for (const f of faltan()) await this.hacer(f, now);
+      })().catch(() => undefined).finally(() => (this.filling = null));
+      const ult = this.newest();
+      if (!ult || now - idTime(ult) > 60 * 60_000) throw new Error('faltan nubes o rayos de la última hora');
       this.status.ok = true;
       this.status.error = null;
-      this.status.items = this.packed.size;
       this.status.lastSuccess = new Date().toISOString();
     } catch (e) {
       this.status.ok = false;
@@ -158,28 +148,31 @@ export class SatRainNoaa {
     }
   }
 
-  /** Completa la historia, de lo más nuevo a lo más viejo y de a un archivo. */
-  private async fill(now: number) {
-    const missing = [];
-    for (let t = Math.floor(now / STEP) * STEP; t > now - this.keep; t -= STEP) if (!this.packed.has(new Date(t).toISOString().replace(/\D/g, '').slice(0, 12))) missing.push(t);
-    if (!missing.length) return;
-    const keys = await this.list(Math.min(...missing), now);
-    for (const id of [...keys.keys()].sort().reverse()) {
-      if (this.packed.has(id) || now - idTime(id) > this.keep || (this.failed.get(id) ?? 0) >= 2) continue;
-      await this.load(id, keys.get(id)!).catch(() => this.failed.set(id, (this.failed.get(id) ?? 0) + 1));
+  /** Calcula una imagen. false: todavía no se puede (faltan rayos) o falló. */
+  private async hacer(f: { id: string; t: number }, now: number): Promise<boolean> {
+    const id = idDe(f.t), fin = f.t + FIN_RAYOS_MS;
+    if (this.packed.has(id)) return true;
+    const rs = this.o.rayos(fin - VENTANA_MIN * 60_000, fin);
+    if (!rs) {
+      // Los rayos llegan en un minuto o dos; si pasó media hora y siguen faltando, esa imagen queda sin lluvia.
+      if (now - fin > 30 * 60_000) this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
+      return false;
     }
-  }
-
-  private async load(id: string, key: string) {
-    if (this.packed.has(id)) return;
-    const g = await this.read(`${RR_BUCKET}/${key}`, idTime(id));
-    if (g.length !== RR_GRID.W * RR_GRID.H) throw new Error('grilla de lluvia inesperada');
-    const z = (await deflateP(g, { level: 6 })) as Buffer;
-    this.packed.set(id, z);
-    this.status.items = this.packed.size;
-    if (this.dir) {
-      const f = join(this.dir, `${id}.bin`);
-      await writeFile(`${f}.tmp`, z).then(() => rename(`${f}.tmp`, f)).catch(() => undefined);
+    try {
+      const antes = this.o.imagenes().find((x) => Math.abs(f.t - x.t - STEP) < STEP / 4), ir = this.o.ir(f.id);
+      if (!ir) throw new Error('no está la imagen');
+      const g = await this.calcular(ir, antes ? this.o.ir(antes.id) : null, Float32Array.from(rs.flatMap((x) => [x.lon, x.lat, (fin - x.t) / 60_000])));
+      const z = (await deflateP(g, { level: 6 })) as Buffer;
+      this.packed.set(id, z);
+      this.status.items = this.packed.size;
+      if (this.dir) {
+        const a = join(this.dir, `${id}.mm`);
+        await writeFile(`${a}.tmp`, z).then(() => rename(`${a}.tmp`, a)).catch(() => undefined);
+      }
+      return true;
+    } catch {
+      this.failed.set(id, (this.failed.get(id) ?? 0) + 1);
+      return false;
     }
   }
 
@@ -188,7 +181,7 @@ export class SatRainNoaa {
       if (now - idTime(id) > this.keep + STEP) {
         this.packed.delete(id);
         this.open.delete(id);
-        if (this.dir) void unlink(join(this.dir, `${id}.bin`)).catch(() => undefined);
+        if (this.dir) void unlink(join(this.dir, `${id}.mm`)).catch(() => undefined);
       }
     for (const id of this.failed.keys()) if (now - idTime(id) > this.keep) this.failed.delete(id);
   }
@@ -204,7 +197,7 @@ export class SatRainNoaa {
     if (!z) return null;
     const g = new Uint8Array(inflateSync(z));
     this.open.set(id, g);
-    // ~2,8 MB cada una: las que se miran al animar.
+    // ~1,8 MB cada una: las que se miran al animar.
     if (this.open.size > 6) this.open.delete(this.open.keys().next().value!);
     return g;
   }
@@ -378,8 +371,9 @@ export class SatRainNoaa {
    * Tesela de códigos (gris = código). Alejado, cada píxel se queda con el valor más alto de las celdas que cubre: un
    * chaparrón fuerte no desaparece al alejarse. 204: fuera de la región o sin lluvia. 404: no hay esa imagen.
    */
-  tile(p: RainProductId, id: string, z: number, x: number, y: number): { status: number; body: Buffer | null } {
-    const key = `${p}/${id}/${z}/${x}/${y}`;
+  /** `suave`: de cerca, contornos redondeados entre celda y celda en vez de cuadraditos (es solo visual). */
+  tile(p: RainProductId, id: string, z: number, x: number, y: number, suave = false): { status: number; body: Buffer | null } {
+    const key = `${p}/${id}/${z}/${x}/${y}${suave ? 's' : ''}`;
     const hit = this.tiles.get(key);
     if (hit) return hit.length ? { status: 200, body: hit } : { status: 204, body: null };
     const h = accHours(p);
@@ -396,9 +390,26 @@ export class SatRainNoaa {
       return [Math.max(0, Math.floor(a)), Math.min(max - 1, Math.ceil(b) - 1)];
     };
     const cols = Array.from({ length: S }, (_, px) => span(colAt(px), colAt(px + 1), G.W));
+    const cerca = suave && colAt(1) - colAt(0) < 0.8, medio = cerca ? Float64Array.from({ length: S }, (_, px) => colAt(px + 0.5) - 0.5) : null;
     for (let py = 0; py < S; py++) {
       const [j0, j1] = span(rowAt(py), rowAt(py + 1), G.H);
       if (j1 < 0 || j0 >= G.H) continue;
+      if (medio) {
+        // Promedio de las cuatro celdas de alrededor, entre las que llueve; llueve si pesan la mitad o más: ni agranda ni achica la zona.
+        const v = rowAt(py + 0.5) - 0.5, a = Math.floor(v), fy = v - a;
+        for (let px = 0; px < S; px++) {
+          const u = medio[px], b = Math.floor(u), fx = u - b;
+          let s = 0, w = 0, hay = 0;
+          for (let q = 0; q < 4; q++) {
+            const j = a + (q >> 1), i = b + (q & 1), c = j < 0 || i < 0 || j >= G.H || i >= G.W ? 0 : src[j * G.W + i], k = (q >> 1 ? fy : 1 - fy) * (q & 1 ? fx : 1 - fx);
+            if (c) hay += k;
+            if (c > 1) (s += c * k), (w += k);
+          }
+          out[py * S + px] = w >= 0.5 ? Math.round(s / w) : hay >= 0.5 ? 1 : 0;
+          if (w >= 0.5) any = true;
+        }
+        continue;
+      }
       for (let px = 0; px < S; px++) {
         const [i0, i1] = cols[px];
         if (i1 < 0 || i0 >= G.W) continue;
