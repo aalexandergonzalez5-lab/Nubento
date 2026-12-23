@@ -2,6 +2,7 @@
 import type { DatoTop, FilaTop, PeriodoTop, TopsResponse, ValorTop, ZonaTop } from '../../shared/tops.ts';
 import { alDia, type EstacionRio, type RiosResponse } from '../../shared/rios.ts';
 import { LLUVIA, TEMPS, VIENTO, banda } from '../estaciones/ver.ts';
+import { DATOS_RIO, rankRio, type DatoRio } from '../rios/tops.ts';
 import { colorVista, vistaRio } from '../rios/ver.ts';
 import { esc } from '../ui/panel.ts';
 
@@ -50,24 +51,6 @@ export const DATOS: Dato[] = [
   { id: 'baja', k: 'dt24', nombre: 'Donde más bajó contra ayer', corto: 'Más bajó', menor: true, tx: grados, color: () => '#2563eb', barra: true, vale: (v) => v < 0, que: 'Contra la misma hora de ayer. Suele mostrar por dónde pasó el frente.' },
 ];
 const GRANDES = ['max', 'min', 'mm', 'raf'];
-
-interface DatoRio {
-  id: string;
-  nombre: string;
-  corto: string;
-  vista: string;
-  de(v: number): boolean;
-  menor?: boolean;
-  que: string;
-}
-export const DATOS_RIO: DatoRio[] = [
-  { id: 'crece', nombre: 'Los que más crecieron', corto: 'Más creció', vista: 'd24', de: (v) => v >= 0.01, que: 'En 24 horas. Sin el Río de la Plata (marea) ni los sensores que saltan.' },
-  { id: 'baja', nombre: 'Los que más bajaron', corto: 'Más bajó', vista: 'd24', menor: true, de: (v) => v <= -0.01, que: 'En 24 horas. Sin el Río de la Plata (marea) ni los sensores que saltan.' },
-  { id: 'pasado', nombre: 'Los más pasados de la alerta', corto: 'Más pasado de la alerta', vista: 'falta', de: (v) => v >= 0, que: 'Cuánto está cada puerto por arriba de su nivel de alerta oficial.' },
-  { id: 'pico', nombre: 'Los que más van a subir', corto: 'Más va a subir', vista: 'pico', de: (v) => v >= 0.01, que: 'Pronóstico del INA para los próximos días. Lo hace para pocos puertos.' },
-  { id: 'cerca', nombre: 'Los que están por llegar', corto: 'Por llegar a la alerta', vista: 'falta', de: (v) => v < 0, que: 'Los que están abajo de su nivel de alerta, del más cercano al más lejano.' },
-  { id: 'lluvia', nombre: 'Donde más llovió cerca', corto: 'Lluvia cerca', vista: 'lluvia', de: (v) => v > 0, que: 'El pluviómetro que más sumó en 72 h a menos de 50 km. Puede ser de otra cuenca.' },
-];
 
 const km = (a: Punto, b: Punto) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111.2;
 const provCorta = (p: string) => p.replace(/^Tierra del Fuego.*/, 'Tierra del Fuego').replace(/^Ciudad Autónoma de /, '');
@@ -220,10 +203,7 @@ export class Tops {
     const now = Date.now(), yo = this.c.lugar();
     const es = r.estaciones.filter((e) => alDia(e, now)), zonas = this.zonas(new Set(es.map((e) => e.pais)));
     const de = es.filter((e) => (this.zona === 'cerca' ? e.lat !== null && enZona('cerca', e.pais, e as Punto, yo) : enZona(this.zona, e.pais, { lon: 0, lat: 0 }, yo)));
-    const rank = (d: DatoRio) => {
-      const x = vistaRio(d.vista);
-      return de.flatMap((e) => { const v = x.de(e, now); return v !== null && d.de(v) ? [{ e, v }] : []; }).sort((a, b) => (a.v - b.v) * (d.menor ? 1 : -1));
-    };
+    const rank = (d: DatoRio) => rankRio(de, d, now);
     const hay = DATOS_RIO.map((d) => ({ d, xs: rank(d) })).filter((q) => q.xs.length);
     if (!hay.length) return `${zonas}<p class="tp-no">Ahora no hay ríos con estos datos en esta zona.</p>`;
     const act = hay.find((q) => q.d.id === this.rio) ?? hay[0], x = vistaRio(act.d.vista);

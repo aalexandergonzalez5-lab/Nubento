@@ -34,7 +34,8 @@ import { RiosDatos } from './rios/datos.ts';
 import { ponerRios, rioEn } from './rios/capa.ts';
 import { VISTAS_RIO, rioColor, vistaRio } from './rios/ver.ts';
 import type { RioPerfil } from './rios/perfil.ts';
-import { rioInicio, riosAltos, riosTab } from './rios/panel.ts';
+import { rioInicio, riosAltos, riosTab, type ParteRios } from './rios/panel.ts';
+import { leerNino, type NinoModel } from './rios/nino.ts';
 import { leerEnGrafico } from './rios/curva.ts';
 import { SondeosDatos } from './sondeos/datos.ts';
 import { ponerSondeos, sondeoEn } from './sondeos/capa.ts';
@@ -86,6 +87,9 @@ const state = {
   rioFiltro: 'altos' as FiltroRios,
   rioPerfil: null as RioPerfil | null,
   rioDias: 10 as DiasCurva,
+  rioParte: 'ahora' as ParteRios,
+  rioTop: 'crece',
+  rioPuerto: 'ina-19',
   sond: { id: null as string | null, t: null as string | null },
   rioPais: null as EstacionRio['pais'] | null,
   rioTope: 30,
@@ -499,6 +503,7 @@ function abrirEstacion(e: EstacionMeteo) {
   estAro.setLngLat([e.lon, e.lat]).addTo(map);
 }
 
+const ninoModelo = (): NinoModel => ({ ...(state.rioParte === 'nino' ? rios.nino() : { data: null, error: false }), estaciones: rios.data?.estaciones ?? [], puerto: state.rioPuerto, now: Date.now() });
 const diasRio = (e: EstacionRio): DiasCurva => (e.fuente === 'INA' ? state.rioDias : 10);
 /** Los ríos se ven con su interruptor prendido o mientras se mira la pestaña. */
 const riosEnMapa = () => prefs.mostrarRios || state.tab === 'rios';
@@ -1237,6 +1242,9 @@ function render() {
             viejos: prefs.datosViejos,
             perfil: state.rioPerfil,
             dias: state.rioDias,
+            parte: state.rioParte,
+            top: state.rioTop,
+            nino: ninoModelo(),
           })
         : '',
     inicioHtml: (() => {
@@ -1332,11 +1340,14 @@ panelBody.addEventListener('change', (e) => {
   if (k) setPref(k, el.checked);
 });
 panelBody.addEventListener('click', (e) => {
-  const d = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-rv], [data-rviejos], [data-rpf], [data-rdias]')?.dataset;
+  const d = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-rv], [data-rviejos], [data-rpf], [data-rdias], [data-rpt], [data-rtop], [data-rnp]')?.dataset;
   if (!d) return;
   if (d.rv) return setPref('rioVer', d.rv);
   if (d.rviejos !== undefined) return setPref('datosViejos', !prefs.datosViejos);
   if (d.rpf) state.rioPerfil = state.rioPerfil === d.rpf ? null : (d.rpf as RioPerfil);
+  if (d.rpt) { state.rioParte = d.rpt as ParteRios; state.rioTope = 30; }
+  if (d.rtop) { state.rioTop = d.rtop; state.rioTope = 30; }
+  if (d.rnp) state.rioPuerto = d.rnp;
   if (d.rdias) state.rioDias = Number(d.rdias) as DiasCurva;
   render();
 });
@@ -1380,6 +1391,8 @@ for (const ev of ['pointerdown', 'pointermove'] as const)
     const er = svg && rios.estacion(svg.dataset.rioGraf!);
     const c = er && rios.curva(er.id, diasRio(er)).c;
     if (svg && c) leerEnGrafico(svg, e.clientX, c);
+    const ng = (e.target as Element).closest<SVGSVGElement>('[data-nino-graf]');
+    if (ng) leerNino(ng, e.clientX, ninoModelo());
     const sk = (e.target as Element).closest<SVGSVGElement>('[data-sk]');
     const q = sk && sondeos.data?.estaciones.find((x) => x.id === state.sond.id);
     const d = q && sondeos.perfil(q.id, q.sondeos.find((s) => s.t === state.sond.t)?.t ?? q.sondeos[0].t).d;

@@ -364,6 +364,7 @@ export function createApi(opts: ApiOptions): Api {
         return json({ error: (e as Error).message }, 502, { 'cache-control': 'no-store' });
       }
     }
+    if (url.pathname === '/api/rios/nino') return json(await rios.nino.response(), 200, { 'cache-control': 'public, max-age=600' });
     if (url.pathname !== '/api/rios') return json({ error: 'no existe' }, 404);
     if (!riosSnap || Date.now() - riosSnap.at > 60_000) {
       const r = rios.response((estaciones?.response()?.estaciones ?? []).flatMap((e) => (e.r?.mm72 ? [{ lon: e.lon, lat: e.lat, mm: e.r.mm72[0] }] : [])));

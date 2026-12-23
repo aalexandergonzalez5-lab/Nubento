@@ -1,4 +1,5 @@
 /** Baja la altura de los ríos: la lista cada 10 min con la página a la vista, y la curva de una estación al abrirla. */
+import type { NinoResponse } from '../../shared/nino.ts';
 import type { CurvaRio, DiasCurva, EstacionRio, RiosResponse } from '../../shared/rios.ts';
 
 const CADA_MS = 10 * 60_000;
@@ -39,6 +40,24 @@ export class RiosDatos {
     }
     clearTimeout(this.timer);
     if (!document.hidden) this.timer = window.setTimeout(() => void this.tick(), next);
+  }
+
+  private n: { at: number; d: NinoResponse | null; error: boolean; busy: boolean } = { at: 0, d: null, error: false, busy: false };
+  /** El Niño y las crecidas de antes: se baja recién al abrir esa parte. */
+  nino(): { data: NinoResponse | null; error: boolean } {
+    const n = this.n;
+    if (!n.busy && Date.now() - n.at > (n.error ? 15_000 : n.d?.enso && n.d.puertos.every((p) => p.ahora) ? 3600_000 : 60_000)) {
+      n.busy = true;
+      void fetch('/api/rios/nino')
+        .then(async (r) => {
+          if (!r.ok) throw new Error(String(r.status));
+          n.d = (await r.json()) as NinoResponse;
+          n.error = false;
+        })
+        .catch(() => { n.error = true; setTimeout(() => this.onChange(), 16_000); })
+        .finally(() => { n.at = Date.now(); n.busy = false; this.onChange(); });
+    }
+    return { data: n.d, error: n.error };
   }
 
   estacion(id: string | null): EstacionRio | null {

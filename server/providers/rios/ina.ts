@@ -263,6 +263,14 @@ export class Ina {
   }
 
   /** Curva de los últimos días y el pronóstico de una estación. */
+  /** Todas las alturas de una estación desde una fecha: [ms, m]. */
+  async desde(id: string, desde: number, now = Date.now()): Promise<[number, number][]> {
+    const n = Number(/^ina-(\d+)$/.exec(id)?.[1]);
+    if (!n) return [];
+    const rows = await this.json<Obs[]>(`obs/puntual/observaciones?series_id=${n}&timestart=${new Date(desde).toISOString()}&timeend=${new Date(now + HOUR).toISOString()}&format=json`);
+    return rows.filter((o) => o.valor !== null && Math.abs(o.valor) <= H_MAX).map((o): [number, number] => [Date.parse(o.timestart), o.valor!]).sort((a, b) => a[0] - b[0]);
+  }
+
   async curva(id: string, now = Date.now(), dias = 10): Promise<CurvaRio | null> {
     const n = Number(/^ina-(\d+)$/.exec(id)?.[1]);
     const s = this.vivas(now).find((x) => x.id === n);
