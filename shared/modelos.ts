@@ -16,11 +16,11 @@ export interface ModelDay {
   ship: number | null;
   /** CAPE más alto en los pasos con tormenta (0: ninguno). null o ausente: corrida guardada por una versión anterior. */
   capeStorm?: number | null;
-  /** Índice de tornado para Sudamérica (docs/tornados.md) en los pasos con tormenta (0: ninguno). null en ICON. */
-  tor?: number | null;
+  /** Índice de supercelda para Sudamérica (docs/tornados.md) en los pasos con tormenta (0: ninguno). null en ICON. */
+  rota?: number | null;
   /** SHIP e índice de tornado más altos del día, haya o no tormenta en el modelo: el ambiente de una tormenta que ya está. */
   shipDia?: number | null;
-  torDia?: number | null;
+  rotaDia?: number | null;
   /** Cortante de viento 0–6 km máxima (m/s). */
   shear: number | null;
   /** Cortante 0–1 km máxima (m/s). null en ICON. */
@@ -43,7 +43,7 @@ export interface ModelDay {
   /** Lluvia del día (mm). */
   precip: number | null;
   /** Madrugada, mañana, tarde y noche (6 h cada una): lluvia (mm), temperatura media y CAPE más alto. Solo ECMWF y GFS, hoy y mañana. */
-  partes?: { mm: number | null; t: number | null; cape?: number | null; tor?: number | null }[] | null;
+  partes?: { mm: number | null; t: number | null; cape?: number | null; rota?: number | null }[] | null;
   /** Isoterma de 0 °C más baja del día (m sobre el suelo). */
   fzl: number | null;
 }
@@ -79,6 +79,12 @@ export const SUPERCELL_SHEAR_MS = 18;
  */
 export const SUP_CAPE = 1000;
 export const SUP_SHEAR_MS = 20;
+/**
+ * Índice de supercelda para Sudamérica (`superceldaSur`: energía × giro del viento 0–3 km × viento en altura) desde el que el
+ * ambiente es de supercelda. Marca la misma superficie de tormenta que la señal de arriba (7,7 %) y reconoce más de los 76 casos
+ * severos comparados: 50 contra 38 % (docs/superceldas.md). El modelo que no da el giro (ICON) sigue con la señal de arriba.
+ */
+export const SUP_SUR = 2.3;
 /** SPC (help_shr1): cortante 0–1 km de más de 15–20 kt favorece tornados en superceldas (15 kt = 7,7 m/s). */
 export const TORNADO_SHEAR01_MS = 7.7;
 /**
@@ -96,11 +102,6 @@ export const ORG_SHEAR_MS = 12.5;
 /** SHIP con el que alcanza para granizo grande si además hay ambiente de supercelda, y desde el que suele caer el de 5 cm (SPC: 1,5 a 2). */
 export const SHIP_CON_SUP = 0.5;
 export const SHIP_CINCO_CM = 1.5;
-/**
- * Índice de tornado desde el que el ambiente es poco favorable, favorable y muy favorable. Comparado con 76 tornados de acá:
- * llegan a 1 el 79 %, a 2 el 57 % y a 3 el 38 %; las tormentas comunes, el 25, el 8 y el 2,5 % (docs/tornados.md).
- */
-export const TORNADO_NIVEL = [1, 2, 3];
 
 /** SPC/NWS (spc.noaa.gov/faq, 4.2 y 4.3): tormenta severa con ráfagas de 58 mph (93 km/h) o más; significativa, 75 mph (121 km/h). */
 export const GUST_SEVERE_MS = 58 * 0.44704;
@@ -123,8 +124,10 @@ export const daySignals = (d: ModelDay) => {
     hail: d.ship !== null && (d.ship >= SHIP_FAVORABLE || (sup && d.ship >= SHIP_CON_SUP)),
     ship1: d.ship !== null && d.ship > SHIP_FAVORABLE,
     ship4: d.ship !== null && d.ship > SHIP_VERY_HIGH,
+    /** Viento y energía de supercelda, sin mirar el giro: lo usan el granizo y el nivel del día (y con él los avisos). */
     sup,
-    /** Tornado: supercelda e índice favorable, los dos con tormenta. */
+    /** Ambiente de supercelda: el índice con el giro del viento; sin ese dato, la señal anterior. */
+    rota: typeof d.rota === 'number' ? d.rota >= SUP_SUR : sup,
     gust: (d.gust ?? 0) >= GUST_SEVERE_MS,
     gustSig: (d.gust ?? 0) >= GUST_SIG_MS,
     /** Ráfaga que podría dar una tormenta (WINDEX) de tormenta severa, 93 km/h o más, o 121 km/h o más. */
@@ -173,7 +176,7 @@ export function consensusDay(days: ModelDay[]): ModelDay {
   return {
     date: days[0]?.date ?? '',
     steps: Math.max(0, ...days.map((d) => d.steps)),
-    cape: c('cape'), ship: c('ship'), capeStorm: c('capeStorm'), tor: c('tor'), shipDia: c('shipDia'), torDia: c('torDia'), shear: c('shear'), shear01: c('shear01'), lr75: c('lr75'), pwat: c('pwat'),
+    cape: c('cape'), ship: c('ship'), capeStorm: c('capeStorm'), rota: c('rota'), shipDia: c('shipDia'), rotaDia: c('rotaDia'), shear: c('shear'), shear01: c('shear01'), lr75: c('lr75'), pwat: c('pwat'),
     shearStorm: c0('shearStorm'), windex: c0('windex'), tmax: c('tmax'), tmin: c('tmin'), peakHour: peak === null ? null : Math.round(peak), gust: c('gust'), precip: c('precip'), fzl: c('fzl'),
   };
 }
@@ -192,27 +195,10 @@ export const chanceOf = (n: number, of: number): Chance => (!n || !of ? 0 : of =
 export type Grado = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export const GRADOS = [6, 5, 4, 3, 2, 1] as const;
 export const GRADO_TEXT: Record<Grado, string> = { 0: 'Casi nulo', 1: 'Muy bajo', 2: 'Bajo', 3: 'Medio', 4: 'Alto', 5: 'Muy alto', 6: 'Extremo' };
-/** Lo mismo para el ambiente de tornados: nunca como riesgo ni probabilidad. */
-export const TORNADO_GRADO: Record<Grado, string> = { 0: 'Sin señal', 1: 'Poco favorable', 2: 'Algo favorable', 3: 'Favorable', 4: 'Muy favorable', 5: 'Muy marcado', 6: 'Excepcional' };
 /** Fuerza: 0 apenas pasa el límite, 1 clara, 2 grande, 3 enorme. «Extremo» pide todos los modelos y fuerza 3. */
 export const gradoDe = (c: number, fuerza: number): Grado => (c ? [[1, 2, 2, 3], [2, 3, 4, 4], [3, 4, 5, 6]][c - 1][fuerza] : 0) as Grado;
-/** Desde dónde se pasa a fuerza 1, 2 y 3: SHIP; ráfaga (km/h); CAPE × cortante de la tormenta (m³/s³); lluvia del día (mm). */
-export const FUERZA = { granizo: [1, 1.5, 2.5], rafagas: [93, 110, 130], supercelda: [60_000, 100_000, 150_000], lluvia: [50, 80, 120] } as const;
-/** Índice de tornado de cada nivel. De los 76 tornados comparados llega el 79, 66, 57, 38, 22 y 7 %; de las tormentas comunes, el 25, 14, 8, 2,5, 0,7 y 0,1 %. */
-export const TORNADO_CORTES = [1, 1.5, 2, 3, 4, 6] as const;
-/** Tornados: nunca como probabilidad. Dice qué tan favorable es el ambiente; aun así casi ninguna tormenta da uno. */
-export const TORNADO_TEXT: Record<Chance, string> = { 0: 'Sin señal', 1: 'Poco favorable', 2: 'Algo favorable', 3: 'Favorable' };
-/** Qué tan favorable es el ambiente: el valor del medio de los modelos. «Muy» solo si ninguno baja de favorable. Nunca más que la chance de tormenta. */
-export function ambienteTornado(xs: number[], tormenta: Chance): Chance {
-  const i = consensus(xs) ?? 0, c = TORNADO_NIVEL.filter((v) => i >= v).length;
-  return Math.min(tormenta, c === 3 && Math.min(...xs) < TORNADO_NIVEL[1] ? 2 : c) as Chance;
-}
-/** Lo mismo en seis niveles. Con la tormenta dudosa no pasa de 2 o de 4, y con los modelos en desacuerdo, de 3. */
-export function gradoTornado(xs: number[], tormenta: Chance): Grado {
-  const i = consensus(xs) ?? 0, g = TORNADO_CORTES.filter((v) => i >= v).length;
-  return Math.min([0, 2, 4, 6][tormenta], xs.length && Math.min(...xs) < TORNADO_NIVEL[1] ? 3 : 6, g) as Grado;
-}
-
+/** Desde dónde se pasa a fuerza 1, 2 y 3: SHIP; ráfaga (km/h); índice de supercelda; lluvia del día (mm). */
+export const FUERZA = { granizo: [1, 1.5, 2.5], rafagas: [93, 110, 130], supercelda: [6, 12, 20], lluvia: [50, 80, 120] } as const;
 /**
  * Nivel del día (resumen propio de Nubento, no del SPC ni una probabilidad): 0 si ningún modelo da lluvia con
  * inestabilidad; si alguno la da, 1. Para pasar de ahí la tormenta tiene que ser al menos «media» (más de la mitad de los
@@ -221,7 +207,6 @@ export function gradoTornado(xs: number[], tormenta: Chance): Grado {
  * o supercelda junto con granizo de 5 cm o ráfagas posibles de 121 km/h. El WINDEX solo no alcanza.
  * El viento en altura solo (señal de supercelda sin granizo ni ráfagas) no cuenta: en verano hay casi todos los días en el
  * centro del país y «fuertes» salía siempre. Se sigue viendo en la fila de superceldas.
- * El ambiente de tornado no cuenta: se ve solo en su mapa y no puede cambiar un aviso.
  */
 export function dayLevel(days: ModelDay[]): { level: DayLevel; wet: number; of: number } {
   const wet = days.filter((d) => daySignals(d).wet).length;
@@ -257,12 +242,10 @@ export function dayProbs(ds: ModelDay[]) {
   const storm = p((_, s) => s.wet);
   // Sin tormenta no hay granizo: nunca más probable que la tormenta misma (pasa cuando un modelo no da el índice).
   const tope = (q: Prob): Prob => ({ ...q, c: Math.min(q.c, storm.c) as Chance });
-  const cd = consensusDay(ds), sup = tope(p((_, s) => s.wet && s.sup, (d) => d.shear !== null)), sgust = tope(p((_, s) => s.wet && s.stormGust, (d) => d.lr75 !== null));
-  const ts = ds.flatMap((d) => (typeof d.tor === 'number' ? [d.tor] : []));
+  const cd = consensusDay(ds), sup = tope(p((_, s) => s.wet && s.rota, (d) => d.shear !== null)), sgust = tope(p((_, s) => s.wet && s.stormGust, (d) => d.lr75 !== null));
   return {
     cd,
     storm,
-    tor: { n: ts.filter((x) => x >= TORNADO_NIVEL[1]).length, of: ts.length, c: ambienteTornado(ts, storm.c) },
     hail: tope(p((_, s) => s.wet && s.hail, (d) => d.ship !== null)),
     hail4: tope(p((_, s) => s.wet && s.ship4, (d) => d.ship !== null)),
     gust: p((_, s) => s.wet && s.gust),

@@ -437,16 +437,6 @@ async function capa(g: CanvasRenderingContext2D, id: Capa, pal: Palette | null):
           g.arc(cx, cy, 13, 0, 7);
           g.fill();
         });
-    case 'tornado':
-      await sandwich(g);
-      return () =>
-        trazo(g, 15, () => {
-          // Un embudo: franjas cada vez más cortas que se van para un lado.
-          for (const [x0, x1, y] of [[128, 344, 112], [150, 318, 146], [178, 296, 180], [204, 278, 214], [214, 252, 246]]) {
-            curva(g, [[x0, y], [x1, y]]);
-            g.stroke();
-          }
-        });
     case 'altura':
       await sandwich(g);
       return () =>

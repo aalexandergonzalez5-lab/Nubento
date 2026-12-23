@@ -37,7 +37,7 @@ del ICON vienen comprimidos con CCSDS/AEC: el decodificador (`server/providers/g
   associated with vertical shear values of 35-40 knots and greater». En la página se marca desde 35 kt (18 m/s).
 - **Cortante 0–1 km** (ECMWF y GFS): se calcula (SPC, help_shr1: más de 15–20 kt favorece tornados en superceldas)
   pero **por ahora no se muestra**; queda para más adelante.
-- **Superceldas** (señal de Nubento): en un mismo paso del modelo, lluvia, MUCAPE de 1000 J/kg o más y cortante
+- **Superceldas**: el índice con el giro del viento ([superceldas.md](superceldas.md)). En el ICON, que no lo da, la señal anterior: en un mismo paso del modelo, lluvia, MUCAPE de 1000 J/kg o más y cortante
   0–6 km de 20 m/s o más. Son los valores con que el SPC normaliza su índice de superceldas (SCP,
   <https://www.spc.noaa.gov/exper/mesoanalysis/help/help_scp.html>). No es el SCP: falta la helicidad. Antes se
   juntaba la cortante máxima del día con la CAPE máxima del día (de momentos distintos) y con solo 100 J/kg, y daba
@@ -67,11 +67,10 @@ del ICON vienen comprimidos con CCSDS/AEC: el decodificador (`server/providers/g
 Valores: los de la **casilla del punto** (el máximo de los pasos del día). Antes se tomaba el máximo de las casillas
 vecinas y eso inflaba el SHIP; se cambió.
 
-**Índice de tornado para Sudamérica** (ECMWF y GFS, `tornadoSur` en `calc.ts`):
-√(CAPE/1000) × ((2000 − base de la nube)/1000) × (helicidad 0–3 km/170) × (cortante 0–6 km/20), el más alto a unos 75 km.
-La helicidad es para una supercelda del hemisferio sur (se desvía a la izquierda; Bunkers y otros 2000). Se guarda el valor en
-los pasos con tormenta (del día y de cada parte) y el más alto del día para las tormentas que el satélite ya ve. De dónde sale y
-cuánto acierta: [tornados.md](tornados.md).
+**Índice de supercelda para Sudamérica** (ECMWF y GFS, `superceldaSur` en `calc.ts`):
+(CAPE/1000) × (helicidad 0–3 km/100) × (cortante 0–6 km/20), en el punto. La helicidad es para una supercelda del hemisferio sur (se
+desvía a la izquierda; Bunkers y otros 2000). Se guarda el valor en los pasos con tormenta (del día y de cada parte) y el más alto del
+día para las tormentas que el satélite ya ve. De dónde sale y cuánto acierta: [superceldas.md](superceldas.md).
 
 **Qué no se calcula**: el SCP (supercell composite) y el STP de capa efectiva del SPC necesitan capas efectivas,
 CIN, altura de la base de la nube y el movimiento de la tormenta, que no salen bien de los datos abiertos; por eso

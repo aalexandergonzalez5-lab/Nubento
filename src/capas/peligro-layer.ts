@@ -6,7 +6,6 @@
 import type { Map as MlMap } from 'maplibre-gl';
 import { ponerDatos } from '../map/datos.ts';
 import { ALT_STOPS, colorPeligro, etiqueta, PEL_COLORS, PEL_NOMBRE, ZONA_KM, type PeligroId, type TrazaResponse } from '../../shared/peligros.ts';
-import { TORNADO_TEXT } from '../../shared/modelos.ts';
 import { porNucleo, type SatStormsResponse } from '../../shared/tormentas-sat.ts';
 
 const SRC = 'nb-pel';
@@ -120,7 +119,6 @@ function circulo(lon: number, lat: number, km: number): [number, number][] {
 /** Referencias del parámetro elegido. */
 export function peligroLegendHtml(q: PeligroId): string {
   const punto = (c: string, t: string) => `<span><i style="background:${c};border-radius:50%;width:10px;height:10px"></i>${t}</span>`;
-  const colores = q === 'altura' ? ALT_STOPS.map(([v, c]) => punto(c, `${v}`)).join('') + '<span>km</span>' : ([1, 2, 3] as const).map((i) => punto(PEL_COLORS[i], q === 'tornado' ? TORNADO_TEXT[i].toLowerCase() : ['baja', 'media', 'alta'][i - 1])).join('');
-  const ojo = q === 'tornado' ? '<div class="rl-words rl-static">Es solo el ambiente: el satélite no ve tornados, y aun con todo a favor casi ninguna tormenta da uno.</div>' : '';
-  return `<div class="rl-sat rl-pel"><div class="rl-title"><span class="rl-t">${PEL_NOMBRE[q]} <span class="muted">(estimado, no oficial)</span></span></div><div class="rl-types rl-clave">${colores}</div><details class="rl-que"><summary>Qué es cada cosa</summary>${ojo}<div class="rl-words rl-static">Rayado: dónde está ahora lo más fuerte de cada tormenta. Lila: por dónde pasó. Tocá una tormenta para ver por qué.</div></details></div>`;
+  const colores = q === 'altura' ? ALT_STOPS.map(([v, c]) => punto(c, `${v}`)).join('') + '<span>km</span>' : ([1, 2, 3] as const).map((i) => punto(PEL_COLORS[i], ['baja', 'media', 'alta'][i - 1])).join('');
+  return `<div class="rl-sat rl-pel"><div class="rl-title"><span class="rl-t">${PEL_NOMBRE[q]} <span class="muted">(estimado, no oficial)</span></span></div><div class="rl-types rl-clave">${colores}</div><details class="rl-que"><summary>Qué es cada cosa</summary><div class="rl-words rl-static">Rayado: dónde está ahora lo más fuerte de cada tormenta. Lila: por dónde pasó. Tocá una tormenta para ver por qué.</div></details></div>`;
 }

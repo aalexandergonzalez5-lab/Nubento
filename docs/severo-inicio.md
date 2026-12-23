@@ -7,7 +7,8 @@ Una tira siempre a la vista (granizo, ráfagas, supercelda y lluvia fuerte de ho
 - **Tormenta**: 0,5 mm y CAPE de 100 J/kg o más en el mismo paso. Los índices se toman en esos pasos, no en el máximo del día.
 - **Granizo grande**: SHIP de 1 o más, o de 0,5 con ambiente de supercelda (CAPE de 1000 J/kg y cortante de 20 m/s). El tamaño es una referencia por ambiente (`TAMANO`), sin validar con reportes.
 - **Ráfagas**: la más probable entre la de tormenta (WINDEX), la que da el modelo y la supercelda con un escalón menos. Esto último es solo del mapa, la tira y la pestaña: el nivel del día y los avisos no cambian.
-- **Ambiente para tornados**: índice propio para Sudamérica ([tornados.md](tornados.md)), por parte del día y solo donde los modelos dan tormenta. Se ve solo si se elige el mapa «Tornados»: no está en la tira, en «Todo», en el nivel del día, en Nubi ni en los avisos. Dice qué tan favorable es, no una probabilidad, y nunca supera a la chance de tormenta. En ese mapa se pueden ver además el corredor y los tornados registrados, con un botón (apagado al entrar).
+- **Superceldas**: energía, giro del viento y cortante a la hora de la tormenta ([superceldas.md](superceldas.md)), por parte del día.
+- **Corredor de tornados**: vista aparte con los que ya pasaron ([tornados.md](tornados.md)). No hay pronóstico de tornados.
 - **Lluvia fuerte**: 30 mm en el día. Criterio de Nubento.
 - **A qué hora**: por cada parte de 6 h, modelos con lluvia y CAPE a la vez. Si uno la da ahí y los demás justo antes o después, es «media»: los modelos aciertan más el día que la hora. Aparece con la primera corrida que se calcule después de actualizar; las guardadas de antes no traen ese dato.
 - **Ingredientes**: cortes de color de Nubento, para orientar.
@@ -42,8 +43,7 @@ límite, y casi todo quedaba en rojo. Ahora junta el acuerdo con la **fuerza** (
 | La mayoría (media) | bajo | medio | alto | alto |
 | Todos (alta) | medio | alto | muy alto | extremo |
 
-- **Fuerza** (valor de acuerdo del día): SHIP 1, 1,5 y 2,5; ráfaga 93, 110 y 130 km/h (con superceldas claras, al menos 1); CAPE × cortante de la tormenta 60 000, 100 000 y 150 000 m³/s³; lluvia 50, 80 y 120 mm. Criterio de Nubento, elegido con la corrida del 23/12/2026 (tres días): «Todo» del 23 quedó en 721 casillas de tierra en bajo, 411 medio, 202 alto, 77 muy alto y 3 extremo. Son pocos días y todos muy cargados: hay que revisarlo con más.
-- **Tornados** (`gradoTornado`): índice de 1, 1,5, 2, 3, 4 y 6. Llegan el 79, 66, 57, 38, 22 y 7 % de los 76 tornados comparados, y el 25, 14, 8, 2,5, 0,7 y 0,1 % de las tormentas comunes.
+- **Fuerza** (valor de acuerdo del día): SHIP 1, 1,5 y 2,5; ráfaga 93, 110 y 130 km/h (con superceldas claras, al menos 1); índice de supercelda 6, 12 y 20; lluvia 50, 80 y 120 mm. Criterio de Nubento, elegido con la corrida del 23/12/2026 (tres días): «Todo» del 23 quedó en 721 casillas de tierra en bajo, 411 medio, 202 alto, 77 muy alto y 3 extremo. Son pocos días y todos muy cargados: hay que revisarlo con más.
 - **Potencial**: cada nivel de abajo se abre en dos; muy alto y extremo, desde 90 000 y 160 000 m³/s³.
 - **Tormentas de ahora** (`gradosVivos`, `shared/peligros.ts`): lo que tiene probabilidad alta marca alto o más; en una severa, alcanza con media. Extremo, solo en las severas. A más de 90 minutos baja uno. Nunca bajan lo de los modelos.
 - **No cambia**: el nivel del día, los avisos y la ficha del satélite siguen con la probabilidad de siempre (baja, media, alta).

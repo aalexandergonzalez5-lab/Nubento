@@ -5,8 +5,6 @@ import { gradoDe, type Grado } from '../../shared/modelos.ts';
 
 export type Que = 'todo' | 'potencial' | RiesgoId;
 export type Datos = Pick<RiesgoResponse, 'fecha' | 'modelos' | 'partes'> & { /** Desde qué parte del día cuenta el total (hoy, la de ahora). */ desde?: number; g: Record<CapaRiesgo, Uint8Array>; /** Lo que suman las tormentas de ahora, y las partes del día en que están. */ v?: { hora: number; partes: number[]; g: Record<(typeof VIVAS)[number], Uint8Array> } | null };
-/** Lo que junta «Todo». El tornado se ve solo si se elige su mapa. */
-const EN_TODO = RIESGOS.filter((r) => r !== 'tornado');
 export const N = CAJA.ni * CAJA.nj;
 
 const bytes = (t: string) => Uint8Array.from(atob(t), (c) => c.charCodeAt(0));
@@ -29,14 +27,14 @@ export function casilla(lon: number, lat: number): number {
 /** Lo que suman las tormentas de ahora en una casilla (solo a la parte del día en que están). */
 export function vivoCasilla(d: Datos, que: Que, parte: number | null, k: number): number {
   const v = d.v;
-  if (!v || (parte !== null && !v.partes.includes(parte)) || que === 'tornado' || que === 'potencial') return 0;
+  if (!v || (parte !== null && !v.partes.includes(parte)) || que === 'potencial') return 0;
   return que === 'todo' ? Math.max(v.g.rgranizo[k], v.g.rrafagas[k], v.g.rsupercelda[k], v.g.rlluvia[k]) : v.g[`r${que}`][k];
 }
 /** Nivel 0–6 en una casilla: lo que dan los modelos o, si es más, lo que traen las tormentas de ahora. */
 export const nivelEn = (d: Datos, que: Que, parte: number | null, k: number): number => Math.max(porModelos(d, que, parte, k), vivoCasilla(d, que, parte, k));
 /** Las partes que se miran: una, o las que quedan del día. */
 const partes = (d: Datos, parte: number | null) => (parte !== null ? [parte] : [0, 1, 2, 3].filter((h) => h >= (d.desde ?? 0)));
-const enMapa = (d: Datos, t: 'p' | 'q' | 't' | 'u', h: number, k: number) => d.g[`${t}${h}` as CapaRiesgo][k];
+const enMapa = (d: Datos, t: 'p' | 'q' | 's' | 'u', h: number, k: number) => d.g[`${t}${h}` as CapaRiesgo][k];
 /** De un peligro o del mayor, en esas horas (shared/riesgo.ts, enParte). Si del día no se sabe alguna parte, lo del día entero. */
 function porModelos(d: Datos, que: Que, parte: number | null, k: number): number {
   const hs = partes(d, parte);
@@ -45,15 +43,16 @@ function porModelos(d: Datos, que: Que, parte: number | null, k: number): number
     for (const h of hs) { const q = enMapa(d, 'u', h, k); if (q !== SIN_DATO && q > m) m = q; }
     return m;
   }
-  const rs = que === 'todo' ? EN_TODO : [que], entero = parte === null && hs.some((h) => !d.partes[h] || enMapa(d, 'p', h, k) === SIN_DATO);
+  const rs = que === 'todo' ? RIESGOS : [que], entero = parte === null && hs.some((h) => !d.partes[h] || enMapa(d, 'p', h, k) === SIN_DATO);
   for (const r of rs) {
     // Lo guardado antes no trae la fuerza: vale «clara».
-    const f = r === 'tornado' ? 0 : d.g[`f${r}`][k], de = (c: number) => gradoDe(c, f === SIN_DATO ? 1 : f);
-    if (entero) { m = Math.max(m, r === 'tornado' ? d.g[r][k] : de(d.g[r][k])); continue; }
+    const f = d.g[`f${r}`][k], de = (c: number) => gradoDe(c, f === SIN_DATO ? 1 : f);
+    if (entero) { m = Math.max(m, de(d.g[r][k])); continue; }
     for (const h of hs) {
       const p = enMapa(d, 'p', h, k), q = enMapa(d, 'q', h, k);
-      const t = r === 'tornado' ? enMapa(d, 't', h, k) : SIN_DATO;
-      if (p !== SIN_DATO && p) m = Math.max(m, r === 'tornado' ? (t !== SIN_DATO ? t : Math.min(d.g.tornado[k], 2 * p)) : de(enParte(r, d.g[r][k], p, q === SIN_DATO ? null : q)));
+      // Las superceldas, con el ambiente de esas horas si se sabe.
+      const s = r === 'supercelda' ? enMapa(d, 's', h, k) : SIN_DATO;
+      if (p !== SIN_DATO && p) m = Math.max(m, de(enParte(r, s === SIN_DATO ? d.g[r][k] : s, p, q === SIN_DATO ? null : q)));
     }
   }
   return m;
@@ -112,13 +111,13 @@ export function resumenZonas(d: Datos, que: Que, parte: number | null, zonas: Ui
       const lon = (k: number) => k % CAJA.ni, lat = (k: number) => -Math.floor(k / CAJA.ni);
       const eo = est(ks, lon), ns = est(ks, lat), h = { x: est(hit, lon).m, y: est(hit, lat).m };
       const parcial = hit.length < ks.length * 0.6;
-      const peso = (k: number) => (que === 'potencial' ? 0 : 1) * EN_TODO.reduce((a, r) => a + nivelEn(d, r, parte, k), 0);
+      const peso = (k: number) => (que === 'potencial' ? 0 : 1) * RIESGOS.reduce((a, r) => a + nivelEn(d, r, parte, k), 0);
       const k = hit.reduce((a, b) => (peso(b) > peso(a) ? b : a));
-      const ids = que === 'todo' ? EN_TODO.filter((r) => hit.filter((q) => nivelEn(d, r, parte, q) >= c).length >= hit.length * 0.3) : [que as RiesgoId];
+      const ids = que === 'todo' ? RIESGOS.filter((r) => hit.filter((q) => nivelEn(d, r, parte, q) >= c).length >= hit.length * 0.3) : [que as RiesgoId];
       const horas = [0, 1, 2, 3].map((h) => (d.partes[h] && h >= (d.desde ?? 0) ? hit.filter((q) => nivelEn(d, que, h, q) >= c).length : 0)), tope = Math.max(...horas);
       const buenas = parte === null && tope ? horas.flatMap((x, h) => (x >= tope * 0.6 ? [`a la ${PARTES[h].toLowerCase()}`] : [])) : [];
       out.push({
-        nombre: nombres[z], donde: parcial ? RUMBO((h.y - ns.m) / ns.sd, (h.x - eo.m) / eo.sd) : '', c, ids: ids.length || que === 'potencial' ? ids : [EN_TODO.find((r) => nivelEn(d, r, parte, k) >= c)!],
+        nombre: nombres[z], donde: parcial ? RUMBO((h.y - ns.m) / ns.sd, (h.x - eo.m) / eo.sd) : '', c, ids: ids.length || que === 'potencial' ? ids : [RIESGOS.find((r) => nivelEn(d, r, parte, k) >= c)!],
         cuando: buenas.length && buenas.length < 4 ? buenas.join(' y ').replace(/ y (?=.* y )/g, ', ') : '', k, n: hit.length,
       });
       break;
@@ -130,7 +129,7 @@ export const nombreZona = (z: Zona) => {
   const n = z.nombre === 'Brasil' ? 'Sur de Brasil' : z.nombre;
   return z.donde && z.nombre !== 'Brasil' ? `${z.donde[0].toUpperCase()}${z.donde.slice(1)} de ${n}` : n;
 };
-const PELIGRO: Record<RiesgoId, string> = { granizo: 'granizo grande', rafagas: 'ráfagas muy fuertes', supercelda: 'superceldas', tornado: 'ambiente para tornados', lluvia: 'lluvia fuerte' };
+const PELIGRO: Record<RiesgoId, string> = { granizo: 'granizo grande', rafagas: 'ráfagas muy fuertes', supercelda: 'superceldas', lluvia: 'lluvia fuerte' };
 /** Los peligros de una zona, sin valores: esos se explican aparte (como.ts). */
 export const dichoZona = (z: Zona) => z.ids.map((i) => PELIGRO[i]).join(', ').replace(/, ([^,]*)$/, ' y $1');
 

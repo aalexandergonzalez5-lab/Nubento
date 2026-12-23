@@ -5,7 +5,7 @@
  */
 import type { InicioResponse, SondeoCerca, Vivo } from '../../shared/inicio.ts';
 import {
-  CHANCE_TEXT, GRADO_TEXT, gradoDe, nivelTexto, LR_STABLE, RAIN_MM, SUPERCELL_SHEAR_MS, TORNADO_SHEAR01_MS, TORNADO_GRADO, WET_CAPE,
+  CHANCE_TEXT, GRADO_TEXT, gradoDe, nivelTexto, LR_STABLE, RAIN_MM, SUPERCELL_SHEAR_MS, TORNADO_SHEAR01_MS, WET_CAPE,
   dayLevel, dayProbs, type Chance, type Grado, type ModelDay, type ModelsPointResponse,
 } from '../../shared/modelos.ts';
 import { HORAS, PARTES, partesDe, peligrosDia, peligrosEn, quedan, type RiesgoId } from '../../shared/riesgo.ts';
@@ -29,17 +29,17 @@ export interface Riesgo {
   of: number;
   /** El nivel del mapa: qué tan probable y qué tan fuerte. */
   r: Grado;
-  /** El nivel en palabras (el tornado: qué tan favorable es el ambiente). */
+  /** El nivel en palabras. */
   pal: string;
   texto: string;
 }
 /** Qué puede hacer el viento, según qué tan probable es la ráfaga severa. */
 const DANO: Record<Chance, string> = { 0: 'Nada fuera de lo común en una tormenta', 1: 'Podría volar lo que esté suelto', 2: 'Pueden volar chapas y quebrarse ramas', 3: 'Pueden volar chapas y caer árboles y cables' };
 export type RiesgoAhora = { granizo: Vivo['granizo']; rafagas: { c: Chance }; supercelda: { c: Chance }; lluvia?: Chance; r?: Vivo['r'] };
-/** Los peligros de un día en el lugar, en palabras: los valores y las cuentas se explican en como.ts. `conTornado`: solo el mapa de tornado lo muestra. `v`: las tormentas de ahora que ya están o llegan; vale lo más probable de las dos cosas. `en`: solo unas horas (peligrosEn). */
-export function riesgosDe(ds: ModelDay[], conTornado = false, v: RiesgoAhora | null = null, en: ReturnType<typeof peligrosEn> = null): Riesgo[] {
+/** Los peligros de un día en el lugar, en palabras: los valores y las cuentas se explican en como.ts. `v`: las tormentas de ahora que ya están o llegan; vale lo más probable de las dos cosas. `en`: solo unas horas (peligrosEn). */
+export function riesgosDe(ds: ModelDay[], v: RiesgoAhora | null = null, en: ReturnType<typeof peligrosEn> = null): Riesgo[] {
   const dia = peligrosDia(ds), solo = <P extends { n: number; c: Chance }>(p: P, id: RiesgoId): P => (en ? { ...p, c: en[id], n: en[id] ? Math.max(1, p.n) : 0 } : p);
-  const tornado = solo(dia.tornado, 'tornado'), ll = solo(dia.lluvia, 'lluvia'), m = { granizo: solo(dia.granizo, 'granizo'), rafagas: solo(dia.rafagas, 'rafagas'), supercelda: solo(dia.supercelda, 'supercelda') };
+  const ll = solo(dia.lluvia, 'lluvia'), m = { granizo: solo(dia.granizo, 'granizo'), rafagas: solo(dia.rafagas, 'rafagas'), supercelda: solo(dia.supercelda, 'supercelda') };
   const hay = (en ? en.tormenta > 0 : dia.tormenta.n > 0) || !!v, { lo, hi } = ll, sin = en && dia.tormenta.n ? 'Sin tormentas en esas horas' : 'Sin tormentas en los modelos';
   const sube = <P extends { n: number; c: Chance }>(p: P, c: Chance = 0): P => (c > p.c ? { ...p, c, n: Math.max(1, p.n) } : p);
   const granizo = sube(m.granizo, v?.granizo.c), rafagas = sube(m.rafagas, v?.rafagas.c), supercelda = sube(m.supercelda, v?.supercelda.c), lluvia = sube(ll, v?.lluvia);
@@ -47,15 +47,14 @@ export function riesgosDe(ds: ModelDay[], conTornado = false, v: RiesgoAhora | n
   const xs: Omit<Riesgo, 'pal' | 'r'>[] = [
     { id: 'granizo', nombre: 'Granizo grande', corto: 'Granizo', ico: 'granizo', ...granizo, texto: hay ? `Si cae, podría ser ${TAMANO[granizo.tam].como}` : sin },
     { id: 'rafagas', nombre: 'Ráfagas muy fuertes', corto: 'Ráfagas', ico: 'viento', ...rafagas, texto: !hay && !rafagas.c ? sin : DANO[rafagas.c] },
-    { id: 'supercelda', nombre: 'Superceldas', corto: 'Supercelda', ico: 'tormenta', ...supercelda, texto: supercelda.n ? 'Tormentas que rotan: las que dan el peor granizo y viento' : hay ? 'Falta viento en altura para que roten' : sin },
-    { id: 'tornado', nombre: 'Ambiente para tornados', corto: 'Tornado', ico: 'tornado', ...tornado, texto: tornado.c >= 2 ? 'Una supercelda podría dar uno. Igual, casi ninguna tormenta lo hace' : tornado.c ? 'Hay algo de giro cerca del suelo, pero falta' : supercelda.n ? 'Poco giro o poca humedad cerca del suelo' : hay ? 'Falta lo que necesitan' : sin },
+    { id: 'supercelda', nombre: 'Superceldas', corto: 'Supercelda', ico: 'tormenta', ...supercelda, texto: supercelda.n ? 'Tormentas que rotan: las que dan el peor granizo y viento' : hay ? 'Falta energía o viento que gire con la altura' : sin },
     { id: 'lluvia', nombre: 'Lluvia fuerte', corto: 'Lluvia fuerte', ico: 'lluvia', ...lluvia, texto: (v?.lluvia ?? 0) >= 2 ? 'La tormenta puede juntar agua rápido en calles y zonas bajas' : lo === null || hi === null ? 'Sin datos' : en && !hay ? sin : hi < RAIN_MM ? 'Casi sin lluvia' : lluvia.c >= 2 ? 'Puede juntarse agua en calles y zonas bajas' : lluvia.n ? 'Los modelos no se ponen de acuerdo en cuánta' : 'Puede llover, pero no tanto' },
   ];
-  return xs.filter((x) => conTornado || x.id !== 'tornado').map((x) => {
+  return xs.map((x) => {
     // Sin el nivel de la tormenta de ahora (lo guardado antes), vale su probabilidad con fuerza «clara».
-    const de = (en ? en.r[x.id] : x.id === 'tornado' ? dia.tornado.r : gradoDe(dia[x.id].c, dia[x.id].f)) as Grado;
-    const va = !v || x.id === 'tornado' ? 0 : v.r?.[x.id] ?? gradoDe(x.id === 'lluvia' ? v.lluvia ?? 0 : v[x.id].c, 1), r = Math.max(de, va) as Grado;
-    return { ...x, r, pal: (x.id === 'tornado' ? TORNADO_GRADO : GRADO_TEXT)[r] };
+    const de = (en ? en.r[x.id] : gradoDe(dia[x.id].c, dia[x.id].f)) as Grado;
+    const va = !v ? 0 : v.r?.[x.id] ?? gradoDe(x.id === 'lluvia' ? v.lluvia ?? 0 : v[x.id].c, 1), r = Math.max(de, va) as Grado;
+    return { ...x, r, pal: GRADO_TEXT[r] };
   });
 }
 
@@ -66,14 +65,14 @@ const restoDe = (r: ModelsPointResponse, f: string, ds: ModelDay[], now?: number
 export function tiraHtml(r: ModelsPointResponse, f: string, v: Vivo | null = null, now?: number): string {
   const ds = diasDe(r, f), en = restoDe(r, f, ds, now);
   if (!ds.length) return '';
-  return `<button type="button" class="sv-tira" data-v="severo"><b>${en ? 'Severo, lo que queda de hoy' : 'Tiempo severo hoy'} <i>Ver el mapa</i></b><span>${riesgosDe(ds, false, v, en)
+  return `<button type="button" class="sv-tira" data-v="severo"><b>${en ? 'Severo, lo que queda de hoy' : 'Tiempo severo hoy'} <i>Ver el mapa</i></b><span>${riesgosDe(ds, v, en)
     .map((x) => `<span class="sv-c g${x.r}">${iconoSvg(x.ico)}${x.corto}<strong>${x.pal}</strong>${medidor(x.r)}</span>`)
     .join('')}</span></button>`;
 }
 
 export function diaSevero(r: ModelsPointResponse | null, fechas: string[], i: number, now: number, vivo: Vivo | null = null): string {
   if (!r || !fechas.length) return `<h2>¿Puede haber tiempo severo?</h2><p class="ini-sub">${r ? 'Los modelos se están calculando: tarda unos minutos.' : 'Cargando el pronóstico…'}</p>`;
-  const ds = diasDe(r, fechas[i]), L = dayLevel(ds), v = i === 0 ? vivo : null, en = i === 0 ? restoDe(r, fechas[i], ds, now) : null, rs = riesgosDe(ds, false, v, en), ps = partesDe(ds);
+  const ds = diasDe(r, fechas[i]), L = dayLevel(ds), v = i === 0 ? vivo : null, en = i === 0 ? restoDe(r, fechas[i], ds, now) : null, rs = riesgosDe(ds, v, en), ps = partesDe(ds);
   // Lo que daban los modelos ya pasó: no se sigue diciendo que hay riesgo.
   const fin = !!en && !en.tormenta && !v && L.level > 0;
   const h = i === 0 ? new Date(now - 3 * 3600_000).getUTCHours() : -1;
@@ -125,7 +124,7 @@ const CONSEJOS: Partial<Record<Riesgo['id'], string>> = {
 export function consejosHtml(r: ModelsPointResponse, f: string, v: Vivo | null = null, now?: number): string {
   const ds = diasDe(r, f), en = restoDe(r, f, ds, now);
   if ((!dayLevel(ds).level || (en && !en.tormenta)) && !v) return '';
-  const xs = riesgosDe(ds, false, v, en).filter((x) => x.c >= 2).flatMap((x) => CONSEJOS[x.id] ?? []);
+  const xs = riesgosDe(ds, v, en).filter((x) => x.c >= 2).flatMap((x) => CONSEJOS[x.id] ?? []);
   return `<h2 class="sv-otro">Qué conviene hacer</h2><ul class="sv-q">${[...xs, 'Si escuchás un trueno, entrá a una casa o a un auto cerrado y esperá 30 minutos desde el último.', 'Tené el celular cargado y los avisos de Nubento prendidos.'].map((x) => `<li>${x}</li>`).join('')}</ul>
     <p class="ini-fte">Emergencias en Argentina: 911, bomberos 100, Defensa Civil 103.</p>`;
 }

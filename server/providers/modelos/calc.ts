@@ -114,12 +114,6 @@ export function thetaE(tK: number, wG: number, p: number): number {
   return tK * (1000 / p) ** (0.2854 * (1 - 0.28 * w)) * Math.exp((3.376 / tl - 0.00254) * wG * (1 + 0.81 * w));
 }
 
-/** Base de la nube (m sobre el suelo) de un aire que sube desde 2 m: ~125 m por cada °C entre temperatura y rocío. */
-export function lclM(tC: number, wG: number, p: number): number {
-  const e = (p * wG) / (622 + wG), l = Math.log(Math.max(0.05, e) / 6.112);
-  return 125 * Math.max(0, tC - (243.5 * l) / (17.67 - l));
-}
-
 /**
  * Viento medio 0–6 km (mu, mv), cortante de Bunkers (cu, cv: de los primeros 500 m a 5,5–6 km) y helicidad de 0 a `hasta` metros, todo en m/s.
  * El movimiento que tendría una supercelda de este hemisferio es (mu, mv) más 7,5 m/s a la izquierda de (cu, cv) (Bunkers y
@@ -144,15 +138,13 @@ export function perfilSur(u10: number, v10: number, ground: number, levelsZ: num
 }
 
 /**
- * Índice de tornado de Nubento para Sudamérica:
- *   √(CAPE/1000) × ((2000 − base de la nube)/1000) × (helicidad 0–3 km/170) × (cortante 0–6 km/20)
- * Mismos ingredientes que el STP de Estados Unidos (Thompson, Edwards y Mead 2004), con los valores típicos de los tornados de
- * acá: menos energía, base más baja y mucho viento en altura (Veloso-Aguila y otros 2024; dos Santos y otros 2023). La raíz
- * es porque acá muchos se dan con poca CAPE. Topes: CAPE 3000 J/kg, cortante 30 m/s; base < 1000 m vale 1 y > 2000 m, 0.
- * Cómo se eligió y cuánto acierta: docs/tornados.md.
+ * Índice de supercelda de Nubento para Sudamérica:
+ *   (CAPE/1000) × (helicidad 0–3 km/100) × (cortante 0–6 km/20)
+ * Los ingredientes del índice de superceldas (SCP) del SPC, con la helicidad calculada para este hemisferio. Topes: CAPE 4000 J/kg y
+ * cortante 30 m/s; con menos de 10 m/s de cortante, 0 (igual que el SCP). Cuánto acierta: docs/superceldas.md.
  */
-export function tornadoSur(cape: number, lcl: number, srh3: number, shear: number): number | null {
-  if (![cape, lcl, srh3, shear].every(Number.isFinite)) return null;
-  if (cape < 100 || srh3 <= 0) return 0;
-  return Math.sqrt(Math.min(3000, cape) / 1000) * ((2000 - Math.min(2000, Math.max(1000, lcl))) / 1000) * (srh3 / 170) * (Math.min(30, shear) / 20);
+export function superceldaSur(cape: number, srh3: number, shear: number): number | null {
+  if (![cape, srh3, shear].every(Number.isFinite)) return null;
+  if (cape <= 0 || srh3 <= 0 || shear < 10) return 0;
+  return (Math.min(4000, cape) / 1000) * (srh3 / 100) * (Math.min(30, shear) / 20);
 }
