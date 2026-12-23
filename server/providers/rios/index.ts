@@ -1,5 +1,5 @@
 /** Altura de los ríos: junta INA (Argentina), DMH (Paraguay) y SGB (Brasil). Si una fuente falla, las otras siguen. */
-import type { CurvaRio, EstacionRio, FuenteRios, RiosResponse } from '../../../shared/rios.ts';
+import type { CurvaRio, DiasCurva, EstacionRio, FuenteRios, RiosResponse } from '../../../shared/rios.ts';
 import { esActual } from '../../../shared/rios.ts';
 import type { Fetcher } from '../smn/index.ts';
 import { DMH_URL, leerDmh } from './dmh.ts';
@@ -82,23 +82,27 @@ export class Rios {
     return [...this.porFuente.ina, ...this.porFuente.dmh, ...(sgbOk ? this.porFuente.sgb : [])].map((e) => (esActual(e, now) ? e : { ...e, estado: null }));
   }
 
-  response(): RiosResponse | null {
+  /** `lluvia`: pluviómetros con lo que cayó en 72 h. */
+  response(lluvia: { lon: number; lat: number; mm: number }[] = []): RiosResponse | null {
     if (!Object.values(this.fuentes).some((f) => f.lastSuccess)) return null;
     const generado = Object.values(this.fuentes).map((f) => f.lastSuccess ?? '').sort().at(-1)!;
-    return { generado, estaciones: this.estaciones(), fuentes: Object.values(this.fuentes) };
+    return { generado, estaciones: this.estaciones().map((e) => {
+      const mm = e.lat === null || e.lon === null ? [] : lluvia.filter((p) => Math.hypot(p.lat - e.lat!, (p.lon - e.lon!) * Math.cos((p.lat * Math.PI) / 180)) * 111.2 <= 50).map((p) => p.mm);
+      return mm.length ? { ...e, mm72: Math.max(...mm) } : e;
+    }), fuentes: Object.values(this.fuentes) };
   }
 
-  curva(id: string): Promise<CurvaRio | null> {
-    const now = Date.now();
-    const hit = this.curvas.get(id);
+  curva(id: string, dias: DiasCurva = 10): Promise<CurvaRio | null> {
+    const now = Date.now(), k = `${id}:${dias}`;
+    const hit = this.curvas.get(k);
     if (hit && now - hit.at < CURVA_MS) return hit.p;
     for (const [k, v] of this.curvas) if (now - v.at > CURVA_MS) this.curvas.delete(k);
     // Solo estaciones que están en la lista: nadie puede usar esto para pedir otra cosa.
     if (!Object.values(this.porFuente).some((xs) => xs.some((e) => e.id === id))) return Promise.resolve(null);
     const url = boletinUrl(id);
-    const p = id.startsWith('ina-') ? this.ina.curva(id) : url ? this.fetcher(url).then((h) => leerBoletin(h, id, Date.now())) : Promise.resolve(null);
-    p.catch(() => this.curvas.delete(id));
-    this.curvas.set(id, { at: now, p });
+    const p = id.startsWith('ina-') ? this.ina.curva(id, now, dias) : url ? this.fetcher(url).then((h) => leerBoletin(h, id, Date.now())) : Promise.resolve(null);
+    p.catch(() => this.curvas.delete(k));
+    this.curvas.set(k, { at: now, p });
     return p;
   }
 }

@@ -39,12 +39,14 @@ export interface EstacionMeteo {
   /** Intensidad en este momento (mm/h). */
   lluviaAhora?: number | null;
   cielo: string | null;
+  /** Temperatura medida menos la del modelo europeo a esa hora (°C). Solo a menos de 900 m: en la montaña no se compara. */
+  mod?: number;
   /** Extremas y acumulados, si hay lecturas guardadas que alcancen. */
   r?: ResumenEst;
 }
 
-/** Temperatura de hoy, ráfaga más alta (hoy, 24 h, 7 días) y lluvia sumada (hoy y últimas N horas). */
-export type ClaveResumen = 'tmax' | 'tmin' | 'rafHoy' | 'raf24' | 'raf7d' | 'mmHoy' | 'mm3' | 'mm6' | 'mm12' | 'mm24' | 'mm48' | 'mm72' | 'mm7d';
+/** Temperatura de hoy, ráfaga más alta (hoy, 24 h, 7 días), lluvia sumada (hoy y últimas N horas) y cambio de temperatura (3 y 24 h) y de presión (3 h). */
+export type ClaveResumen = 'tmax' | 'tmin' | 'rafHoy' | 'raf24' | 'raf7d' | 'mmHoy' | 'mm3' | 'mm6' | 'mm12' | 'mm24' | 'mm48' | 'mm72' | 'mm7d' | 'dt3' | 'dt24' | 'dp3';
 /** [valor, hora (ms)]: cuándo se midió o, en la lluvia, hasta cuándo suma. */
 export type ResumenEst = Partial<Record<ClaveResumen, [number, number]>>;
 

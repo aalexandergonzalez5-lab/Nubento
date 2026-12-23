@@ -5,6 +5,8 @@ import { diaDe } from './registro.ts';
 const HORA = 3600_000;
 /** Parte de las horas que tiene que haber medido para dar una suma o una extrema de temperatura (criterio de Nubento). */
 const COBERTURA = 0.8;
+/** La Red Hidrológica a veces llega con varias horas de atraso; a las 6 h la estación ya no se muestra. */
+const TARDE = 6 * HORA;
 const VENTANAS: [ClaveResumen, number][] = [['mm3', 3], ['mm6', 6], ['mm12', 12], ['mm24', 24], ['mm48', 48], ['mm72', 72], ['mm7d', 168]];
 
 /** `ps`: ordenadas por hora. Lo que no se puede saber bien no va. */
@@ -37,14 +39,27 @@ export function resumir(ps: PuntoHist[], now: number): ResumenEst {
   // Lluvia: cada lectura es lo que cayó en la hora anterior. Las ventanas terminan en la última lectura.
   const mm = xs.filter((p) => p[5] !== null);
   const fin = mm.at(-1)?.[0] ?? 0;
-  if (now - fin < 3 * HORA) {
+  // En una suma de dos días o más, unas horas de demora de la fuente no cambian la idea (la hora se muestra).
+  if (now - fin < TARDE) {
     const sumar = (k: ClaveResumen, desde: number, horas: number) => {
       const v = mm.filter((p) => p[0] > desde);
       if (new Set(v.map((p) => Math.ceil(p[0] / HORA))).size < COBERTURA * horas) return;
       r[k] = [Math.round(v.reduce((a, p) => a + p[5]!, 0) * 10) / 10, fin];
     };
-    for (const [k, h] of VENTANAS) sumar(k, fin - h * HORA, h);
-    if (fin > medianoche) sumar('mmHoy', medianoche, Math.floor((fin - medianoche) / HORA));
+    for (const [k, h] of VENTANAS) if (h >= 48 || now - fin < 3 * HORA) sumar(k, fin - h * HORA, h);
+    if (fin > medianoche && now - fin < 3 * HORA) sumar('mmHoy', medianoche, Math.floor((fin - medianoche) / HORA));
   }
+
+  // Cambios: la última lectura contra la que haya más cerca de esa hora.
+  const cambio = (k: ClaveResumen, i: 1 | 6, horas: number, margen: number) => {
+    const v = xs.filter((p) => p[i] !== null), a = v.at(-1);
+    if (!a || now - a[0] > (horas === 24 ? TARDE : 3 * HORA)) return;
+    const lejos = (p: PuntoHist) => Math.abs(p[0] - (a[0] - horas * HORA));
+    const b = v.reduce((m, p) => (lejos(p) < lejos(m) ? p : m));
+    if (lejos(b) <= margen * HORA) r[k] = [Math.round((a[i]! - b[i]!) * 10) / 10, a[0]];
+  };
+  cambio('dt3', 1, 3, 0.7);
+  cambio('dt24', 1, 24, 1.1);
+  cambio('dp3', 6, 3, 0.7);
   return r;
 }

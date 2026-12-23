@@ -33,6 +33,12 @@ export interface EstacionRio {
   dia: boolean;
   /** Cambio respecto de 24 h antes (m). */
   d24: number | null;
+  /** Cambio en las últimas 3 h (m), en las automáticas. */
+  d3?: number;
+  /** Altura cada 3 h en las últimas 24 (la última es la de ahora), para la curva chiquita de la lista. */
+  mini?: (number | null)[];
+  /** Lo más que midió un pluviómetro a menos de 50 km en 72 h (mm). */
+  mm72?: number;
   alerta: number | null;
   evac: number | null;
   estado: EstadoRio;
@@ -40,6 +46,10 @@ export interface EstacionRio {
   max?: { h: number; fecha: string };
   pr?: PronosticoRio;
 }
+
+/** Días que se pueden pedir de la curva (Brasil publica solo la suya). */
+export const DIAS_CURVA = [10, 30, 90] as const;
+export type DiasCurva = (typeof DIAS_CURVA)[number];
 
 export interface FuenteRios {
   id: string;

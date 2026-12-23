@@ -68,8 +68,12 @@ export class Estaciones {
   readonly historial: Historial;
   private nombres: { at: number; m: Map<string, string> } | null = null;
 
-  constructor(bajar: Bajar, dir: string | null = null) {
+  private modelo: (lon: number, lat: number, t: number) => number | null;
+
+  /** `modelo`: temperatura del modelo en un lugar y a una hora, para comparar. */
+  constructor(bajar: Bajar, dir: string | null = null, modelo: (lon: number, lat: number, t: number) => number | null = () => null) {
     this.bajar = bajar;
+    this.modelo = modelo;
     this.registro = new Registro(dir);
     this.ina = new InaMeteo(bajar);
     this.historial = new Historial({ bajar, registro: this.registro, ina: this.ina, smn365: (id) => this.extremas(id) });
@@ -186,8 +190,9 @@ export class Estaciones {
     if (!this.conResumen || Math.abs(now - this.conResumen.at) > MIN)
       this.conResumen = { at: now, es: this.oficiales(now).map((e) => {
         const r = resumir(e.id.startsWith('ina-') ? this.ina.recientes(e.id) : this.registro.puntos(e.id, now - 8 * DIA), now);
-        if (this.malas.has(e.id)) delete r.tmax, delete r.tmin;
-        return { ...e, r };
+        if (this.malas.has(e.id)) delete r.tmax, delete r.tmin, delete r.dt3, delete r.dt24;
+        const m = e.temp !== null && e.alt !== null && e.alt < 900 ? this.modelo(e.lon, e.lat, Date.parse(e.t)) : null;
+        return { ...e, r, ...(m === null ? {} : { mod: Math.round((e.temp! - m) * 10) / 10 }) };
       }) };
     return this.conResumen.es;
   }

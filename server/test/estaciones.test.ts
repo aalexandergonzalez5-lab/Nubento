@@ -9,7 +9,7 @@ import { leerLista, leerTiempo, textoDelZip } from '../providers/estaciones/smn.
 import { leerEmasPy, leerInumet } from '../providers/estaciones/vecinas.ts';
 import { dudosas } from '../providers/estaciones/index.ts';
 import { fichaEstacion } from '../../src/estaciones/ficha.ts';
-import { banda } from '../../src/estaciones/capa.ts';
+import { banda } from '../../src/estaciones/ver.ts';
 
 const fx = (f: string) => new Uint8Array(readFileSync(join(import.meta.dirname, 'fixtures/estaciones', f)));
 const txt = (f: string) => new TextDecoder().decode(fx(f));

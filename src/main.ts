@@ -28,19 +28,22 @@ import { showEscritorio } from './ui/escritorio.ts';
 import { showComentarios } from './ui/comentarios.ts';
 import { markSvg } from './ui/marca.ts';
 import { RiosDatos } from './rios/datos.ts';
-import { RIO_COLORES, ponerRios, rioEn } from './rios/capa.ts';
+import { ponerRios, rioEn } from './rios/capa.ts';
+import { VISTAS_RIO, rioColor, vistaRio } from './rios/ver.ts';
+import type { RioPerfil } from './rios/perfil.ts';
 import { rioInicio, riosAltos, riosTab } from './rios/panel.ts';
 import { leerEnGrafico } from './rios/curva.ts';
 import { SondeosDatos } from './sondeos/datos.ts';
 import { ponerSondeos, sondeoEn } from './sondeos/capa.ts';
 import type { FiltroRios } from './rios/logic.ts';
-import type { EstacionRio } from '../shared/rios.ts';
+import type { DiasCurva, EstacionRio } from '../shared/rios.ts';
 import { EstacionesDatos } from './estaciones/datos.ts';
+import { ALT_MAX, ponerMancha } from './estaciones/mancha.ts';
 import { estacionEn, ponerEstaciones } from './estaciones/capa.ts';
 import type { EstacionMeteo, HistorialEstacion, Periodo } from '../shared/estaciones.ts';
 import { historialHtml, leer as leerEstacion, type Medida } from './estaciones/historial.ts';
 import { AvisosDe24h } from './warnings/historia.ts';
-import { corteDe, dichoCorte, filtrar, verHtml, vistaDe, VISTAS, type Grupo } from './estaciones/ver.ts';
+import { corteDe, dichoCorte, filtrar, verHtml, vistaDe, VISTAS, PRIMERA, barraHtml, type Grupo } from './estaciones/ver.ts';
 import { fichaEstacion } from './estaciones/ficha.ts';
 import { parseLink } from './capas/enlace.ts';
 import { Inicio, type Destino, type Lugar } from './inicio/inicio.ts';
@@ -67,6 +70,8 @@ const state = {
   /** Pestaña Ríos: estación abierta, filtros y cuántas filas se muestran. */
   rio: null as string | null,
   rioFiltro: 'altos' as FiltroRios,
+  rioPerfil: null as RioPerfil | null,
+  rioDias: 10 as DiasCurva,
   sond: { id: null as string | null, t: null as string | null },
   rioPais: null as EstacionRio['pais'] | null,
   rioTope: 30,
@@ -246,6 +251,7 @@ async function initMap() {
     addWarningLayers(map, beforeId, state.theme, prefs.acpRelleno, prefs.avisoSimbolos);
     refreshMapData();
     capas = new CapasController(map, () => beforeId, render, legends.capasHost);
+    capas.alElegirNubes = () => setPref('estColor', false);
     capas.setAlertsShown(prefs.mostrarAlertas);
     capas.setSplitHooks({
       basemap: () => loadBasemap(state.theme, prefs.mapaResaltado, prefs.mapaBase, prefs.mapaPueblos),
@@ -336,8 +342,11 @@ async function reloadStyle(todo = false) {
 function refreshMapData() {
   if (!map?.isStyleLoaded() && !map?.getSource('nb-warnings')) return;
   ponerAvisosEnMapa(true);
-  ponerRios(map, riosEnMapa() ? (rios.data?.estaciones ?? null) : null, state.rio, state.theme);
+  ponerRios(map, riosEnMapa() ? (rios.data?.estaciones ?? null) : null, state.rio, state.theme, prefs.rioVer);
   ponerSondeos(map, state.tab === 'sondeos' ? (sondeos.data?.estaciones ?? null) : null, state.sond.id, state.theme, Date.now());
+  const ev = vistaDe(prefs.estVer), pinta = prefs.mostrarEstaciones && prefs.estColor && ev.radio && estaciones.data;
+  capas?.setPintado(!!pinta);
+  ponerMancha(map, pinta ? `${ev.id}|${pinta.generado}` : null, () => ({ ps: filtrar(estaciones.todas(), ev, '').filter((f) => (f.e.alt ?? 0) < ALT_MAX).map((f) => ({ lon: f.e.lon, lat: f.e.lat, v: f.v })), escala: ev.escala, radio: ev.radio! }), beforeId);
   ponerEstaciones(map, prefs.mostrarEstaciones ? estacionesVistas().map((f) => f.e) : null, vistaDe(prefs.estVer));
 }
 
@@ -362,7 +371,7 @@ function pintarVer() {
   const a = document.activeElement as HTMLElement | null;
   const foco = a && host.contains(a) ? (['data-ev', 'data-ev-g', 'data-ev-k'] as const).filter((k) => a.hasAttribute(k)).map((k) => `[${k}="${a.getAttribute(k)}"]`)[0] : null;
   const m = map.getBounds();
-  host.innerHTML = verHtml(v, corteDe(v, prefs.estCorte), estacionesVistas().filter((f) => m.contains([f.e.lon, f.e.lat])), Date.now());
+  host.innerHTML = verHtml(v, corteDe(v, prefs.estCorte), estacionesVistas().filter((f) => m.contains([f.e.lon, f.e.lat])), Date.now(), prefs.estColor);
   if (foco) host.querySelector<HTMLElement>(foco)?.focus({ preventScroll: true });
 }
 function abrirVer(on: boolean) {
@@ -375,8 +384,9 @@ estVer.addEventListener('click', (ev) => {
   if (!t) return;
   if (t.matches('.est-x')) return abrirVer(false);
   const d = t.dataset;
-  if (d.evG) setPref('estVer', (d.evG === 'viento' ? vistaDe('rafHoy') : d.evG === 'lluvia' ? vistaDe('mm24') : VISTAS.find((v) => v.grupo === (d.evG as Grupo))!).id);
+  if (d.evG) setPref('estVer', PRIMERA[d.evG as Grupo] ?? VISTAS.find((v) => v.grupo === d.evG)!.id);
   else if (d.ev) setPref('estVer', d.ev);
+  else if (d.evM !== undefined) setPref('estColor', !prefs.estColor);
   else if (d.evK !== undefined) setPref('estCorte', d.evK);
   else if (d.evE) {
     const e = estaciones.una(d.evE);
@@ -457,6 +467,7 @@ function abrirEstacion(e: EstacionMeteo) {
   estAro.setLngLat([e.lon, e.lat]).addTo(map);
 }
 
+const diasRio = (e: EstacionRio): DiasCurva => (e.fuente === 'INA' ? state.rioDias : 10);
 /** Los ríos se ven con su interruptor prendido o mientras se mira la pestaña. */
 const riosEnMapa = () => prefs.mostrarRios || state.tab === 'rios';
 
@@ -761,8 +772,7 @@ class LegendControl implements IControl {
         <div class="lg-row" data-k="acp"><span class="lg-k">ACP</span>
           <span><i class="acp" style="--c:${ACP_COLORS.fuertes}"></i>Fuerte</span><span><i class="acp" style="--c:${ACP_COLORS.severas}"></i>Severo</span>${infoBtn('l-acp', 'los ACP')}</div>
         ${infoText('l-acp', 'Avisos a Corto Plazo: tormentas que el SMN ya detectó, con la zona por donde pueden pasar en la próxima hora o dos. Se dibujan con borde (el relleno se prende en Ajustes).')}
-        <div class="lg-row lg-rios" hidden><span class="lg-k">Ríos</span>
-          ${([['normal', 'Normal'], ['alerta', 'Alerta'], ['evacuacion', 'Evacuación'], ['sin', 'Sin nivel']] as const).map(([k, l]) => `<span><i class="rio" style="background:${RIO_COLORES[k]}"></i>${l}</span>`).join('')}</div>
+        <div class="lg-row lg-rios" hidden></div>
         <div class="lg-row lg-est" hidden><span class="lg-k">Estaciones</span><span class="lg-est-t"></span>${infoBtn('l-est', 'las estaciones')}</div>
         ${infoText('l-est', 'El número es lo que midió cada estación. Para cambiar el dato (ráfaga máxima, lluvia…) usá el botón que está al lado del termómetro. La punta, cuando aparece, muestra hacia dónde va el viento. Tocá una para ver todos los datos. Son del SMN, la Red Hidrológica Nacional, INUMET, la DMH y aeropuertos. Las apagadas tienen más de 2 horas.')}
       </div>`;
@@ -782,9 +792,12 @@ class LegendControl implements IControl {
     // Con un tipo elegido, el mapa muestra solo ese: que se lea acá.
     this.el.querySelector<HTMLElement>('[data-k="al"] .lg-k')!.textContent = state.fenomeno ? `Alertas · ${FENOMENOS[state.fenomeno].nombre}` : 'Alertas';
     // Lo que está oculto en el mapa se ve tachado en las referencias.
-    this.el.querySelector<HTMLElement>('.lg-rios')!.hidden = !riosEnMapa();
+    const lr = this.el.querySelector<HTMLElement>('.lg-rios')!, x = vistaRio(prefs.rioVer);
+    lr.hidden = !riosEnMapa();
+    const refs: [string, string][] = x.escala.length ? x.escala.map(([, c, l]) => [c, l]) : [[rioColor(0), 'Normal'], [rioColor(2), 'Alerta'], [rioColor(3), 'Evacuación'], [rioColor(null), 'Sin nivel']];
+    lr.innerHTML = `<span class="lg-k">Ríos${x === VISTAS_RIO[0] ? '' : ` · ${x.nombre}`}</span>${refs.map(([c, l]) => `<span><i class="rio" style="background:${c}"></i>${l}</span>`).join('')}`;
     this.el.querySelector<HTMLElement>('.lg-est')!.hidden = !prefs.mostrarEstaciones;
-    this.el.querySelector<HTMLElement>('.lg-est-t')!.textContent = estaciones.error ? 'no se pudieron cargar' : estaciones.data ? `${vistaDe(prefs.estVer).nombre} (${vistaDe(prefs.estVer).un})` : 'cargando…';
+    this.el.querySelector<HTMLElement>('.lg-est-t')!.innerHTML = estaciones.error ? 'no se pudieron cargar' : estaciones.data ? `${vistaDe(prefs.estVer).nombre}${barraHtml(vistaDe(prefs.estVer))}` : 'cargando…';
     for (const el of this.el.querySelectorAll<HTMLElement>('[data-k]'))
       el.classList.toggle('off', el.dataset.k === 'acp' ? !prefs.mostrarAcp : !prefs.mostrarAlertas);
   }
@@ -806,9 +819,9 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
   if (k === 'mapaResaltado' || k === 'mapaBase' || k === 'mapaPueblos') void reloadStyle();
   if (k === 'acpRelleno' && map) setAcpRelleno(map, prefs.acpRelleno);
   if (k === 'avisoSimbolos' && map) setSimbolos(map, prefs.avisoSimbolos);
-  if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas' || k === 'mostrarRios' || k === 'mostrarEstaciones' || k === 'estVer') legends.sync();
-  if (k === 'mostrarEstaciones' || k === 'estVer' || k === 'estCorte') {
-    if (!v && k !== 'estCorte') cerrarEstacion();
+  if (k === 'refMin' || k === 'mostrarAcp' || k === 'mostrarAlertas' || k === 'mostrarRios' || k === 'rioVer' || k === 'mostrarEstaciones' || k === 'estVer') legends.sync();
+  if (k === 'mostrarEstaciones' || k === 'estVer' || k === 'estCorte' || k === 'estColor') {
+    if (!v && k !== 'estCorte' && k !== 'estColor') cerrarEstacion();
     if (!prefs.mostrarEstaciones) estVer.hidden = true;
     mirarEstaciones();
     estacionesBtn.sync();
@@ -1143,11 +1156,14 @@ function render() {
             now: Date.now(),
             punto: state.probe ?? state.user,
             elegida: rioElegido,
-            curva: rioElegido && rioElegido.fuente !== 'DMH' ? rios.curva(rioElegido.id) : null,
+            curva: rioElegido && rioElegido.fuente !== 'DMH' ? rios.curva(rioElegido.id, diasRio(rioElegido)) : null,
             filtro: state.rioFiltro,
             pais: state.rioPais,
             tope: state.rioTope,
             enMapa: prefs.mostrarRios,
+            ver: prefs.rioVer,
+            perfil: state.rioPerfil,
+            dias: state.rioDias,
           })
         : '',
     inicioHtml: (() => {
@@ -1243,6 +1259,14 @@ panelBody.addEventListener('change', (e) => {
   if (k) setPref(k, el.checked);
 });
 panelBody.addEventListener('click', (e) => {
+  const d = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-rv], [data-rpf], [data-rdias]')?.dataset;
+  if (!d) return;
+  if (d.rv) return setPref('rioVer', d.rv);
+  if (d.rpf) state.rioPerfil = state.rioPerfil === d.rpf ? null : (d.rpf as RioPerfil);
+  if (d.rdias) state.rioDias = Number(d.rdias) as DiasCurva;
+  render();
+});
+panelBody.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('.tchip');
   if (!b) return;
   if (b.dataset.sondT) {
@@ -1279,7 +1303,8 @@ panelBody.addEventListener('click', (e) => {
 for (const ev of ['pointerdown', 'pointermove'] as const)
   panelBody.addEventListener(ev, (e) => {
     const svg = (e.target as Element).closest<SVGSVGElement>('[data-rio-graf]');
-    const c = svg && rios.curva(svg.dataset.rioGraf!).c;
+    const er = svg && rios.estacion(svg.dataset.rioGraf!);
+    const c = er && rios.curva(er.id, diasRio(er)).c;
     if (svg && c) leerEnGrafico(svg, e.clientX, c);
     const sk = (e.target as Element).closest<SVGSVGElement>('[data-sk]');
     const q = sk && sondeos.data?.estaciones.find((x) => x.id === state.sond.id);
@@ -1444,7 +1469,7 @@ function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
   setNivel(d === 'sondeos' ? 2 : d === 'alertas' || d === 'acp' || d === 'rios' ? 1 : 0, false);
   irAlMapa(() => {
     const p = en ?? state.probe ?? state.user;
-    if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sinoptica' ? 3.4 : d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' || d === 'lluvia' ? 5.5 : d === 'tormentas' || d === 'rayos' ? 6.2 : 7.2, padding: sheetPadding(), duration: 600 });
+    if (p) map.easeTo({ center: [p.lon, p.lat], zoom: d === 'sinoptica' ? 3.4 : d === 'sondeos' ? 4 : d === 'alertas' || d === 'satelite' || d === 'lluvia' ? 5.5 : d === 'estaciones' ? 5.6 : d === 'tormentas' || d === 'rayos' || d === 'rios' ? 6.2 : 7.2, padding: sheetPadding(), duration: 600 });
     const k = CAPA[d];
     if (capaDelInicio && capaDelInicio !== k) capas?.capa(capaDelInicio, false);
     const nuestra = k && (capaDelInicio === k || !capas?.capaPrendida(k)) ? k : null;

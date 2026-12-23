@@ -1,5 +1,5 @@
 /** Baja la altura de los ríos: la lista cada 10 min con la página a la vista, y la curva de una estación al abrirla. */
-import type { CurvaRio, EstacionRio, RiosResponse } from '../../shared/rios.ts';
+import type { CurvaRio, DiasCurva, EstacionRio, RiosResponse } from '../../shared/rios.ts';
 
 const CADA_MS = 10 * 60_000;
 
@@ -46,12 +46,12 @@ export class RiosDatos {
   }
 
   /** Curva ya bajada (o null mientras carga). La DMH de Paraguay no publica curva. */
-  curva(id: string): { c: CurvaRio | null; error: string | null; busy: boolean } {
-    const hit = this.curvas.get(id);
+  curva(id: string, dias: DiasCurva = 10): { c: CurvaRio | null; error: string | null; busy: boolean } {
+    const k = `${id}:${dias}`, hit = this.curvas.get(k);
     if (hit && (hit.busy || Date.now() - hit.at < CADA_MS)) return hit;
     const st = { at: Date.now(), c: hit?.c ?? null, error: null as string | null, busy: true };
-    this.curvas.set(id, st);
-    void fetch(`/api/rios/curva?id=${encodeURIComponent(id)}`)
+    this.curvas.set(k, st);
+    void fetch(`/api/rios/curva?id=${encodeURIComponent(id)}&dias=${dias}`)
       .then(async (r) => {
         if (!r.ok) throw new Error(`El servidor respondió ${r.status}`);
         st.c = (await r.json()) as CurvaRio;

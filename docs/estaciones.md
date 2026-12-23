@@ -54,6 +54,24 @@ parte del mapa que se mira. Los resúmenes salen de `server/providers/estaciones
   Muchas de la Red Hidrológica informan cada 4 h y el INA no aclara si ese dato suma las 4: a esas no se les da acumulado.
 - Ráfagas: la más alta que se informó. Casi todas son de aeropuertos, que solo las ponen cuando son fuertes.
 - Temperaturas: se descarta la que da 15 °C más, o 25 °C menos, que la mediana de sus vecinas (criterio de Nubento).
+- Sumas de 48 h o más y «contra ayer»: aceptan hasta 6 h de atraso de la fuente (la Red Hidrológica a veces llega tarde).
+
+### Lo que calcula Nubento (`src/estaciones/calculos.ts`), marcado «calculado»
+| Dato | De dónde sale |
+|---|---|
+| Sensación | índice de calor del NWS (Rothfusz) y enfriamiento por viento de 2001 (NWS y Canadá); si el SMN publica la suya, va esa |
+| Punto de rocío | fórmula de Magnus, donde no se publica |
+| Base de las nubes | 125 m por cada grado entre temperatura y rocío; solo nubes que nacen del calor del suelo |
+| Pulverizar (Delta T) | temperatura menos bulbo húmedo (Stull 2011). 2 a 8 recomendado, nunca más de 10: INTA Oliveros |
+| ITH del ganado | fórmula del NRC (1971). Desde 72 hay alerta en lecheras; los cortes de arriba (79 y 89) cambian según la fuente |
+| Regla de los 30 | criterio de divulgación, no un índice oficial |
+| Cambio en 3 y 24 h | la lectura de ahora menos la de esa hora (±0,7 h y ±1,1 h); si no está, no se da |
+| Contra el modelo | medido menos ECMWF a la misma hora, solo estaciones con altura conocida y menor a 900 m |
+
+### Color entre estaciones (`src/estaciones/mancha.ts`)
+Es una **estimación**: promedio de las vecinas según la distancia (Shepard). Se desvanece lejos de las estaciones y no usa las de
+más de 1200 m. No conoce la forma del terreno. Mientras está prendido, las nubes van en grises para no mezclar dos escalas; si
+se elige un color de nubes, el pintado se apaga.
 
 ## Lo que falta
 - **INMET (Brasil):** la lista de estaciones es pública, pero los datos horarios vuelven vacíos sin credencial.

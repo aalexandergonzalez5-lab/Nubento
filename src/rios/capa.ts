@@ -1,28 +1,29 @@
 /** Estaciones de río en el mapa: un punto por estación, con el color de su estado y la altura al acercarse. */
 import type { GeoJSONSource, Map as MlMap, PointLike } from 'maplibre-gl';
 import type { EstacionRio } from '../../shared/rios.ts';
+import { colorVista, peso, vistaRio } from './ver.ts';
 import type { Theme } from '../map/basemaps.ts';
-
-export const RIO_COLORES = { normal: '#2f8fd8', atencion: '#facc15', alerta: '#f97316', evacuacion: '#dc2626', sin: '#94a3b8' } as const;
-export const rioColor = (e: EstacionRio['estado']) => (e === null ? RIO_COLORES.sin : [RIO_COLORES.normal, RIO_COLORES.atencion, RIO_COLORES.alerta, RIO_COLORES.evacuacion][e]);
 
 const SRC = 'nb-rios';
 const CAPAS = ['nb-rios-base', 'nb-rios-alto'];
 
-export function ponerRios(map: MlMap, es: EstacionRio[] | null, elegida: string | null, theme: Theme) {
+export function ponerRios(map: MlMap, es: EstacionRio[] | null, elegida: string | null, theme: Theme, ver = 'estado') {
+  const x = vistaRio(ver), now = Date.now(), est = x.id === 'estado';
   const data = {
     type: 'FeatureCollection' as const,
     features: (es ?? [])
       .filter((e) => e.lon !== null && e.lat !== null)
-      .map((e) => ({
+      .map((e) => ({ e, v: x.de(e, now) }))
+      .filter((q): q is { e: EstacionRio; v: number } => q.v !== null)
+      .map(({ e, v }) => ({
         type: 'Feature' as const,
         geometry: { type: 'Point' as const, coordinates: [e.lon!, e.lat!] },
         properties: {
           id: e.id,
-          e: e.estado ?? -1,
-          c: rioColor(e.estado),
+          e: peso(e, v, x),
+          c: colorVista(e, v, x),
           sel: e.id === elegida,
-          tx: `${e.nombre}${e.h !== null ? `\n${e.h.toFixed(2).replace('.', ',')} m${e.d24 === null || Math.abs(e.d24) < 0.01 ? '' : e.d24 > 0 ? ' ▲' : ' ▼'}` : ''}`,
+          tx: !est ? x.tx(v) : `${e.nombre}${e.h !== null ? `\n${e.h.toFixed(2).replace('.', ',')} m${e.d24 === null || Math.abs(e.d24) < 0.01 ? '' : e.d24 > 0 ? ' ▲' : ' ▼'}` : ''}`,
         },
       })),
   };

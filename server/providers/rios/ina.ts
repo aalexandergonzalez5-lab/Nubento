@@ -103,12 +103,24 @@ export function resumirPronostico(pts: Punto[], emitido: string, h: number | nul
 }
 
 /** Cambio contra 24 h antes: la medición más cercana a esa hora, con ±3 h de margen. */
-export function cambio24(obs: [number, number][]): number | null {
+export const cambio24 = (obs: [number, number][]) => cambio(obs, 24, 3);
+
+/** Cambio contra `horas` antes, con ese margen (horas). */
+export function cambio(obs: [number, number][], horas: number, margen: number): number | null {
   const last = obs.at(-1);
   if (!last) return null;
-  let best: [number, number] | null = null;
-  for (const o of obs) if (Math.abs(o[0] - (last[0] - DAY)) <= 3 * HOUR && (!best || Math.abs(o[0] - (last[0] - DAY)) < Math.abs(best[0] - (last[0] - DAY)))) best = o;
-  return best ? last[1] - best[1] : null;
+  const lejos = (o: [number, number]) => Math.abs(o[0] - (last[0] - horas * HOUR));
+  const best = obs.reduce((a, o) => (lejos(o) < lejos(a) ? o : a));
+  return lejos(best) <= margen * HOUR ? last[1] - best[1] : null;
+}
+
+/** Altura cada 3 h de las últimas 24; null donde no hay medición a menos de 1,5 h. */
+export function cada3(obs: [number, number][]): (number | null)[] {
+  const t = obs.at(-1)![0];
+  return Array.from({ length: 9 }, (_, i) => {
+    const q = t - (8 - i) * 3 * HOUR, b = obs.reduce((a, o) => (Math.abs(o[0] - q) < Math.abs(a[0] - q) ? o : a));
+    return Math.abs(b[0] - q) <= 1.5 * HOUR ? Math.round(b[1] * 100) / 100 : null;
+  });
 }
 
 const chunk = <T>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, (i + 1) * n));
@@ -220,6 +232,7 @@ export class Ina {
       const pr = this.prono.get(s.id);
       if (e.red?.id !== RED_PREFECTURA) auto.add(`ina-${s.id}`);
       const diaria = (t: number) => t % DAY === 3 * HOUR;
+      const d3 = cambio(obs, 3, 1), mini = cada3(obs);
       out.push({
         id: `ina-${s.id}`,
         fuente: 'INA',
@@ -231,6 +244,8 @@ export class Ina {
         t: new Date(last[0]).toISOString(),
         dia: diaria(last[0]) && obs.slice(-3).every((o) => diaria(o[0])),
         d24: cambio24(obs),
+        ...(d3 !== null ? { d3: Math.round(d3 * 100) / 100 } : {}),
+        ...(mini.filter((x) => x !== null).length >= 6 ? { mini } : {}),
         alerta,
         evac,
         estado: estadoDe(last[1], alerta, evac),
@@ -240,12 +255,12 @@ export class Ina {
     return sinRepetidas(out, auto);
   }
 
-  /** Curva de los últimos 10 días y el pronóstico de una estación. */
-  async curva(id: string, now = Date.now()): Promise<CurvaRio | null> {
+  /** Curva de los últimos días y el pronóstico de una estación. */
+  async curva(id: string, now = Date.now(), dias = 10): Promise<CurvaRio | null> {
     const n = Number(/^ina-(\d+)$/.exec(id)?.[1]);
     const s = this.vivas(now).find((x) => x.id === n);
     if (!s) return null;
-    const rows = await this.json<Obs[]>(`obs/puntual/observaciones?series_id=${n}&timestart=${new Date(now - 10 * DAY).toISOString()}&timeend=${new Date(now + HOUR).toISOString()}&format=json`);
+    const rows = await this.json<Obs[]>(`obs/puntual/observaciones?series_id=${n}&timestart=${new Date(now - dias * DAY).toISOString()}&timeend=${new Date(now + HOUR).toISOString()}&format=json`);
     const med = rows
       .filter((o) => o.valor !== null && Math.abs(o.valor) <= H_MAX)
       .map((o): [number, number] => [Date.parse(o.timestart), o.valor!])
