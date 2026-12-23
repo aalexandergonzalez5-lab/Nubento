@@ -10,12 +10,18 @@ import { n0, n1 } from '../inicio/texto.ts';
 export interface Grafico {
   id: 'fuerza' | 'humedad' | 'viento' | 'carga';
   titulo: string;
-  /** Qué se ve, para quien lo mira por primera vez. */
-  como: string;
   /** Qué dice en este sondeo. */
   dice: string;
   svg: string;
 }
+
+/** Cómo se lee cada uno: va en la guía, no en el sondeo. */
+export const COMO_GRAFICOS: [titulo: string, como: string][] = [
+  ['Con cuánta fuerza sube el aire', 'Naranja: el aire que sube está más caliente y sigue solo. Azul: está más frío y se frena.'],
+  ['Dónde está la humedad', 'Cada barra es medio kilómetro de altura. Cuanto más larga y marcada, más húmedo.'],
+  ['Cómo cambia el viento al subir', 'Más a la derecha, más fuerte. Las flechas muestran hacia dónde va, con el norte arriba.'],
+  ['Qué tan cargado está el aire', 'Suma calor y humedad (theta-e). Si abajo está mucho más cargado que arriba, el aire es inestable.'],
+];
 
 export const GW = 360, GH = 236;
 const L = 34, R = 74, T = 8, B = 24, KT = 1 / 0.514444;
@@ -53,7 +59,7 @@ function fuerza(c: Cuentas, pa: Parcela | null): Grafico | null {
   const dice = hay
     ? `A ${km(max.z)} km el aire que sube queda ${n1(max.x)} °C más caliente que el de alrededor: ahí empuja más fuerte.${pa.cin < -25 ? ` Antes tiene que pasar la tapa, lo azul, hasta los ${km(pa.lfc!)} km.` : ''}${hielo ? ' La franja celeste es donde más crece el granizo, si se forma una tormenta.' : ''}`
     : 'El aire que sube casi no queda más caliente que el de alrededor: a esa hora no tenía fuerza para armar una tormenta.';
-  return { id: 'fuerza', titulo: 'Con cuánta fuerza sube el aire', como: 'Naranja: el aire que sube está más caliente y sigue solo. Azul: está más frío y se frena.', dice,
+  return { id: 'fuerza', titulo: 'Con cuánta fuerza sube el aire', dice,
     svg: caja('Diferencia de temperatura entre el aire que sube y el de alrededor, por altura', `${M.base}${hielo ? `<rect x="${L}" y="${f(M.Y(c.m20!))}" width="${M.der - L}" height="${f(M.Y(c.m10!) - M.Y(c.m20!))}" class="gr-hi"/>` : ''}<path d="${lado(1)}" class="sk-e gr-a"/><path d="${lado(-1)}" class="sk-n gr-a"/><path d="M${f(M.X(0))} ${T}V${GH - B}" class="gr-0"/><path d="${M.linea(ys.map((q) => ({ z: q.z, x: Math.max(-8, q.x) })))}" class="gr-l"/>${marcas}`) };
 }
 
@@ -75,7 +81,7 @@ function humedad(c: Cuentas): Grafico | null {
   const seco = tramos((h) => h <= HUM_BAJA, 9000).sort((a, b) => b[1] - b[0] - (a[1] - a[0]))[0], moj = tramos((h) => h >= HUM_ALTA, 12_000)[0], abajo = capas.filter((q) => q.z < 1500), m = abajo.reduce((s, q) => s + q.h, 0) / Math.max(1, abajo.length);
   const dice = `Abajo, hasta 1,5 km, la humedad promedio era de ${n0(m)} %.${moj ? ` Entre ${km(moj[0])} y ${km(moj[1])} km estaba casi saturado: ahí había nubes.` : ''}${seco ? ` Entre ${km(seco[0])} y ${km(seco[1])} km había aire seco${seco[0] >= 2000 && m >= 60 ? ': si se mete en una tormenta, la lluvia se evapora, enfría el aire y refuerza las ráfagas' : ''}.` : ''}`;
   const rot = [...(seco ? [{ y: M.Y((seco[0] + seco[1]) / 2), t: 'aire seco' }] : []), ...(moj ? [{ y: M.Y((moj[0] + moj[1]) / 2), t: 'nubes' }] : [])];
-  return { id: 'humedad', titulo: 'Dónde está la humedad', como: 'Cada barra es medio kilómetro de altura. Cuanto más larga y marcada, más húmedo.', dice,
+  return { id: 'humedad', titulo: 'Dónde está la humedad', dice,
     svg: caja('Humedad relativa por altura', `${M.base}${capas.map((q) => `<rect x="${L}" y="${f(M.Y(q.z + 500) + 0.8)}" width="${f(Math.max(1, M.X(q.h) - L))}" height="${f(M.Y(q.z) - M.Y(q.z + 500) - 1.6)}" rx="1.5" class="gr-h" opacity="${f(0.3 + (0.7 * q.h) / 100)}"/>`).join('')}${costado(rot, M.der)}`) };
 }
 
@@ -95,7 +101,7 @@ function viento(d: PerfilResponse, c: Cuentas): Grafico | null {
   // Chorro de capas bajas: un máximo antes de los 2 km, bien marcado sobre lo que hay a 3 km.
   const bajo = xs.filter((q) => q.z <= 2000).reduce((a, q) => (q.x > a.x ? q : a)), tres = xs.find((q) => q.z >= 3000)!, ch = bajo.x >= 25 && bajo.z >= 200 && bajo.x - Math.min(...xs.filter((q) => q.z > bajo.z && q.z <= 3000).map((q) => q.x), tres.x) >= 10, norte = ch && Math.abs(((bajo.a + 180 + 540) % 360) - 180) <= 50;
   const dice = `${s.x < 2 ? 'Abajo casi no había viento' : `Abajo soplaba ${de(s)} a ${n0(s.x)} nudos`} y a ${km(alt.z)} km, ${de(alt)} a ${n0(alt.x)}${s.x < 2 ? ' nudos' : ''}.${ch ? ` A ${km(bajo.z)} km había un chorro de viento de ${n0(bajo.x)} nudos ${de(bajo)}${norte ? ', de los que suelen traer calor y humedad' : ''}.` : ''} ${c.cort6 === null ? '' : c.cort6 >= 12.5 ? 'Ese cambio con la altura ayuda a que las tormentas se organicen.' : 'Cambia poco con la altura: las tormentas se organizan menos.'}`.trim();
-  return { id: 'viento', titulo: 'Cómo cambia el viento al subir', como: 'Más a la derecha, más fuerte. Las flechas muestran hacia dónde va, con el norte arriba.', dice,
+  return { id: 'viento', titulo: 'Cómo cambia el viento al subir', dice,
     svg: caja('Velocidad del viento por altura', `${M.base}${tramos}${hitos.map((q) => `<circle cx="${f(M.X(q.x))}" cy="${f(M.Y(q.z))}" r="3" class="ho-p"/>`).join('')}${flechas}`, ' ho') };
 }
 
@@ -109,9 +115,9 @@ function carga(c: Cuentas): Grafico | null {
   const dice = dif >= 5
     ? `El aire más cargado estaba ${lugar(abajo.z)} (${n0(abajo.x)} °C) y el más pobre a ${km(min.z)} km (${n0(min.x)} °C): ${n0(dif)} grados de diferencia. ${dif >= 20 ? 'Es mucha: si una tormenta mezcla esas capas, puede bajar aire con fuerza.' : dif >= 10 ? 'Es moderada: hay algo de inestabilidad entre esas capas.' : 'Es poca.'}`
     : 'Casi no baja con la altura: el aire de abajo no estaba más cargado que el de arriba, y eso es estable.';
-  return { id: 'carga', titulo: 'Qué tan cargado está el aire', como: 'Suma calor y humedad (theta-e). Si abajo está mucho más cargado que arriba, el aire es inestable.', dice,
+  return { id: 'carga', titulo: 'Qué tan cargado está el aire', dice,
     svg: caja('Calor y humedad juntos (theta-e) por altura', `${M.base}<path d="${M.linea(xs)}L${f(M.X(x0))} ${f(M.Y(xs.at(-1)!.z))}L${f(M.X(x0))} ${f(M.Y(0))}Z" class="gr-ca"/><path d="${M.linea(xs)}" class="gr-cl"/>${dif >= 5 ? `${[abajo, min].map((q) => `<circle cx="${f(M.X(q.x))}" cy="${f(M.Y(q.z))}" r="4" class="ho-p gr-p"/>`).join('')}${costado([{ y: M.Y(abajo.z), t: 'más cargado' }, { y: M.Y(min.z), t: 'más pobre' }], M.der)}` : ''}`) };
 }
 
 export const graficos = (d: PerfilResponse, c: Cuentas, pa: Parcela | null): Grafico[] => [fuerza(c, pa), humedad(c), viento(d, c), carga(c)].filter((g): g is Grafico => !!g);
-export const grafico = (g: Grafico) => `<figure class="gr-fig" data-gr="${g.id}"><h4 class="sec">${g.titulo}</h4><p>${g.dice}</p>${g.svg}<figcaption>${g.como}</figcaption></figure>`;
+export const grafico = (g: Grafico) => `<figure class="gr-fig" data-gr="${g.id}"><h4 class="sec">${g.titulo}</h4><p>${g.dice}</p>${g.svg}</figure>`;

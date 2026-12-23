@@ -5,7 +5,7 @@ import { analizar, nubes, resumir } from '../../shared/sondeo-analisis.ts';
 import { esc } from '../ui/panel.ts';
 import { CAPAS, hodografa } from './hodografa.ts';
 import { CLAVE_NIVELES, COLS_NIVEL, datosEstacion, FLECHA, filasNiveles, filasParcelas, grupos, resaltes } from './panel.ts';
-import { TIPOS, tipoDe } from '../../shared/sondeo-tipo.ts';
+import { SIGLAS, tipoDe } from '../../shared/sondeo-tipo.ts';
 import { GH, graficos, GW } from './graficos.ts';
 import { fotoDe, mapita, MH, MW } from './mapita.ts';
 import { dibujar, parcelaElegida } from './skewt.ts';
@@ -54,14 +54,18 @@ export function dibujarLamina(d: PerfilResponse, estilo: string, foto: string | 
   // Encabezado.
   out.push(`<rect width="${W}" height="92" fill="${TINTA}"/>`, tx(32, 44, e.nombre, { t: 34, p: 700, c: '#fff' }), tx(32, 74, datosEstacion(e, d.sondeo.t), { t: 18, c: '#c3cee2' }),
     tx(W - 32, 44, 'nubento.online', { t: 26, p: 700, c: '#fff', a: 'end' }), tx(W - 32, 74, `${new Date(d.sondeo.t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', dateStyle: 'long' })}, ${new Date(d.sondeo.t).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', timeStyle: 'short', hour12: false })} de Argentina`, { t: 18, c: '#c3cee2', a: 'end' }));
-  // Para qué tormentas daba el aire.
-  const tp = tipoDe(c);
-  if (tp) out.push(`<rect x="712" y="14" width="548" height="64" rx="12" fill="#1b2947"/><rect x="730" y="33" width="26" height="26" rx="6" fill="${COLOR_NIVEL[tp.n]}"/>`, tx(772, 38, tp.n ? 'Si se formaban tormentas, el aire daba para' : 'Para qué tormentas daba el aire', { t: 15, c: '#c3cee2' }), tx(772, 65, [TIPOS[tp.n], ...tp.top].join(' · ').toUpperCase(), { t: 21, p: 700, c: '#fff' }));
   // Skew-T.
   out.push(tx(32, 128, 'Temperatura y humedad (Skew-T)', { t: 20, p: 700 }), poner(svg, 22, 138, 666, 888), clave(56, 1044, [['Temperatura', '#d1342b'], ['Rocío', '#0f8a6d'], ['Bulbo húmedo', '#64748b'], ...(nubes(c).length ? ([['Nubes', '#38bdf8']] as [string, string][]) : []), [`Aire que sube (${PARCELA[parcelaElegida()]})`, TINTA, '7 4']]));
   // Hodógrafa.
-  const hx = 712, hw = 548, hh = 446;
-  out.push(tx(hx, 128, 'Viento con la altura (hodógrafa, nudos)', { t: 20, p: 700 }), ho ? poner(ho, hx, 142, hw, hh) : tx(hx, 190, 'Este globo no mandó viento suficiente para dibujarla.', { c: GRIS }), clave(hx, 142 + hh + 26, CAPAS.map((n, i) => [n, ['#c2255c', '#b7791f', '#1c7ed6', '#6d28d9'][i]!])));
+  const hx = 712, hw = 548, hh = 396;
+  out.push(tx(hx, 128, 'Viento con la altura (hodógrafa, nudos)', { t: 20, p: 700 }), ho ? poner(ho, hx, 142, 432, hh) : tx(hx, 190, 'Este globo no mandó viento suficiente para dibujarla.', { c: GRIS }), clave(hx, 142 + hh + 26, CAPAS.map((n, i) => [n, ['#c2255c', '#b7791f', '#1c7ed6', '#6d28d9'][i]!])));
+  // Peligro posible, en siglas.
+  const tp = tipoDe(c);
+  if (tp) {
+    const bx = 1156, bw = 104, m = bx + bw / 2, [t1, t2] = tp.top, sg = SIGLAS[tp.n];
+    out.push(`<rect x="${bx}" y="142" width="${bw}" height="${t2 ? 126 : t1 ? 98 : 68}" rx="4" fill="none" stroke="${GRIS}"/><path d="M${bx} 168h${bw}" stroke="${GRIS}"/>`, tx(m, 160, 'Peligro posible', { t: 13, p: 700, a: 'middle' }),
+      `<rect x="${m - 30}" y="176" width="60" height="26" rx="3" fill="${COLOR_NIVEL[tp.n]}"/>`, tx(m, 196, sg, { t: 18, p: 700, c: tp.n === 3 ? '#fff' : TINTA, a: 'middle' }), t1 ? tx(m, 227, t1, { t: 20, p: 700, a: 'middle' }) : '', t2 ? tx(m, 254, t2, { t: 16, p: 700, c: GRIS, a: 'middle' }) : '');
+  }
   // Parcelas.
   let y = 142 + hh + 66;
   const fp = filasParcelas(c, e.alt), cx = [330, 440, 548];

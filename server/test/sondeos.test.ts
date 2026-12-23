@@ -232,9 +232,7 @@ test('Los gráficos por altura dicen lo mismo que el sondeo y no inventan lo que
 
 test('El cuadro del sondeo: nivel, lo más favorable y lo segundo, sin tornados', () => {
   const p = perfilBA(), c = cuentas(p.sondeo.niveles), t = tipoDe(c)!;
-  assert.deepEqual([t.n, t.top.length], [2, 2]);
-  assert.equal(t.top[0], 'Ráfagas');
-  assert.deepEqual(t.trae.slice(0, 2).map((x) => x.nombre), t.top);
+  assert.deepEqual([t.n, t.top], [2, ['RAF', 'SUP']]);
   assert.match(t.texto, /La tapa era fuerte/);
   const con = (x: object, m: object = {}) => ({ ...c, ...x, sup: { ...c.sup!, ...m }, mez: { ...c.mez!, ...m }, mas: { ...c.mas!, ...m } });
   const malo = { cape: 3000, cin: -20 }, v = { cort6: 25, hel3: -300 };

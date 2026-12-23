@@ -7,16 +7,17 @@ import { analizar, type Punto } from './sondeo-analisis.ts';
 import type { Cuentas } from './sondeo-calc.ts';
 import { lugarEnBarra, nivelDe } from './sondeo-niveles.ts';
 
-export const TIPOS = ['Sin tormentas', 'Común', 'Fuerte', 'Severo'] as const;
+/** Las siglas del recuadro, de menos a más, y las de cada peligro. Se explican en la guía de la lista de sondeos. */
+export const SIGLAS = ['NULO', 'COM', 'FTE', 'SVR'] as const;
+export const SIGLA_PELIGRO = { GRZ: 'Granizo', RAF: 'Ráfagas', SUP: 'Superceldas', LLV: 'Lluvia fuerte' } as const;
+export type Peligro = keyof typeof SIGLA_PELIGRO;
 const TITULO = ['Sin fuerza para tormentas', 'Tormentas comunes', 'Tormentas fuertes', 'Tormentas severas'] as const;
 export interface Tipo {
   n: Chance;
   titulo: string;
   texto: string;
-  /** Lo más favorable y lo que le sigue, en corto (hasta dos); vacío si nada llegaba a favorable. */
-  top: string[];
-  /** Qué podían traer, de lo más a lo menos favorable: vacío sin tormentas. */
-  trae: { nombre: string; n: Chance; w: string }[];
+  /** Lo más favorable y lo que le sigue, en siglas (hasta dos); vacío si nada llegaba a favorable. */
+  top: Peligro[];
 }
 
 /** Qué tan bueno era el aire para superceldas: energía y viento que cambia con la altura, juntos. */
@@ -29,7 +30,7 @@ function supercelda(c: Cuentas): Chance {
 export function tipoDe(c: Cuentas, xs: Punto[] = analizar(c)): Tipo | null {
   const m = c.mez, mu = c.mas;
   if (!m || !mu) return null;
-  if (m.cape < 100 && mu.cape < 500) return { n: 0, titulo: TITULO[0], texto: 'A la hora del globo, el aire casi no tenía energía.', top: [], trae: [] };
+  if (m.cape < 100 && mu.cape < 500) return { n: 0, titulo: TITULO[0], texto: 'A la hora del globo, el aire casi no tenía energía.', top: [] };
   const de = (id: Punto['id']) => xs.find((x) => x.id === id), n = (id: Punto['id']) => de(id)?.n ?? 0;
   const s = supercelda(c), g = n('granizo'), r = n('rafagas'), org = (c.cort6 ?? 0) >= ORG_SHEAR_MS, e = n('energia');
   let k: Chance = g >= 2 || s >= 2 || r === 3 || (r === 2 && org) || (e >= 2 && org) ? 2 : 1;
@@ -40,7 +41,8 @@ export function tipoDe(c: Cuentas, xs: Punto[] = analizar(c)): Tipo | null {
   // Con una tapa así, un escalón menos.
   if (tapa === 3 && fuerte) k = (k - 1) as Chance;
   // Primero lo de nivel más alto; si empatan, lo que más lejos llega en su barra.
-  const xsT = [...(['granizo', 'rafagas', 'lluvia'] as const).flatMap((id) => { const x = de(id); return x ? [{ nombre: { granizo: 'Granizo', rafagas: 'Ráfagas', lluvia: 'Lluvia' }[id], n: x.n as Chance, w: x.corto, l: x.medida ? lugarEnBarra(x.medida.k, x.medida.v) : 0 }] : []; }),
-    ...(c.cort6 === null ? [] : [{ nombre: 'Superceldas', n: s, w: ['no alcanza', 'poco probable', 'posibles', 'muy posibles'][s]!, l: Math.min(lugarEnBarra('cort6', c.cort6), lugarEnBarra('cape', mu.cape)) }])].sort((a, b) => b.n - a.n || b.l - a.l);
-  return { n: k, titulo: TITULO[k], texto, top: xsT.filter((x) => x.n >= 2).slice(0, 2).map((x) => (x.nombre === 'Lluvia' ? 'Lluvia fuerte' : x.nombre)), trae: xsT.map(({ nombre, n, w }) => ({ nombre, n, w })) };
+  const ps: { s: Peligro; n: number; l: number }[] = [{ s: 'SUP', n: s, l: Math.min(lugarEnBarra('cort6', c.cort6 ?? 0), lugarEnBarra('cape', mu.cape)) }];
+  for (const [id, sg] of [['granizo', 'GRZ'], ['rafagas', 'RAF'], ['lluvia', 'LLV']] as const) { const x = de(id); if (x) ps.push({ s: sg, n: x.n, l: x.medida ? lugarEnBarra(x.medida.k, x.medida.v) : 0 }); }
+  const top = ps.filter((x) => x.n >= 2).sort((a, b) => b.n - a.n || b.l - a.l).slice(0, 2).map((x) => x.s);
+  return { n: k, titulo: TITULO[k], texto, top };
 }
