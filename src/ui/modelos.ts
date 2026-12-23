@@ -165,7 +165,7 @@ const inN = (n: number, of: number) => `${n} de ${of} modelo${of === 1 ? '' : 's
 const ROWS: Row[] = [
   {
     id: 'ship',
-    label: 'Granizo grande',
+    label: 'Granizo',
     min: 0,
     max: 5,
     zones: [[0, C_NONE], [SHIP_FAVORABLE, C_HI], [SHIP_VERY_HIGH, C_TOP]],
@@ -204,7 +204,7 @@ const ROWS: Row[] = [
   },
   {
     id: 'windex',
-    label: 'Ráfagas de tormenta',
+    label: 'Ráfagas',
     min: 0,
     max: 140,
     zones: [[0, C_NONE], [GUST_SEVERE_MS * 3.6, C_HI], [GUST_SIG_MS * 3.6, C_TOP]],
@@ -438,8 +438,8 @@ function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
     <div class="mh-sel ${LEVEL_CLS[L.level]}">
       <strong>${dayWord(i, dates[i])}: ${nivelTexto(L).toLowerCase()}</strong>
       ${row('Tormentas', k.storm, `${sub('Tormentas eléctricas', k.storm)}`, `Según cuántos modelos dan lluvia con energía para tormentas (CAPE de 100 J/kg o más) ese día. Energía de acuerdo entre modelos: ≈ ${Math.round(cd.cape ?? 0)} J/kg${k.storm.n && cd.peakHour !== null ? `, más cerca de las ${cd.peakHour} h` : ''}.`)}
-      ${row('Granizo', k.hail, `${sub('Granizo grande (5 cm o más)', k.hail)}${sub('Ambiente muy favorable', k.hail4)}`, `Ambiente para granizo de 5 cm o más según el índice SHIP del SPC (más de 1; muy favorable, más de 4). Acuerdo entre modelos: ${cd.ship === null ? '–' : dec(cd.ship, 1)}. No dice el tamaño exacto: puede caer granizo más chico igual. El ICON no lo da.`)}
-      ${row('Ráfagas de tormenta', k.sgust, `${sub('93 km/h o más (tormenta severa)', k.sgust)}${sub('121 km/h o más', k.sgust2)}`, `Lo que podría soplar debajo de una tormenta (reventón), calculado con el WINDEX de McCann (1994): ${cd.windex === null ? 'sin dato' : `hasta ≈ ${Math.round(cd.windex * KT_MS * 3.6)} km/h de acuerdo entre modelos`}. Es lo máximo posible si se forma una tormenta, no que vaya a pasar. Lo calculan ECMWF y GFS.`)}
+      ${row('Granizo', k.hail, `${sub('Granizo de 5 cm o más', k.hail)}${sub('Ambiente muy favorable', k.hail4)}`, `Ambiente para granizo de 5 cm o más según el índice SHIP del SPC (más de 1; muy favorable, más de 4). Acuerdo entre modelos: ${cd.ship === null ? '–' : dec(cd.ship, 1)}. No dice el tamaño exacto: puede caer granizo más chico igual. El ICON no lo da.`)}
+      ${row('Ráfagas', k.sgust, `${sub('93 km/h o más (tormenta severa)', k.sgust)}${sub('121 km/h o más', k.sgust2)}`, `Lo que podría soplar debajo de una tormenta (reventón), calculado con el WINDEX de McCann (1994): ${cd.windex === null ? 'sin dato' : `hasta ≈ ${Math.round(cd.windex * KT_MS * 3.6)} km/h de acuerdo entre modelos`}. Es lo máximo posible si se forma una tormenta, no que vaya a pasar. Lo calculan ECMWF y GFS.`)}
       ${row('Ráfagas del modelo', k.gust, `${sub('93 km/h o más', k.gust)}${sub('121 km/h o más', k.gust2)}`, `La ráfaga que da cada modelo en su grilla (de unos 25 km): ≈ ${Math.round((cd.gust ?? 0) * 3.6)} km/h de acuerdo entre modelos. Los modelos suavizan; dentro de una tormenta puede ser bastante más (mirá «Ráfagas de tormenta»).`)}
       ${row('Superceldas', k.sup, `${sub('Superceldas (tormentas que rotan)', k.sup)}`, `Tormentas que rotan; suelen ser las más peligrosas. Se cuenta si, en la hora de la tormenta, se juntan energía, viento que gira con la altura y mucho viento en altura. El ICON no da el giro: ahí se miran la energía (CAPE ${SUP_CAPE} J/kg o más) y el viento (20 m/s o más entre el suelo y 6 km).`)}
       ${row('Lluvia', k.rain, `${sub('1 mm o más', k.rain)}`, `Lluvia del día de acuerdo entre modelos: ${rain === null ? '–' : `≈ ${dec(rain, rain < 10 ? 1 : 0)} mm`}.`)}

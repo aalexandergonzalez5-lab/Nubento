@@ -38,8 +38,8 @@ const AHORA: Id[] = ['goes', 'lluvia', 'estaciones', 'acp', 'globos'];
 const MAPAS: { q: Que; ico: Icono | null; nombre: string; corto: string; datos: Id[]; estudios: Id[] }[] = [
   { q: 'todo', ico: null, nombre: 'Todo', corto: 'El riesgo más alto entre granizo, ráfagas, superceldas y lluvia', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['severa'] },
   { q: 'granizo', ico: 'granizo', nombre: 'Granizo', corto: 'ECMWF, GFS y tormentas de ahora', datos: ['ecmwf', 'gfs', ...AHORA], estudios: ['ship', 'radar', 'cordoba'] },
-  { q: 'rafagas', ico: 'viento', nombre: 'Ráfagas de tormenta', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['windex', 'holleman', 'rafagas', 'severa'] },
-  { q: 'supercelda', ico: 'tormenta', nombre: 'Superceldas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['scp', 'giro', 'radar', 'lista', 'tornados', 'tornadosBr', 'era5'] },
+  { q: 'rafagas', ico: 'viento', nombre: 'Ráfagas', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['windex', 'holleman', 'rafagas', 'severa'] },
+  { q: 'supercelda', ico: 'tormenta', nombre: 'Supercelda', corto: 'ECMWF, GFS, ICON y tormentas de ahora', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['scp', 'giro', 'radar', 'lista', 'tornados', 'tornadosBr', 'era5'] },
   { q: 'lluvia', ico: 'lluvia', nombre: 'Lluvia fuerte', corto: 'ECMWF, GFS, ICON y lluvia por satélite', datos: ['ecmwf', 'gfs', 'icon', ...AHORA], estudios: ['radar'] },
   { q: 'potencial', ico: 'potencial', nombre: 'Potencial', corto: 'ECMWF y los frentes de la sinóptica', datos: ['ecmwf', 'globos'], estudios: ['brasil', 'cordoba', 'relampago'] },
 ];

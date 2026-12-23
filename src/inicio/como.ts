@@ -40,7 +40,9 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     'En el granizo y las superceldas, un potencial muy bajo baja la probabilidad un escalón. Uno alto la sube uno, sin pasar de media, si algún modelo ya mostraba ese peligro o si todos dan tormenta. Lo que no se sabe no cambia nada, y las tormentas que ya están nunca bajan.',
   ]),
   t(null, 'Las tormentas de ahora también cuentan', [
-    'Los modelos a veces no ven una tormenta que ya está. Por eso, para hoy se suman las que muestran el satélite y los rayos: si una ya está en un lugar o llegaría en las próximas 2 horas, vale lo más probable de las dos cosas.',
+    'Los modelos a veces no ven una tormenta que ya está. Por eso, para hoy se suman las que muestran el satélite y los rayos: si una ya está en un lugar o es probable que llegue en la próxima hora y media, vale lo más probable de las dos cosas. Si no es seguro que llegue o falta más de 45 minutos, cuenta un escalón menos.',
+    'Una tormenta común no pinta el mapa más que «bajo», y una fuerte, «medio».',
+    '«Viene» quiere decir que en las pruebas llegaron 7 de cada 10; «podría llegar», la mitad. Cuenta cuántos rayos tiene, si van en aumento, si viene de frente y a qué velocidad. La hora va con «más o menos»: de las que llegaron, la mitad lo hizo en ese rato y 8 de cada 10, a 10 minutos o menos de él. Si falta más de una hora no la damos, porque erra demasiado.',
     `Cuenta qué tan fuerte es: topes que sobresalen de la nube, forma de U o V fría, si los rayos aumentan de golpe y cuántos caen (desde ${RAYOS_MIN[0]} por minuto suma, desde ${RAYOS_MIN[1]} suma más). Los rayos solos no alcanzan para pasar de «fuerte».`,
     'Con eso se la llama tormenta, fuerte, muy fuerte o severa. «Severa» pide al menos dos de esas señales con muchos rayos, o probabilidad alta de granizo grande, ráfagas severas o supercelda. Es una estimación: el satélite no ve el granizo ni el viento en el suelo.',
   ]),
@@ -55,18 +57,19 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     `Lluvia intensa: cuánto llueve según el satélite (fuerte desde ${LLUVIA_MMH[0]} mm por hora), qué tan ancha es esa zona, qué tan lento va, qué tan alta es la nube y cuántos rayos tiene. También cuenta lo que ya midió una estación o sumó en la última hora.`,
     'Las cuentas de granizo, superceldas y lluvia intensa se ajustaron con 6346 núcleos de tormenta vistos a la vez por satélite y por radar. Son de Estados Unidos, porque acá no hay un radar público para comparar: de cada 10 que decían «alta», entre 6 y 7 lo tuvieron.',
   ]),
-  t('granizo', 'Granizo grande', [
+  t('granizo', 'Granizo', [
+    'La probabilidad es de granizo de 2,5 cm o más, el que rompe cosas. El chico puede caer con cualquier tormenta.',
     'Se usa el índice SHIP. Junta la energía, la humedad cerca del suelo, qué tan rápido se enfría el aire con la altura, el frío a unos 5 km y cómo cambia el viento con la altura.',
     `Un modelo cuenta si el SHIP llega a ${n1(SHIP_FAVORABLE)}, o a ${n1(SHIP_CON_SUP)} si además hay ambiente de supercelda.`,
     `El tamaño sale del mismo índice: desde ${n1(SHIP_CON_SUP)}, de ${TAMANO[2].cm}; desde ${n1(SHIP_CINCO_CM)}, ${TAMANO[3].cm}. Es lo que podría caer en la peor tormenta, no lo que va a caer en todos lados.`,
   ]),
-  t('viento', 'Ráfagas de tormenta', [
+  t('viento', 'Ráfagas', [
     `Se mira la ráfaga más fuerte que podría bajar de una tormenta (índice WINDEX) y la que da el propio modelo. Un modelo cuenta si llega a ${n0(GUST_SEVERE_MS * 3.6)} km/h.`,
     'Las superceldas también dan ráfagas destructivas y estos modelos no las ven venir: donde son probables, las ráfagas cuentan un escalón menos que ellas. Lo sumamos después del 21 de diciembre de 2026, cuando una supercelda dejó más de 120 km/h en el sur de Córdoba.',
     'En las tormentas que ya están, la ráfaga se estima una por una: qué tan alta es la nube respecto de la tropopausa, cuántos rayos tiene, cuánto puede caer el aire (WINDEX) y el viento de altura. La forma viene de métodos publicados (Nakamura, 1996; Holleman, 2001) y los pesos, de 527 tormentas medidas en aeropuertos argentinos. Si una estación mide más, vale lo medido.',
     'El WINDEX es un máximo posible: sin viento en altura que organice la tormenta, la probabilidad no pasa de media.',
   ]),
-  t('tormenta', 'Superceldas', [
+  t('tormenta', 'Supercelda', [
     'Son tormentas que rotan y duran horas. Para que una rote hacen falta tres cosas a la vez, a la hora de la tormenta: energía, viento que gire con la altura en los primeros 3 km y mucho cambio de viento hasta los 6 km.',
     `Se multiplican las tres en un índice: energía (CAPE, cada 1000 J/kg), giro (helicidad 0–3 km, cada 100 m²/s², calculada para el hemisferio sur) y cambio del viento (cada 20 m/s). Un modelo cuenta desde ${n1(SUP_SUR)}. Son los ingredientes del índice de superceldas de Estados Unidos (SCP), con cuentas y cortes nuestros.`,
     'Antes alcanzaba con energía y viento en altura, sin mirar el giro. Lo comparamos con 76 tornados registrados entre 1992 y 2020, porque la mayoría de los fuertes sale de tormentas que rotan. Pintando la misma superficie, el índice nuevo reconoce 50 de cada 100 lugares; el anterior, 38. La mitad sigue sin aparecer.',

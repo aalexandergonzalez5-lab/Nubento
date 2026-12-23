@@ -4,6 +4,7 @@
  * comparte. Encima de los colores va lo mínimo: nada los tapa.
  * Diseño y criterio propios; no es un producto oficial (docs/severo-inicio.md).
  */
+import { llegadaTxt } from '../../shared/inicio.ts';
 import type { TormentaSevera } from '../../shared/inicio.ts';
 import { CHANCE_TEXT, GRADO_TEXT, GRADOS, type Chance, type Grado, type ModelsPointResponse } from '../../shared/modelos.ts';
 import { CLASE_TEXT, type Tamano } from '../../shared/peligros.ts';
@@ -20,8 +21,8 @@ import { riesgosDe, type RiesgoAhora } from './severo.ts';
 import { ZONAS, ZONAS_EN } from './zonas.ts';
 import { hora, nombreDia } from './texto.ts';
 
-const QUE: [Que, string, Icono | null][] = [['todo', 'Todo', null], ['granizo', 'Granizo', 'granizo'], ['rafagas', 'Ráfagas de tormenta', 'viento'], ['supercelda', 'Superceldas', 'tormenta'], ['lluvia', 'Lluvia fuerte', 'lluvia'], ['potencial', 'Potencial', 'potencial']];
-const DICHO: Record<Que, string> = { todo: 'Tiempo severo', granizo: 'Granizo grande', rafagas: 'Ráfagas de tormenta', supercelda: 'Superceldas', lluvia: 'Lluvia fuerte', potencial: 'Potencial de tormenta severa' };
+const QUE: [Que, string, Icono | null][] = [['todo', 'Todo', null], ['granizo', 'Granizo', 'granizo'], ['rafagas', 'Ráfagas', 'viento'], ['supercelda', 'Supercelda', 'tormenta'], ['lluvia', 'Lluvia fuerte', 'lluvia'], ['potencial', 'Potencial', 'potencial']];
+const DICHO: Record<Que, string> = { todo: 'Tiempo severo', granizo: 'Granizo', rafagas: 'Ráfagas', supercelda: 'Supercelda', lluvia: 'Lluvia fuerte', potencial: 'Potencial de tormenta severa' };
 /** Qué es cada cosa, sin números ni lugares (las cuentas están en como.ts). */
 const ES: Record<Exclude<Que, 'todo'>, string> = {
   granizo: 'Piedras de hielo que crecen dentro de la tormenta. Las grandes rompen vidrios, autos y techos.',
@@ -360,7 +361,7 @@ export class MapaRiesgo {
     if (!c?.hora) return '';
     const t = c.t;
     if (!t) return `<p class="mr-ya">Ahora no hay tormentas a menos de ${CERCA_KM} km.</p>`;
-    const va = t.eta === null ? (t.mov && t.mov.kmh >= 10 ? `Va hacia el ${rumbo(t.mov.heading)}, no viene hacia acá.` : 'Casi no se mueve o todavía no se sabe adónde va.') : t.eta ? `Llegaría cerca de las ${hora(Date.parse(c.hora) + t.eta * 60_000)}, si sigue igual.` : '';
+    const va = t.eta === null ? (t.mov && t.mov.kmh >= 10 ? `Va hacia el ${rumbo(t.mov.heading)}, lo más probable es que no llegue ahí.` : 'Casi no se mueve o todavía no se sabe adónde va.') : t.eta ? `${t.baja ? 'Se está debilitando y puede no llegar. Si llega, sería' : t.firme === false ? 'Podría llegar' : 'Llegaría'} ${llegadaTxt(Date.parse(c.hora), t.eta, hora)}.` : '';
     return `<p class="mr-ya p${t.clase}"><b>Ahora: ${CLASE_TEXT[t.clase].toLowerCase()} ${t.km ? `a ${t.km} km al ${rumbo(t.hacia)}` : 'ahí mismo'}.</b> ${va}</p>`;
   }
   /** Lo del lugar tocado en las horas que se miran; sin tocar nada, un renglón con lo de la zona de la persona. */

@@ -13,6 +13,10 @@ export interface CeldaRayos {
   motion: { kmh: number; heading: number } | null;
   /** Lo que midieron sus propios rayos, sin juntarlo con nada (rumbo.ts). */
   medido?: { kmh: number; heading: number } | null;
+  /** Rayos de los últimos 5 min contra los 5 anteriores (logaritmo natural: menos de 0, van bajando). */
+  tend?: number;
+  /** Rayos por minuto que tenía hace 10 min (rumbo.ts). null: no había celda ahí. */
+  antes?: number | null;
 }
 interface Rayo {
   lon: number;
@@ -55,11 +59,13 @@ export function celdasRayos(fl: Rayo[], hasta: number): CeldaRayos[] {
     if (ya.length < MINIMO) continue;
     const x = ya.reduce((a, f) => a + f.p[0], 0) / ya.length, y = ya.reduce((a, f) => a + f.p[1], 0) / ya.length;
     const ds = ya.map((f) => Math.hypot(f.p[0] - x, f.p[1] - y)).sort((a, b) => a - b);
-    out.push({ lon: c.lon + x / (111.32 * cos(c.lat)), lat: c.lat + y / kLat, r: Math.min(25, Math.max(8, ds[Math.floor(ds.length * 0.85)])), perMin: ya.length / 10, motion: mover(cerca, x, y) });
+    out.push({ lon: c.lon + x / (111.32 * cos(c.lat)), lat: c.lat + y / kLat, r: Math.min(25, Math.max(8, ds[Math.floor(ds.length * 0.85)])), perMin: ya.length / 10, tend: tendencia(ya.filter((f) => f.t <= 5 * MIN).length, ya.filter((f) => f.t > 5 * MIN).length), motion: mover(cerca, x, y) });
     if (out.length >= MAX) break;
   }
   return out;
 }
+
+const tendencia = (a: number, b: number) => Math.log((a / 5 + 0.3) / (b / 5 + 0.3));
 
 /** Corrimiento que mejor hace coincidir los rayos de ahora con los de hace 15 min, confirmado con los del medio. */
 function mover(fs: { t: number; p: [number, number] }[], x: number, y: number): CeldaRayos['motion'] {

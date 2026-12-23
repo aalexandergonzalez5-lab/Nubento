@@ -136,7 +136,7 @@ export const CERCA_KM = 200;
 export interface CercaResponse {
   /** null: sin satélite o rayos recientes. */
   hora: string | null;
-  t: { clase: Clase; km: number; hacia: number; mov: { kmh: number; heading: number } | null; /** Minutos que tarda; null: no viene. */ eta: number | null } | null;
+  t: { clase: Clase; km: number; hacia: number; mov: { kmh: number; heading: number } | null; /** Minutos que tarda; null: no viene. */ eta: number | null; /** Falso: podría llegar, no es seguro. */ firme?: boolean; /** Se está debilitando. */ baja?: boolean } | null;
 }
 /** Lo que suman las tormentas que hay ahora (GET /api/riesgo/vivo): mismas casillas; `tam`, tamaño posible del granizo; r*, en los seis niveles. */
 export const VIVAS = ['tormenta', 'granizo', 'tam', 'rafagas', 'supercelda', 'lluvia', 'rgranizo', 'rrafagas', 'rsupercelda', 'rlluvia'] as const;

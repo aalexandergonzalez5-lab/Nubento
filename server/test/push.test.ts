@@ -53,7 +53,7 @@ test('una tormenta entera: viene, llega y pasó; aunque cambie de número y caig
     // El satélite le cambia el número cada 14 min; de los rayos cerca se encarga el mismo hilo.
     return { storms: km > -25 ? [alOeste(Math.max(km, -4), { id: Math.floor(m / 14) + 1 })] : [], near: km < 20 && km > -40 ? cerca : lejos };
   });
-  assert.deepEqual(out.map((p) => p.title.replace(/≈.*/, '')), ['🌩️ Tormenta · llega ', '🌩️ Ya llega: tormenta', '✅ La tormenta ya pasó']);
+  assert.deepEqual(out.map((p) => p.title.replace(/\d\d:\d\d/g, 'H')), ['🌩️ Viene una tormenta · H a H', '🌩️ Ya llega: tormenta', '✅ La tormenta ya pasó']);
   assert.match(out[0].body, /^Con rayos\. A \d+ km al oeste\. Tocá para ver el detalle\.$/);
   assert.match(out[1].body, /^Con rayos\. /, 'el aviso nuevo tapa al anterior: los riesgos van de nuevo');
   assert.ok(out.every((p) => !p.body.includes('\n') && p.title.length <= 45 && p.body.length <= 130), 'texto corrido y corto');
@@ -64,7 +64,7 @@ test('una tormenta entera: viene, llega y pasó; aunque cambie de número y caig
 test('se debilita o se desvía: un final sin sonido', () => {
   const debil = simular(90, (m) => ({ storms: m < 20 ? [alOeste(70 - m)] : [] })).out;
   assert.equal(debil.length, 2);
-  assert.match(debil[0].title, /^🌩️ Tormenta · llega/);
+  assert.match(debil[0].title, /^🌩️ Viene una tormenta · /);
   assert.match(debil[1].title, /se debilitó/);
   const desvio = simular(90, (m) => ({ storms: [alOeste(70 - Math.min(m, 20), m < 20 ? {} : { motion: { kmh: 60, heading: 0 } })] })).out;
   assert.match(desvio[1].title, /se desvió/);
@@ -76,12 +76,22 @@ test('no molesta: cerca pero va para otro lado, rumbo de una sola imagen, rebrot
   assert.equal(simular(120, () => ({ storms: [alOeste(12, { motion: { kmh: 60, heading: 270 }, signals: ['ot', 'salto'] })] })).out.length, 0);
   assert.equal(simular(60, (m) => ({ storms: [alOeste(70, m < 6 ? {} : { motion: { kmh: 60, heading: 0 } })] })).out.length, 0);
   // Vuelve a los pocos minutos del final: no arranca de nuevo.
-  const r = simular(80, (m) => ({ storms: m < 20 || m > 44 ? [alOeste(70)] : [] })).out;
+  const r = simular(80, (m) => ({ storms: m < 20 || m > 44 ? [alOeste(50)] : [] })).out;
   assert.equal(r.length, 2);
   // Sin datos del satélite no se dice que terminó.
-  assert.equal(simular(120, (m) => ({ storms: m < 20 ? [alOeste(70)] : null })).out.length, 1);
+  assert.equal(simular(120, (m) => ({ storms: m < 20 ? [alOeste(50)] : null })).out.length, 1);
   // Nube encima, sin rayos a menos de 25 km: no «llega».
   assert.equal(simular(60, () => ({ storms: [alOeste(-4, { motion: null })] })).out.length, 0);
+});
+
+test('si no es seguro que llegue lo dice, y si se debilita no avisa', () => {
+  const v = (o: object) => ({ id: 1, clase: 0, eta: 35, km: 30, hacia: 270, rayosMin: 3, salto: false, granizo: { c: 0, tam: 1 }, rafagas: { c: 0, kmh: 50 }, supercelda: { c: 0 }, ...o }) as never;
+  const de = (o: object) => simular(20, () => ({ storms: [alOeste(30)], vivo: () => v(o) })).out.map((p) => p.title.replace(/\d\d:\d\d/g, 'H'));
+  assert.deepEqual(de({ firme: true }), ['🌩️ Viene una tormenta · H a H']);
+  assert.deepEqual(de({ firme: false }), ['🌩️ Tormenta cerca, podría llegar']);
+  assert.deepEqual(de({ firme: false, eta: 55 }), []);
+  assert.deepEqual(de({ firme: false, baja: true }), []);
+  assert.deepEqual(simular(20, () => ({ storms: [alOeste(30)], vivo: () => null })).out, [], 'la nube viene, los rayos no');
 });
 
 test('si se pone fuerte avisa una sola vez más', () => {
@@ -94,7 +104,7 @@ test('ACP y tormenta a la vez: un solo aviso, con la hora de llegada', () => {
   const { out } = simular(20, () => ({ storms: [alOeste(25)], features: [aviso({})] }));
   assert.equal(out.length, 1);
   assert.match(out[0].title, /ACP del SMN/);
-  assert.match(out[0].body, /\. Llega a tu zona ≈\d\d:\d\d$/);
+  assert.match(out[0].body, /\. Llegaría a tu zona de \d\d:\d\d a \d\d:\d\d$/);
 });
 
 test('rayo suelto: avisa si no hay tormenta en seguimiento, y no más de una vez cada 3 h', () => {
@@ -289,6 +299,6 @@ test('bajo el borde de un sistema enorme con lo severo lejos: es «tormenta», s
   assert.equal(simular(10, () => ({ storms: [s], near, vivo: () => null }), { tormentas: 'fuertes' }).out.length, 0);
   const v = { id: 1, clase: 3, eta: 40, km: 45, hacia: 315, rayosMin: 50, salto: false, granizo: { c: 3, tam: 3 }, rafagas: { c: 2, kmh: 95 }, supercelda: { c: 2 } } as const;
   const sev = simular(10, () => ({ storms: [s], near, vivo: () => v }), { tormentas: 'fuertes' }).out;
-  assert.match(sev[0].title, /^⛈️ Tormenta severa · llega ≈/);
+  assert.match(sev[0].title, /^⛈️ Viene una tormenta severa · \d\d:\d\d a \d\d:\d\d$/);
   assert.match(sev[0].body, /^Alta probabilidad de granizo, media de ráfagas\. A 45 km al noroeste\. /);
 });

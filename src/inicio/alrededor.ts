@@ -1,4 +1,5 @@
 /** «A tu alrededor»: un círculo de 150 km con el lugar en el centro y lo que hay en cada dirección. SVG, sin mapa. */
+import { llegadaTxt } from '../../shared/inicio.ts';
 import { ALREDEDOR_KM, type InicioResponse, type TormentaCerca } from '../../shared/inicio.ts';
 import { SAFE_KM } from '../../shared/rayos.ts';
 import { rumbo } from '../../shared/estaciones.ts';
@@ -54,6 +55,6 @@ export function resumen(d: InicioResponse): string {
 export function dichoTormenta(t: TormentaCerca, now: number): { que: string; como: string } {
   const que = `${nombreTormenta(t)} ${t.km === 0 ? 'sobre tu zona' : `a ${n0(t.km)} km`}`;
   const va = t.mov && t.mov.kmh >= 10 ? `Va hacia el ${rumbo(t.mov.heading)} a ${n0(t.mov.kmh)} km/h` : 'Casi no se mueve o todavía no se sabe adónde va';
-  const llega = t.eta !== null ? `: llegaría cerca de las ${hora(now + t.eta * 60_000)}` : t.km > 0 && t.mov && t.mov.kmh >= 10 ? ', no viene hacia acá' : '';
+  const llega = t.eta !== null ? `: ${t.baja ? 'se está debilitando y puede no llegar' : t.firme === false ? 'podría llegar' : 'llegaría'} ${llegadaTxt(now, t.eta, hora)}` : t.km > 0 && t.mov && t.mov.kmh >= 10 ? `, ${t.baja ? 'se está debilitando y ' : ''}lo más probable es que no llegue acá` : '';
   return { que, como: `${t.km > 0 ? `Lo más fuerte, al ${rumbo(t.hacia)}. ` : `Lo más fuerte está al ${rumbo(t.hacia)}. `}${va}${llega}. ${n0(t.rayosMin)} ${n0(t.rayosMin) === "1" ? "rayo" : "rayos"} por minuto.` };
 }

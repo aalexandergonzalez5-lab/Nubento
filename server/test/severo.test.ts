@@ -100,7 +100,7 @@ test('mapa de riesgo: la grilla dice lo mismo que el punto, y las zonas salen de
   const c = resumenZonas(d, 'todo', null, z, ZONAS).find((x) => x.nombre === 'Córdoba')!;
   assert.equal(nombreZona(c), 'Norte de Córdoba');
   assert.equal(c.c, 5);
-  assert.match(dichoZona(c), /^granizo grande/);
+  assert.match(dichoZona(c), /^granizo/);
   assert.deepEqual(resumenZonas(d, 'todo', 0, z, ZONAS), []);
   // Las manchas caen donde está el dato, y a la madrugada no hay ninguna.
   const m = manchas(d, 'todo', null).features.filter((f) => (f.geometry as GeoJSON.MultiPolygon).coordinates.length).at(-1)!, ps = (m.geometry as GeoJSON.MultiPolygon).coordinates.flat(2);
