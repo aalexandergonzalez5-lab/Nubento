@@ -78,7 +78,7 @@ test('la tormenta más cercana: gana la que llega y dice si no viene ninguna', (
 });
 
 const q = (mm: number, cape: number) => ({ mm, t: 20, cape });
-const dia = (o: Partial<ModelDay> = {}) => ({ date: '2026-12-23', steps: 8, cape: 2500, ship: 1.5, shear: 25, shear01: 5, lr75: 7, pwat: 40, shearStorm: 25, windex: 50, stp: 0, capeStorm: 2500, tmax: 30, tmin: 20, peakHour: 8, gust: 10, fzl: 4000, precip: 10, partes: [q(0, 0), q(5, 2500), q(0, 0), q(0, 0)], ...o }) as unknown as ModelDay;
+const dia = (o: Partial<ModelDay> = {}) => ({ date: '2026-12-23', steps: 8, cape: 2500, ship: 1.5, shear: 25, shear01: 5, lr75: 7, pwat: 40, shearStorm: 25, windex: 50, tor: 0, capeStorm: 2500, tmax: 30, tmin: 20, peakHour: 8, gust: 10, fzl: 4000, precip: 10, partes: [q(0, 0), q(5, 2500), q(0, 0), q(0, 0)], ...o }) as unknown as ModelDay;
 
 test('lo que ya pasó no se muestra como riesgo de ahora', () => {
   const r = { models: [{ days: [dia()] }, { days: [dia()] }] } as unknown as ModelsPointResponse, f = '2026-12-23';

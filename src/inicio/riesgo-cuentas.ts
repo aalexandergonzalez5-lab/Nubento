@@ -36,7 +36,7 @@ export function vivoCasilla(d: Datos, que: Que, parte: number | null, k: number)
 export const probEn = (d: Datos, que: Que, parte: number | null, k: number): number => Math.max(porModelos(d, que, parte, k), vivoCasilla(d, que, parte, k));
 /** Las partes que se miran: una, o las que quedan del día. */
 const partes = (d: Datos, parte: number | null) => (parte !== null ? [parte] : [0, 1, 2, 3].filter((h) => h >= (d.desde ?? 0)));
-const enMapa = (d: Datos, t: 'p' | 'q', h: number, k: number) => d.g[`${t}${h}` as CapaRiesgo][k];
+const enMapa = (d: Datos, t: 'p' | 'q' | 't', h: number, k: number) => d.g[`${t}${h}` as CapaRiesgo][k];
 /** De un peligro o del mayor, en esas horas (shared/riesgo.ts, enParte). Si del día no se sabe alguna parte, lo del día entero. */
 function porModelos(d: Datos, que: Que, parte: number | null, k: number): number {
   const hs = partes(d, parte);
@@ -50,7 +50,8 @@ function porModelos(d: Datos, que: Que, parte: number | null, k: number): number
     if (entero) { m = Math.max(m, d.g[r][k]); continue; }
     for (const h of hs) {
       const p = enMapa(d, 'p', h, k), q = enMapa(d, 'q', h, k);
-      if (p !== SIN_DATO && p) m = Math.max(m, enParte(r, d.g[r][k], p, q === SIN_DATO ? null : q));
+      const t = r === 'tornado' ? enMapa(d, 't', h, k) : SIN_DATO;
+      if (p !== SIN_DATO && p) m = Math.max(m, t !== SIN_DATO ? t : enParte(r, d.g[r][k], p, q === SIN_DATO ? null : q));
     }
   }
   return m;

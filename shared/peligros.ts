@@ -7,7 +7,7 @@
  * ve el granizo, ni la rotación, ni el viento en el suelo. Se dice en palabras, nunca un porcentaje. Los umbrales de los
  * índices sí son publicados (shared/modelos.ts: SHIP y supercelda del SPC, ráfaga severa del NWS).
  */
-import { CHANCE_TEXT, KT_MS, SHIP_CINCO_CM, SHIP_FAVORABLE, SUP_CAPE, SUP_SHEAR_MS, STP_ALGO, STP_FAVORABLE, SUPERCELL_SHEAR_MS, TORNADO_TEXT, WET_CAPE, type Chance, type ModelDay } from './modelos.ts';
+import { CHANCE_TEXT, KT_MS, SHIP_CINCO_CM, SHIP_FAVORABLE, SUP_CAPE, SUP_SHEAR_MS, SUPERCELL_SHEAR_MS, TORNADO_NIVEL, TORNADO_TEXT, WET_CAPE, type Chance, type ModelDay } from './modelos.ts';
 import type { SatStorm } from './tormentas-sat.ts';
 
 export type PeligroId = 'granizo' | 'rafagas' | 'intensa' | 'supercelda' | 'tornado' | 'altura';
@@ -226,7 +226,7 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   const er = (kmh ?? 0) >= RAFAGA_KMH[1] ? 2 : (kmh ?? 0) >= RAFAGA_KMH[0] ? 1 : kmh !== null && kmh < 50 ? -1 : 0;
   // Supercelda: pide una señal en el tope o en los rayos, y dura. Si se sabe en cuántas imágenes tuvo topes, «alta» pide 20 minutos o más. El satélite no ve la rotación; sin el ambiente de los modelos no se dice nada. Un sistema enorme no es una.
   const es = sup || (casi && (v?.h3 ?? 0) >= HELICIDAD) ? 2 : casi ? 1 : 0;
-  const c = es ? nivel(señales + (señales ? elec + (gira ? 1 : 0) : Math.min(1, elec)), es) : 0, sc = ((s.big || !señales) && c > 1 ? 1 : c === 3 && s.ot && (s.ot.veces ?? 3) < 3 ? 2 : c) as Chance, stp = d?.stpDia ?? d?.stp ?? 0;
+  const c = es ? nivel(señales + (señales ? elec + (gira ? 1 : 0) : Math.min(1, elec)), es) : 0, sc = ((s.big || !señales) && c > 1 ? 1 : c === 3 && s.ot && (s.ot.veces ?? 3) < 3 ? 2 : c) as Chance, tor = d?.torDia ?? d?.tor ?? 0;
   // Lluvia intensa: cuánto llueve, si va lento y cuánto ya dejó. Sin la lluvia del satélite, por los rayos y el tope.
   const l = n.lluvia ?? null, mm = l && s.motion && !s.big ? dejaria(l, s.motion.kmh) : null;
   const sl = l
@@ -249,7 +249,7 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
     viento: wi || x?.rafaga ? Math.max(x?.rafaga ? MEDIDA_KMH[x.rafaga - 1] : 0, a5(gx + (Math.max(wi, gx) - gx) * Math.min(1, sr / 4))) : null,
     sube: w && señales ? Math.round((w * 3.6) / 10) * 10 : null,
     sobre: alturaKm !== null && n.trop ? Math.round((alturaKm - n.trop) * 10) / 10 : null,
-    tornado: { c: Math.min(sc, stp >= STP_FAVORABLE ? 2 : stp >= STP_ALGO ? 1 : 0) as Chance },
+    tornado: { c: Math.min(sc, 2, TORNADO_NIVEL.filter((v) => tor >= v).length) as Chance },
     altura: alturaKm === null ? null : Math.round(alturaKm * 10) / 10,
     ve,
     modelos,

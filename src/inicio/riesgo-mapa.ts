@@ -10,11 +10,13 @@ import { CAJA, latDe, lonDe } from '../../shared/riesgo.ts';
 
 /** Tormenta común, baja, media, alta. */
 export const COL = ['#4a80e8', '#f5c828', '#f68220', '#dc1e3e'];
+/** El corredor y los tornados que ya pasaron: ningún nivel de riesgo usa este color. */
+const VIOLETA = '#c8a8ff';
 const FILO = ['#7aa5f5', '#fff0a8', '#ffd0a0', '#ffb0ba'];
 const TIERRA = '#1b2850', AGUA = '#081230', HALO = 'rgba(7,16,41,.88)';
 const VACIO: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 const porC = (cs: string[]) => ['match', ['get', 'c'], 0, cs[0], 1, cs[1], 2, cs[2], cs[3]] as unknown as ExpressionSpecification;
-const zoom = (...x: number[]) => ['interpolate', ['linear'], ['zoom'], ...x] as unknown as ExpressionSpecification;
+const zoom = (...x: unknown[]) => ['interpolate', ['linear'], ['zoom'], ...x] as unknown as ExpressionSpecification;
 /** Las dos mitades del fundido: mientras una se va, la otra aparece. */
 const LADOS = ['a', 'b'] as const;
 const OPACO = { relleno: 0.86, filo: 0.9 };
@@ -43,7 +45,7 @@ function estilo(fundido: number): StyleSpecification {
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     sources: {
       osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
-      a: { type: 'geojson', data: VACIO, tolerance: 0.2 }, b: { type: 'geojson', data: VACIO, tolerance: 0.2 }, puntos: { type: 'geojson', data: VACIO },
+      a: { type: 'geojson', data: VACIO, tolerance: 0.2 }, b: { type: 'geojson', data: VACIO, tolerance: 0.2 }, puntos: { type: 'geojson', data: VACIO }, corredor: { type: 'geojson', data: VACIO }, reales: { type: 'geojson', data: VACIO },
     },
     layers: [
       { id: 'tierra', type: 'background', paint: { 'background-color': TIERRA } },
@@ -51,6 +53,8 @@ function estilo(fundido: number): StyleSpecification {
         { id: `${l}-r`, type: 'fill', source: l, paint: { 'fill-color': porC(COL), 'fill-opacity': 0, 'fill-opacity-transition': { duration: fundido }, 'fill-antialias': false } },
         { id: `${l}-f`, type: 'line', source: l, filter: ['>', ['get', 'c'], 0], layout: { 'line-join': 'round' }, paint: { 'line-color': porC(FILO), 'line-width': zoom(3, 0.9, 7, 1.8), 'line-opacity': 0, 'line-opacity-transition': { duration: fundido } } },
       ]),
+      { id: 'cor', type: 'fill', source: 'corredor', filter: ['==', ['get', 'n'], 0], paint: { 'fill-color': VIOLETA, 'fill-opacity': 0.1 } },
+      { id: 'cor-l', type: 'line', source: 'corredor', layout: { 'line-join': 'round' }, paint: { 'line-color': VIOLETA, 'line-width': ['match', ['get', 'n'], 0, 2, 1.2], 'line-dasharray': [3, 2], 'line-opacity': ['match', ['get', 'n'], 0, 0.95, 0.6] } },
       { id: 'agua', type: 'fill', ...src, 'source-layer': 'water', filter: ['!=', ['get', 'brunnel'], 'tunnel'], paint: { 'fill-color': AGUA } },
       { id: 'rios', type: 'line', ...src, 'source-layer': 'waterway', minzoom: 5, filter: ['==', ['get', 'class'], 'river'], paint: { 'line-color': AGUA, 'line-opacity': 0.55, 'line-width': zoom(5, 0.5, 8, 1.4) } },
       linea('depto', [['match', ['get', 'admin_level'], [5, 6], true, false]], 'rgba(255,255,255,.2)', zoom(6.5, 0.5, 8, 0.8), 6.5),
@@ -61,6 +65,7 @@ function estilo(fundido: number): StyleSpecification {
       ...nombre('pueblo', [['==', ['get', 'class'], 'town']], 6.6, zoom(6.6, 11, 8, 12.5)),
       ...nombre('ciudad', [['==', ['get', 'class'], 'city'], ['!', cap]], 4.7, zoom(4.7, 11.5, 8, 14)),
       ...nombre('capital', [cap], 3, zoom(3, 11.5, 5, 13, 8, 16)),
+      { id: 'reales', type: 'circle', source: 'reales', layout: { 'circle-sort-key': ['get', 'f'] }, paint: { 'circle-color': VIOLETA, 'circle-stroke-color': '#071029', 'circle-stroke-width': 1, 'circle-radius': zoom(3, ['match', ['get', 'f'], [3, 4], 3, 2.1], 5, ['match', ['get', 'f'], [3, 4], 4.6, 3.4], 7, ['match', ['get', 'f'], [3, 4], 8, 6]) } },
       { id: 'severa-s', type: 'circle', source: 'puntos', filter: ['==', ['get', 'q'], 'to'], paint: { 'circle-radius': 6, 'circle-opacity': 0, 'circle-stroke-color': '#071029', 'circle-stroke-width': 3.8 } },
       { id: 'severa', type: 'circle', source: 'puntos', filter: ['==', ['get', 'q'], 'to'], paint: { 'circle-radius': 7, 'circle-opacity': 0, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.8 } },
       { id: 'vos', type: 'circle', source: 'puntos', filter: ['!=', ['get', 'q'], 'to'], paint: { 'circle-radius': ['match', ['get', 'q'], 'yo', 5.5, 6.5], 'circle-color': ['match', ['get', 'q'], 'yo', '#2f8cf2', '#0b1538'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 2.4 } },
@@ -124,6 +129,19 @@ export class FondoRiesgo {
       this.map.on('sourcedata', mira);
       src.setData(fc);
     });
+  }
+  /** El corredor de tornados y los que ya pasaron; null: se sacan. */
+  corredor(x: { zona: GeoJSON.FeatureCollection; reales: GeoJSON.FeatureCollection } | null) {
+    this.cuando(() => {
+      this.map.getSource<GeoJSONSource>('corredor')!.setData(x?.zona ?? VACIO);
+      this.map.getSource<GeoJSONSource>('reales')!.setData(x?.reales ?? VACIO);
+    });
+  }
+  /** Los tornados que ya pasaron, abajo del dedo. */
+  realesEn(p: { x: number; y: number }): number[] {
+    const r = 9;
+    if (!this.lista) return [];
+    return [...new Set(this.map.queryRenderedFeatures([[p.x - r, p.y - r], [p.x + r, p.y + r]], { layers: ['reales'] }).map((f) => Number(f.properties.k)))].slice(0, 4);
   }
   marcas(ms: Marca[]) {
     this.cuando(() => this.map.getSource<GeoJSONSource>('puntos')!.setData({ type: 'FeatureCollection', features: ms.map(({ q, lon, lat }) => ({ type: 'Feature', properties: { q }, geometry: { type: 'Point', coordinates: [lon, lat] } })) }));

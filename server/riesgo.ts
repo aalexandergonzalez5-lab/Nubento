@@ -1,7 +1,7 @@
 /** Grilla del mapa de riesgo: los peligros de un día en cada casilla de la región, con las mismas cuentas que un punto. */
 import { createHash } from 'node:crypto';
 import { setImmediate as ceder } from 'node:timers/promises';
-import { CAJA, CAPAS, latDe, lonDe, partesDe, peligrosDia, SIN_DATO, type CapaRiesgo, type RiesgoResponse } from '../shared/riesgo.ts';
+import { CAJA, CAPAS, latDe, lonDe, partesDe, peligrosDia, SIN_DATO, tornadoPartes, type CapaRiesgo, type RiesgoResponse } from '../shared/riesgo.ts';
 import type { ModelStore } from './providers/modelos/index.ts';
 import { cellOf } from './providers/modelos/region.ts';
 import { potencialEn, type Potenciales } from './potencial.ts';
@@ -14,15 +14,17 @@ export async function calcularRiesgo(m: Pick<ModelStore, 'dia'>, fecha: string, 
     for (let i = 0; i < CAJA.ni; i++) {
       const c = cellOf(lonDe(i), latDe(j)), k = j * CAJA.ni + i;
       for (let h = 0; h < 4; h++) g[`q${h}` as CapaRiesgo][k] = potencialEn(pot[h] ?? null, lonDe(i), latDe(j))?.c ?? SIN_DATO;
+      for (let h = 0; h < 4; h++) g[`t${h}` as CapaRiesgo][k] = SIN_DATO;
       if (!d.llueve(c)) continue;
-      const ds = d.en(c), p = peligrosDia(ds);
+      const ds = d.en(c), p = peligrosDia(ds), ps = partesDe(ds, p.tormenta.c);
       g.tormenta[k] = p.tormenta.c;
       g.granizo[k] = p.granizo.c;
       g.rafagas[k] = p.rafagas.c;
       g.supercelda[k] = p.supercelda.c;
       g.tornado[k] = p.tornado.c;
       g.lluvia[k] = p.lluvia.c;
-      partesDe(ds, p.tormenta.c).forEach((q, h) => (g[`p${h}` as CapaRiesgo][k] = q ? q.c : SIN_DATO));
+      ps.forEach((q, h) => (g[`p${h}` as CapaRiesgo][k] = q ? q.c : SIN_DATO));
+      tornadoPartes(ds, ps).forEach((c, h) => (g[`t${h}` as CapaRiesgo][k] = c ?? SIN_DATO));
     }
     // Que el servidor siga atendiendo mientras tanto.
     if (j % 4 === 3) await ceder();

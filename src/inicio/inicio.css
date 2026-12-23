@@ -308,6 +308,19 @@ button.ini-ver { cursor: pointer; }
 .mr-f li em { font-style: normal; font-weight: 700; color: var(--pt); }
 .mr-x { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; border: 0; background: none; font-size: 24px; color: var(--muted); cursor: pointer; }
 [data-s='sevmapa'] summary { min-height: 44px; display: flex; align-items: center; color: var(--accent); font-size: 14.5px; font-weight: 600; cursor: pointer; }
+/* Corredor de tornados: los que ya pasaron, violeta como en el mapa. */
+.mr-f .mr-real { grid-template-columns: 12px 1fr auto; }
+.mr-real i { width: 12px; height: 12px; border-radius: 50%; background: #9b6cf0; }
+.mr-f .mr-real em { color: var(--fg); }
+.mr-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 12px 0; }
+.mr-bar { margin: 0; }
+.mr-bar figcaption { font-size: 14.5px; font-weight: 600; }
+.mr-bar div { display: flex; align-items: flex-end; gap: 3px; height: 98px; }
+.mr-bar span { flex: 1; min-width: 0; font-size: 12px; text-align: center; white-space: nowrap; color: var(--muted); }
+.mr-bar em { display: block; font-style: normal; font-size: 12px; color: var(--fg); }
+.mr-bar i { display: block; margin-bottom: 4px; border-radius: 4px 4px 0 0; background: #9b6cf0; }
+.sv-ley i.cor { height: 0; border-top: 2px dashed #9b6cf0; border-radius: 0; background: none; }
+.sv-ley i.real { width: 10px; height: 10px; border-radius: 50%; background: #9b6cf0; }
 .mr-que-es { margin-top: 16px; }
 .mr-es { list-style: none; margin: 0; padding: 0; --tt-bg: var(--suelo); }
 .mr-es li { display: flex; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
@@ -317,6 +330,7 @@ button.ini-ver { cursor: pointer; }
 .mr-es span { font-size: 14.5px; line-height: 1.45; color: var(--muted); }
 @media (min-width: 860px) { .mr-que { flex-wrap: wrap; margin-inline: 0; padding-inline: 0; } }
 @media (max-width: 859px) {
+  .mr-bars { grid-template-columns: 1fr; gap: 14px; }
   /* Las horas del mapa de riesgo: las que ya pasaron no ocupan lugar y el texto entra entero. */
   .mr-horas { display: flex; gap: 6px; margin-inline: -20px; padding-inline: 20px; overflow-x: auto; scrollbar-width: none; }
   .mr-todo.grande .mr-horas { margin-inline: -12px; padding-inline: 12px; flex: none; }

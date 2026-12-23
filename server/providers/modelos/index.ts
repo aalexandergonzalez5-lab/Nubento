@@ -39,10 +39,10 @@ export interface DayGrid {
   /** CAPE más alto de los pasos con tormenta (0: no hubo). null: guardado por una versión anterior. */
   capeStorm?: Float32Array | null;
   /** Índice de tornado más alto de los pasos con tormenta (0: no hubo); null en ICON. */
-  stp?: Float32Array | null;
+  tor?: Float32Array | null;
   /** Lo mismo en todo el día, haya o no tormenta en el modelo: para las que el satélite ya está viendo. */
   shipDia?: Float32Array | null;
-  stpDia?: Float32Array | null;
+  torDia?: Float32Array | null;
   shear: Float32Array;
   gust: Float32Array;
   fzl: Float32Array;
@@ -76,30 +76,44 @@ export interface DayGrid {
   horas?: Hora[];
   /** Viento paso a paso de las primeras horas (ver `CLAVES_VIENTO`). */
   vientos?: { t: number; c: Record<ClaveViento, Float32Array> }[];
+  /** Índice de tornado más alto de los pasos con tormenta de esa parte; null en ICON. */
+  to0?: Float32Array | null; to1?: Float32Array | null; to2?: Float32Array | null; to3?: Float32Array | null;
   /** Mientras se arma: horas cubiertas de cada parte. */
   cubre?: number[];
 }
 const PARTES = [0, 1, 2, 3] as const;
 
+/**
+ * Índice de tornado de un tramo: el promedio entre que empieza y que termina. Con el más alto de los dos se marcaba el doble de
+ * lo que se había comparado hora por hora (docs/tornados.md).
+ */
+const enTramo = (f: StepFields, prev: Partial<StepFields> | null, i: number) => {
+  const b = f.tor?.[i] || 0, a = prev?.tor?.[i];
+  return a === undefined || Number.isNaN(a) ? b : (a + b) / 2;
+};
+
 /** Suma un paso a la parte del día donde cae entero. */
-function addParte(d: DayGrid, t: number, dtH: number, f: StepFields, prevAcc: Float32Array, prevCape: Float32Array | null) {
+function addParte(d: DayGrid, t: number, dtH: number, f: StepFields, prevAcc: Float32Array, prev: Partial<StepFields> | null) {
+  const prevCape = prev?.cape ?? null;
   const fin = new Date(t - 60_000 + AR_OFFSET_MS).getUTCHours() + 1, ini = fin - dtH;
   const k = Math.floor((fin - 1) / 6) as 0 | 1 | 2 | 3;
   if (!(dtH > 0) || ini < k * 6) return;
   d.cubre ??= [0, 0, 0, 0];
-  const mm = (d[`mm${k}`] ??= new Float32Array(N)), te = (d[`te${k}`] ??= new Float32Array(N)), ca = (d[`ca${k}`] ??= new Float32Array(N));
+  const mm = (d[`mm${k}`] ??= new Float32Array(N)), te = (d[`te${k}`] ??= new Float32Array(N)), ca = (d[`ca${k}`] ??= new Float32Array(N)), to = f.tor ? (d[`to${k}`] ??= new Float32Array(N)) : null;
   const h = d.cubre[k];
   for (let i = 0; i < N; i++) {
     mm[i] += Math.max(0, f.precip[i] - prevAcc[i]);
     te[i] = (te[i] * h + f.t2[i] * dtH) / (h + dtH);
-    ca[i] = Math.max(ca[i], f.cape[i] || 0, prevCape?.[i] || 0);
+    const cape = Math.max(f.cape[i] || 0, prevCape?.[i] || 0);
+    ca[i] = Math.max(ca[i], cape);
+    if (to && cape >= WET_CAPE && f.precip[i] - prevAcc[i] >= STORM_MM) to[i] = Math.max(to[i], enTramo(f, prev, i));
   }
   d.cubre[k] += dtH;
 }
 /** Deja solo las partes completas. */
 function cerrarPartes(days: DayGrid[]) {
   for (const d of days) {
-    for (const k of PARTES) if (d.cubre?.[k] !== 6) d[`mm${k}`] = d[`te${k}`] = d[`ca${k}`] = null;
+    for (const k of PARTES) if (d.cubre?.[k] !== 6) d[`mm${k}`] = d[`te${k}`] = d[`ca${k}`] = d[`to${k}`] = null;
     delete d.cubre;
   }
 }
@@ -132,9 +146,9 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
       cape: f.cape.slice(),
       ship: f.ship ? new Float32Array(N) : null,
       capeStorm: new Float32Array(N),
-      stp: f.stp ? new Float32Array(N) : null,
+      tor: f.tor ? new Float32Array(N) : null,
       shipDia: f.ship ? f.ship.slice() : null,
-      stpDia: f.stp ? f.stp.slice() : null,
+      torDia: f.tor ? f.tor.slice() : null,
       shear: f.shear.slice(),
       gust: f.gust.slice(),
       fzl: f.fzl.slice(),
@@ -164,18 +178,18 @@ export function addStep(days: DayGrid[], t: number, f: StepFields, prevAcc: Floa
     d.accEnd = f.precip.slice();
   }
   if (d.shipDia && f.ship) nanMax(d.shipDia, f.ship);
-  if (d.stpDia && f.stp) nanMax(d.stpDia, f.stp);
+  if (d.torDia && f.tor) nanMax(d.torDia, f.tor);
   for (let i = 0; i < N; i++) {
     const cape = Math.max(f.cape[i], prevCape ? prevCape[i] : -Infinity);
     if (!(cape >= WET_CAPE) || !(f.precip[i] - prevAcc[i] >= STORM_MM)) continue;
     if (d.capeStorm) d.capeStorm[i] = Math.max(d.capeStorm[i], cape);
     // Al empezar o al terminar el paso: después de la tormenta el aire ya quedó sin energía.
     if (d.ship) d.ship[i] = Math.max(d.ship[i], f.ship?.[i] || 0, prev?.ship?.[i] || 0);
-    if (d.stp) d.stp[i] = Math.max(d.stp[i], f.stp?.[i] || 0, prev?.stp?.[i] || 0);
+    if (d.tor) d.tor[i] = Math.max(d.tor[i], enTramo(f, prev, i));
     if (cape >= SUP_CAPE && Number.isFinite(f.shear[i]) && !(d.shearStorm[i] >= f.shear[i])) d.shearStorm[i] = f.shear[i];
     if (cape >= WINDEX_CAPE && d.windex && f.windex && !(d.windex[i] >= f.windex[i])) d.windex[i] = f.windex[i];
   }
-  addParte(d, t, dtH, f, prevAcc, prevCape);
+  addParte(d, t, dtH, f, prevAcc, prev);
   d.steps++;
 }
 
@@ -187,7 +201,7 @@ export function cerrar(days: DayGrid[], run: number, src: Pick<ModelSource, 'lej
   const pasos = src.lejos!.steps.map((h) => run + h * 3600_000);
   const lejanos = new Set(pasos.map(localDate));
   for (const d of days)
-    if (lejanos.has(d.date)) for (const a of [d.ship, d.stp, d.shipDia, d.stpDia, d.shear, d.shear01, d.lr75, d.pwat, d.fzl, d.shearStorm, d.windex]) a?.fill(NaN);
+    if (lejanos.has(d.date)) for (const a of [d.ship, d.tor, d.shipDia, d.torDia, d.shear, d.shear01, d.lr75, d.pwat, d.fzl, d.shearStorm, d.windex]) a?.fill(NaN);
   const h = new Date(pasos.at(-1)! + AR_OFFSET_MS).getUTCHours();
   if (h > 0 && h < 21) days.pop();
 }
@@ -245,9 +259,9 @@ function diaEn(x: DayGrid, c: number): ModelDay {
     cape: r1(at(x.cape)),
     ship: r1(at(x.ship), 100),
     capeStorm: r1(at(x.capeStorm ?? null)),
-    stp: r1(at(x.stp ?? null), 100),
+    tor: r1(at(x.tor ?? null), 100),
     shipDia: r1(at(x.shipDia ?? null), 100),
-    stpDia: r1(at(x.stpDia ?? null), 100),
+    torDia: r1(at(x.torDia ?? null), 100),
     shear: r1(at(x.shear), 10),
     shear01: r1(at(x.shear01), 10),
     lr75: r1(at(x.lr75), 10),
@@ -259,7 +273,7 @@ function diaEn(x: DayGrid, c: number): ModelDay {
     windex: r1(at(x.windex)),
     tmax: r1(at(x.tmax)),
     tmin: r1(at(x.tmin)),
-    partes: PARTES.some((k) => x[`mm${k}`]) ? PARTES.map((k) => ({ mm: r1(at(x[`mm${k}`] ?? null), 10), t: r1(at(x[`te${k}`] ?? null)), cape: r1(at(x[`ca${k}`] ?? null)) })) : null,
+    partes: PARTES.some((k) => x[`mm${k}`]) ? PARTES.map((k) => ({ mm: r1(at(x[`mm${k}`] ?? null), 10), t: r1(at(x[`te${k}`] ?? null)), cape: r1(at(x[`ca${k}`] ?? null)), tor: r1(at(x[`to${k}`] ?? null), 100) })) : null,
     peakHour: (at(x.cape) ?? 0) > 0 ? x.peak[c] : null,
   };
 }
@@ -269,6 +283,7 @@ export class ModelStore {
   private errors = new Map<ModelId, string>();
   private lastCheck = new Map<ModelId, number>();
   private busy = new Set<ModelId>();
+  private hechas = 0;
   private sources: ModelSource[];
   private log: (m: string) => void;
   private compute: RunComputer;
@@ -322,7 +337,7 @@ export class ModelStore {
     if (this.busy.has(src.id)) return;
     const have = this.data.get(src.id);
     // Guardada por una versión anterior, sin todos los días o sin el dato por horas: se completa sin dejar de mostrarla.
-    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2 && d.shipDia && d.vientos)) || (src.sup && !have.days.some((d) => d.horas)));
+    const corta = !!have && !!src.lejos && (have.days.length < Math.floor(src.lejos.steps.at(-1)! / 24) || (src.steps.includes(3) && !have.days.some((d) => d.ca2 && d.shipDia && d.vientos)) || (!!have.days[0]?.shipDia && !have.days[0].torDia) || (src.sup && !have.days.some((d) => d.horas)));
     if (have && !corta && now - have.run.getTime() < src.everyH * 3600_000) return;
     if (now - (this.lastCheck.get(src.id) ?? 0) < CHECK_MS - 1000) return;
     this.lastCheck.set(src.id, now);
@@ -333,6 +348,7 @@ export class ModelStore {
       const t0 = Date.now();
       const days = await this.compute(src, run);
       this.data.set(src.id, { run, days });
+      this.hechas++;
       this.errors.delete(src.id);
       if (this.storage)
         void this.storage(src.id)
@@ -347,9 +363,9 @@ export class ModelStore {
     }
   }
 
-  /** Qué corridas hay (para saber si cambió algo). */
+  /** Qué corridas hay y si se rehízo alguna (la misma corrida puede volver con más datos). */
   version(now = Date.now()): string {
-    return `${localDate(now + 60_000)}|${this.sources.map((s) => this.data.get(s.id)?.run.toISOString() ?? '').join('|')}`;
+    return `${localDate(now + 60_000)}|${this.sources.map((s) => this.data.get(s.id)?.run.toISOString() ?? '').join('|')}|${this.hechas}`;
   }
 
   /** Las fechas con pronóstico de acá en más (hasta 3) y, de una de ellas, el día de cada modelo casilla por casilla. */

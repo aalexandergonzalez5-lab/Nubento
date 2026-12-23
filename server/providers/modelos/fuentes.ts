@@ -8,8 +8,8 @@
  *   (licencia CC BY 4.0). Viene archivo por campo y por paso, de todo el mundo.
  */
 import { decodeGrib2 } from '../gfs/grib2.ts';
-import { BASE_EN_SUELO_K, G, lclM, mixingRatio, mixingRatioTd, profileAt, profileMean, ship, shear01, shear06, srh01Sur, perfilSur, stp, thetaE, windex, zeroLevel } from './calc.ts';
-import { N, nearestIndex, regionLimit, sampleIndex, sampleRegular } from './region.ts';
+import { G, lclM, mixingRatio, mixingRatioTd, profileAt, profileMean, ship, shear01, shear06, perfilSur, tornadoSur, windex, zeroLevel } from './calc.ts';
+import { N, NI, NJ, nearestIndex, regionLimit, sampleIndex, sampleRegular } from './region.ts';
 import { humedadDe } from '../../../shared/estaciones.ts';
 import type { ModelId } from '../../../shared/modelos.ts';
 
@@ -82,8 +82,8 @@ export interface StepFields {
   t2: Float32Array;
   /** WINDEX de McCann (nudos): ráfaga máxima que podría dar una tormenta; null en ICON (no se bajan los niveles). */
   windex: Float32Array | null;
-  /** Índice de tornado (STP); null o ausente en ICON y en los pasos lejanos. */
-  stp?: Float32Array | null;
+  /** Índice de tornado (`tornadoSur`), el más alto a unos 75 km; null o ausente en ICON y en los pasos lejanos. */
+  tor?: Float32Array | null;
   /** El viento que mueve y organiza las tormentas en ese instante (`ClaveViento`); ausente en ICON y en los pasos lejanos. */
   viento?: Record<ClaveViento, Float32Array>;
   /** Lo que mediría una estación en ese instante: % de humedad, presión al nivel del mar (hPa), viento a 10 m (m/s) y % de cielo cubierto. Solo ECMWF. */
@@ -147,6 +147,25 @@ const GFS_T_LV = [1000, 925, 850, 700, 500];
 /** ICON: cada nivel es un archivo de todo el mundo (~2,4 MB), así que solo los que rodean los 6 km sobre el llano. */
 const ICON_WIND_LV = [500, 400];
 
+/** Las casillas a 75 km o menos (medidas a 33° S). */
+const CERCA = Array.from({ length: 81 }, (_, n) => [Math.floor(n / 9) - 4, (n % 9) - 4]).filter(([j, i]) => Math.hypot(j * 27.8, i * 23.3) <= 76);
+/** El valor más alto alrededor: los tornados se dan al costado del mejor ambiente y los modelos corren las tormentas. */
+export function alrededor(a: Float32Array): Float32Array {
+  const o = new Float32Array(N);
+  for (let j = 0; j < NJ; j++)
+    for (let i = 0; i < NI; i++) {
+      let m = NaN;
+      for (const [dj, di] of CERCA) {
+        const y = j + dj, x = i + di;
+        if (y < 0 || x < 0 || y >= NJ || x >= NI) continue;
+        const v = a[y * NI + x];
+        if (!(m >= v) && !Number.isNaN(v)) m = v;
+      }
+      o[j * NI + i] = m;
+    }
+  return o;
+}
+
 /** Las cuentas comunes de GFS y ECMWF a partir de los niveles. */
 function derive(
   k: { cape: Float32Array; gust: Float32Array; precip: Float32Array; ground: Float32Array; u10: Float32Array; v10: Float32Array; pwat: Float32Array | null; t2: Float32Array; w2: Float32Array },
@@ -157,7 +176,7 @@ function derive(
   v: Map<number, Float32Array>,
   fzlMsl: Float32Array | null,
 ): StepFields {
-  const stA = new Float32Array(N), wiA = new Float32Array(N), shearA = new Float32Array(N), shipA = new Float32Array(N), fzl = new Float32Array(N), lrA = new Float32Array(N), sh1A = new Float32Array(N);
+  const toA = new Float32Array(N), wiA = new Float32Array(N), shearA = new Float32Array(N), shipA = new Float32Array(N), fzl = new Float32Array(N), lrA = new Float32Array(N), sh1A = new Float32Array(N);
   const viento = Object.fromEntries(CLAVES_VIENTO.map((c) => [c, new Float32Array(N).fill(NaN)])) as Record<ClaveViento, Float32Array>;
   const tLv = LV.filter((p) => t.has(p));
   for (let i = 0; i < N; i++) {
@@ -204,15 +223,12 @@ function derive(
     viento.v5[i] = Math.hypot(u.get(500)![i], v.get(500)![i]);
     const pf = perfilSur(k.u10[i], k.v10[i], zs, zw, uw, vw, 3000);
     if (pf) [viento.mu[i], viento.mv[i], viento.cu[i], viento.cv[i], viento.h3[i]] = [pf.mu, pf.mv, pf.cu, pf.cv, pf.srh];
-    // Tornado: presión del suelo por la altura de los niveles que lo rodean, y si el aire de 2 m es el que alimenta.
+    // Tornado: la base de la nube necesita la presión del suelo, por la altura de los niveles que lo rodean.
     let ps = 1000 * Math.exp((zw[0] - zs) / 8400);
     for (let n = 0; n < LV.length - 1; n++) if (zs >= zw[n] && zs < zw[n + 1]) ps = LV[n] * (LV[n + 1] / LV[n]) ** ((zs - zw[n]) / (zw[n + 1] - zw[n]));
-    let arriba = -Infinity;
-    for (const p of Q_LV) if (z.get(p)![i] > zs && ps - p <= 150) arriba = Math.max(arriba, thetaE(t.get(p)![i], mixingRatio(q.get(p)![i]), p));
-    const srh = srh01Sur(k.u10[i], k.v10[i], zs, zw, uw, vw);
-    stA[i] = sh === null || srh === null ? NaN : (stp(k.cape[i], lclM(k.t2[i] - 273.15, k.w2[i], ps), srh, sh, thetaE(k.t2[i], k.w2[i], ps) >= arriba - BASE_EN_SUELO_K) ?? NaN);
+    toA[i] = sh === null || !pf ? NaN : (tornadoSur(k.cape[i], lclM(k.t2[i] - 273.15, k.w2[i], ps), pf.srh, sh) ?? NaN);
   }
-  return { cape: k.cape, ship: shipA, shear: shearA, gust: k.gust, precip: k.precip, fzl, lr75: lrA, shear01: sh1A, pwat: k.pwat, t2: k.t2.map((x) => x - 273.15), windex: wiA, stp: stA, viento };
+  return { cape: k.cape, ship: shipA, shear: shearA, gust: k.gust, precip: k.precip, fzl, lr75: lrA, shear01: sh1A, pwat: k.pwat, t2: k.t2.map((x) => x - 273.15), windex: wiA, tor: alrededor(toA), viento };
 }
 
 // ---------------------------------------------------------------- ECMWF
