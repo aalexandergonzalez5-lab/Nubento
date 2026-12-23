@@ -3,6 +3,7 @@ import { reciente, type ClaveResumen, type EstacionMeteo } from '../../shared/es
 import { esc } from '../ui/panel.ts';
 import { baseNubes, deltaT, ith, rocioDe, sensacion, separacion, tres30 } from './calculos.ts';
 import type { Medida } from './historial.ts';
+import { claveHtml, ejemploSvg } from './modelo.ts';
 
 /** [desde, color, número en blanco] */
 export type Escala = [number, string, boolean][];
@@ -34,8 +35,8 @@ const DELTA: Escala = [[0, '#60a5fa', false], [2, '#4ade80', false], [8, '#fde04
 const ITH: Escala = [[0, '#86efac', false], [72, '#fde047', false], [79, '#fb923c', false], [89, '#dc2626', true]];
 const FUEGO: Escala = [[0, '#cbd5e1', false], [1, '#fde047', false], [2, '#fb923c', false], [3, '#dc2626', true]];
 
-export type Grupo = 'temp' | 'viento' | 'lluvia' | 'aire' | 'cambios' | 'campo';
-export const GRUPOS: Record<Grupo, string> = { temp: 'Temperatura', viento: 'Viento', lluvia: 'Lluvia', aire: 'Aire', cambios: 'Cambios', campo: 'Campo' };
+export type Grupo = 'completa' | 'temp' | 'viento' | 'lluvia' | 'aire' | 'cambios' | 'campo';
+export const GRUPOS: Record<Grupo, string> = { completa: 'Completas', temp: 'Temperatura', viento: 'Viento', lluvia: 'Lluvia', aire: 'Aire', cambios: 'Cambios', campo: 'Campo' };
 
 export interface Vista {
   id: string;
@@ -88,6 +89,7 @@ const lluvia = (k: ClaveResumen, boton: string, cortes: string[]): Vista => ({ .
 const C = { grupo: 'cambios', gana: 0, signo: true } as const;
 
 export const VISTAS: Vista[] = [
+  { id: 'completa', grupo: 'completa', boton: 'Completas', nombre: 'Estaciones completas', un: '', escala: TEMPS, cortes: [], de: (e) => (e.temp === null && e.viento === null ? null : { v: e.temp ?? 0, t: Date.parse(e.t) }), medida: 'temp', guia: 'Todo lo que mide cada una, como en las cartas de los meteorólogos. Tocá una para ver el detalle; al acercar el mapa aparecen más.' },
   { ...T, id: 'temp', boton: 'Ahora', nombre: 'Temperatura ahora', cortes: calor, de: ahora('temp'), guia: 'Donde el color cambia de golpe en pocos kilómetros suele haber un frente o el aire frío de una tormenta.' },
   { ...T, id: 'st', boton: 'Sensación', nombre: 'Sensación térmica', cortes: ['>=35', '>=40', '<=5', '<=0'], de: cuenta(sensacion), calc: true, guia: 'Cómo lo siente el cuerpo: con calor pesa la humedad, con frío pesa el viento.', nota: 'La del SMN donde la publica; en las demás, el índice de calor o de frío por viento.' },
   { ...T, id: 'tmax', periodo: true, boton: 'Máxima de hoy', nombre: 'Máxima de hoy', cortes: calor, de: res('tmax'), gana: 1, nota: N_EXT, guia: 'Lo más alto que marcó cada una desde la medianoche.' },
@@ -199,16 +201,21 @@ export function verHtml(vista: Vista, corte: string, filas: Fila[], now: number,
   const b = (at: string, on: boolean, tx: string) => `<button type="button" ${at} aria-pressed="${on}">${tx}</button>`;
   const menor = vista.gana === -1 || corte[0] === '<';
   const xs = [...filas].sort((a, z) => (vista.gana === 0 && !corte ? Math.abs(z.v) - Math.abs(a.v) : menor ? a.v - z.v : z.v - a.v));
+  const viejo = viejas.n ? `<div class="ev-c ev-m">${b('data-ev-v', viejas.on, viejas.on ? 'Ocultar datos viejos' : 'Mostrar datos viejos')}<span class="muted small">${viejas.n} ${viejas.n === 1 ? 'estación lleva' : 'estaciones llevan'} más de 2 horas sin informar${viejas.on ? `: van apagadas, con su hora en la ${vista.id === 'completa' ? 'ficha' : 'lista'}` : ''}.</span></div>` : '';
+  const grupos = `<div class="ev-g" role="group" aria-label="Tipo de dato">${(Object.keys(GRUPOS) as Grupo[]).map((g) => b(`data-ev-g="${g}"`, g === vista.grupo, GRUPOS[g])).join('')}</div>`;
+  if (vista.id === 'completa')
+    return `<h2>${vista.nombre}</h2>${grupos}<p class="ev-q">${vista.guia}</p>${ejemploSvg()}${claveHtml()}
+    <p class="muted small">Cada estación muestra solo lo que mide. La presión va llevada al nivel del mar y el punto de rocío, si no lo publica, sale de la temperatura y la humedad.</p>${viejo}`;
   const n = xs.length, resumen = resumenVista(vista, xs);
   return `<h2>${vista.nombre}${vista.calc ? ' <small>calculado</small>' : ''}</h2>
-  <div class="ev-g" role="group" aria-label="Tipo de dato">${(Object.keys(GRUPOS) as Grupo[]).map((g) => b(`data-ev-g="${g}"`, g === vista.grupo, GRUPOS[g])).join('')}</div>
+  ${grupos}
   <div class="ev-c" role="group" aria-label="Dato">${VISTAS.filter((v) => v.grupo === vista.grupo).map((v) => b(`data-ev="${v.id}"`, v.id === vista.id, v.boton)).join('')}</div>
   <p class="ev-q">${vista.guia}</p>
   ${n ? escalaHtml(vista, xs) : `<p class="ev-s ev-no">${corte ? 'Ninguna llega a ese valor en esta parte del mapa.' : 'Ninguna estación de esta parte del mapa midió esto hace poco. Alejá el mapa o probá más tarde.'}</p>`}
   ${resumen ? `<p class="ev-s">${resumen}</p>` : ''}
   <h3>Mostrar solo</h3>
   <div class="ev-c" role="group" aria-label="Filtro">${['', ...vista.cortes].map((c) => b(`data-ev-k="${c}"`, c === corte, dichoCorte(c, vista.un))).join('')}</div>
-  ${viejas.n ? `<div class="ev-c ev-m">${b('data-ev-v', viejas.on, viejas.on ? 'Ocultar datos viejos' : 'Mostrar datos viejos')}<span class="muted small">${viejas.n} ${viejas.n === 1 ? 'estación lleva' : 'estaciones llevan'} más de 2 horas sin informar${viejas.on ? ': van apagadas, con su hora en la lista' : ''}.</span></div>` : ''}
+  ${viejo}
   ${n ? `<h3>${n} ${n === 1 ? 'estación' : 'estaciones'} en esta parte del mapa</h3>` : ''}
   <ol class="ev-r">${xs.slice(0, TOPE).map((f) => `<li><button type="button" data-ev-e="${esc(f.e.id)}"><b><i style="background:${vista.escala[banda(f.v, vista.escala)][1]}"></i>${corto(f.v, vista)}<small> ${vista.un}</small></b><span>${esc(f.e.nombre)}</span><time>${cuando(f.t, now)}</time></button></li>`).join('')}</ol>
   ${n > TOPE ? `<p class="muted small">Van las ${TOPE} ${vista.gana === 0 && !corte ? 'que más cambiaron' : menor ? 'más bajas' : 'más altas'}. Acercá el mapa para ver las de tu zona.</p>` : ''}

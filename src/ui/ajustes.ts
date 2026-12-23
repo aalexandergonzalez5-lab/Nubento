@@ -45,7 +45,7 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: suggestedModo() === 'celu', mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'temp', estCorte: '', datosViejos: false, rioVer: 'estado', acpRelleno: false, avisoSimbolos: false };
+  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: suggestedModo() === 'celu', mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'completa', estCorte: '', datosViejos: false, rioVer: 'estado', acpRelleno: false, avisoSimbolos: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
@@ -60,7 +60,8 @@ export function loadPrefs(): Prefs {
       mostrarAlertas: d.mostrarAlertas,
       mostrarRios: d.mostrarRios,
       mostrarEstaciones: d.mostrarEstaciones,
-      estVer: typeof v.estVer === 'string' ? v.estVer : 'temp',
+      // «temp» era con lo que se entraba antes de que hubiera estaciones completas.
+      estVer: typeof v.estVer === 'string' && v.estVer !== 'temp' ? v.estVer : d.estVer,
       estCorte: d.estCorte,
       datosViejos: d.datosViejos,
       rioVer: d.rioVer,

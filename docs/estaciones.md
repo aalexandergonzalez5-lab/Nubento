@@ -92,3 +92,15 @@ Ahora, 24 h, ayer, 7 días, 30 días y 1 año. Se arma a pedido y se guarda 5 mi
 - **INMET (Brasil):** la lista de estaciones es pública, pero los datos horarios vuelven vacíos sin credencial.
 - **DMC (Chile):** su servicio de estaciones automáticas pide usuario y clave personal (gratis, con registro). Por ahora,
   de Chile van los aeropuertos.
+
+## Estaciones completas (`src/estaciones/modelo.ts`)
+Es la vista con la que se entra: el modelo de estación de las cartas de superficie (OMM-N.º 485, apéndice II-4).
+- Arriba a la izquierda la temperatura, abajo el punto de rocío y en el medio el símbolo del tiempo presente. A la derecha la
+  presión al nivel del mar, su cambio en 3 h (al acercar) y, si hubo, la ráfaga (R, km/h: agregado de Nubento).
+- El círculo es la nubosidad: la capa que más tapa del METAR o el texto del SMN. Sin informe va un punto chico, no un círculo
+  vacío, que quiere decir despejado. CAVOK y NSC cuentan como 0 aunque puede haber nubes altas.
+- La pluma sale hacia donde nace el viento: raya corta 5 nudos (~10 km/h), larga 10 (~20), banderín 50 (~90). En el hemisferio
+  sur las rayas van del otro lado que en el norte. Sin dirección informada no se dibuja.
+- La presión va entera (1004), no con las tres cifras con décimos de las cartas: los aeropuertos la informan sin décimos. La del
+  SMN, que es a la altura de la estación, se lleva al mar con su altura y temperatura hasta 800 m; más arriba no se pone.
+- Al alejar quedan las que más datos dan; ninguna pisa a otra (`desdeZoom`).

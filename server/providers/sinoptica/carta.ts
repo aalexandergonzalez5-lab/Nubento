@@ -4,17 +4,16 @@
  * franja donde el aire cambia rápido. Los umbrales son criterio de Nubento para esta grilla (docs/sinoptica.md).
  */
 import { mixingRatio, thetaE } from '../modelos/calc.ts';
-import { CHORRO_MS, distanciaA, type CartaHora, type CartaLineas, type Centro, type Frente, type TipoFrente } from '../../../shared/sinoptica.ts';
+import { distanciaA, type CartaHora, type CartaLineas, type Centro, type Frente, type TipoFrente } from '../../../shared/sinoptica.ts';
 import { en, gradiente, latDe, lineas, lonDe, N, NI, NJ, PASO, suavizar } from './grilla.ts';
 
-/** Presión al mar y del suelo (hPa), bulbo húmedo potencial (K) y viento (m/s) a 850 hPa, y viento a 250 hPa (m/s). */
+/** Presión al mar y del suelo (hPa), bulbo húmedo potencial (K) y viento (m/s) a 850 hPa */
 export interface Campos {
   mar: Float32Array;
   suelo: Float32Array;
   tw: Float32Array;
   u: Float32Array;
   v: Float32Array;
-  chorro: Float32Array;
 }
 
 /** Equivalente potencial → bulbo húmedo potencial: el aire saturado a 1000 hPa que da ese mismo valor. */
@@ -190,22 +189,20 @@ export function centros(mar: Float32Array, suelo: Float32Array): Centro[] {
   return out;
 }
 
-export function lineasDe(c: Pick<Campos, 'mar' | 'chorro'>, poligonos: (a: Float32Array, v: number) => [number, number][][]): CartaLineas {
+export function lineasDe(c: Pick<Campos, 'mar'>): CartaLineas {
   const p = suavizar(c.mar, 5), isobaras: CartaLineas['isobaras'] = [];
   let a = Infinity, b = -Infinity;
   for (const x of p) (a = Math.min(a, x)), (b = Math.max(b, x));
   const fino = (l: [number, number][]) => l.filter((_, i) => i % 2 === 0 || i === l.length - 1).map(aGeo).map(([x, y]): [number, number] => [r2(x), r2(y)]);
   for (let h = Math.ceil(a / 4) * 4; h <= b; h += 4) for (const l of lineas(p, h)) if (l.length >= 14) isobaras.push({ hPa: h, p: fino(l) });
-  const w = suavizar(c.chorro, 2);
-  const chorro = CHORRO_MS.map((v, n) => ({ n, p: poligonos(w, v).filter((r) => r.length >= 10).map(fino) })).filter((x) => x.p.length);
-  return { isobaras, chorro };
+  return { isobaras };
 }
 
 /** Los campos de una hora entre dos pasos del modelo. */
 export function entre(a: Campos, b: Campos, f: number): Campos {
   if (!f) return a;
   const m = (k: keyof Campos) => a[k].map((x, i) => x + (b[k][i] - x) * f);
-  return { mar: m('mar'), suelo: a.suelo, tw: m('tw'), u: m('u'), v: m('v'), chorro: m('chorro') };
+  return { mar: m('mar'), suelo: a.suelo, tw: m('tw'), u: m('u'), v: m('v') };
 }
 
 export const cartaHora = (t: number, c: Campos): CartaHora => ({ t, frentes: frentes(c), centros: centros(c.mar, c.suelo) });

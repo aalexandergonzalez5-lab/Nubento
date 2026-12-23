@@ -284,9 +284,16 @@ async function capa(g: CanvasRenderingContext2D, id: Capa, pal: Palette | null):
         const linea = (y0: number, amp: number) => Array.from({ length: 13 }, (_, i) => [i * 66 - 10, y0 - amp * Math.sin(i / 4.2) + i * 6]);
         g.lineCap = g.lineJoin = 'round';
         if (id === 'sinChorro') {
-          for (const [ancho, c] of [[150, 'rgba(167,139,250,.32)'], [92, 'rgba(192,132,252,.4)'], [40, 'rgba(240,171,252,.55)']] as const) {
-            curva(g, linea(270, 70));
+          const banda = linea(262, 62);
+          for (const [ancho, c] of [[230, 'rgba(124,58,237,.34)'], [165, 'rgba(192,38,211,.42)'], [105, 'rgba(244,63,94,.5)'], [48, 'rgba(251,146,60,.62)']] as const) {
+            curva(g, banda);
             g.lineWidth = ancho;
+            g.strokeStyle = c;
+            g.stroke();
+          }
+          for (const k of [-84, -42, 0, 42, 84]) for (const [mas, c] of [[8, 'rgba(15,23,42,.45)'], [0, '#f8fafc']] as const) {
+            curva(g, banda.map(([x, y]) => [x, y + k]));
+            g.lineWidth = 11 - Math.abs(k) / 12 + mas;
             g.strokeStyle = c;
             g.stroke();
           }

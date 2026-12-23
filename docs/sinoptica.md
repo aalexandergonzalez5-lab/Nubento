@@ -6,8 +6,7 @@ arriba del satélite. La barra de tiempo sigue hasta 48 h adelante; en esas hora
 ## Por qué hace falta un modelo
 
 El satélite ve nubes. La presión y las masas de aire no se ven en la imagen, así que salen del ECMWF IFS (0,25°, corridas de
-00 y 12 UTC, CC BY 4.0, la misma copia abierta de `docs/fuentes-modelos.md`): `msl`, `sp`, `t`, `q`, `u` y `v` a 850 hPa, `u` y
-`v` a 250 hPa, cada 3 h hasta 72 h. Entre dos pasos se interpola hora por hora. Son ~3 MB por paso y ~20 s de procesador por
+00 y 12 UTC, CC BY 4.0, la misma copia abierta de `docs/fuentes-modelos.md`): `msl`, `sp`, `t`, `q`, `u` y `v` a 850 hPa, cada 3 h hasta 72 h. Entre dos pasos se interpola hora por hora. Son ~3 MB por paso y ~20 s de procesador por
 corrida, en un proceso aparte con prioridad baja (`server/providers/sinoptica/`).
 
 El satélite se usa para contrastar: en la carta de la hora actual, cada frente dice qué parte de su largo tiene nubes de −20 °C
@@ -28,7 +27,7 @@ Criterio de Nubento, elegido mirando cartas de diciembre de 2026:
 - no se marca donde la presión del suelo es menor a 890 hPa, ni si atrás está la cordillera: ahí el nivel queda bajo tierra.
 
 Los centros son el valor más alto o más bajo en ~550 km a la redonda, separado 1,5 hPa o más de lo que lo rodea. Isobaras cada
-4 hPa. Chorro: 40, 55 y 70 m/s a 250 hPa.
+4 hPa.
 
 ## Frentes marcados por meteorólogos
 
@@ -75,3 +74,10 @@ en la columna y vorticidad a 500 hPa. Tocar el mapa escribe el valor en ese luga
 - Cizalladura: viento a 500 hPa menos viento a 10 m. En la montaña y la meseta alta la capa es más finita que 6 km.
 - El CAPE de acá es el del modelo (el máximo de la columna, `mucape`): está también con nubes y en el pronóstico. El que mide el
   satélite con cielo despejado sigue en Satélite → Inestabilidad.
+
+## Corriente en chorro
+
+Viento del ECMWF a 250 hPa (`src/capas/corriente.ts`): color desde 100 km/h y líneas de corriente desde 120 km/h, más gruesas
+donde sopla más, con el máximo escrito en cada núcleo de 180 km/h o más. Las líneas se arman en el navegador siguiendo el viento
+(Runge-Kutta de orden 2) desde los puntos más fuertes, y ninguna pasa a menos de media separación de otra. Se puede sumar a
+cualquier mapa por nivel; con el viento a 250 hPa van solo las líneas. Los cortes son criterio de Nubento.

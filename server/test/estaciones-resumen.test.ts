@@ -41,5 +41,5 @@ test('vistas: filtro, ranking y textos', () => {
   assert.equal(filtrar([e('a', 0)], vistaDe('temp'), '<=0').length, 0);
   assert.deepEqual([corto(0, vistaDe('mm24')), corto(3.25, vistaDe('mm24')), corto(-2.6, vistaDe('temp'))], ['0', '3,3', '−3']);
   assert.equal(new Set(VISTAS.map((x) => x.id)).size, VISTAS.length);
-  assert.equal(vistaDe('nada').id, 'temp');
+  assert.equal(vistaDe('nada').id, 'completa');
 });

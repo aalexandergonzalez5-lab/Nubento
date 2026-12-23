@@ -39,6 +39,8 @@ export interface EstacionMeteo {
   /** Intensidad en este momento (mm/h). */
   lluviaAhora?: number | null;
   cielo: string | null;
+  /** Octavos de cielo cubierto (0–8; 9: no se ve), si la fuente lo da en número. */
+  nubes?: number;
   /** Temperatura medida menos la del modelo europeo a esa hora (°C). Solo a menos de 900 m: en la montaña no se compara. */
   mod?: number;
   /** Extremas y acumulados, si hay lecturas guardadas que alcancen. */
