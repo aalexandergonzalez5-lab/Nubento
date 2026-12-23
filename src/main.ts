@@ -843,7 +843,7 @@ function setPref<K extends keyof typeof prefs>(k: K, v: (typeof prefs)[K]) {
     estacionesBtn.sync();
     refreshMapData();
   }
-  if (k === 'mostrarAlertas') capas?.setAlertsShown(prefs.mostrarAlertas);
+  if (k === 'mostrarAlertas' || k === 'mostrarAcp') capas?.setAlertsShown(prefs.mostrarAlertas);
   if (k === 'modo') {
     setExpanded(false, false);
     map?.resize();

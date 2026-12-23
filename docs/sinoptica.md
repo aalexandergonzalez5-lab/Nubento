@@ -50,3 +50,10 @@ cada 3 h el de Brasil). La página de cartas del SMN no deja entrar a programas 
 
 Los porcentajes, las distancias y las horas son criterio de Nubento: el movimiento todavía no está medido contra los boletines
 siguientes. Es un análisis no oficial, y la página lo dice.
+
+## Junto con el satélite, las alertas y los rayos
+
+En la pestaña Sinóptica, «Junto con» suma nubes, alertas, ACP, rayos (como densidad) y lluvia, y «Historial» elige 6, 12 o 24 h.
+Todo se ve a la hora de la barra: las cartas, los avisos y las imágenes de esa hora. Prender «Frentes» desde el menú no saca lo que
+ya estaba puesto. Con la carta arriba de las nubes, las alertas llevan un contorno marcado, porque el relleno queda tapado.
+En las horas por venir quedan la carta y las alertas que van a estar vigentes; satélite, rayos y lluvia no hay.
