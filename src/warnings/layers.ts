@@ -94,6 +94,9 @@ export function addWarningLayers(map: MlMap, beforeId: string | undefined, theme
     },
     beforeId,
   );
+  // Con la carta sinóptica encima del satélite, las nubes tapan el relleno: el contorno de cada nivel se ve igual.
+  for (const [id, color, ancho] of [['nb-alert-borde0', dark ? '#0b1220' : '#ffffff', 4.2], ['nb-alert-borde', byLevel('fill'), 2.2]] as const)
+    map.addLayer({ id, type: 'line', source: SRC_FILL, layout: { visibility: 'none', 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': ancho, 'line-opacity': id === 'nb-alert-borde' ? 1 : 0.8 } }, beforeId);
   // ACP: solo borde (el relleno es opcional), fino pero marcado: línea de color intenso con un contorno de contraste
   // (oscuro en el tema claro, claro en el oscuro) que la despega de la lluvia y de las alertas.
   // Un ACP reemplazado por otro más nuevo va punteado y más fino.
@@ -241,6 +244,11 @@ function ponerIconos(map: MlMap, fs: WarningFeature[], viejos: Set<string>) {
       return { type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: i.en }, properties: { img, orden: -i.orden, off: [0, i.fila * 34] } };
     }),
   });
+}
+
+/** Contorno marcado de las alertas, para verlas arriba de las nubes. */
+export function setBordeAlertas(map: MlMap, on: boolean) {
+  for (const id of ['nb-alert-borde0', 'nb-alert-borde']) if (map.getLayer(id) && (map.getLayoutProperty(id, 'visibility') !== 'none') !== on) map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none');
 }
 
 /** Prende o apaga los símbolos sobre las zonas con aviso. */

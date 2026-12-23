@@ -8,7 +8,7 @@ export const CATEGORIAS: { id: Categoria; nombre: string; titulo: string; bajada
   { id: 'seguimiento', nombre: 'Seguimiento', titulo: 'Seguimiento', bajada: 'Dónde llueve, dónde están las tormentas y hacia dónde van. La lluvia es una estimación de NOAA con satélites.' },
   { id: 'rayos', nombre: 'Rayos', titulo: 'Rayos', bajada: 'Los detecta el satélite, casi en vivo.' },
   { id: 'severo', nombre: 'Severo', titulo: 'Tiempo severo', bajada: 'Qué puede traer cada tormenta, juntando el satélite con los modelos. Se ve una a la vez; para comparar, dividí la pantalla desde Más. Es información no oficial: el satélite no ve el granizo, el viento ni los tornados.' },
-  { id: 'sinoptica', nombre: 'Sinóptica', titulo: 'Sinóptica', bajada: 'El tiempo a lo grande: los frentes y los centros de presión arriba del satélite. La barra de tiempo sigue hasta 48 horas adelante. Es un análisis automático con el modelo europeo, no una carta oficial.' },
+  { id: 'sinoptica', nombre: 'Sinóptica', titulo: 'Sinóptica', bajada: 'El tiempo a lo grande: los frentes y los centros de presión arriba del satélite. Sumale alertas, rayos o lluvia y mové la barra: todo va a la misma hora, hasta 24 horas para atrás. Para adelante sigue 48 horas. Es un análisis automático con el modelo europeo, no una carta oficial.' },
   { id: 'mas', nombre: 'Más', titulo: 'Pantalla', bajada: 'Comparar dos o cuatro mapas lado a lado.' },
 ];
 
@@ -62,6 +62,9 @@ export const CAPAS: Record<Categoria, Boton[]> = {
     { q: 'split:4', esc: 'split4', nombre: 'Dividir en 4', frase: 'Cuatro a la vez. Mejor en la compu.' },
   ],
 };
+
+/** Lo que se puede sumar a la carta sinóptica sin salir de su pestaña. Los rayos, como densidad: a escala de país, sueltos tapan todo. */
+export const JUNTO: [q: string, nombre: string][] = [['fondo:nubes', 'Nubes'], ['alertas', 'Alertas'], ['acp', 'ACP'], ['rayosDensidad', 'Rayos'], ['fondo:lluvia', 'Lluvia']];
 
 /** Bajada de cada interruptor: qué cambia al tocarlo (la explicación larga queda en su (i)). */
 export const SUB: Partial<Record<keyof Opciones, string>> = {
