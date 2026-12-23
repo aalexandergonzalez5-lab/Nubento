@@ -155,6 +155,8 @@ test('granizo: con un tope que sobresale y buen SHIP, pocos rayos no lo bajan; s
   const a = de({}, {});
   assert.deepEqual([a.granizo.c, a.granizo.tam, a.supercelda.c], [3, 2, 3]);
   assert.ok(a.ve.some((x) => /pocos rayos/.test(x)));
+  assert.ok(a.cmDe! >= 3 && a.cm! >= 5.5, 'el tamaño tampoco queda corto');
+  assert.ok(de({ ot: null, signals: [] }, {}).cmDe! < 3, 'sin tope claro, el de la cuenta');
   assert.equal(de({ ot: { n: 1, minC: -80, maxDiffK: 9, hace: 20 } }, {}).granizo.c, 2);
   assert.ok(de({ ot: null, signals: [] }, {}).granizo.c <= 1);
   assert.ok(de({}, { ship: 0.1, shipDia: 0.1 }).granizo.c <= 2 && de({}, { ship: 0, shipDia: 0, lr75: 5.5 }).granizo.c <= 1);

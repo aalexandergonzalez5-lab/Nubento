@@ -103,3 +103,9 @@ En La Rioja, nubes que pasaban la tropopausa 1 o 2 km, con SHIP de 1 y 60 nudos 
 - Con menos SHIP, o sin un tope que sobresalga, no cambia nada: ahí, con pocos rayos, solo lo tuvo el 12 %.
 - La supercelda sigue la misma regla, y necesita además los 25 m/s de cortante. De esas con pocos rayos hay un solo caso, así que ahí pesa lo físico más que la cuenta.
 - Son pocos casos, y en Argentina había solo 2 con menos de 5 rayos (ninguno con granizo informado): hay que volver a mirarlo cuando haya más.
+
+**El tamaño (23/12/2026).** A Nubento le mandaron una foto de La Rioja con piedras de unos 5 a 7 cm (a ojo, contra la mano) mientras la ficha decía «~2 cm».
+
+- La ficha mostraba solo lo de la mitad de los casos. Ahora va el rango, como en las ráfagas: lo de la mitad y lo que pasó 1 de cada 10.
+- Con un tope claro el tamaño salía corto. En las 58 con el tope de ahora la mitad llegó a 3 cm y 1 de cada 10 pasó los 5,4; en las 56 con el de hace un rato, 2,3 y 4,9. Ahora no baja de 3 a 5,5 cm y de 2,5 a 5 cm.
+- La foto es un solo caso, sin hora ni lugar exactos: sirvió para encontrar el error, no para ajustar los números.
