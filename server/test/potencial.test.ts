@@ -92,13 +92,12 @@ test('lo que ya pasó no se muestra como riesgo de ahora', () => {
   assert.match(tiraHtml({ models: [{ days: [dia({ partes: undefined })] }] } as unknown as ModelsPointResponse, f, null, tarde), /Tiempo severo hoy/);
 });
 
-test('mapa: el total de hoy cuenta desde ahora y el potencial no se mezcla con «Todo»', () => {
+test('mapa: el total de hoy cuenta desde ahora y el potencial solo no pinta nada', () => {
   const g = Object.fromEntries(CAPAS.map((k) => [k, new Uint8Array(NR)])) as Datos['g'], k = casilla(-64, -31);
   g.granizo[k] = 3; g.fgranizo[k] = 2; g.tormenta[k] = 3; g.p1[k] = 3; g.q2[k] = 3; g.u2[k] = 5;
   const d: Datos = { fecha: '2026-12-23', modelos: [], partes: [true, true, true, true], g };
   assert.deepEqual([nivelEn(d, 'todo', null, k), nivelEn({ ...d, desde: 2 }, 'todo', null, k), nivelEn(d, 'todo', 2, k)], [4, 0, 0]);
-  assert.deepEqual([nivelEn(d, 'potencial', null, k), nivelEn({ ...d, desde: 3 }, 'potencial', null, k)], [5, 0]);
-  assert.deepEqual(resumenZonas({ ...d, desde: 2 }, 'potencial', null, new Uint8Array(NR).fill(0), []), []);
+  assert.deepEqual(resumenZonas({ ...d, desde: 2 }, 'todo', null, new Uint8Array(NR).fill(0), []), []);
 });
 
 test('las superceldas suman ráfagas un escalón abajo, y la hora de los modelos tiene margen', () => {

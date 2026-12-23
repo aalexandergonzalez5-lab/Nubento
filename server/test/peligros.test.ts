@@ -134,3 +134,13 @@ test('el aire tiene que acompañar: con SHIP casi cero, granizo y supercelda que
   assert.equal(dejaAmbiente(0.15, 7.2, null, null).granizo, 2);
   assert.deepEqual(dejaAmbiente(null, null, null, null), { granizo: 3, supercelda: 3 });
 });
+
+test('una tormenta con tope, rayos seguidos, SHIP y mucho viento en altura es supercelda probable; si falta algo de eso, no por esta regla', () => {
+  const s = storm({ ot: { n: 1, minC: -78, maxDiffK: 8 }, perMin: 6, signals: ['ot'] } as Partial<SatStorm>), d = { ship: 0.9, rota: 3, lr75: 6.2 };
+  const c = (x: Partial<SatStorm>, y: Partial<ModelDay>) => peligrosDe({ ...s, ...x }, day({ ...d, ...y })).supercelda.c;
+  assert.equal(c({}, { shear: 32, shearStorm: 32 }), 3);
+  assert.ok(c({}, { shear: 19, shearStorm: 19 }) < 3);
+  assert.ok(c({ ot: null, signals: [] }, { shear: 32, shearStorm: 32 }) < 3);
+  assert.equal(c({}, { shear: 32, shearStorm: 32, ship: 0 }), 1);
+  assert.ok(c({ big: true }, { shear: 32, shearStorm: 32 }) <= 1);
+});

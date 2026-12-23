@@ -819,6 +819,8 @@ export function createApi(opts: ApiOptions): Api {
       const vapor = url.searchParams.get('vapor') === '1';
       await Promise.race([vapor ? sat.wantVapor() : sat.refresh(), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
       const min = Number(url.searchParams.get('min'));
+      // Recién prendido: se espera a leer lo guardado, así la barra de tiempo sale entera.
+      await histSat?.lista;
       const body = sat.frames((RR_HISTORY as readonly number[]).includes(min) ? min : 120);
       // De paso se pide el GFS: al tocar un punto hace falta para el tipo de precipitación.
       if (body.frames.length) void gfs.get().catch(() => undefined);

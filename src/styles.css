@@ -1459,7 +1459,10 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 :root[data-modo='celu'] .rb-line input { height: 22px; }
 :root[data-modo='celu'] .rb-capas { grid-area: 1 / 6 / 3 / 7; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0; width: 46px; height: 42px; margin-left: 8px; padding: 0; border: 0; border-radius: 11px; background: var(--bg-2); font-size: 10.5px; font-weight: 650; line-height: 13px; }
 :root[data-modo='celu'] .rb-capas[aria-expanded='true'] { background: var(--accent); color: var(--on-accent); }
-:root[data-modo='celu']:not(.rb-abierta) :is(.rstep, .rmini, .rb-hs, .rtabs, [data-q='guardar']) { display: none; }
+:root[data-modo='celu']:not(.rb-abierta) :is(.rstep, .rb-hs, .rtabs, [data-q='guardar']) { display: none; }
+/* Hasta dónde llega la barra (1 a 24 h): siempre a mano, si no nadie encuentra el historial. */
+:root[data-modo='celu']:not(.rb-abierta) .rmini { position: relative; grid-area: 2 / 4 / 3 / 6; min-width: 40px; height: 22px; margin-left: 8px; padding: 0 6px; border-radius: 8px; }
+:root[data-modo='celu']:not(.rb-abierta) .rmini::after { content: ''; position: absolute; inset: -8px -4px -9px; }
 :root[data-modo='celu'].rb-abierta .rstep { height: 34px; }
 :root[data-modo='celu'].rb-abierta .rmini { grid-area: 2 / 5 / 3 / 6; margin-left: 2px; }
 :root[data-modo='celu'].rb-abierta .rb-ico { grid-area: 1 / 5 / 2 / 6; width: 42px; height: 28px; margin: 0 0 3px 2px; justify-self: end; }

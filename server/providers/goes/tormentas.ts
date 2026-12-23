@@ -394,9 +394,12 @@ export class SatStorms {
 
   private tipo(s: SatStorm, fl: Flash[], cs: CeldaRayos[], scan: number): SatStorm['tipo'] {
     const sup = (x: SatStorm) => x.pel?.supercelda.c ?? 0, top = [...(s.partes ?? [])].sort((a, b) => sup(b) - sup(a) || b.perMin - a.perMin)[0];
-    return tipoDe(s, { zona: medir(fl.filter((x) => x.t >= scan - 10 * MIN)), celdas: cs.length, sup: (top?.pel ?? s.pel)?.supercelda.c ?? 0 }, { shear: this.deps.shear?.((top ?? s).lon, (top ?? s).lat) ?? null });
+    return tipoDe(s, { zona: medir(fl.filter((x) => x.t >= scan - 10 * MIN)), celdas: cs.filter((c) => c.perMin >= PESA * Math.max(...cs.map((x) => x.perMin))).length, sup: (top?.pel ?? s.pel)?.supercelda.c ?? 0 }, { shear: this.deps.shear?.((top ?? s).lon, (top ?? s).lat) ?? null });
   }
 }
+
+/** Una zona de rayos cuenta para el tipo si tiene al menos esta parte de los de la más activa: dos o tres sueltos en el yunque no hacen una línea. */
+const PESA = 0.2;
 
 /** Un núcleo se nombra por la ciudad que tiene al lado: «La Capital» no dice que es Santa Fe. */
 function lugarDeNucleo(lon: number, lat: number): string | null {

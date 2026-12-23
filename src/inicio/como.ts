@@ -31,13 +31,13 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     'El mapa de hoy se abre en la parte del día en que estás y cambia solo cuando empieza la siguiente. Así un riesgo de la noche no parece de ahora. Con los botones podés ver las otras horas o lo que queda del día; lo que ya pasó no cuenta.',
     'En cada parte del día, ningún peligro puede ser más probable que la tormenta en esas horas.',
   ]),
-  t('potencial', 'El potencial de cada zona', [
-    'Dice qué tan fuerte podría ser una tormenta <b>si se forma</b> ahí. No dice que vaya a haber una. Sale de los mapas de la sinóptica (ECMWF, cada 3 horas).',
+  t('potencial', 'El aire de cada zona', [
+    'No se dibuja: ajusta el riesgo de granizo y superceldas. Mira qué tan fuerte dejaría ser el aire a una tormenta <b>si se forma</b> ahí. Sale de los mapas de la sinóptica (ECMWF, cada 3 horas).',
     'La base usa los mismos datos que se miran en Estados Unidos (energía y cambio del viento con la altura), pero con cortes sacados de tormentas de Sudamérica. Acá pesa más el viento en altura, y puede haber tormentas severas con menos energía, sobre todo en primavera.',
     `Llega a medio con la fórmula de dos Santos, Nascimento y Allen (2023), hecha con granizo grande y ráfagas del centro-sur de Brasil y usada para toda la región. A alto y más, si además el viento cambia ${n0(SUP_SHEAR_MS * 3.6)} km/h o más entre el suelo y 500 hPa, como en muchas tormentas con granizo de Córdoba (Elkins y Hence, 2024), y sobra energía. Si la energía y el viento son extremos, alcanza con eso.`,
     'Esas fórmulas usan otra medida de la energía que la de los mapas. La equivalencia la medimos con más de 3600 globos de 2026, de diez observatorios de Argentina y el sur de Brasil.',
     `Después se mira qué ayuda: ${AYUDA_TEXT.frente} (${FRENTE_KM} km o menos), ${AYUDA_TEXT.norte} (${n0(NORTE_MS * 3.6)} km/h o más entre 750 y 1500 m), ${AYUDA_TEXT.giro} (${GIRO} × 10⁻⁵ por segundo o más), ${AYUDA_TEXT.rota} (helicidad de ${ROTA} m²/s² o más) y ${AYUDA_TEXT.frio} (${FRIO_C} °C o más entre 850 y 500 hPa). Para pasar de «alto» hacen falta dos. Sin un frente, una vaguada o la corriente del norte, baja un escalón. Estos cortes son de Nubento.`,
-    'En el granizo y las superceldas, un potencial muy bajo baja la probabilidad un escalón. Uno alto la sube uno, sin pasar de media, si algún modelo ya mostraba ese peligro o si todos dan tormenta. Lo que no se sabe no cambia nada, y las tormentas que ya están nunca bajan.',
+    'En el granizo y las superceldas, si el aire casi no ayuda, la probabilidad baja un escalón. Si ayuda mucho, sube uno, sin pasar de media, si algún modelo ya mostraba ese peligro o si todos dan tormenta. Lo que no se sabe no cambia nada, y las tormentas que ya están nunca bajan.',
   ]),
   t(null, 'Las tormentas de ahora también cuentan', [
     'Los modelos a veces no ven una tormenta que ya está. Por eso, para hoy se suman las que muestran el satélite y los rayos: si una ya está en un lugar o es probable que llegue en la próxima hora y media, vale lo más probable de las dos cosas. Si no es seguro que llegue o falta más de 45 minutos, cuenta un escalón menos.',

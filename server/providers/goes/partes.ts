@@ -11,6 +11,7 @@ import { lightningJump } from '../../../shared/salto-rayos.ts';
 import type { OtResponse } from '../../../shared/topes.ts';
 import type { SatStorm } from '../../../shared/tormentas-sat.ts';
 import type { CeldaRayos } from '../../celdas-rayos.ts';
+import { unir } from '../../rumbo.ts';
 import { zonasDe } from './zona.ts';
 
 const MIN = 60_000, KM = 111.32;
@@ -20,6 +21,8 @@ const TOPE_KM = 30, ENCIMA_KM = 18;
 const FRIO_KM = 18, RAYO_KM = 22;
 /** El salto de una sola celda pide el ritmo de Schultz (10/min): con pocos rayos, un par del vecino ya parece un salto. */
 const SALTO_MIN = 10;
+/** Dos zonas de rayos a menos de esto, con el mismo tope y ningún otro, son una sola corriente que sube. */
+const MISMO_KM = 40;
 const MAX = 40, BINS = 10, BIN = 2 * MIN;
 type Tope = OtResponse['tops'][number];
 type Mov = { kmh: number; heading: number } | null;
@@ -66,24 +69,37 @@ export interface PartesDatos {
   rumbo?: (lon: number, lat: number) => Mov;
 }
 
-/** [] si la nube es una sola tormenta. Falta `pel`: lo pone quien llama. */
+/** [] si la nube es una sola tormenta (y su punto más frío está donde están los rayos). Falta `pel`: lo pone quien llama. */
 export function partesDe(s: SatStorm, d: PartesDatos): SatStorm[] {
-  if (d.celdas.length < 2 && !(s.big && d.celdas.length)) return [];
+  const sola = d.celdas.length === 1 && !s.big, lejos = sola && dist(s, d.celdas[0]) > TOPE_KM;
+  if (!d.celdas.length || (sola && !lejos)) return [];
   const rumbo = [...d.celdas].sort((a, b) => b.perMin - a.perMin).find((c) => c.motion)?.motion ?? null;
-  const cs = d.celdas.map((c) => ({ ...c, medido: c.medido === undefined ? c.motion : c.medido, motion: c.motion ?? rumbo, topes: [] as Tope[] }));
+  let cs = d.celdas.map((c) => ({ ...c, medido: c.medido === undefined ? c.motion : c.medido, motion: c.motion ?? rumbo, topes: [] as Tope[] }));
   const sueltos: Tope[] = [];
   for (const t of d.topes) {
     const km = cs.map((c) => dist(c, t)), min = Math.min(...km);
-    const de = cs.filter((_, i) => km[i] <= ENCIMA_KM || (km[i] === min && min <= TOPE_KM));
+    const de = cs.filter((_, i) => km[i] <= Math.max(ENCIMA_KM, cs[i].r) || (km[i] === min && min <= TOPE_KM));
     for (const c of de) c.topes.push(t);
     if (!de.length) sueltos.push(t);
   }
-  // Un tope lejos de toda celda con rayos es un núcleo igual: no se pierde.
+  // Un tope lejos de toda celda con rayos es un núcleo igual: no se pierde. Salvo que se sepa que ahí no hubo ni un rayo mientras el
+  // resto de la nube no para: es el yunque de la misma tormenta, no otra.
+  const activa = d.completos && cs.some((c) => c.perMin >= 5) && d.rayos.length > 0;
   for (const t of sueltos) {
+    if (activa && !d.rayos.some((x) => dist(t, x) <= RAYO_KM)) continue;
     const ya = cs.find((c) => dist(c, t) <= ENCIMA_KM);
     if (ya) ya.topes.push(t);
     else cs.push({ lon: t.lon, lat: t.lat, r: 10, perMin: d.rayos.filter((x) => x.t > d.scan - 10 * MIN && dist(t, x) <= RAYO_KM).length / 10, medido: null, motion: d.rumbo?.(t.lon, t.lat) ?? rumbo, topes: [t] });
   }
+  // Los topes que tuvo cada una en los últimos 20 minutos. Si dos vecinas comparten los mismos, son la misma tormenta.
+  const suyos = (c: (typeof cs)[number]) => new Set([...c.topes, ...d.topesAntes.filter((x) => x.min <= 21).flatMap(({ min, tops }) => { const p = antes(c, c.motion, min); return tops.filter((t) => dist(p, t) <= Math.max(ENCIMA_KM, c.r) + 4); })]);
+  const js: { g: typeof cs; t: Set<Tope> }[] = [];
+  for (const c of [...cs].sort((a, b) => b.perMin - a.perMin)) {
+    const t = suyos(c), ya = t.size ? js.find((x) => dist(x.g[0], c) < MISMO_KM && x.t.size === t.size && [...t].every((y) => x.t.has(y))) : undefined;
+    if (ya) ya.g.push(c);
+    else js.push({ g: [c], t });
+  }
+  cs = js.map(({ g }) => (g.length < 2 ? g[0] : { ...unir(g, d.rayos, d.scan), medido: g.find((c) => c.medido)?.medido ?? null, topes: [...new Set(g.flatMap((c) => c.topes))] }));
   const med = (a: number[]) => a.sort((x, y) => x - y)[a.length >> 1];
   const resto = (yo: (typeof cs)[number]) => {
     const vs = cs.filter((c) => c !== yo && c.medido).map(({ medido: m }) => [m!.kmh * Math.sin((m!.heading * Math.PI) / 180), m!.kmh * Math.cos((m!.heading * Math.PI) / 180)]);
@@ -94,11 +110,11 @@ export function partesDe(s: SatStorm, d: PartesDatos): SatStorm[] {
   return cs.map((c, i): SatStorm => {
     const otros = resto(c);
     const viejos = d.topesAntes.flatMap(({ min, tops }) => {
-      const p = antes(c, c.motion, min), x = tops.filter((t) => dist(p, t) <= ENCIMA_KM + 4);
+      const p = antes(c, c.motion, min), x = tops.filter((t) => dist(p, t) <= Math.max(ENCIMA_KM, c.r) + 4);
       return x.length ? [{ min, x }] : [];
     });
     const ot = c.topes.length ? c.topes : (viejos.find((v) => v.min <= 21)?.x ?? []), uv = c.topes.find((t) => t.uv)?.uv;
-    const cerca = d.rayos.filter((x) => Math.abs(x.lat - c.lat) < 0.6 && dist(antes(c, c.motion, (d.scan - x.t) / MIN), x) <= RAYO_KM
+    const cerca = d.rayos.filter((x) => Math.abs(x.lat - c.lat) < 0.6 && dist(antes(c, c.motion, (d.scan - x.t) / MIN), x) <= Math.max(RAYO_KM, c.r)
       // Un rayo es de la celda que tiene más cerca: el salto de una no es de la vecina.
       && !cs.some((o) => o !== c && dist(antes(o, o.motion, (d.scan - x.t) / MIN), x) < dist(antes(c, c.motion, (d.scan - x.t) / MIN), x)));
     const rates = d.completos ? new Array<number>(BINS).fill(0) : null;

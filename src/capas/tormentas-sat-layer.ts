@@ -588,7 +588,7 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse, abierto = false
     'Señales con método publicado: topes que sobresalen y U/V fría (Bedka y otros 2010), salto de rayos (Schultz y otros 2009), desvío de las superceldas (Bunkers y otros 2000), rayos según el viento (Cintineo y otros 2018). Satélite GOES-19 de la NOAA.',
   ].filter(Boolean);
   return `<div class="lf-h"><b><i class="ts-dot" style="background:${['#94a3b8', '#facc15', '#f97316', '#dc2626'][clase]}"></i>${(s.big ? SISTEMA_TEXT : CLASE_TEXT)[clase]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
-<div class="rc-kick">${madre ? `${madre.tipo?.id === 'supercelda' ? `1 DE ${madre.partes!.length} NÚCLEOS DE LA TORMENTA` : `NÚCLEO DE UN SISTEMA DE ${madre.partes!.length}`} · ` : ''}satélite ${r.time ? hhmm(Date.parse(r.time)) : ''}</div>
+<div class="rc-kick">${madre && madre.partes!.length > 1 ? `${madre.tipo?.id === 'supercelda' ? `1 DE ${madre.partes!.length} NÚCLEOS DE LA TORMENTA` : `NÚCLEO DE UN SISTEMA DE ${madre.partes!.length}`} · ` : ''}satélite ${r.time ? hhmm(Date.parse(r.time)) : ''}</div>
 ${tipoHtml(conTipo, madre ? (madre.tipo?.id === 'supercelda' ? 'Toda' : 'Sistema') : 'Tipo')}
 <div class="rc-grid ts-pr">${t.fuerte.filter((x) => x.prob).map(tile).join('')}</div><div class="rc-grid ts-g4">${t.fuerte.filter((x) => !x.prob).map(tile).join('')}</div>
 ${s.rates ? `<div class="ts-ray"><span>Rayos por minuto, últimos 20 min</span>${spark(s.rates, s.jump ? Date.parse(s.jump.at) : null, end)}</div>` : ''}

@@ -340,8 +340,9 @@ export class GoesSat {
       .sort((a, b) => a[1].time - b[1].time)
       .map(([id, f]) => ({ id, time: new Date(f.time).toISOString(), vis: !!f.vis, wv: !!f.wv }));
     this.status.items = ultimas.length;
-    const desde = ultimas.length ? Date.parse(ultimas[0].time) : Infinity, fin = ultimas.length ? Date.parse(ultimas[ultimas.length - 1].time) : 0;
-    const viejas = min > 120 && this.hist ? this.hist.imagenes().filter(([id, t]) => t < desde && !this.data.has(id) && fin - t <= (min + 10) * 60_000 && enBarra(t, min)) : [];
+    const desde = ultimas.length ? Date.parse(ultimas[0].time) : Infinity, guardadas = this.hist?.imagenes() ?? [], fin = ultimas.length ? Date.parse(ultimas[ultimas.length - 1].time) : (guardadas.at(-1)?.[1] ?? 0);
+    // También con la barra corta: recién prendido el servidor, en memoria hay una sola y el resto está en el disco.
+    const viejas = guardadas.filter(([id, t]) => t < desde && !this.data.has(id) && fin - t <= (min + (min > 120 ? 10 : 5)) * 60_000 && enBarra(t, min));
     const frames: SatFrame[] = [...viejas.map(([id, t]) => ({ id, time: new Date(t).toISOString(), vis: false, wv: false })), ...ultimas];
     return { generatedAt: new Date().toISOString(), frames, status: this.status };
   }

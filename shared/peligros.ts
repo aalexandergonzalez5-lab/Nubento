@@ -184,6 +184,8 @@ export const CORTES = { granizo: [0.1, 0.3, 0.5], supercelda: [0.1, 0.3, 0.5], i
  * Sale de las mismas 6346 tormentas (docs/calibracion-tormentas.md). Sin ese dato no frena nada.
  */
 export const AMBIENTE = { ship: [0.1, 0.2, 0.3], lapso: 7, rota: [1, SUP_SUR], corte: [12.5, SUPERCELL_SHEAR_MS] } as const;
+/** Cortante 0–6 km (m/s) con la que una tormenta con tope que sobresale ya es una supercelda probable (docs/calibracion-tormentas.md). */
+export const CORTANTE_CLARA = 25;
 export function dejaAmbiente(ship: number | null, lapso: number | null, rota: number | null, corte: number | null): { granizo: Chance; supercelda: Chance } {
   const A = AMBIENTE, seco = (lapso ?? 0) >= A.lapso, de = (k: 0 | 1) => (rota === null || rota >= A.rota[k]) && (corte === null || corte >= A.corte[k]);
   const g: Chance = ship === null || ship >= A.ship[2] ? 3 : ship >= A.ship[1] || (seco && ship >= A.ship[0]) ? 2 : 1;
@@ -306,7 +308,9 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   // La palabra va por el medio del rango. «Muy grande» queda para cuando todo da lo máximo: aun así, pocas llegaron a 5 cm.
   const tam: Tamano = cg === 3 && cmDe >= 4 ? 3 : Math.sqrt(cm * cmDe) >= 2 ? 2 : 1;
   // Un sistema enorme no es una supercelda. Sin el ambiente de los modelos no se dice nada: el satélite no ve la rotación.
-  const cs = d ? propio(chance('supercelda', proba('supercelda', dt)), deja.supercelda) : 0, sc = (s.big && cs > 1 ? 1 : cs) as Chance;
+  // Con un tope que sobresale, rayos seguidos, SHIP de 0,3 y mucho viento en altura el radar vio rotación en 7 de cada 10: es «alta» aunque la cuenta quede corta.
+  const clara = tope && s.perMin >= 5 && deja.supercelda >= 2 && (ship ?? 0) >= AMBIENTE.ship[2] && (shear ?? 0) >= CORTANTE_CLARA;
+  const cs = d ? (clara ? 3 : propio(chance('supercelda', proba('supercelda', dt)), deja.supercelda)) : 0, sc = (s.big && cs > 1 ? 1 : cs) as Chance;
   const cl = Math.max(chance('intensa', proba('intensa', dt)), (l?.h1 ?? 0) >= SUMO_MM ? 2 : 0) as Chance;
   if (l && l.mmh >= LLUVIA_MMH[0]) ve.push(`el satélite estima lluvia ${l.mmh >= LLUVIA_MMH[2] ? 'torrencial' : l.mmh >= LLUVIA_MMH[1] ? 'muy fuerte' : 'fuerte'} abajo${s.motion && s.motion.kmh < 20 ? ', y casi no se mueve' : ''}`);
   const capeW = cape === null && !s.cape ? null : Math.max(cape ?? 0, s.cape?.cape ?? 0), w = corriente(sg, capeW, s.ot?.maxDiffK ?? 0);

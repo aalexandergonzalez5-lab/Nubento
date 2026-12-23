@@ -25,7 +25,6 @@ import { Leyenda } from './leyenda.ts';
 import { LluviaLayer, variante } from './lluvia-layer.ts';
 import { avisarFallas, conFalla, recargarFallas, registrarProtocolo } from './pintor.ts';
 import { ponerHistoria } from './cuadros-sat.ts';
-import { ralear } from '../../shared/historia.ts';
 import { ago, cuadrosDe, hhmm, hhmmDia, ventana, type Cuadro } from './logic.ts';
 import { LAPIZ } from '../dibujo/icono.ts';
 import { CAPAS, CATEGORIAS, JUNTO, SUB, type Categoria } from './menu.ts';
@@ -352,14 +351,16 @@ export class CapasController {
     return TIPOS.filter((t, i): t is TipoPintado => t !== 'lluvia' && (m & (1 << i)) > 0);
   }
 
+  /** Con qué imágenes de nubes se armó la barra. */
+  private barraDe = '';
+
   private rebuild(frames: RainFrame[]) {
     const era = this.hora;
     this.cuadros = frames;
-    this.slots = cuadrosDe(frames, this.opts.minutes);
-    // Sin lluvia, la barra anda igual con las horas de las nubes.
-    if (!this.slots.length && !this.acumulado) {
-      this.slots = ralear(this.sat?.times() ?? [], (t) => t, this.opts.minutes).map((time) => ({ time, f: null }));
-    }
+    // Donde falta la lluvia, la barra anda igual con las horas de las nubes.
+    const nubes = this.acumulado ? [] : (this.sat?.times() ?? []);
+    this.barraDe = nubes.length ? `${nubes.length}|${nubes[0]}` : '';
+    this.slots = cuadrosDe(frames, this.opts.minutes, nubes);
     this.pasados = this.slots.length;
     // Con la sinóptica la barra sigue para adelante. En la pantalla dividida no: los otros paneles son solo satélite.
     if (this.pasados && this.conCarta && !this.acumulado && this.opts.split === 1) for (const time of this.sinop?.futuras() ?? []) this.slots.push({ time, f: null });
@@ -482,7 +483,11 @@ export class CapasController {
   /** Llegó algo nuevo (rayos, nubes, tormentas) o se movió el mapa: leyenda, menú y lectura del punto. */
   private updated() {
     // Sin lluvia, la barra de tiempo se arma con las nubes.
-    if (!this.slots.length && !this.loading && this.lastFetch && !this.acumulado && this.sat?.times().length) return this.rebuild([]);
+    // Llegaron imágenes de nubes que la barra todavía no tiene.
+    if (!this.loading && this.lastFetch && !this.acumulado && !this.capturing && this.sat) {
+      const ts = this.sat.times();
+      if (ts.length && this.barraDe !== `${ts.length}|${ts[0]}`) return this.rebuild(this.cuadros);
+    }
     this.applyTracks();
     this.peligro?.show(this.futuro ? null : this.opts.peligro, this.tsat?.current() ?? null);
     if (this.split?.active) this.split.setTime(this.hora, this.horas, this.animated);
