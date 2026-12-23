@@ -130,3 +130,13 @@ test('lo que la estación no informa se completa con el modelo y se dice; lo med
   // Sin modelo: nada inventado.
   assert.doesNotMatch(ahoraDatos(e, null, null, null, 0), /modelo|Humedad/);
 });
+
+test('consejo del modo escritorio: solo en un navegador de celu sin ese modo', async () => {
+  const { conviene } = await import('../../src/ui/escritorio.ts');
+  const andr = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36';
+  assert.equal(conviene(andr, false), true);
+  assert.equal(conviene(andr, true), false);
+  assert.equal(conviene('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1', false), true);
+  // Con el modo escritorio prendido, o en la compu.
+  assert.equal(conviene('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36', false), false);
+});
