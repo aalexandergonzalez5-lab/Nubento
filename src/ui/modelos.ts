@@ -5,7 +5,7 @@
  * probabilidad: se cuenta cuántos de los 3 modelos muestran cada cosa.
  */
 import {
-  GUST_SEVERE_MS, GUST_SIG_MS, KT_MS, LEVEL_TEXT, LR_DRY, LR_STABLE, SHIP_FAVORABLE, SHIP_VERY_HIGH, SUP_CAPE, SUP_SHEAR_MS,
+  GUST_SEVERE_MS, GUST_SIG_MS, KT_MS, LEVEL_TEXT, nivelTexto, LR_DRY, LR_STABLE, SHIP_FAVORABLE, SHIP_VERY_HIGH, SUP_CAPE, SUP_SHEAR_MS,
   CHANCE_TEXT, chanceOf, consensus, consensusDay, dayTemps, dayLevel, dayProbs, daySignals, type DayLevel, type Prob, type ModelDay, type ModelPoint, type ModelsPointResponse,
 } from '../../shared/modelos.ts';
 import { infoBtn, infoText } from './info.ts';
@@ -358,7 +358,7 @@ function render(r: ModelsPointResponse, dayIdx: number): string {
     )}
     <div class="md-days" role="group" aria-label="Día">${tabs}</div>
     <div class="md-lv ${LEVEL_CLS[L.level]}">
-      <strong>${LEVEL_TEXT[L.level]}</strong>
+      <strong>${nivelTexto(L)}</strong>
       <span>Tormentas en ${inN(L.wet, L.of)}${peak !== null && L.wet ? ` · más energía cerca de las ${peak} h` : ''}${fz.length ? ` · 0 °C a ${dec(Math.min(...fz) / 1000, 1)} km` : ''}</span>
     </div>
     ${ROWS.map((row) => gauge(row, per)).join('')}
@@ -436,7 +436,7 @@ function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
     <div class="mh-days" role="group" aria-label="Día">${cards}</div>
     ${bestTxt}
     <div class="mh-sel ${LEVEL_CLS[L.level]}">
-      <strong>${dayWord(i, dates[i])}: ${LEVEL_TEXT[L.level].toLowerCase()}</strong>
+      <strong>${dayWord(i, dates[i])}: ${nivelTexto(L).toLowerCase()}</strong>
       ${row('Tormentas', k.storm, `${sub('Tormentas eléctricas', k.storm)}`, `Según cuántos modelos dan lluvia con energía para tormentas (CAPE de 100 J/kg o más) ese día. Energía de acuerdo entre modelos: ≈ ${Math.round(cd.cape ?? 0)} J/kg${k.storm.n && cd.peakHour !== null ? `, más cerca de las ${cd.peakHour} h` : ''}.`)}
       ${row('Granizo', k.hail, `${sub('Granizo grande (5 cm o más)', k.hail)}${sub('Ambiente muy favorable', k.hail4)}`, `Ambiente para granizo de 5 cm o más según el índice SHIP del SPC (más de 1; muy favorable, más de 4). Acuerdo entre modelos: ${cd.ship === null ? '–' : dec(cd.ship, 1)}. No dice el tamaño exacto: puede caer granizo más chico igual. El ICON no lo da.`)}
       ${row('Ráfagas de tormenta', k.sgust, `${sub('93 km/h o más (tormenta severa)', k.sgust)}${sub('121 km/h o más', k.sgust2)}`, `Lo que podría soplar debajo de una tormenta (reventón), calculado con el WINDEX de McCann (1994): ${cd.windex === null ? 'sin dato' : `hasta ≈ ${Math.round(cd.windex * KT_MS * 3.6)} km/h de acuerdo entre modelos`}. Es lo máximo posible si se forma una tormenta, no que vaya a pasar. Lo calculan ECMWF y GFS.`)}

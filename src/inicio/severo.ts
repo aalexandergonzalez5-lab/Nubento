@@ -5,7 +5,7 @@
  */
 import type { InicioResponse, SondeoCerca, Vivo } from '../../shared/inicio.ts';
 import {
-  CHANCE_TEXT, LEVEL_TEXT, LR_STABLE, RAIN_MM, SUPERCELL_SHEAR_MS, TORNADO_SHEAR01_MS, TORNADO_TEXT, WET_CAPE,
+  CHANCE_TEXT, nivelTexto, LR_STABLE, RAIN_MM, SUPERCELL_SHEAR_MS, TORNADO_SHEAR01_MS, TORNADO_TEXT, WET_CAPE,
   dayLevel, dayProbs, type Chance, type ModelDay, type ModelsPointResponse,
 } from '../../shared/modelos.ts';
 import { HORAS, PARTES, partesDe, peligrosDia, type RiesgoId } from '../../shared/riesgo.ts';
@@ -74,7 +74,7 @@ export function diaSevero(r: ModelsPointResponse | null, fechas: string[], i: nu
   const que = L.level ? `${L.wet} de ${L.of} modelos dan tormentas${pico !== null ? `. El aire está más cargado cerca de las ${pico} h` : ''}.` : 'Ningún modelo da tormentas en tu zona.';
   return `<h2>¿Puede haber tiempo severo?</h2>
     <div class="sv-seg" role="group" aria-label="Día">${fechas.map((f, k) => `<button type="button" data-sd="${k}" aria-pressed="${k === i}">${nombreDia(f, k)}</button>`).join('')}</div>
-    ${v?.clase ? `<div class="sv-n p${v.clase}"><b>${v.eta ? `Viene una ${CLASE_TEXT[v.clase].toLowerCase()}` : `${CLASE_TEXT[v.clase]} en tu zona ahora`}</b><p>${v.eta ? `Llegaría cerca de las ${hora(now + v.eta * 60_000)} desde el ${rumbo(v.hacia)}, si sigue igual. ` : ''}Lo muestran el satélite y los rayos.${v.abajo ? ` Las estaciones midieron ${esc(v.abajo.join('; '))}.` : ''}</p></div>` : ''}<div class="sv-n p${L.level}"><b>${LEVEL_TEXT[L.level]}</b><p>${que}</p></div>
+    ${v?.clase ? `<div class="sv-n p${v.clase}"><b>${v.eta ? `Viene una ${CLASE_TEXT[v.clase].toLowerCase()}` : `${CLASE_TEXT[v.clase]} en tu zona ahora`}</b><p>${v.eta ? `Llegaría cerca de las ${hora(now + v.eta * 60_000)} desde el ${rumbo(v.hacia)}, si sigue igual. ` : ''}Lo muestran el satélite y los rayos.${v.abajo ? ` Las estaciones midieron ${esc(v.abajo.join('; '))}.` : ''}</p></div>` : ''}<div class="sv-n p${L.level}"><b>${nivelTexto(L)}</b><p>${que}</p></div>
     <ul class="sv-l">${rs.map((x) => `<li class="sv-p p${x.c}">${iconoSvg(x.ico)}<div><b>${x.nombre}</b><span>${x.texto}</span></div><em>${x.pal}${medidor(x.c)}</em></li>`).join('')}</ul>
     ${ps.some(Boolean) ? `<h3>¿A qué hora habría tormentas?</h3><ol class="sv-h">${ps.map((q, k) => { const ya = h >= (k + 1) * 6; return `<li class="p${q && !ya ? q.c : 0}${ya ? ' ya' : ''}"><b>${PARTES[k]}</b>${HORAS[k]} h<strong>${ya ? 'Ya pasó' : q ? CHANCE_TEXT[q.c] : 'Sin dato'}</strong></li>`; }).join('')}</ol>` : ''}
     <p class="ini-fte">Es información no oficial: manda siempre el aviso del SMN. <button type="button" class="ini-link" data-como>Cómo se calcula</button></p>`;

@@ -170,11 +170,13 @@ test('resumen de la mañana: una vez por día, solo con señales y de 8 a 12', a
   assert.match(summaryPayload(resp([day({ precip: 3 }), day({ precip: 8 }), day({})]), '2026-12-18', 'u')!.title, /tormentas posibles/);
   // SHIP > 1 sin lluvia en ningún modelo: no se avisa (los modelos no arman tormentas).
   assert.equal(summaryPayload(resp([day({ ship: 1.6 }), day({}), day({ ship: null })]), '2026-12-18', 'u'), null);
-  // Con lluvia en uno y SHIP > 1: ambiente para tormentas fuertes.
-  const p = summaryPayload(resp([day({ ship: 1.6, precip: 4 }), day({}), day({ ship: null })]), '2026-12-18', 'u')!;
+  // SHIP > 1 pero con tormenta en un solo modelo: tampoco.
+  assert.equal(summaryPayload(resp([day({ ship: 1.6, precip: 4 }), day({}), day({ ship: null })]), '2026-12-18', 'u'), null);
+  // Con tormenta en dos de tres y granizo en los dos: ambiente para tormentas fuertes.
+  const p = summaryPayload(resp([day({ ship: 1.6, precip: 4 }), day({ ship: 1.4, precip: 3 }), day({ ship: null })]), '2026-12-18', 'u')!;
   assert.match(p.title, /tormentas fuertes/);
   // El granizo nunca sale más probable que la tormenta que lo trae.
-  assert.match(p.body, /^Baja probabilidad de tormentas y granizo\./);
+  assert.match(p.body, /^Media probabilidad de tormentas y granizo\./);
   assert.match(p.body, /cerca de las 18 h/);
   assert.doesNotMatch(p.body, /Lluvia/);
 

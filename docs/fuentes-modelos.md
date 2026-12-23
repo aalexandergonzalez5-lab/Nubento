@@ -93,10 +93,12 @@ honesta, se muestra en cuántos modelos aparece cada señal.
 - **Nivel del día** (los puntos de color de cada día), de Nubento, armado con los umbrales del SPC de arriba. Las
   señales se miran en el valor de acuerdo entre modelos, y solo si algún modelo da lluvia con inestabilidad:
   - *Sin tormentas a la vista*: ningún modelo da lluvia con inestabilidad.
-  - *Tormentas posibles*: al menos uno sí.
-  - *Ambiente para tormentas fuertes*: además SHIP mayor a 1, o señal de superceldas, o ráfaga (del modelo o de
-    tormenta, WINDEX) de 93 km/h o más.
-  - *Ambiente para tormentas severas*: ambiente de supercelda y además SHIP mayor a 1 o WINDEX de 121 km/h; o SHIP mayor a 4, o
+  - *Tormentas posibles*: al menos uno sí. Si son los menos (1 de 3), dice *Pocas chances de tormentas*.
+  - *Ambiente para tormentas fuertes*: más de la mitad de los modelos da tormentas, y además la señal de granizo grande
+    también está en más de la mitad de los que la calculan, o SHIP de acuerdo mayor a 1, o ráfaga (del modelo o de
+    tormenta, WINDEX) de 93 km/h o más. La señal de superceldas sola (viento en altura) ya no alcanza: el 23/12/2026, en
+    27 ciudades y 3 días, daba 20 de los 24 días «fuertes» o más, varios con SHIP de 0,2 a 0,5 y sin alerta del SMN.
+  - *Ambiente para tormentas severas*: más de la mitad da tormentas, ambiente de supercelda y además SHIP mayor a 1 o WINDEX de 121 km/h; o SHIP mayor a 4, o
     ráfaga del modelo de 121 km/h o más.
 - **Resumen de la mañana** (celu): de 8 a 12, una vez por día, solo si el nivel es «fuertes» o más, o si al menos 2
   modelos dan lluvia con inestabilidad. Arriba va lo de mayor potencial («Mayor potencial: SUPERCELDAS, PROB. ALTA»,

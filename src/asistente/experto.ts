@@ -6,7 +6,7 @@ import type { Vivo } from '../../shared/inicio.ts';
 import { TAMANO } from '../../shared/peligros.ts';
 import type { Respuesta } from '../../shared/nubi.ts';
 import { esActual, type EstacionRio } from '../../shared/rios.ts';
-import { CHANCE_TEXT, chanceOf, KT_MS, LEVEL_TEXT, consensusDay, dayLevel, dayProbs, dayTemps, type ModelDay } from '../../shared/modelos.ts';
+import { CHANCE_TEXT, chanceOf, KT_MS, nivelTexto, consensusDay, dayLevel, dayProbs, dayTemps, type ModelDay } from '../../shared/modelos.ts';
 import { rumbo } from '../../shared/estaciones.ts';
 import { activeAt, endMs, groupWarnings, notExpired, sentenceCase, warningsAtPoint, whenWord } from '../warnings/logic.ts';
 import { cercanas, enAlerta } from '../rios/logic.ts';
@@ -67,7 +67,7 @@ function linea(t: Tema, d: Dia, v: Vivo | null = null): { s: string; c: number }
   if (lejano(d) && SEVEROS.has(t)) return { s: 'Todavía es pronto para saberlo', c: 0 };
   switch (t) {
     case 'lluvia': return { s: may(lluvia), c: p.rain.c };
-    case 'tormenta': return { s: `${LEVEL_TEXT[L.level]} (${L.wet} de ${L.of} modelos)`, c: L.level ? Math.max(1, p.storm.c) : 0 };
+    case 'tormenta': return { s: `${nivelTexto(L)} (${L.wet} de ${L.of} modelos)`, c: L.level ? Math.max(1, p.storm.c) : 0 };
     case 'granizo': if (v && v.granizo.c > p.hail.c) return { s: `Probabilidad ${ch(v.granizo.c)} de granizo${v.granizo.tam > 1 ? ` ${TAMANO[v.granizo.tam].corto}` : ''}, por la tormenta que ${v.eta ? 'viene' : 'ya está'}`, c: v.granizo.c };
       return { s: `Probabilidad ${ch(p.hail.c)} de granizo grande${p.storm.c && !p.hail.c ? '. Con cualquier tormenta puede caer granizo chico' : ''}`, c: p.hail.c };
     case 'viento': return { s: `${may(viento)}${p.sgust.c ? `; en una tormenta, hasta ${n0((p.cd.windex ?? 0) * KT_MS * 3.6)} km/h` : ''}`, c: raf >= 60 || p.sgust.c >= 2 ? 3 : raf >= 40 ? 2 : 0 };
@@ -78,7 +78,7 @@ function linea(t: Tema, d: Dia, v: Vivo | null = null): { s: string; c: number }
       const mal = p.rain.c === 3 || (p.rain.c === 2 && mm >= 5) || L.level === 3 ? 'Mejor tené un plan bajo techo' : p.rain.c || L.level ? 'Se puede, con un plan B' : raf >= 60 ? 'Va a estar muy ventoso' : (d.t.tmax ?? 0) >= 34 ? 'Pinta bien, pero con mucho calor: sombra y agua' : 'Pinta bien';
       return { s: `${mal}: ${temp}, ${lluvia}, ${viento}`, c: p.rain.c };
     }
-    default: return { s: `${may(temp)}, ${lluvia}, ${viento}${L.level ? `. ${LEVEL_TEXT[L.level]}` : ''}`, c: p.rain.c };
+    default: return { s: `${may(temp)}, ${lluvia}, ${viento}${L.level ? `. ${nivelTexto(L)}` : ''}`, c: p.rain.c };
   }
 }
 
@@ -257,7 +257,7 @@ function responderA(x: Entendido, e: EntradaExperto): Respuesta {
     const ps = [0, 1, 2, 3].map((k) => ({ k, q: enParte(d, k) })).filter((y): y is { k: number; q: Parte } => !!y.q && !(d.f === hoy && (y.k + 1) * 6 <= h));
     const pide = typeof x.parte === 'number' ? ps.find((y) => y.k === x.parte) : null;
     const L = dayLevel(d.ds);
-    const rayo = L.level && (k0 === 'tormenta' || k0 === 'tiempo' || k0 === 'plan' || k0 === 'lluvia') ? [`Ese día: ${LEVEL_TEXT[L.level].toLowerCase()}${consensusDay(d.ds).peakHour !== null ? `; lo más inestable, cerca de las ${consensusDay(d.ds).peakHour} h` : ''}.`] : [];
+    const rayo = L.level && (k0 === 'tormenta' || k0 === 'tiempo' || k0 === 'plan' || k0 === 'lluvia') ? [`Ese día: ${nivelTexto(L).toLowerCase()}${consensusDay(d.ds).peakHour !== null ? `; lo más inestable, cerca de las ${consensusDay(d.ds).peakHour} h` : ''}.`] : [];
     if (typeof x.parte === 'number' && d.f === hoy && (x.parte + 1) * 6 <= h) return { ...base, titulo: 'Esa parte del día ya pasó', texto: 'Preguntame por lo que viene, o tocá una estación en el mapa para ver su historial.', fuente: '' };
     if (pide) return { ...base, titulo: `${may(nombreDia(d.f, e.now))} ${PARTES[pide.k]}: ${lineaParte(k0, pide.q)}`, puntos: [...ya, ...rayo], fuente: FUENTE_PARTE };
     if (x.parte === 'hora' && ps.length) return { ...base, titulo: `${may(nombreDia(d.f, e.now))}, por parte del día`, puntos: [...ya, ...ps.map((y) => `${may(PARTES[y.k])}: ${lineaParte(k0, y.q)}.`), ...rayo, 'La hora justa no la puedo saber: si ya viene algo, miralo en el satélite.'], fuente: FUENTE_PARTE, ir: 'lluvia' };
@@ -267,7 +267,7 @@ function responderA(x: Entendido, e: EntradaExperto): Respuesta {
       if (k0 !== 'lluvia' && tot >= 0.5 && seco.length) {
         // Llueve ese día, pero no a toda hora.
         const cual = seco.map((y) => PARTES[y.k]).join(' y ');
-        return { ...base, titulo: `${may(nombreDia(d.f, e.now))}: mejor ${cual}`, texto: `Ahí los modelos no dan lluvia. En el resto del día sí puede llover${m.k !== 1 && m.k !== 2 ? `, sobre todo ${PARTES[m.k]}` : ''}.`, puntos: [...ya, ...seco.map((y) => `${may(PARTES[y.k])}: unos ${n0(y.q.t)}°.`), ...(L.level ? [`Ojo, ese día: ${LEVEL_TEXT[L.level].toLowerCase()}. Mirá el satélite antes de salir.`] : [])], fuente: FUENTE_PARTE };
+        return { ...base, titulo: `${may(nombreDia(d.f, e.now))}: mejor ${cual}`, texto: `Ahí los modelos no dan lluvia. En el resto del día sí puede llover${m.k !== 1 && m.k !== 2 ? `, sobre todo ${PARTES[m.k]}` : ''}.`, puntos: [...ya, ...seco.map((y) => `${may(PARTES[y.k])}: unos ${n0(y.q.t)}°.`), ...(L.level ? [`Ojo, ese día: ${nivelTexto(L).toLowerCase()}. Mirá el satélite antes de salir.`] : [])], fuente: FUENTE_PARTE };
       }
       if (tot >= 1 && m.q.mm >= tot * 0.6) notas.push(`Caería sobre todo ${PARTES[m.k]}.`);
     }
