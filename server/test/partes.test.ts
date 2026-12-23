@@ -52,7 +52,7 @@ test('las notificaciones usan las señales del núcleo con los rayos de ahora', 
 test('tamaño: crece con los rayos, la altura y el aire; no se va de lo que hubo en las tormentas medidas', () => {
   const de = (x: object) => piedraDe({ sobre: -1, rayos: 1.4, ship: 0.6, lapso: 6.5, ...x }), [a, b] = de({});
   assert.ok(a < b && de({ rayos: 3 })[0] > a && de({ sobre: 1 })[1] > b && de({ ship: 0.9 })[1] > b);
-  assert.deepEqual(de({ ship: 9, rayos: 99, sobre: 20, lapso: 30 }), de({ ship: 0.95, rayos: 3.48, sobre: 1, lapso: 8.22 }));
+  assert.deepEqual(de({ ship: 9, rayos: 99, sobre: 20, lapso: 30 }), de({ ship: 0.91, rayos: 3.63, sobre: 0.9, lapso: 8.29 }));
   assert.ok(piedraDe({}).every((x) => x > 0.3 && x < 3), 'sin datos, lo de una tormenta común');
   assert.equal(comoEs(5), 'como un huevo');
 });

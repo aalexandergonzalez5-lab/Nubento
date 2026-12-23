@@ -16,7 +16,7 @@ Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, lluvia int
 | Si el tope se enfría o se calienta, y la velocidad | Enfriamiento del aire entre 700 y 500 hPa, giro del viento |
 
 - **Cada peligro tiene su cuenta**, con pesos ajustados: granizo, supercelda y lluvia intensa en [calibracion-tormentas.md](calibracion-tormentas.md). Lo que falta va con el valor del medio.
-- **«Alta» de granizo y de supercelda** pide además una señal en el tope o en los rayos. Un sistema enorme no pasa de «baja» en supercelda, y sin modelos no se dice nada.
+- **«Alta» de granizo y de supercelda** pide un tope que sobresale o la U/V fría, y «media», eso o 5 rayos por minuto: el aire solo no alcanza. Un sistema enorme no pasa de «baja» en supercelda, y sin modelos no se dice nada.
 - **Tamaño en palabras:** por el medio del rango en cm. «Muy grande» solo con probabilidad alta y 4 cm o más como lo más común.
 - **Actividad eléctrica:** para el nombre de la tormenta, desde 15 rayos por minuto suma un punto y desde 40 suma dos (en un sistema enorme, cuatro veces más, porque junta muchas tormentas).
 - **Cuatro nombres** (`claseDe`): tormenta, fuerte, muy fuerte y severa. Cada señal del tope, los rayos y un tope 10 °C más frío que el yunque suman puntos: 1 fuerte, 2 muy fuerte, 4 con dos señales severa. Con rayos solos, sin señales del tope, es «tormenta», y «fuerte» desde 40 por minuto. También es severa con probabilidad alta de granizo grande, ráfagas o supercelda.
@@ -24,7 +24,7 @@ Botones **Severo** del mapa: granizo (con tamaño posible), ráfagas, lluvia int
 - **Altura del tope:** temperatura del tope más frío contra la isoterma de −20 °C y la tropopausa del GFS; por encima de la tropopausa, 1 km más cada 8 °C.
 - **Lila:** topes que sobresalen de las 2 horas anteriores: por dónde pasó lo más fuerte. No es granizo medido.
 
-Una nube de 5000 km² o más junta tormentas muy distintas: a cada lugar se le nombra la celda que le llega. Si ninguna fuerte pasa por ahí, es «tormenta» (antes decía «fuerte» como mínimo: el 23/12/2026 el AMBA recibió ese aviso con lluvia débil y rayos, bajo el borde de un sistema con lo severo en Santa Fe).
+La hora de llegada es la de la parte con rayos, no la del borde de la nube. Una nube de 1500 km² o más junta tormentas muy distintas: a cada lugar se le nombra la celda que le llega. Si ninguna fuerte pasa por ahí, es «tormenta» (antes decía «fuerte» como mínimo: el 23/12/2026 el AMBA recibió ese aviso con lluvia débil y rayos, bajo el borde de un sistema con lo severo en Santa Fe).
 
 Las notificaciones van en texto corrido, sin foto y con los riesgos primero: cerradas muestran un solo renglón. Dicen solo la probabilidad de granizo y de ráfagas (desde «media»), sin tamaños ni valores: el detalle está en la web.
 
@@ -57,7 +57,7 @@ El 23/12/2026 un sistema de 850.000 km² tapaba Entre Ríos y Santa Fe y salía 
 
 ## Tamaño estimado en cm (`piedraDe`)
 
-Solo en la ficha, con «est.»; nunca en avisos ni en el mapa. Va de lo que tuvo la mitad de las tormentas parecidas a lo que superó 1 de cada 10, según el radar; entre 0,5 y 6 cm, de a medio centímetro. **El satélite no ve el granizo:** es un orden de magnitud, no una medición.
+Solo en la ficha, con «est.»; nunca en avisos ni en el mapa. Es lo más común en tormentas parecidas, según el radar; entre 0,5 y 6 cm, de a medio centímetro. **El satélite no ve el granizo:** es un orden de magnitud, no una medición.
 
 ## Cuentas propias de cada núcleo
 

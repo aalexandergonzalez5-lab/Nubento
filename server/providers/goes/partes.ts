@@ -98,7 +98,9 @@ export function partesDe(s: SatStorm, d: PartesDatos): SatStorm[] {
       return x.length ? [{ min, x }] : [];
     });
     const ot = c.topes.length ? c.topes : (viejos.find((v) => v.min <= 21)?.x ?? []), uv = c.topes.find((t) => t.uv)?.uv;
-    const cerca = d.rayos.filter((x) => Math.abs(x.lat - c.lat) < 0.6 && dist(antes(c, c.motion, (d.scan - x.t) / MIN), x) <= RAYO_KM);
+    const cerca = d.rayos.filter((x) => Math.abs(x.lat - c.lat) < 0.6 && dist(antes(c, c.motion, (d.scan - x.t) / MIN), x) <= RAYO_KM
+      // Un rayo es de la celda que tiene más cerca: el salto de una no es de la vecina.
+      && !cs.some((o) => o !== c && dist(antes(o, o.motion, (d.scan - x.t) / MIN), x) < dist(antes(c, c.motion, (d.scan - x.t) / MIN), x)));
     const rates = d.completos ? new Array<number>(BINS).fill(0) : null;
     if (rates) for (const x of cerca) rates[Math.min(BINS - 1, Math.max(0, Math.floor((x.t - (d.scan - BINS * BIN)) / BIN)))] += 0.5;
     const j = rates && lightningJump(rates, d.scan), jump = j && j.rate >= SALTO_MIN && d.scan - j.at <= 10 * MIN ? j : null;

@@ -6,14 +6,14 @@
  *    el ritmo es de al menos JUMP_MIN_RATE.
  *  - Un salto suele adelantarse 10–30 min al granizo, viento fuerte o tornado en superficie: es un aviso de que la
  *    tormenta se está intensificando, no una garantía.
- * Los rayos son del satélite GOES-19 (GLM), que ve algo menos que las redes en tierra: por eso el ritmo mínimo es
- * menor que el de Schultz (10/min con redes LMA).
+ * Los rayos son del satélite GOES-19 (GLM). El ritmo mínimo es el de Schultz (10/min): con menos, dos o tres rayos
+ * de más ya parecían un salto.
  */
 export const BIN_MIN = 2;
 /** Tramos de 2 min que se miran (20 min): 5 de historia + el actual, y unos tramos más para ver saltos recientes. */
 export const BINS = 10;
 /** Ritmo mínimo (rayos/min) para que un aumento cuente como salto. */
-export const JUMP_MIN_RATE = 5;
+export const JUMP_MIN_RATE = 10;
 const MIN = 60_000;
 
 export interface Jump {

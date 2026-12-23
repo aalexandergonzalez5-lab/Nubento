@@ -52,7 +52,7 @@ export function tormentasDe(storms: SatStorm[], lon: number, lat: number, lluvia
     const v = ns && esAncha(s) ? vivoEn(ns, lon, lat, s.id) : undefined;
     const a = hit ? amenazaDe(hit, v === undefined ? (lluviaEn?.(s) ?? null) : null, v) : null;
     out.push({
-      id: s.id, km: Math.round(km), hacia: Math.round(bearing(lon, lat, s.lon, s.lat)), lon: s.lon, lat: s.lat, hull: s.hull,
+      id: s.id, km: Math.round(v ? v.km : km), hacia: Math.round(bearing(lon, lat, s.lon, s.lat)), lon: s.lon, lat: s.lat, hull: s.hull,
       mov: s.motion, eta: a?.eta ?? null, clase: a && (v || !s.big) ? a.clase : claseDe(s, s.pel), grande: s.big, rayosMin: s.perMin, topeC: s.minC, riesgos: a?.riesgos ?? null,
     });
   }

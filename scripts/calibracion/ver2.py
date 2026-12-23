@@ -1,6 +1,9 @@
 import json,numpy as np
 for o in('n0','n5','n6'):
-    R=json.load(open(o+'.json'));n=len(R);print('==',o,n)
+    R=json.load(open(o+".json"));
+    if o=="n0":
+        import aj;U=json.load(open("u.json"));d=set(id(x) for x in aj.propias(U));R=[r for r,u in zip(R,U) if id(u) in d]
+    n=len(R);print("==",o,n)
     for k in('granizo','supercelda','intensa'):
         c=np.array([r['p'][k]['c'] for r in R]);old=np.array([r['o'][k]['c'] for r in R]);t=''
         if o=='n0':
