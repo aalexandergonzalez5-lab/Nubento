@@ -78,6 +78,25 @@ export function applyPrefs(p: Prefs) {
   root.classList.toggle('ref-min', p.refMin);
 }
 
+/** Los mapas de fondo, con una muestra de sus colores. */
+function fondos(p: Prefs, theme: Theme): string {
+  const card = (id: BaseId, name: string, sw3: [string, string, string]) =>
+    `<button type="button" class="bmap" data-aj="mapaBase" value="${id}" aria-pressed="${p.mapaBase === id}">
+      <span class="bm-sw" style="background:linear-gradient(135deg,${sw3[0]} 0 55%,${sw3[1]} 55% 78%,${sw3[2]} 78%)"></span>${esc(name)}</button>`;
+  const auto = card('auto', 'Según el tema', BASEMAPS[theme === 'oscuro' ? 'dark' : 'positron'].swatch);
+  return `<div class="bmaps" role="group" aria-label="Mapa de fondo">${auto}${Object.entries(BASEMAPS).map(([id, b]) => card(id as BaseId, b.name, b.swatch)).join('')}</div>`;
+}
+
+/** Botón del mapa: solo elegir el fondo, con el mapa a la vista para ver cómo queda. */
+export function fondoView(p: Prefs, theme: Theme): string {
+  return `
+    <div class="sheet" role="document">
+      <div class="sheet-head"><h2>Mapa de fondo</h2><button type="button" class="link" data-aj="close">Listo</button></div>
+      ${fondos(p, theme)}
+      <p class="muted small">${esc(BASEMAPS[resolveBase(theme, p.mapaBase)].help)}</p>
+    </div>`;
+}
+
 /** Contenido del diálogo de Ajustes. */
 export function ajustesView(p: Prefs, theme: Theme): string {
   const modo = p.modo ?? suggestedModo();
@@ -87,12 +106,6 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       .join('')}</div>`;
   const sw = (name: keyof Prefs, label: string, help: string) =>
     optRow(`a-${name}`, label, help, `<input type="checkbox" class="switch" data-aj="${name}" ${p[name] ? 'checked' : ''}>`, 'label');
-  const shown = resolveBase(theme, p.mapaBase);
-  const card = (id: BaseId, name: string, sw3: [string, string, string]) =>
-    `<button type="button" class="bmap" data-aj="mapaBase" value="${id}" aria-pressed="${p.mapaBase === id}">
-      <span class="bm-sw" style="background:linear-gradient(135deg,${sw3[0]} 0 55%,${sw3[1]} 55% 78%,${sw3[2]} 78%)"></span>${esc(name)}</button>`;
-  const autoSw = BASEMAPS[theme === 'oscuro' ? 'dark' : 'positron'].swatch;
-  const bases = [card('auto', 'Según el tema', autoSw), ...Object.entries(BASEMAPS).map(([id, b]) => card(id as BaseId, b.name, b.swatch))].join('');
   const baseHelp = `<p><strong>Según el tema:</strong> Claro u Oscuro, el mismo que la app.</p>${Object.values(BASEMAPS)
     .map((b) => `<p><strong>${esc(b.name)}:</strong> ${esc(b.help)}</p>`)
     .join('')}<p class="muted">Calles y nombres: OpenFreeMap, con datos de OpenStreetMap. Altura del terreno: Terrain Tiles (USGS y NOAA). Foto: EOxCloudless 2016, de EOX.</p>`;
@@ -105,7 +118,7 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       ${sw('animaciones', 'Animaciones', 'Logo animado, transiciones y el destello de los rayos nuevos. Apagalo si tu celular va lento o te molesta el movimiento.')}
       ${sw('refMin', 'Referencias chicas', 'Muestra solo la barra de colores de la lluvia; tocándola se despliega.')}
       <h3 class="sec">Mapa</h3>
-      ${optCol('a-base', 'Fondo', baseHelp, `<div class="bmaps" role="group" aria-label="Mapa de fondo">${bases}</div><span class="muted small">Se ve: ${esc(BASEMAPS[shown].name)}</span>`)}
+      ${optCol('a-base', 'Fondo', baseHelp, `${fondos(p, theme)}<span class="muted small">Se ve: ${esc(BASEMAPS[resolveBase(theme, p.mapaBase)].name)}</span>`)}
       ${sw('mapaResaltado', 'Resaltar límites y ciudades', 'Límites de provincias y departamentos más marcados, ciudades en negrita y pueblos con su punto. Apagado: el mapa de fondo original.')}
       ${p.mapaResaltado ? optCol('a-pueblos', 'Localidades', 'Pocas: solo ciudades (y pueblos de muy cerca). Normal: también los pueblos. Muchas: hasta los parajes chicos, al acercarse.', seg('mapaPueblos', [['pocos', 'Pocas'], ['normal', 'Normal'], ['muchos', 'Muchas']], p.mapaPueblos)) : ''}
       <h3 class="sec">Avisos del SMN</h3>
