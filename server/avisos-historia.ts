@@ -86,7 +86,8 @@ export class HistoriaAvisos {
       this.visto[fuente] = now;
     }
     for (const [k, a] of this.xs)
-      if (this.fin(a) < now - HORAS_MS) {
+      // Una fuente que hace más de un día que no contesta: sus avisos sin vencimiento no pueden quedar para siempre.
+      if (this.fin(a) < now - HORAS_MS || (a.fuente !== fuente && !a.f.properties.expires && (this.visto[a.fuente] ?? a.desde) < now - HORAS_MS)) {
         this.xs.delete(k);
         cambio = true;
       }

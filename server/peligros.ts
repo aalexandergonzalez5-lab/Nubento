@@ -65,6 +65,13 @@ export function crearPeligros(d: PeligrosDeps) {
       const dia = dias.length ? consensusDay(dias) : null, c = d.contexto?.();
       return peligrosDe(s, dia, n && alturaTope(topK, n.hTrop, n.tTrop, n.h20), c ? evidenciaDe(c, s, dia, t, r) : null);
     },
+    /** Cortante 0–6 km (m/s) y viento en 250 hPa donde está la tormenta. */
+    vientoEn(lon: number, lat: number): { shear: number | null; alto: { u: number; v: number } | null } {
+      const dias = d.modelos()?.point(lon, lat, Date.now(), 1).models.flatMap((m) => m.days) ?? [], g = d.gfs();
+      const i = g ? Math.round((lon - g.west) / g.step) : -1, j = g ? Math.round((g.north - lat) / g.step) : -1;
+      const k = g && i >= 0 && j >= 0 && i < g.ni && j < g.nj ? j * g.ni + i : -1, u = k < 0 ? NaN : g!.u250[k], v = k < 0 ? NaN : g!.v250[k];
+      return { shear: dias.length ? consensusDay(dias).shear : null, alto: Number.isFinite(u) && Number.isFinite(v) ? { u, v } : null };
+    },
     ambiente(q: AmbienteId): { v: string; body: Buffer } | null {
       const m = d.modelos();
       if (!m) return null;

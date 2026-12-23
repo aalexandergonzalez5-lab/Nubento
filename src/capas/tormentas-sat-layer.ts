@@ -11,6 +11,7 @@ import { historia, pedirCuadros } from './cuadros-sat.ts';
 import type { SatSignal, SatStorm, SatStormsResponse } from '../../shared/tormentas-sat.ts';
 import { hhmm } from './logic.ts';
 import { CLASE_TEXT, claseDe, SISTEMA_TEXT, colorAltura, colorPeligro, etiqueta, PEL_COLORS, TAMANO, type PeligroId } from '../../shared/peligros.ts';
+import { SEGURO, TIPO, VARIANTE } from '../../shared/tipo-tormenta.ts';
 import { CHANCE_TEXT, TORNADO_TEXT, type Chance } from '../../shared/modelos.ts';
 
 const SRC = 'nb-tsat';
@@ -432,6 +433,14 @@ function spark(rates: number[], jumpAt: number | null, end: number): string {
   }</svg>`;
 }
 
+/** Qué tipo de tormenta sería: lo más probable, qué otra cosa podría ser y por qué. */
+function tipoHtml(s: SatStorm): string {
+  const t = s.tipo;
+  if (!t) return '';
+  const mas = [t.adentro ? `${t.adentro > 1 ? 'Es probable que tenga' : 'Podría tener'} una supercelda adentro` : '', t.variante ? `${t.adentro ? 'si la tiene, ' : 'si lo es, '}${VARIANTE[t.variante]}` : ''].filter(Boolean).join('; ');
+  return `<div class="ts-tipo"><p class="ts-tn"><b>${TIPO[t.id].nombre}</b><em>${SEGURO[t.c]}</em></p><p>${TIPO[t.id].es}</p>${t.otra ? `<p>También podría ser: <b>${TIPO[t.otra].nombre.replace(/^[A-Z](?=[a-zí])/, (x) => x.toLowerCase())}</b>.</p>` : ''}${mas ? `<p>${mas.charAt(0).toUpperCase()}${mas.slice(1)}.</p>` : ''}${t.falta ? `<p>${t.falta}</p>` : ''}<details class="tr-p"><summary>¿Cómo se sabe?</summary><p>${t.ve.join('; ')}.</p>${t.ccm ? '<p>La nube ya tiene el tamaño de un complejo convectivo de mesoescala (CCM). Para serlo también tiene que durar 6 horas y ser redondeada.</p>' : ''}<p>Es una estimación de Nubento con satélite, rayos y modelos. Sin radar no se ve la rotación ni cómo está armada la lluvia.</p></details></div>`;
+}
+
 /** «Qué puede traer»: granizo con su tamaño, ráfagas, supercelda y altura, con barritas y el porqué. */
 function traeHtml(s: SatStorm, tornado: boolean): string {
   const p = s.pel;
@@ -477,6 +486,7 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse, tornado = false
   const stat = (k: string, v: string, sub = '') => `<div class="ts-st"><span>${k}</span><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
   return `<div class="lf-h"><b><i class="ts-dot" style="background:${SIG_COLORS[Math.min(3, ns)]}"></i>${(s.big ? SISTEMA_TEXT : CLASE_TEXT)[claseDe(s, s.pel)]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
 <div class="lf-s">${ns ? `<b>${ns} de 3</b> señales de tormenta severa` : 'Sin señales de tormenta severa'} · satélite GOES-19, ${r.time ? hhmm(Date.parse(r.time)) : ''}${s.big ? ' · del tamaño de un complejo convectivo (Maddox 1980)' : ''}</div>
+${tipoHtml(s)}
 ${traeHtml(s, tornado)}
 <ul class="ts-sig">${chips}</ul>
 <div class="ts-ray"><div>${stat('Rayos', `${n1(s.perMin)}/min`, `${s.flashes10} en 10 min`)}${s.mega ? stat('Megarrayos', `${s.mega.n}`, `el más largo ${s.mega.maxKm} km`) : ''}</div>${s.rates ? spark(s.rates, s.jump ? Date.parse(s.jump.at) : null, end) : ''}</div>
