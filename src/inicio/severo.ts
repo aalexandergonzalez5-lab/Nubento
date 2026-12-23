@@ -3,6 +3,7 @@
  * está lo peor ahora y qué hacer). La probabilidad va en palabras y dice cuántos modelos lo muestran: no es un porcentaje
  * ni un pronóstico oficial. Criterios y fuentes: docs/severo-inicio.md.
  */
+import { diaFrio, granizoTxt } from '../../shared/tipo-precip.ts';
 import { llegadaTxt } from '../../shared/inicio.ts';
 import type { InicioResponse, SondeoCerca, Vivo } from '../../shared/inicio.ts';
 import {
@@ -52,8 +53,9 @@ export function riesgosDe(ds: ModelDay[], v: RiesgoAhora | null = null, en: Retu
   const sube = <P extends { n: number; c: Chance }>(p: P, c: Chance = 0): P => (c > p.c ? { ...p, c, n: Math.max(1, p.n) } : p);
   const granizo = sube(m.granizo, v?.granizo.c), rafagas = sube(m.rafagas, v?.rafagas.c), supercelda = sube(m.supercelda, v?.supercelda.c), lluvia = sube(ll, v?.lluvia);
   if (v && v.granizo.c >= 2) granizo.tam = Math.max(granizo.tam, v.granizo.tam) as Tamano;
+  const frio = v?.granizo.frio ?? diaFrio(ds), hielo = frio ? 'Graupel/granizo' : 'Granizo';
   const xs: Omit<Riesgo, 'pal' | 'r'>[] = [
-    { id: 'granizo', nombre: 'Granizo', corto: 'Granizo', ico: 'granizo', ...granizo, texto: hay ? `Si cae, podría ser ${TAMANO[granizo.tam].como}` : sin },
+    { id: 'granizo', nombre: hielo, corto: hielo, ico: 'granizo', ...granizo, texto: hay ? frio && granizo.tam < 2 ? 'Con este frío pueden caer bolitas blandas o granizo chico' : `Si cae, podría ser ${TAMANO[granizo.tam].como}` : sin },
     { id: 'rafagas', nombre: 'Ráfagas', corto: 'Ráfagas', ico: 'viento', ...rafagas, texto: !hay && !rafagas.c ? sin : DANO[rafagas.c] },
     { id: 'supercelda', nombre: 'Supercelda', corto: 'Supercelda', ico: 'tormenta', ...supercelda, texto: supercelda.n ? 'Tormentas que rotan: las que dan el peor granizo y viento' : hay ? 'Falta energía o viento que gire con la altura' : sin },
     { id: 'lluvia', nombre: 'Lluvia fuerte', corto: 'Lluvia fuerte', ico: 'lluvia', ...lluvia, texto: (v?.lluvia ?? 0) >= 2 ? 'La tormenta puede juntar agua rápido en calles y zonas bajas' : lo === null || hi === null ? 'Sin datos' : en && !hay ? sin : hi < RAIN_MM ? 'Casi sin lluvia' : lluvia.c >= 2 ? 'Puede juntarse agua en calles y zonas bajas' : lluvia.n ? 'Los modelos no se ponen de acuerdo en cuánta' : 'Puede llover, pero no tanto' },
@@ -143,7 +145,7 @@ export function severasHtml(d: InicioResponse, now: number, acps: number | null)
   const filas = (s?.lista ?? []).map((t) => {
     const c = Math.max(t.granizo.c, t.rafagas.c, t.supercelda.c), q: PeligroId = t.granizo.c >= 2 ? 'granizo' : t.rafagas.c >= 2 ? 'rafagas' : 'supercelda';
     const xs = [
-      t.granizo.c >= 2 && `granizo ${CHANCE_TEXT[t.granizo.c].toLowerCase()}`,
+      t.granizo.c >= 2 && `${granizoTxt(t.granizo.frio)} ${CHANCE_TEXT[t.granizo.c].toLowerCase()}`,
       t.rafagas.c >= 2 && `ráfagas ${CHANCE_TEXT[t.rafagas.c].toLowerCase()}`,
       t.supercelda.c >= 2 && `supercelda ${CHANCE_TEXT[t.supercelda.c].toLowerCase()}`,
     ].filter(Boolean).join(', ');

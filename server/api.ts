@@ -71,7 +71,7 @@ import { SatStorms } from './providers/goes/tormentas.ts';
 import { idTime, SatRain } from './providers/lluvia/index.ts';
 import { cuadroDe, DIA_MIN } from '../shared/historia.ts';
 import { isRain, RR_HISTORY } from '../shared/lluvia.ts';
-import { ptypeOf } from '../shared/tipo-precip.ts';
+import { bulboHumedo, ptypeOf, TW_FRIO } from '../shared/tipo-precip.ts';
 import { GfsIsotherms, ptypeAt, type GfsUpstream } from './providers/gfs/index.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
 import { createEditor, storeFromEnv, type EditorStore } from './editor.ts';
@@ -181,6 +181,8 @@ export function createApi(opts: ApiOptions): Api {
   // Lluvia estimada, con las nubes y los rayos de arriba. Sin proceso persistente alcanza con las últimas 3 h.
   const rain = opts.lluvia?.rain ?? new SatRain({
     imagenes: () => sat.guardadas(), ir: (id) => sat.irFrame(id)?.ir ?? null, rayos: (a, b) => glm.flashesBetween(a, b),
+    bulbo: (t) => opts.modelos?.bulbo(t) ?? null,
+    perfil: (t) => { void gfs.get(); const g = gfs.current(); return g && Math.abs(Date.parse(g.valid) - t) <= 4 * 3600_000 ? g : null; },
     dir: opts.lluvia?.dir, hours: opts.polling ? 24 : 3, pluvios: () => estaciones?.pluvios() ?? [],
   });
   if (opts.polling) rain.start();
@@ -218,7 +220,7 @@ export function createApi(opts: ApiOptions): Api {
       } };
     return ctx.c;
   };
-  const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames, contexto: contextoAhora, lluvia: (lon, lat, t) => rain.nucleo(lon, lat, t) });
+  const peligros = crearPeligros({ frio: (lon, lat, t) => { const m = opts.modelos?.superficie(lon, lat, t); return !!m && bulboHumedo(m.temp, m.hum) <= TW_FRIO; }, modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames, contexto: contextoAhora, lluvia: (lon, lat, t) => rain.nucleo(lon, lat, t) });
   const potenciales = new Potenciales(() => opts.sinoptica ?? null);
   const riesgo = crearRiesgo(() => opts.modelos ?? null, potenciales);
   const histRiesgo = opts.historia ? new RiesgoHistoria(join(opts.historia, 'riesgo')) : null;
@@ -773,7 +775,7 @@ export function createApi(opts: ApiOptions): Api {
     if (!m || !isRain(m[1])) return new Response(null, { status: 404 });
     const [z, x, y] = m.slice(3).map(Number);
     if (z > 8 || x >= 2 ** z || y >= 2 ** z) return new Response(null, { status: 400 });
-    const t = rain.tile(m[1], m[2], z, x, y, url.searchParams.has('s'));
+    const t = rain.tile(m[1], m[2], z, x, y, url.searchParams.has('s'), url.searchParams.has('t'));
     const cache = { 'cache-control': 'public, max-age=86400, immutable' };
     if (t.status === 204) return new Response(null, { status: 204, headers: cache });
     if (!t.body) return new Response(null, { status: 404, headers: { 'cache-control': 'no-store' } });
@@ -894,7 +896,7 @@ export function createApi(opts: ApiOptions): Api {
           if (km <= 15 && (!ot || km < ot.km)) ot = { btK: x.btK, anvilK: x.anvilK, flashes: x.flashes, km: Math.round(km), uv: x.uv ? { diffK: x.uv.diffK, km: x.uv.km } : null };
         }
       }
-      return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, wvC: id ? sat.vaporValue(id, lon, lat) : null, dsi: now - t < 35 * 60_000 ? satDsi.value(lon, lat) : null, tend: id ? sat.topTrend(id, lon, lat) : null, rr: rain.value(rrDe, lon, lat), rrF: rain.factor(lon, lat), rrT: rrDe ? new Date(idTime(rrDe)).toISOString() : null, acum: now - t < 35 * 60_000 ? rain.sums(lon, lat) : null, tipo: tipoEn(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });
+      return json({ frame: id || null, tC: id ? sat.value(id, lon, lat) : null, wvC: id ? sat.vaporValue(id, lon, lat) : null, dsi: now - t < 35 * 60_000 ? satDsi.value(lon, lat) : null, tend: id ? sat.topTrend(id, lon, lat) : null, rr: rain.value(rrDe, lon, lat), rrF: rain.factor(lon, lat), rrT: rrDe ? new Date(idTime(rrDe)).toISOString() : null, acum: now - t < 35 * 60_000 ? rain.sums(lon, lat) : null, tipo: rain.tipo(rrDe, lon, lat) ?? tipoEn(lon, lat), rayos, ot }, 200, { 'cache-control': 'public, max-age=30' });
     }
     const m = SAT_TILE_RE.exec(path);
     if (m) {

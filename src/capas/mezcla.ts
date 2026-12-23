@@ -1,7 +1,7 @@
 /**
  * Lectura de un punto con todos los datos juntos (los da el servidor en /api/satelite/punto): la lluvia estimada, los
  * rayos del GLM a menos de 10 km en los últimos 15 min, el tope que sobresale a menos de 15 km, la temperatura del tope
- * y el tipo de precipitación del GFS. Si hay rayos cerca es una tormenta (así la define la OMM), llueva o no justo ahí;
+ * y qué cae (lluvia, nieve…) según los modelos. Si hay rayos cerca es una tormenta (así la define la OMM), llueva o no justo ahí;
  * y con un tope que sobresale del yunque (Bedka y otros 2010), U/V fría o muchos rayos pasa a fuerte, muy fuerte o severa.
  */
 import { clasePor, CLASE_TEXT, electrico, type Clase } from '../../shared/peligros.ts';
@@ -84,7 +84,8 @@ export function lluviaHeadline(ctx: PointCtx | null): Titular | null {
   const head = cls !== null ? CLASE_TEXT[cls] : '';
   if (ctx.rr < 0.1) return { value: 'Sin lluvia', word: head ? `${head} cerca` : 'en este punto', notes };
   const tipo = ctx.tipo && ctx.tipo !== 'lluvia' ? ctx.tipo : null;
-  if (tipo) notes.push('Tipo de precipitación: según el perfil de temperatura del modelo GFS (método de Bourgouin, 2000, el de NOAA). Es lo que espera el modelo, no una medición. Los mm son de agua, lo que daría derretida.');
+  if (tipo) notes.push('Tipo de precipitación: según la temperatura y la humedad que dan los modelos a esa hora (criterio de Nubento, sacado de 75 mil observaciones de aeropuertos de Argentina y Chile). No es una medición. Los mm son de agua, lo que daría derretida.');
+  if (tipo === 'graupel') notes.push('Graupel: bolitas blancas y blandas. Es posible porque hace frío y hay rayos cerca; también puede caer lluvia o nieve.');
   const w = tipo ? PTYPE_WORD[tipo] : rainWord(ctx.rr);
   if (exagera(ctx)) notes.push(exagera(ctx)!);
   // En palabras: el número del momento no es confiable (los acumulados sí se ajustan con estaciones).

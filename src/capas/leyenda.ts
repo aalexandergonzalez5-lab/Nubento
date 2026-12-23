@@ -7,7 +7,8 @@ import { capeLegendHtml } from './cape-layer.ts';
 import { longFlashLegendHtml, type LongFlashLayer } from './largos-layer.ts';
 import { hhmm, spaced } from './logic.ts';
 import type { Opciones } from './options.ts';
-import { NUBENTO_PALETTES, colorAt, type Palette } from './paletas.ts';
+import { TIPO_CORTO, type TipoPintado } from '../../shared/tipo-precip.ts';
+import { NUBENTO_PALETTES, PALETA_TIPO, colorAt, type Palette } from './paletas.ts';
 import { LIMITES, logPos, PRODUCTOS } from './productos.ts';
 import { ageClassesFor, boltSvg, DENS_CLASSES, fmt, type LightningStats } from './rayos.ts';
 import { satLegendHtml, type SatStyle } from './satelite-layer.ts';
@@ -19,6 +20,8 @@ import { satStormsKeyHtml, satStormsLegendHtml, type SatStormsLayer } from './to
 export interface Referencias {
   opts: Opciones;
   pal: Palette;
+  /** Lo que cae y no es lluvia, en lo que se ve del mapa. */
+  tipos?: TipoPintado[];
   rayos: LightningStats | null;
   /** Nubes: hora de la imagen y si es la foto visible. */
   sat: { when: string; vis: boolean; style: SatStyle; pal: Palette } | null;
@@ -60,7 +63,7 @@ export class Leyenda {
     ].join('');
     const html = [
       r.sinoptica,
-      o.lluvia ? lluviaHtml(o, r.pal) : '',
+      o.lluvia ? lluviaHtml(o, r.pal, r.tipos ?? []) : '',
       o.rayos || o.rayosDensidad ? rayosHtml(o, r.rayos) : '',
       r.camino ? caminoHtml(r.camino, o) : '',
       r.tsat ? (o.peligro ? peligroLegendHtml(o.peligro) : satStormsKeyHtml()) : '',
@@ -81,7 +84,9 @@ export class Leyenda {
   }
 }
 
-function lluviaHtml(o: Opciones, pal: Palette): string {
+const tiposHtml = (ts: TipoPintado[]) => ts.length ? `<div class="rl-types rl-tipos">${ts.map((t) => `<span><i style="background:linear-gradient(90deg,${[0.1, 0.5, 2.5, 10].map((v) => { const c = colorAt(PALETA_TIPO[t], v)!; return `rgb(${c[0]},${c[1]},${c[2]})`; }).join(',')})"></i>${TIPO_CORTO[t]}</span>`).join('')}${infoBtn('l-tipos', 'qué cae')}</div>${infoText('l-tipos', `De más clarito a más oscuro, más intensa. Sale de la temperatura y la humedad de los modelos a esa hora: el satélite no distingue la nieve de la lluvia. En un valle o una ladera puede ser distinto.${ts.includes('graupel') ? ' Graupel posible: hace frío y hay rayos; son bolitas blancas y blandas, y también puede caer lluvia o nieve.' : ''}`)}` : '';
+
+function lluviaHtml(o: Opciones, pal: Palette, tipos: TipoPintado[]): string {
   const p = PRODUCTOS[o.producto], [lo, hi] = p.range, N = 64;
   const color = (v: number) => {
     const c = colorAt(pal.stops, v * pal.scale);
@@ -101,7 +106,7 @@ function lluviaHtml(o: Opciones, pal: Palette): string {
     )}
     <div class="rl-bar" style="background:linear-gradient(90deg,${grad})"></div>
     <div class="rl-ticks">${ticks.map((d) => `<span style="left:${pos(d)}">${numero(d)}</span>`).join('')}</div>
-    <div class="rl-words">${words.map((w) => `<span style="left:${pos(w.at)}">${w.text}</span>`).join('')}</div>`;
+    <div class="rl-words">${words.map((w) => `<span style="left:${pos(w.at)}">${w.text}</span>`).join('')}</div>${tiposHtml(tipos)}`;
 }
 
 function rayosHtml(o: Opciones, ray: LightningStats | null): string {

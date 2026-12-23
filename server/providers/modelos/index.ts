@@ -8,6 +8,7 @@ import type { ModelDay, ModelId, ModelPoint, ModelsPointResponse } from '../../.
 import { cellOf, N } from './region.ts';
 import { CLAVES_AMBIENTE, CLAVES_VIENTO, type ClaveViento, type ModelSource, type StepFields } from './fuentes.ts';
 import type { VientoAhora } from '../../../shared/peligros.ts';
+import { bulboHumedo } from '../../../shared/tipo-precip.ts';
 import { STORM_MM, SUP_CAPE, WET_CAPE, WET_MM, WINDEX_CAPE } from '../../../shared/modelos.ts';
 import { availableParallelism } from 'node:os';
 import { motivo } from '../../github-file.ts';
@@ -397,6 +398,17 @@ export class ModelStore {
       if (!Object.values(r).every(Number.isFinite)) continue;
       const r1 = (x: number) => Math.round(x * 10) / 10;
       return { nombre: s.name, run: d.run.toISOString(), temp: r1(r.temp), hum: Math.round(r.hum), presion: r1(r.presion), viento: Math.round(v10), dir: (Math.round((Math.atan2(-u, -v) * 180) / Math.PI) + 360) % 360, rafaga: Math.round(r.rafaga), nubes: Math.round(r.nubes), mm: r1(r.mm), horas: b.dt };
+    }
+    return null;
+  }
+
+  /** Bulbo húmedo (°C) a 2 m a esa hora en toda la grilla: para saber si nieva o llueve. null: ningún modelo cubre esa hora. */
+  bulbo(t: number): Float32Array | null {
+    for (const s of this.sources) {
+      const hs = (s.sup ? this.data.get(s.id)?.days.flatMap((x) => x.horas ?? []) : null) ?? [], k = hs.findIndex((h) => h.t >= t), b = hs[k], a = hs[k - 1] ?? b;
+      if (!b || (a === b && b.t > t)) continue;
+      const f = a === b ? 0 : (t - a.t) / (b.t - a.t);
+      return Float32Array.from({ length: N }, (_, i) => bulboHumedo(a.c.te[i] + f * (b.c.te[i] - a.c.te[i]), a.c.hu[i] + f * (b.c.hu[i] - a.c.hu[i])));
     }
     return null;
   }

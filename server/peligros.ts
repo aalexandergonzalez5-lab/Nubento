@@ -14,6 +14,8 @@ export interface PeligrosDeps {
   cuadros: () => { id: string; time: string }[];
   /** Lluvia que estima el satélite alrededor de un núcleo a esa hora (null: no hay). */
   lluvia?: (lon: number, lat: number, t: number) => LluviaNucleo | null;
+  /** ¿Hace frío en el suelo ahí a esa hora? */
+  frio?: (lon: number, lat: number, t: number) => boolean;
   /** Estaciones, avisos, globos y frentes de este momento. */
   contexto?: () => Contexto;
 }
@@ -26,6 +28,7 @@ export function crearPeligros(d: PeligrosDeps) {
       const g = d.gfs(), n = g ? nivelesAt(g, s.lon, s.lat) : null;
       const dia = dias.length ? consensusDay(dias) : null, c = d.contexto?.();
       return peligrosDe(s, dia, n && alturaTope(topK, n.hTrop, n.tTrop, n.h20), c ? evidenciaDe(c, s, dia, t, r) : null, {
+        frio: d.frio?.(s.lon, s.lat, t),
         viento: d.modelos()?.viento(s.lon, s.lat, t), trop: n && Number.isFinite(n.hTrop) ? n.hTrop / 1000 : null,
         // De un sistema enorme entero no se sabe dónde llueve: cada núcleo lleva la suya.
         lluvia: s.big ? null : d.lluvia?.(s.lon, s.lat, t),

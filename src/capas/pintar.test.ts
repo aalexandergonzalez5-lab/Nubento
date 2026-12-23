@@ -57,3 +57,10 @@ test('foto + infrarrojo: de noche, el infrarrojo solo; de día, lo frío con col
   // El suelo, transparente.
   assert.equal(px(calido, 60, 255, 'foto', lutNoche(false))[3], 0);
 });
+
+test('lo que no es lluvia usa su paleta, y no se mezcla con la de al lado', () => {
+  const lut = new Uint8ClampedArray(6 * 1024);
+  for (let t = 0; t < 6; t++) for (let c = 2; c < 256; c++) lut.set([t * 40, c, 0, 255], (t * 256 + c) * 4);
+  const r = pintar(new Uint8Array([30, 30]), 2, 1, lut, true, new Uint8Array([0, 3])).data;
+  assert.deepEqual([r[0], r[4], r[8], r[12]], [0, 0, 120, 120]);
+});

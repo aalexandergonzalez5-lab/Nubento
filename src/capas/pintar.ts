@@ -4,7 +4,8 @@
  */
 import { rrValue } from '../../shared/lluvia.ts';
 import { irColor, SAT_BORDE, satTemp, visAlpha } from '../../shared/satelite.ts';
-import { colorAt, liftDarkColors, type Palette } from './paletas.ts';
+import { TIPOS } from '../../shared/tipo-precip.ts';
+import { colorAt, liftDarkColors, PALETA_TIPO, type Palette } from './paletas.ts';
 
 /**
  * suave/crudo: lluvia · temp/temp2: temperatura o vapor (temp2: el doble de puntos) · foto: nubes como en una foto (fotoc:
@@ -23,16 +24,23 @@ export function lutDe(p: Palette, lo: number, oscuro: boolean): Uint8ClampedArra
   return oscuro ? liftDarkColors(lut) : lut;
 }
 
+/** La tabla de la lluvia y, a continuación, la de cada tipo de TIPOS (nieve, graupel…), con su paleta. */
+export function lutTipos(p: Palette, lo: number, oscuro: boolean): Uint8ClampedArray {
+  const lut = new Uint8ClampedArray(TIPOS.length * 1024);
+  TIPOS.forEach((t, i) => lut.set(lutDe(t === 'lluvia' ? p : { ...p, scale: 1, stops: PALETA_TIPO[t] }, lo, oscuro), i * 1024));
+  return lut;
+}
+
 /**
- * Pasa los códigos a colores. `suave`: el doble de puntos, interpolando el código entre celdas vecinas con lluvia (es
+ * Pasa los códigos a colores. `tipo`: qué cae en cada punto (lugar en TIPOS). `suave`: el doble de puntos, interpolando el código entre celdas vecinas con lluvia (es
  * logarítmico, así que se mezcla bien lo débil con lo fuerte); la lluvia no se extiende a celdas donde no llueve.
  */
-export function pintar(cod: Uint8Array | Uint8ClampedArray, w: number, h: number, lut: Uint8ClampedArray, suave: boolean): { data: Uint8ClampedArray<ArrayBuffer>; w: number; h: number } {
+export function pintar(cod: Uint8Array | Uint8ClampedArray, w: number, h: number, lut: Uint8ClampedArray, suave: boolean, tipo: Uint8Array | null = null): { data: Uint8ClampedArray<ArrayBuffer>; w: number; h: number } {
   const f = suave ? 2 : 1, W = w * f, H = h * f;
   const data = new Uint8ClampedArray(W * H * 4);
-  const px = new Uint32Array(data.buffer), tab = new Uint32Array(lut.buffer, lut.byteOffset, 256);
+  const px = new Uint32Array(data.buffer), tab = new Uint32Array(lut.buffer, lut.byteOffset, lut.length / 4);
   if (!suave) {
-    for (let j = 0; j < cod.length; j++) px[j] = tab[cod[j]];
+    for (let j = 0; j < cod.length; j++) px[j] = tab[cod[j] + (tipo ? tipo[j] * 256 : 0)];
     return { data, w, h };
   }
   for (let oy = 0; oy < H; oy++) {
@@ -47,7 +55,7 @@ export function pintar(cod: Uint8Array | Uint8ClampedArray, w: number, h: number
       if (a > 1) { s += a * 3; n += 3; }
       if (b > 1) { s += b * 3; n += 3; }
       if (c > 1) { s += c; n += 1; }
-      px[oy * W + ox] = tab[Math.round(s / n)];
+      px[oy * W + ox] = tab[Math.round(s / n) + (tipo ? tipo[cy * w + cx] * 256 : 0)];
     }
   }
   return { data, w: W, h: H };
