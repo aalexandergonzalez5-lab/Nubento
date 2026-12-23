@@ -1,4 +1,5 @@
 /** Lo que dice la pantalla de inicio, en palabras (sin DOM: se prueba solo). */
+import { llegadaTxt } from '../../shared/inicio.ts';
 import { horaMinuto, numero } from '../../shared/formato.ts';
 import { CLASE_TEXT, SISTEMA_TEXT } from '../../shared/peligros.ts';
 import { TZ, LEVEL_LABEL, acpType, endMs, groupWarnings, activeAt, sentenceCase, warningsAtPoint, whenWord } from '../warnings/logic.ts';
@@ -43,8 +44,9 @@ export function veredicto({ now, p, inicio, avisos, modelos, sinRayo }: EntradaV
   const gs = groupWarnings(aca);
   const acp = gs.filter((g) => g.kind === 'acp').sort((a, b) => Number(acpType(b.event) === 'severas') - Number(acpType(a.event) === 'severas'))[0];
   const r = inicio?.rayos ?? null;
-  const viene = (inicio?.tormentas?.lista ?? []).filter((t) => t.eta !== null).sort((a, b) => Number(b.clase >= 2) - Number(a.clase >= 2) || a.eta! - b.eta!)[0] ?? null;
-  const vieneTxt = viene ? `Llega cerca de las ${hora(now + viene.eta! * 60_000)} (aproximado) desde el ${rumbo(viene.hacia)}.${viene.riesgos ? ` Podría traer ${sinDibujos(viene.riesgos)}.` : ''}` : '';
+  const viene = (inicio?.tormentas?.lista ?? []).filter((t) => t.eta !== null).sort((a, b) => Number(b.firme !== false) - Number(a.firme !== false) || Number(b.clase >= 2) - Number(a.clase >= 2) || a.eta! - b.eta!)[0] ?? null;
+  const desde = Date.parse(inicio?.generado ?? '') || now, puede = viene?.firme === false;
+  const vieneTxt = viene ? `${viene.baja ? 'Se está debilitando y puede no llegar. Si llega, sería' : puede ? 'No es seguro que llegue. Si sigue así, sería' : 'Llegaría'} ${llegadaTxt(desde, viene.eta!, hora)}, desde el ${rumbo(viene.hacia)}.${viene.riesgos ? ` Podría traer ${sinDibujos(viene.riesgos)}.` : ''}` : '';
   // Una tormenta fuerte que ya está en el lugar.
   const ya = inicio?.vivo && !inicio.vivo.eta && inicio.vivo.clase ? inicio.vivo : null;
   const yaTrae = inicio?.tormentas?.lista.find((t) => t.id === ya?.id)?.riesgos ?? null;
@@ -59,11 +61,12 @@ export function veredicto({ now, p, inicio, avisos, modelos, sinRayo }: EntradaV
     const falta = Math.max(1, Math.ceil(SAFE_WAIT_MIN - r.within.lastMin));
     return {
       tono: 'rojo', ir: 'rayos',
-      titulo: `${ya ? `${CLASE_TEXT[ya.clase]} en tu zona` : viene && viene.clase >= 2 ? `Viene una ${CLASE_TEXT[viene.clase].toLowerCase()}` : 'Hay rayos cerca'}: quedate bajo techo`,
+      titulo: `${ya ? `${CLASE_TEXT[ya.clase]} en tu zona` : viene && !puede && viene.clase >= 2 ? `Viene una ${CLASE_TEXT[viene.clase].toLowerCase()}` : 'Hay rayos cerca'}: quedate bajo techo`,
       texto: `${ya && yaTxt ? `${yaTxt} ` : !ya && viene ? `${vieneTxt} ` : ''}Cayó un rayo a unos ${n0(r.nearest?.km ?? r.within.km)} km. Si no hay otro, podés salir en ${falta} min (30 min sin rayos cerca).`,
     };
   }
   if (ya) return { tono: ya.clase >= 2 ? 'rojo' : 'naranja', ir: 'tormentas', titulo: `${CLASE_TEXT[ya.clase]} en tu zona: quedate bajo techo`, texto: `${yaTxt} Miralo en el satélite.`.trim() };
+  if (viene && puede) return { tono: viene.clase >= 2 && !viene.baja ? 'naranja' : 'amarillo', ir: 'tormentas', titulo: `${CLASE_TEXT[viene.clase]} a ${n0(viene.km)} km: ${viene.baja ? 'se está debilitando' : 'podría llegar'}`, texto: vieneTxt };
   if (viene) return { tono: viene.clase >= 2 ? 'rojo' : 'naranja', ir: 'tormentas', titulo: `Viene una ${CLASE_TEXT[viene.clase].toLowerCase()}`, texto: vieneTxt };
   const encima = inicio?.tormentas?.lista.find((t) => t.km === 0) ?? null;
   const alerta = gs.filter((g) => g.kind !== 'acp').sort((a, b) => NIV[b.level] - NIV[a.level])[0];

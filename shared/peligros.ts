@@ -56,7 +56,8 @@ export interface Peligros {
  */
 export function gradosVivos(p: Peligros, clase: Clase, salto = false): Record<'granizo' | 'rafagas' | 'supercelda' | 'lluvia', Grado> {
   const n = (v: number | null | undefined, k: readonly number[]) => k.filter((x) => (v ?? 0) >= x).length;
-  const de = (c: Chance, f: number, piso = clase === 3 ? 2 : 1) => Math.min(clase === 3 ? 6 : 5, gradoDe(c, Math.max(piso, f))) as Grado;
+  // Manda lo fuerte que es la tormenta: una común queda en «muy bajo» o, con algo probable, «bajo»; una fuerte no pasa de «medio».
+  const de = (c: Chance, f: number, piso = clase === 3 ? 2 : 1) => (clase ? Math.min([0, 3, 5, 6][clase], gradoDe(c, Math.max(piso, f))) : Math.min(2, c)) as Grado;
   const enorme = p.granizo.tam === 3 && ((p.cm ?? 0) >= 7 || (clase === 3 && salto));
   return {
     granizo: de(p.granizo.c, enorme ? 3 : p.granizo.tam - 1),
@@ -330,7 +331,7 @@ export const PEL_COLORS = ['#94a3b8', '#facc15', '#f97316', '#dc2626'] as const;
 /** Altura del tope: [km, color]. */
 export const ALT_STOPS: [number, string][] = [[8, '#38bdf8'], [10, '#22c55e'], [12, '#facc15'], [14, '#f97316'], [16, '#dc2626'], [18, '#a21caf']];
 
-export const PEL_NOMBRE: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas de tormenta', intensa: 'Lluvia intensa', supercelda: 'Supercelda', altura: 'Altura del tope' };
+export const PEL_NOMBRE: Record<PeligroId, string> = { granizo: 'Granizo', rafagas: 'Ráfagas', intensa: 'Lluvia intensa', supercelda: 'Supercelda', altura: 'Altura del tope' };
 
 /** Color de una altura (km). */
 export function colorAltura(km: number): string {

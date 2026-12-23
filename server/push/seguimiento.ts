@@ -1,7 +1,8 @@
 /**
  * Seguimiento de una tormenta para una persona: un solo hilo de avisos, no uno por cada dato nuevo.
  *
- *   1. «Viene una tormenta»: su camino pasa por tu zona. Dice qué puede traer y a qué hora llega.
+ *   1. «Viene una tormenta»: su camino pasa por tu zona y es probable que llegue. Dice qué puede traer y entre qué horas.
+ *      Si no es seguro, «Tormenta cerca, podría llegar», y solo si está cerca. Una que se debilita no avisa.
  *   2. «Ya llega»: está a 15 km o menos (o a 20 min). Corto.
  *   3. El final, sin sonido: ya pasó, se debilitó o se desvió.
  *
@@ -13,6 +14,7 @@
 import type { Clase } from '../../shared/peligros.ts';
 import type { PushPayload } from '../../shared/avisos-push.ts';
 import type { SatStorm } from '../../shared/tormentas-sat.ts';
+import { ratoDe } from '../../shared/inicio.ts';
 import type { NearLightning } from '../../shared/rayos.ts';
 
 const MIN = 60_000;
@@ -21,6 +23,8 @@ export const LLEGA_MIN = 20;
 /** El rumbo sale de comparar dos imágenes: se espera otra (10 min) antes de avisar, salvo que falte poco. */
 const CONFIRMAR_MS = 8 * MIN;
 const SIN_ESPERA_MIN = 30;
+/** Con más tiempo por delante, ni la hora ni que llegue son seguros. La que solo «podría llegar» se avisa más cerca. */
+const AVISO_MIN = 60, PUEDE_MIN = 40;
 /** Dos imágenes seguidas sin amenaza antes de decir que terminó. */
 const FIN_MS = 20 * MIN;
 /** Después de un final, otra tormenta común no vuelve a avisar por 1 h (una fuerte sí). */
@@ -42,6 +46,8 @@ export interface Hilo {
   f: boolean;
   /** Ya se avisó como severa. */
   sev?: boolean;
+  /** La última vez se la vio debilitarse. */
+  baja?: boolean;
   /** Desde cuándo no hay amenaza. */
   sin: number | null;
 }
@@ -55,6 +61,9 @@ export interface Amenaza {
   id: number | null;
   km: number;
   eta: number | null;
+  /** Falso: podría llegar, pero no es seguro (server/nucleos.ts). Ausente: no se pudo medir. */
+  firme?: boolean;
+  baja?: boolean;
   fuerte: boolean;
   clase: Clase;
   /** Título según el momento, donde está y riesgos, ya escritos. */
@@ -67,7 +76,6 @@ export interface Amenaza {
 
 const hora = (ms: number) => new Date(ms).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Argentina/Buenos_Aires', hour12: false });
 const mayus = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
-const de5 = (m: number) => Math.max(5, Math.round(m / 5) * 5);
 
 export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number; near: NearLightning | null; storms: SatStorm[] | null; url: string }): PushPayload | null {
   const { now } = x;
@@ -78,11 +86,12 @@ export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number
     h ??= mem.hilo = { e: 0, t0: now, ta: 0, id: a.id, f: false, sin: null };
     h.sin = null;
     h.id = a.id;
+    h.baja = a.baja;
+    const puede = a.firme === false;
     const pausa = !!mem.fin && now - mem.fin.t < PAUSA_MS && !a.fuerte;
     const rayos = x.near?.complete ? !!x.near.nearest && x.near.nearest.km <= RAYOS_KM : true;
     const llega = (a.km <= LLEGA_KM || (a.eta !== null && a.eta <= LLEGA_MIN)) && rayos;
-    const eta = a.eta === null ? null : de5(a.eta);
-    // Los riesgos primero y todo corrido: con el aviso cerrado, el celu muestra un solo renglón.
+        // Los riesgos primero y todo corrido: con el aviso cerrado, el celu muestra un solo renglón.
     const cuerpo = `${a.aviso}. ${a.km <= 1 ? 'En tu zona' : a.donde}. Tocá para ver el detalle.`, dibujo = a.fuerte ? '⛈️' : '🌩️';
     if (h.e < 2 && llega && !(pausa && mem.fin!.paso)) {
       h.e = 2;
@@ -91,12 +100,12 @@ export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number
       h.sev ||= a.clase === 3;
       return { ...base, title: `${dibujo} Ya llega: ${a.que}`, body: cuerpo, important: a.fuerte };
     }
-    if (h.e === 0 && a.eta !== null && !pausa && (now - h.t0 >= CONFIRMAR_MS || a.eta <= SIN_ESPERA_MIN)) {
+    if (h.e === 0 && a.eta !== null && !pausa && !a.baja && a.eta <= (puede ? PUEDE_MIN : AVISO_MIN) && (now - h.t0 >= CONFIRMAR_MS || a.eta <= SIN_ESPERA_MIN)) {
       h.e = 1;
       h.ta = now;
       h.f = a.fuerte;
       h.sev = a.clase === 3;
-      return { ...base, title: `${dibujo} ${mayus(a.que)} · llega ≈${hora(now + eta! * MIN)}`, body: cuerpo };
+      return { ...base, title: puede ? `${dibujo} ${mayus(a.que)} cerca, podría llegar` : `${dibujo} Viene una ${a.que} · ${ratoDe(now, a.eta).map(hora).join(' a ')}`, body: cuerpo };
     }
     if (h.e > 0 && a.fuerte && (!h.f || (a.clase === 3 && !h.sev))) {
       h.f = true;
@@ -119,7 +128,7 @@ export function seguir(mem: MemoriaTormenta, a: Amenaza | null, x: { now: number
   const llego = h.e === 2;
   // Con la tormenta ya encima, «pasó» recién cuando hay media hora sin rayos cerca.
   if (llego && x.near && (!x.near.complete || x.near.within) && now - h.sin < VIEJO_MS) return null;
-  const sigue = h.id !== null && x.storms.some((s) => s.id === h!.id);
+  const sigue = !h.baja && h.id !== null && x.storms.some((s) => s.id === h!.id);
   const tarde = now - h.sin > VIEJO_MS;
   mem.hilo = null;
   mem.fin = { t: now, paso: llego };

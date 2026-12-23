@@ -87,8 +87,14 @@ export class Celdas {
   en(t: number): CeldaRayos[] | null {
     const cs = this.medir(t);
     if (!cs) return null;
-    const vs = this.vecinas(t);
-    return cs.map((c) => ({ ...c, motion: rumboEn(c, vs, this.viento, c) }));
+    const vs = this.vecinas(t), hace10 = vs.filter((v) => v.min === 10);
+    return cs.map((c) => {
+      const motion = rumboEn(c, vs, this.viento, c), [x, y] = motion ? aV(motion) : [0, 0];
+      // Dónde estaba hace 10 minutos.
+      const p = { lon: c.lon - (x * 0.6) / (KM * Math.cos((c.lat * Math.PI) / 180)), lat: c.lat - (y * 0.6) / KM };
+      const a = hace10.map((v) => ({ v, d: km(p, v.c) })).sort((q, r) => q.d - r.d)[0];
+      return { ...c, motion, antes: a && a.d < 25 ? a.v.c.perMin : null };
+    });
   }
 
   /** Una nube sin celda propia: el viento y las de alrededor. */

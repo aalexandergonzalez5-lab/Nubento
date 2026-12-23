@@ -70,8 +70,8 @@ test('de toda la región: una casilla dice lo mismo que la cuenta, y sin carta n
 });
 
 test('la tormenta más cercana: gana la que llega y dice si no viene ninguna', () => {
-  const n = (lon: number, heading: number) => ({ lon, lat: -31, r: 10, clase: 1, motion: { kmh: 60, heading } }) as unknown as Nucleo;
-  assert.equal(nucleoCerca([n(-60.9, 270), n(-61.4, 90)], -60, -31)!.eta! > 0, true);
+  const n = (lon: number, heading: number) => ({ lon, lat: -31, r: 10, clase: 1, perMin: 8, tend: 0, baja: false, motion: { kmh: 60, heading } }) as unknown as Nucleo;
+  assert.equal(nucleoCerca([n(-60.9, 270), n(-61.1, 90)], -60, -31)!.eta! > 0, true);
   const no = nucleoCerca([n(-61, 270)], -60, -31)!;
   assert.deepEqual([no.eta, no.hacia >= 268 && no.hacia <= 272, no.km > 70 && no.km < 100], [null, true, true]);
   assert.equal(nucleoCerca([n(-65, 270)], -60, -31), null);

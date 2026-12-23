@@ -2,6 +2,7 @@
  * Resumen de un lugar para la pantalla de inicio: la estación oficial que mejor lo representa, las tormentas y los
  * rayos que tiene alrededor. Funciones sin red (los datos ya los tiene el servidor): se prueban solas.
  */
+import { activaDe } from './nucleos.ts';
 import { VIEJA_MS, type EstacionMeteo } from '../shared/estaciones.ts';
 import { ALREDEDOR_KM, type EstacionCerca, type SondeoCerca, type TormentaCerca, type TormentaSevera } from '../shared/inicio.ts';
 import type { SondeosResponse } from '../shared/sondeos.ts';
@@ -47,13 +48,14 @@ export function tormentasDe(storms: SatStorm[], lon: number, lat: number, lluvia
     const hit = vienen.get(s.id);
     // Sin rayos no es una tormenta: puede ser solo una nube alta y fría.
     if (!s.flashes10) continue;
-    const km = hit?.km ?? distToHull(lon, lat, s.hull, s.cx, s.cy);
-    if (km > ALREDEDOR_KM) continue;
-    const v = ns && esAncha(s) ? vivoEn(ns, lon, lat, s.id) : undefined;
-    const a = hit ? amenazaDe(hit, v === undefined ? (lluviaEn?.(s) ?? null) : null, v) : null;
+    const borde = distToHull(lon, lat, s.hull, s.cx, s.cy), act = ns ? activaDe(ns, lon, lat, s.id) : null, km = act?.km ?? hit?.km ?? borde;
+    if (Math.min(km, borde) > ALREDEDOR_KM) continue;
+    // La distancia y la hora son las de la parte con rayos: el borde de la nube puede estar 100 km adelante.
+    const v = ns ? vivoEn(ns, lon, lat, s.id) : undefined;
+    const a = hit ? amenazaDe(hit, v === undefined || !esAncha(s) ? (lluviaEn?.(s) ?? null) : null, v) : null;
     out.push({
-      id: s.id, km: Math.round(v ? v.km : km), hacia: Math.round(bearing(lon, lat, s.lon, s.lat)), lon: s.lon, lat: s.lat, hull: s.hull,
-      mov: s.motion, eta: a?.eta ?? null, clase: a && (v || !s.big) ? a.clase : claseDe(s, s.pel), grande: s.big, rayosMin: s.perMin, topeC: s.minC, riesgos: a?.riesgos ?? null,
+      id: s.id, km: Math.round(v ? v.km : km), hacia: Math.round(act?.hacia ?? bearing(lon, lat, s.lon, s.lat)), lon: s.lon, lat: s.lat, hull: s.hull,
+      mov: s.motion, eta: a?.eta ?? null, ...(v ? { firme: v.firme, baja: v.baja } : {}), clase: a && (v || !s.big) ? a.clase : claseDe(s, s.pel), grande: s.big, rayosMin: v?.rayosMin ?? s.perMin, topeC: s.minC, riesgos: a?.riesgos ?? null,
     });
   }
   return out.sort((a, b) => a.km - b.km).slice(0, 12);

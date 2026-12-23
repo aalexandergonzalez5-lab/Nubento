@@ -41,3 +41,26 @@ Las que van a menos de 10 km/h no llevan flecha: dice «casi quieta».
 marca, 40 % no tiene lluvia de 10 mm/h a menos de 15 km (antes 34 %): tienen rayos, pero la lluvia es más débil o está corrida.
 
 Sin rayos no hay núcleo: una tormenta que recién nace aparece cuando empieza a tirar.
+
+## Si llega y a qué hora
+
+Código: `server/nucleos.ts` (`llegan`, `chanceDe`) y `ratoDe` en `shared/inicio.ts`.
+
+Se tomaron lugares sin rayos a menos de 20 km, en los mismos cuatro días, y se miró si después cayeron 3 rayos en 5 minutos a 15 km o
+menos (a más tardar, 1,35 veces lo calculado más 20 min). Antes se decía «viene» con solo tener el camino por delante, y llegaba el
+45 %. A más de una hora, el horario erraba 40 minutos o más en 1 de cada 5.
+
+| lo que dice ahora | llegó |
+|---|---|
+| viene | 69 % (según el día, de 51 a 78 %) |
+| podría llegar | 50 % |
+| se está debilitando | 49 % |
+| nada, con una tormenta a menos de 60 km | 15 %, en 90 min |
+
+- **Qué pesa**: los rayos que suman todas las que apuntan ahí, si van en aumento, si viene de frente y si su velocidad es normal. La
+  chance se ajustó con estos mismos días. Probando cada día con el ajuste de los otros tres, las de 0,6 o más llegaron 7 de cada 10.
+- **La hora va como un rato corto**: 15 min si falta media hora o menos, 20 si falta más. De las que llegaron cuando decía «viene», la mitad
+  cayó en ese rato y el 84 %, a 10 min o menos de él. A más de una hora no se da la hora. Con 10 min o menos dice «en los próximos 20
+  minutos» (72 %).
+- Se avisa hasta 60 min antes si viene, y hasta 40 si podría llegar. Si se debilita, no.
+- Se mide desde la parte con rayos, nunca desde el borde de la nube.

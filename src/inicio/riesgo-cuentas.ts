@@ -129,7 +129,7 @@ export const nombreZona = (z: Zona) => {
   const n = z.nombre === 'Brasil' ? 'Sur de Brasil' : z.nombre;
   return z.donde && z.nombre !== 'Brasil' ? `${z.donde[0].toUpperCase()}${z.donde.slice(1)} de ${n}` : n;
 };
-const PELIGRO: Record<RiesgoId, string> = { granizo: 'granizo grande', rafagas: 'ráfagas de tormenta', supercelda: 'superceldas', lluvia: 'lluvia fuerte' };
+const PELIGRO: Record<RiesgoId, string> = { granizo: 'granizo', rafagas: 'ráfagas', supercelda: 'supercelda', lluvia: 'lluvia fuerte' };
 /** Los peligros de una zona, sin valores: esos se explican aparte (como.ts). */
 export const dichoZona = (z: Zona) => z.ids.map((i) => PELIGRO[i]).join(', ').replace(/, ([^,]*)$/, ' y $1');
 

@@ -2,6 +2,7 @@
  * Lo que contesta Nubi, con los datos que Nubento ya tiene. No es una IA: son reglas escritas acá, así que no inventa.
  * Los cortes de ropa y de colgar la ropa son criterio de Nubento. Sin DOM ni red: se prueba solo.
  */
+import { llegadaTxt } from '../../shared/inicio.ts';
 import { CLASE_TEXT, claseDe, SISTEMA_TEXT } from '../../shared/peligros.ts';
 import { tipoCorto } from '../../shared/tipo-tormenta.ts';
 import type { Respuesta } from '../../shared/nubi.ts';
@@ -48,7 +49,7 @@ export function encima({ inicio, now }: Entrada): string | null {
   if (inicio.rayos?.within) return 'Hay rayos cerca';
   if (lloviendo(inicio.estacion?.cielo)) return `En ${inicio.estacion!.nombre} informan ${inicio.estacion!.cielo!.toLowerCase()}`;
   const v = inicio.tormentas?.lista.filter((t) => t.eta !== null && t.eta <= 180).sort((a, b) => a.eta! - b.eta!)[0];
-  if (v) return `Viene una ${CLASE_TEXT[v.clase].toLowerCase()}: llegaría cerca de las ${hora(now + v.eta! * 60_000)}`;
+  if (v) return v.firme === false ? `Hay una ${CLASE_TEXT[v.clase].toLowerCase()} a ${Math.round(v.km)} km ${v.baja ? 'que se está debilitando' : 'que podría llegar'}` : `Viene una ${CLASE_TEXT[v.clase].toLowerCase()}: llegaría ${llegadaTxt(now, v.eta!, hora)}`;
   return inicio.tormentas?.lista.some((t) => t.km === 0) ? 'Tenés la nube de una tormenta encima' : null;
 }
 

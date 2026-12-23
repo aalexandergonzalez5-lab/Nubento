@@ -171,10 +171,14 @@ export function stormsFor(storms: SatStorm[], lon: number, lat: number, only: Pu
   return out.sort((a, b) => (a.eta ?? 0) - (b.eta ?? 0) || b.s.signals.length - a.s.signals.length);
 }
 
-/** Suma los sistemas enormes con una parte activa que llega al lugar, aunque de la nube entera no se sepa el rumbo. */
+/** Sabiendo dónde está la parte activa de cada nube, manda ella: llega cuando llegan los rayos, no el borde de la nube. Queda la nube que ya está encima. */
 export function conSistemas(hits: StormHit[], storms: SatStorm[], vivo: (s: SatStorm) => Vivo | null | undefined): StormHit[] {
-  const ya = new Set(hits.map((h) => h.s.id));
-  return [...hits, ...storms.filter((s) => s.big && s.flashes10 && !ya.has(s.id)).flatMap((s) => { const v = vivo(s); return v && v.eta <= STORM_ETA_MIN ? [{ s, km: v.km, eta: v.eta || null, from: v.hacia }] : []; })];
+  return storms.filter((s) => s.flashes10).flatMap((s): StormHit[] => {
+    const v = vivo(s), h = hits.find((x) => x.s.id === s.id);
+    if (v === undefined) return h ? [h] : [];
+    if (!v) return h && h.km <= 1 ? [h] : [];
+    return v.eta <= STORM_ETA_MIN ? [{ s, km: v.km, eta: v.eta || null, from: v.hacia }] : [];
+  }).sort((a, b) => (a.eta ?? 0) - (b.eta ?? 0));
 }
 
 /** Lluvia más fuerte que estima el satélite en un lugar. */
@@ -237,7 +241,7 @@ export function amenazaDe(h: StormHit, mmh: number | null = null, v?: Vivo | nul
   // Para la notificación: solo la probabilidad, sin tamaños ni valores (asustan y no entran); el detalle está en la web.
   const prob = clase > 0 ? probabilidades([[g ? g.c : granizo ? 2 : 0, 'granizo'], [r ? r.c : fuerte ? 2 : 0, 'ráfagas']], 2) : '';
   const aviso = prob || `Con rayos${llueve ? ' y lluvia fuerte' : ''}`;
-  return { id: s.id, km, eta, fuerte, clase, que: CLASE_TEXT[clase].toLowerCase(), donde: `A ${Math.round(km)} km al ${rumbo(v ? v.hacia : h.from)}`, riesgos: risks.join(' · '), aviso };
+  return { id: s.id, km, eta, firme: v ? v.firme !== false : true, baja: !!v?.baja, fuerte, clase, que: CLASE_TEXT[clase].toLowerCase(), donde: `A ${Math.round(km)} km al ${rumbo(v ? v.hacia : h.from)}`, riesgos: risks.join(' · '), aviso };
 }
 
 /** El SMN escribe muchas cosas en mayúsculas: se pasan a oración para que se lean mejor en el celu. */
@@ -447,12 +451,10 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
     const propios = x.storms ? stormsFor(x.storms, x.lon, x.lat, avisada ? 'todas' : x.prefs.tormentas) : [], { vivo } = x;
     const hits = x.storms && vivo ? conSistemas(propios, x.storms, (s) => vivo(s, x.lon, x.lat)) : propios;
     const am = hits
-      .flatMap((h) => {
+      .map((h) => {
         // De una nube ancha, la lluvia más fuerte puede estar a 300 km: vale la que hay cerca de la persona.
-        const v = esAncha(h.s) ? x.vivo?.(h.s, x.lon, x.lat) : undefined;
-        // Viene la nube, pero la parte con rayos pasa por otro lado: no es para avisar.
-        if (v === null && h.km > 1) return [];
-        return amenazaDe(h, v === undefined ? (x.lluviaEn?.(h.s) ?? null) : (x.lluvia?.ajustada ?? x.lluvia?.mmh ?? null), v);
+        const v = x.vivo?.(h.s, x.lon, x.lat);
+        return amenazaDe(h, v === undefined || !esAncha(h.s) ? (x.lluviaEn?.(h.s) ?? null) : (x.lluvia?.ajustada ?? x.lluvia?.mmh ?? null), v);
       })
       .filter((y) => avisada || x.prefs.tormentas === 'todas' || y.clase > 0);
     // La que llega primero; si hay una fuerte en camino, esa.
@@ -464,7 +466,7 @@ export function check(mem: PushMemory, x: CheckInput): PushPayload[] {
     const p = seguir(tor, a, x);
     // Un ACP recién salido habla de lo mismo: va todo en ese aviso.
     const acp = out.find((o) => o.tag.endsWith('-acp'));
-    if (p && acp && !p.silent) acp.body = `${acp.body.split('. ')[0]}. ${tor.hilo?.e === 2 ? 'Ya llega a tu zona' : `Llega a tu zona ${/≈\S+/.exec(p.title)?.[0] ?? ''}`.trim()}`;
+    if (p && acp && !p.silent) acp.body = `${acp.body.split('. ')[0]}. ${tor.hilo?.e === 2 ? 'Ya llega a tu zona' : (/\d\d:\d\d a \d\d:\d\d/.exec(p.title)?.[0] ?? '').replace(/^/, 'Llegaría a tu zona de ').replace(/ de $/, ' en un rato')}`;
     else if (p) out.push(p);
   } else mem.tormenta = {};
 

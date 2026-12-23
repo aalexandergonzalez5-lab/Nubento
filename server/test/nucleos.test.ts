@@ -43,9 +43,9 @@ test('núcleos: llega a lo que tiene adelante, no a lo de atrás ni al costado',
   assert.ok(eta > 50 && eta < 80, String(eta));
   assert.equal(llegaEn(ns[0], -63, -31), null);
   assert.equal(llegaEn(ns[0], -61, -30), null);
-  assert.equal(vivoEn(ns, -61, -31)!.granizo.c, 3);
-  // A más de 90 minutos es menos seguro.
-  assert.equal(vivoEn(ns, -60.5, -31)!.granizo.c, 2);
+  assert.equal(vivoEn(ns, -61.3, -31)!.granizo.c, 3);
+  // A más de 45 minutos es menos seguro.
+  assert.equal(vivoEn(ns, -61, -31)!.granizo.c, 2);
   assert.equal(vivoEn(ns, -55, -35), null);
 });
 
@@ -71,12 +71,12 @@ test('inicio: con el centro del sistema a 300 km, la parte severa que viene igua
 
 test('riesgo de hoy: vale lo más probable entre los modelos y la tormenta que viene', () => {
   const de = (v: Parameters<typeof riesgosDe>[1]) => Object.fromEntries(riesgosDe([], v).map((r) => [r.id, r]));
-  const sin = de(null), con = de(vivoEn(ns, -61, -31));
+  const sin = de(null), con = de(vivoEn(ns, -61.3, -31));
   assert.deepEqual([sin.granizo.c, con.granizo.c, con.supercelda.c, con.lluvia.c], [0, 3, 3, ns[0].pel.intensa!.c]);
   assert.match(con.granizo.texto, /huevo/);
   const v = leerVivo(riesgoVivo(ns, Date.parse('2026-12-23T19:00:00Z')), '2026-12-23')!, N = CAJA.ni * CAJA.nj;
   const d = { fecha: '', modelos: [], partes: [], v, g: new Proxy({}, { get: () => new Uint8Array(N) }) } as unknown as Parameters<typeof nivelEn>[0];
-  const k = Math.round((CAJA.norte + 31) / CAJA.paso) * CAJA.ni + Math.round((-61 - CAJA.oeste) / CAJA.paso);
+  const k = Math.round((CAJA.norte + 31) / CAJA.paso) * CAJA.ni + Math.round((-61.25 - CAJA.oeste) / CAJA.paso);
   // Las 19 UTC son las 16: solo la tarde.
   assert.deepEqual([nivelEn(d, 'todo', null, k), nivelEn(d, 'granizo', 2, k), nivelEn(d, 'granizo', 3, k), nivelEn(d, 'lluvia', null, k)], [5, 5, 0, ns[0].rg.lluvia]);
   assert.deepEqual([con.granizo.r, con.granizo.pal], [5, 'Muy alto']);
@@ -84,7 +84,20 @@ test('riesgo de hoy: vale lo más probable entre los modelos y la tormenta que v
 
 test('el cartel del inicio nombra la tormenta por lo fuerte que es, también con rayos encima', () => {
   const de = (lon: number) => veredicto({ now: Date.parse('2026-12-23T19:00:00Z'), p: { lon, lat: -31 }, avisos: [], modelos: null, inicio: { vivo: vivoEn(ns, lon, -31), tormentas: { hora: '', lista: tormentasDe([storm()], lon, -31, undefined, ns) }, rayos: { complete: true, nearest: { km: 5, minAgo: 1 }, within: { km: 16, n: 9, lastMin: 1 } } } as never });
-  assert.match(de(-61).titulo, /^Viene una tormenta severa/);
-  assert.match(de(-61).texto, /^Llega cerca de las .*Podría traer granizo, /);
+  assert.match(de(-61.3).titulo, /^Viene una tormenta severa/);
+  assert.match(de(-61.3).texto, /^Llegaría entre las .* y las .*Podría traer granizo, /);
   assert.match(de(-62).titulo, /^Tormenta severa en tu zona/);
+});
+
+test('una celda común, sola y con pocos rayos: no pinta el mapa de riesgo ni se da por segura', () => {
+  const s = storm({ id: 2, big: false, areaKm2: 800, perMin: 1.5, flashes10: 15, minC: -58, cx: -62, cy: -31, hull: caja(-62, -31, 0.2), ot: null, uv: null, topes: [], signals: [], motion: { kmh: 50, heading: 90 } });
+  const c = (o = {}) => nucleosDe([s], [{ lon: -62, lat: -31, r: 12, perMin: 1.5, motion: { kmh: 50, heading: 90 }, ...o } as never], pel);
+  assert.ok(Object.values(c()[0].rg).every((g) => g <= 2), JSON.stringify(c()[0].rg));
+  const v = vivoEn(c(), -61.5, -31)!;
+  assert.deepEqual([v.firme, v.baja], [false, false]);
+  assert.ok(Object.values(v.r!).every((g) => g <= 1));
+  assert.equal(vivoEn(c({ tend: -1.4, antes: 6, motion: { kmh: 25, heading: 90 } }), -61.5, -31), null, 'lenta y apagándose: no se dice que viene');
+  assert.equal(c({ tend: -0.8, antes: 6 })[0].baja, true);
+  // Muchos rayos y de frente: ahí sí.
+  assert.equal(vivoEn(c({ perMin: 12, tend: 0.3 }), -61.5, -31)!.firme, true);
 });

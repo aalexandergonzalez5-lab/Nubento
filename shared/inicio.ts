@@ -24,6 +24,10 @@ export interface TormentaCerca {
   mov: { kmh: number; heading: number } | null;
   /** Minutos que tardaría en llegar si sigue igual; null: no viene hacia acá o no se sabe. */
   eta: number | null;
+  /** Falso: podría llegar, pero no es seguro. Ausente: no se pudo medir. */
+  firme?: boolean;
+  /** Se está debilitando. */
+  baja?: boolean;
   /** De tormenta común a severa. */
   clase: Clase;
   /** Un complejo grande de muchas tormentas, no una sola. */
@@ -34,7 +38,24 @@ export interface TormentaCerca {
   riesgos: string | null;
 }
 
-/** Lo que traen las tormentas de ahora que ya están o llegan al lugar en las próximas 2 h si siguen igual. */
+/**
+ * Entre qué horas llegaría: 15 minutos si falta media hora o menos, y 20 si falta más. Corta a propósito, para que sirva; por eso va con
+ * «más o menos» (cuánto acierta: docs/seguimiento.md). `desde`: la hora de los datos; de a 5 minutos.
+ */
+export function ratoDe(desde: number, eta: number): [number, number] {
+  const M = 60_000, medio = eta < 15 ? eta + 8 : eta > 45 ? eta - 4 : eta, ancho = eta <= 30 ? 15 : 20;
+  const a = Math.round((desde + Math.max(0, medio - ancho / 2) * M) / (5 * M)) * 5 * M;
+  return [a, a + ancho * M];
+}
+/** «entre las 17:20 y las 17:40, más o menos». Si falta más de una hora no se da la hora: erra demasiado. */
+export function llegadaTxt(desde: number, eta: number, hora: (ms: number) => string): string {
+  if (eta > 60) return 'en más de una hora';
+  if (eta <= 10) return 'en los próximos 20 minutos';
+  const [a, b] = ratoDe(desde, eta);
+  return `entre las ${hora(a)} y las ${hora(b)}, más o menos`;
+}
+
+/** Lo que traen las tormentas de ahora que ya están o llegan al lugar en la próxima hora y media si siguen igual. */
 export interface Vivo {
   /** Cada peligro en los seis niveles del mapa. Ausente en lo guardado antes. */
   r?: Record<'granizo' | 'rafagas' | 'supercelda' | 'lluvia', Grado>;
@@ -43,6 +64,10 @@ export interface Vivo {
   clase: Clase;
   /** Minutos que tarda (0: ya está), km hasta su zona activa y rumbo hacia ella. */
   eta: number;
+  /** Falso: podría llegar, pero no es seguro. */
+  firme?: boolean;
+  /** Se está debilitando. */
+  baja?: boolean;
   km: number;
   hacia: number;
   rayosMin: number;
