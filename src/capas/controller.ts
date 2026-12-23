@@ -381,7 +381,7 @@ export class CapasController {
     this.satOt?.show(o.tormentasSat && !pel && hay, t);
     this.largos?.show(o.megarrayos && hay, t);
     this.tsat?.setPeligro(pel);
-    this.tsat?.show((o.tormentasSat && hay) || Boolean(pel), t, pel === 'tornado', hay);
+    this.tsat?.show((o.tormentasSat && hay) || Boolean(pel), t, hay);
     this.peligro?.show(pel, this.tsat?.current() ?? null);
     this.rayos?.setActive(this.conRayos && hay);
     if (hay) this.rayos?.setMapTime(t);
@@ -698,14 +698,7 @@ export class CapasController {
     };
   }
 
-  /** El mapa de tornado (solo o en un panel) no se guarda ni se comparte: una captura suelta, sin la explicación, se malinterpreta. */
-  private get conTornado() {
-    const o = this.opts;
-    return o.peligro === 'tornado' || (o.split > 1 && o.splitVistas.slice(0, o.split - 1).includes('tornado'));
-  }
-
   private openSave() {
-    if (this.conTornado) return;
     void import('./guardar.ts').then((m) =>
       m.abrirGuardado({
         src: this.captureSource(),
@@ -1282,7 +1275,6 @@ export class CapasController {
 
   private render() {
     this.skeleton();
-    this.bar.querySelector<HTMLElement>('[data-q="guardar"]')!.hidden = this.conTornado;
     const o = this.opts, cur = this.slots[this.index];
     const falta = o.lluvia && this.error !== null && !cur?.f;
     let text: string;

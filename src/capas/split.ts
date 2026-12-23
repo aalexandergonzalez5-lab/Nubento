@@ -379,7 +379,7 @@ export class SplitView {
 
 /** Los colores de un peligro, de menos a más. */
 const clave = (q: PeligroId) => {
-  const cs = q === 'altura' ? ALT_STOPS.map(([, c]) => c) : PEL_COLORS.slice(1), [a, b] = q === 'altura' ? ['8', '18 km'] : q === 'tornado' ? ['menos', 'más favorable'] : ['baja', 'alta'];
+  const cs = q === 'altura' ? ALT_STOPS.map(([, c]) => c) : PEL_COLORS.slice(1), [a, b] = q === 'altura' ? ['8', '18 km'] : ['baja', 'alta'];
   return `<span class="rpane-scale"><i style="background-image:linear-gradient(90deg,${cs.map((c, i) => `${c} ${(i / cs.length) * 100}% ${((i + 1) / cs.length) * 100}%`).join()})"></i><span>${a}</span><span>${b}</span></span>`;
 };
 

@@ -32,13 +32,13 @@ test('peligros: hacen falta las dos cosas, señales en la tormenta y ambiente en
   assert.equal(nivel(1, 5), 2);
 });
 
-test('tornado por satélite: nunca más que la supercelda, y solo se escribe si es favorable', () => {
-  const p = peligrosDe(storm(fuerte), day({ tor: 2.4 }));
-  assert.equal(p.tornado!.c, 2);
-  assert.equal(etiqueta(p, 'tornado'), 'Tornado: ambiente algo favorable');
-  assert.equal(etiqueta(peligrosDe(storm(fuerte), day({ tor: 1.2 })), 'tornado'), '');
-  assert.equal(peligrosDe(storm(fuerte), day({ tor: 4, shear: 5, shearStorm: 5 })).tornado!.c, 0);
-  assert.equal(peligrosDe(storm(fuerte), null).tornado!.c, 0);
+test('supercelda por satélite: el giro del viento suma aunque falte algo de energía; sin señales no alcanza', () => {
+  const flojo = { cape: 800, shear: 19, shearStorm: 0 };
+  assert.equal(peligrosDe(storm(fuerte), day(flojo)).supercelda.c, 0);
+  assert.ok(peligrosDe(storm(fuerte), day({ ...flojo, rotaDia: 3 })).supercelda.c >= 2);
+  assert.ok(peligrosDe(storm({ signals: [] } as never), day({ ...flojo, rotaDia: 9 })).supercelda.c <= 1);
+  // Que el índice sea bajo no le saca nada a una tormenta que se está viendo.
+  assert.equal(peligrosDe(storm(fuerte), day({ rotaDia: 0 })).supercelda.c, peligrosDe(storm(fuerte), day()).supercelda.c);
 });
 
 test('altura del tope: proporcional hasta la tropopausa y 1 km más cada 8 K por encima', () => {

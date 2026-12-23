@@ -40,9 +40,9 @@ test('potencial: pide energía, viento y algo que dispare; lo que falta medir no
 
 test('peligro por horas: sin tormenta no hay nada; el potencial sube hasta media y baja un escalón', () => {
   assert.deepEqual([enParte('granizo', 3, 0, 3), enParte('granizo', 3, 3, null), enParte('granizo', 3, 3, 0), enParte('granizo', 1, 3, 3), enParte('granizo', 2, 3, 3), enParte('granizo', 1, 2, 3), enParte('granizo', 0, 2, 3), enParte('granizo', 0, 3, 3)], [0, 3, 2, 2, 2, 2, 0, 1]);
-  // Las ráfagas solo dejan de ser «muy baja»; la lluvia y el tornado no cambian.
+  // Las ráfagas solo dejan de ser «muy baja»; la lluvia no cambia.
   assert.deepEqual([enParte('rafagas', 0, 1, 3), enParte('rafagas', 0, 0, 3), enParte('rafagas', 0, 3, 2), enParte('rafagas', 1, 3, 3)], [1, 0, 0, 1]);
-  assert.deepEqual([enParte('rafagas', 3, 3, 0), enParte('lluvia', 1, 3, 3), enParte('tornado', 1, 3, 3)], [3, 1, 1]);
+  assert.deepEqual([enParte('rafagas', 3, 3, 0), enParte('lluvia', 1, 3, 3)], [3, 1]);
 });
 
 test('las tormentas de ahora cuentan en su parte del día y, cerca del cambio, en la que sigue', () => {
@@ -78,7 +78,7 @@ test('la tormenta más cercana: gana la que llega y dice si no viene ninguna', (
 });
 
 const q = (mm: number, cape: number) => ({ mm, t: 20, cape });
-const dia = (o: Partial<ModelDay> = {}) => ({ date: '2026-12-23', steps: 8, cape: 2500, ship: 1.5, shear: 25, shear01: 5, lr75: 7, pwat: 40, shearStorm: 25, windex: 50, tor: 0, capeStorm: 2500, tmax: 30, tmin: 20, peakHour: 8, gust: 10, fzl: 4000, precip: 10, partes: [q(0, 0), q(5, 2500), q(0, 0), q(0, 0)], ...o }) as unknown as ModelDay;
+const dia = (o: Partial<ModelDay> = {}) => ({ date: '2026-12-23', steps: 8, cape: 2500, ship: 1.5, shear: 25, shear01: 5, lr75: 7, pwat: 40, shearStorm: 25, windex: 50, rota: 5, capeStorm: 2500, tmax: 30, tmin: 20, peakHour: 8, gust: 10, fzl: 4000, precip: 10, partes: [q(0, 0), q(5, 2500), q(0, 0), q(0, 0)], ...o }) as unknown as ModelDay;
 
 test('lo que ya pasó no se muestra como riesgo de ahora', () => {
   const r = { models: [{ days: [dia()] }, { days: [dia()] }] } as unknown as ModelsPointResponse, f = '2026-12-23';
@@ -105,7 +105,7 @@ test('las superceldas suman ráfagas un escalón abajo, y la hora de los modelos
   const m = (partes: ModelDay['partes']) => dia({ windex: 20, partes }), a = [q(0, 0), q(0, 0), q(5, 2000), q(0, 0)], b = [q(0, 0), q(0, 0), q(0, 0), q(5, 2000)];
   const ds = [m(a), m(b)];
   assert.deepEqual([peligrosDia(ds).supercelda.c, peligrosDia(ds).rafagas.c], [3, 2]);
-  assert.equal(peligrosDia(ds.map((d) => ({ ...d, shearStorm: 10 }))).rafagas.c, 0);
+  assert.equal(peligrosDia(ds.map((d) => ({ ...d, rota: 0.5 }))).rafagas.c, 0);
   assert.deepEqual(partesDe(ds).map((x) => x!.c), [0, 0, 2, 2]);
   // Seis horas en el medio ya no es la misma tormenta.
   assert.deepEqual(partesDe([m(a), m([q(5, 2000), q(0, 0), q(0, 0), q(0, 0)])]).map((x) => x!.c), [1, 0, 1, 0]);

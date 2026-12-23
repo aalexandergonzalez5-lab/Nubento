@@ -3,15 +3,15 @@
  * El mapa, la tira del inicio y la ficha de un punto salen de las mismas cuentas, así nunca se contradicen.
  */
 import {
-  ambienteTornado, chanceOf, consensus, dayProbs, FUERZA, gradoDe, gradoTornado, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, STORM_MM, WET_CAPE, type Chance, type Grado, type ModelDay,
+  chanceOf, consensus, dayProbs, FUERZA, gradoDe, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, STORM_MM, SUP_SUR, WET_CAPE, type Chance, type Grado, type ModelDay,
 } from './modelos.ts';
 import type { Clase, Tamano } from './peligros.ts';
 import type { Potencial } from './potencial.ts';
 
 /** Lluvia de un día que ya puede anegar calles (criterio de Nubento, no un umbral oficial). */
 export const LLUVIA_FUERTE_MM = 30;
-export type RiesgoId = 'granizo' | 'rafagas' | 'supercelda' | 'tornado' | 'lluvia';
-export const RIESGOS: RiesgoId[] = ['granizo', 'rafagas', 'supercelda', 'tornado', 'lluvia'];
+export type RiesgoId = 'granizo' | 'rafagas' | 'supercelda' | 'lluvia';
+export const RIESGOS: RiesgoId[] = ['granizo', 'rafagas', 'supercelda', 'lluvia'];
 
 /** f: qué tan fuerte es lo que muestran los modelos, 0 a 3 (FUERZA). */
 type P = { n: number; of: number; c: Chance; f: number };
@@ -21,8 +21,6 @@ export interface PeligrosDia {
   granizo: P & { tam: Tamano };
   rafagas: P;
   supercelda: P;
-  /** c: qué tan favorable es el ambiente (TORNADO_TEXT), no una probabilidad. */
-  tornado: Omit<P, 'f'> & { r: Grado };
   /** Entre cuánto y cuánto llueve según el modelo; null: ninguno lo da. */
   lluvia: P & { lo: number | null; hi: number | null };
 }
@@ -31,7 +29,8 @@ const fuerza = (id: keyof typeof FUERZA, v: number | null) => FUERZA[id].filter(
 export function peligrosDia(ds: ModelDay[]): PeligrosDia {
   const p = dayProbs(ds), cd = p.cd, ship = cd.ship ?? 0;
   const mms = ds.flatMap((d) => (d.precip === null ? [] : [d.precip])), nl = mms.filter((x) => x >= LLUVIA_FUERTE_MM).length;
-  const fs = fuerza('supercelda', (cd.capeStorm ?? 0) * (cd.shearStorm ?? 0)), ts = ds.flatMap((d) => (typeof d.tor === 'number' ? [d.tor] : []));
+  // Sin el giro del viento de ningún modelo no se sabe qué tan marcado es: a lo sumo «clara».
+  const fs = cd.rota == null ? Number((cd.capeStorm ?? 0) * (cd.shearStorm ?? 0) >= 60_000) : fuerza('supercelda', cd.rota);
   return {
     tormenta: p.storm,
     granizo: { ...p.hail, f: fuerza('granizo', cd.ship), tam: ship >= SHIP_CINCO_CM ? 3 : ship >= SHIP_CON_SUP ? 2 : 1 },
@@ -39,7 +38,6 @@ export function peligrosDia(ds: ModelDay[]): PeligrosDia {
     // superceldas también las dan y ningún modelo de estos las resuelve: cuentan un escalón menos.
     rafagas: { ...conSupercelda(p.gust.c > p.sgust.c ? p.gust : p.sgust, p.sup), f: Math.max(Math.min(1, fs), fuerza('rafagas', Math.max(cd.gust ?? 0, (cd.windex ?? 0) * KT_MS) * 3.6)) },
     supercelda: { ...p.sup, f: fs },
-    tornado: { ...p.tor, r: gradoTornado(ts, p.storm.c) },
     lluvia: { n: nl, of: mms.length, c: chanceOf(nl, mms.length), f: fuerza('lluvia', cd.precip), lo: mms.length ? Math.min(...mms) : null, hi: mms.length ? Math.max(...mms) : null },
   };
 }
@@ -59,10 +57,14 @@ export function partesDe(ds: ModelDay[], dia: Chance = dayProbs(ds).storm.c): ({
   });
 }
 
-/** Ambiente para tornados a la hora de la tormenta, en cada parte del día. null: ningún modelo lo da por parte. */
-export const tornadoPartes = (ds: ModelDay[], ps = partesDe(ds)): ({ c: Chance; r: Grado } | null)[] => PARTES.map((_, k) => {
-  const xs = ds.flatMap((d) => { const v = d.partes?.[k]?.tor; return typeof v === 'number' ? [v] : []; });
-  return xs.length && ps[k] ? { c: ambienteTornado(xs, ps[k].c), r: gradoTornado(xs, ps[k].c) } : null;
+/**
+ * Superceldas en cada parte del día: cuántos modelos tienen ahí el ambiente a la hora de la tormenta, con el mismo margen de
+ * horas que la tormenta. null: ningún modelo lo da por parte (vale lo del día).
+ */
+export const supPartes = (ds: ModelDay[], dia: Chance): (Chance | null)[] => PARTES.map((_, k) => {
+  const hay = (d: ModelDay, h: number) => (d.partes?.[h]?.rota ?? 0) >= SUP_SUR;
+  const xs = ds.filter((d) => typeof d.partes?.[k]?.rota === 'number'), n = xs.filter((d) => hay(d, k)).length;
+  return xs.length ? (Math.min(dia, n && xs.every((d) => hay(d, k - 1) || hay(d, k) || hay(d, k + 1)) ? Math.max(2, chanceOf(n, xs.length)) : chanceOf(n, xs.length)) as Chance) : null;
 });
 
 /** La parte del día (0 a 3) de un momento, en hora argentina. */
@@ -91,13 +93,13 @@ export function enParte(id: RiesgoId, c: number, tormenta: number, pot: number |
 export function peligrosEn(ds: ModelDay[], pots: (Potencial | null)[] | undefined, ks: number[]): (Record<RiesgoId, Chance> & { tormenta: Chance; r: Record<RiesgoId, Grado> }) | null {
   const p = peligrosDia(ds), ps = partesDe(ds, p.tormenta.c);
   if (!ks.length || ks.some((k) => !ps[k])) return null;
-  const ts = tornadoPartes(ds, ps);
-  const max = (f: (k: number) => number) => Math.max(...ks.map(f)) as Chance, en = (id: RiesgoId, k: number) => enParte(id, p[id].c, ps[k]!.c, pots?.[k]?.c ?? null);
+  const sp = supPartes(ds, p.supercelda.c);
+  const max = (f: (k: number) => number) => Math.max(...ks.map(f)) as Chance, en = (id: RiesgoId, k: number) => enParte(id, (id === 'supercelda' ? sp[k] : null) ?? p[id].c, ps[k]!.c, pots?.[k]?.c ?? null);
   const de = <T>(f: (id: RiesgoId) => T) => Object.fromEntries(RIESGOS.map((id) => [id, f(id)])) as Record<RiesgoId, T>;
   return {
     tormenta: max((k) => ps[k]!.c),
-    ...de((id) => max((k) => (id === 'tornado' ? ts[k]?.c : null) ?? en(id, k))),
-    r: de((id) => max((k) => (id === 'tornado' ? ts[k]?.r ?? Math.min(p.tornado.r, 2 * ps[k]!.c) : gradoDe(en(id, k), p[id].f))) as Grado),
+    ...de((id) => max((k) => en(id, k))),
+    r: de((id) => max((k) => gradoDe(en(id, k), p[id].f)) as Grado),
   };
 }
 /** El mayor potencial de esas partes. */
@@ -114,10 +116,10 @@ export const lonDe = (i: number) => CAJA.oeste + i * CAJA.paso;
 export const latDe = (j: number) => CAJA.norte - j * CAJA.paso;
 
 /**
- * Una capa: un byte por casilla. Los peligros y p* (tormenta en cada parte del día), q* (potencial): 0 a 3. f*: fuerza de
- * cada peligro, 0 a 3. `tornado`, t* (en cada parte) y u* (potencial): ya en los seis niveles.
+ * Una capa: un byte por casilla. Los peligros y p* (tormenta en cada parte del día), s* (superceldas en cada parte), q* (potencial): 0 a 3. f*: fuerza de
+ * cada peligro, 0 a 3. u* (potencial): ya en los seis niveles.
  */
-export const CAPAS = ['tormenta', 'granizo', 'rafagas', 'supercelda', 'tornado', 'lluvia', 'p0', 'p1', 'p2', 'p3', 'q0', 'q1', 'q2', 'q3', 't0', 't1', 't2', 't3', 'u0', 'u1', 'u2', 'u3', 'fgranizo', 'frafagas', 'fsupercelda', 'flluvia'] as const;
+export const CAPAS = ['tormenta', 'granizo', 'rafagas', 'supercelda', 'lluvia', 'p0', 'p1', 'p2', 'p3', 'q0', 'q1', 'q2', 'q3', 's0', 's1', 's2', 's3', 'u0', 'u1', 'u2', 'u3', 'fgranizo', 'frafagas', 'fsupercelda', 'flluvia'] as const;
 export type CapaRiesgo = (typeof CAPAS)[number];
 export const SIN_DATO = 255;
 export interface RiesgoResponse {

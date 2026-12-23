@@ -17,7 +17,7 @@ type FieldKey = Exclude<keyof DayGrid, 'date' | 'steps' | 'cubre' | 'horas' | 'v
 const SCALE: Record<FieldKey, number> = {
   cape: 1, ship: 100, shear: 10, gust: 10, fzl: 0.1, lr75: 100, shear01: 10, pwat: 10, shearStorm: 10, windex: 10,
   tmax: 10, tmin: 10, peak: 1, accStart: 10, accEnd: 10, mm0: 10, mm1: 10, mm2: 10, mm3: 10, te0: 10, te1: 10, te2: 10, te3: 10,
-  ca0: 1, ca1: 1, ca2: 1, ca3: 1, capeStorm: 1, tor: 100, shipDia: 100, torDia: 100, to0: 100, to1: 100, to2: 100, to3: 100,
+  ca0: 1, ca1: 1, ca2: 1, ca3: 1, capeStorm: 1, rota: 100, shipDia: 100, rotaDia: 100, ro0: 100, ro1: 100, ro2: 100, ro3: 100,
 };
 const SCALE_HORA: Record<(typeof CLAVES_HORA)[number], number> = { te: 10, hu: 10, pr: 10, u: 10, v: 10, nu: 10, ra: 10, mm: 10 };
 const SCALE_VIENTO: Record<ClaveViento, number> = { mu: 10, mv: 10, cu: 10, cv: 10, v5: 10, h3: 1, wi: 10 };

@@ -2,7 +2,7 @@
  * «Cómo se calcula»: el único lugar de la pestaña Severo con números. El mapa, las zonas y las fichas dicen el lugar, el
  * peligro y qué tan probable es; acá está de dónde sale cada cosa, con los mismos valores que usa la cuenta.
  */
-import { FUERZA, GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, SUP_CAPE, SUP_SHEAR_MS, TORNADO_CORTES, WET_CAPE } from '../../shared/modelos.ts';
+import { FUERZA, GUST_SEVERE_MS, KT_MS, SHIP_CINCO_CM, SHIP_CON_SUP, SHIP_FAVORABLE, STORM_MM, SUP_CAPE, SUP_SHEAR_MS, SUP_SUR, WET_CAPE } from '../../shared/modelos.ts';
 import { LLUVIA_FUERTE_MM } from '../../shared/riesgo.ts';
 import { AYUDA_TEXT, FRENTE_KM, FRIO_C, GIRO, NORTE_MS, ROTA } from '../../shared/potencial.ts';
 import { DEJA_MM, LLUVIA_MMH, MEDIDA_KMH as RAFAGA_KMH, RAYOS_MIN, TAMANO } from '../../shared/peligros.ts';
@@ -13,9 +13,9 @@ const t = (ico: Icono | null, titulo: string, ps: string[]) => `<details><summar
 
 export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-sub">Qué quieren decir los colores y qué se mira para cada peligro.</p><div class="sv-como">${[
   t(null, 'Los seis niveles', [
-    'Cada color junta dos cosas: <b>cuántos modelos coinciden</b> y <b>qué tan fuerte</b> es lo que muestran. Nubento mira tres: <b>ECMWF</b> (europeo), <b>GFS</b> (de Estados Unidos) e <b>ICON</b> (alemán). El granizo, los tornados y las ráfagas de tormenta salen solo de ECMWF y GFS, porque el ICON no da todos los datos.',
+    'Cada color junta dos cosas: <b>cuántos modelos coinciden</b> y <b>qué tan fuerte</b> es lo que muestran. Nubento mira tres: <b>ECMWF</b> (europeo), <b>GFS</b> (de Estados Unidos) e <b>ICON</b> (alemán). El granizo y las ráfagas de tormenta salen solo de ECMWF y GFS, porque el ICON no da todos los datos.',
     'Si lo muestra uno solo, no pasa de medio. Si lo muestra la mayoría, no pasa de alto. Si coinciden todos, empieza en medio y sube según la fuerza: <b>muy alto</b> pide valores muy grandes y <b>extremo</b>, enormes. Por eso extremo sale muy pocas veces.',
-    `La fuerza sale del valor de acuerdo entre los modelos. Sube un escalón cada vez que pasa uno de estos: granizo, SHIP de ${FUERZA.granizo.map((x) => n1(x)).join(', ')}; ráfagas, ${FUERZA.rafagas.join(', ')} km/h; superceldas, energía por viento en altura de ${FUERZA.supercelda.map((x) => n0(x)).join(', ')} m³/s³; lluvia, ${FUERZA.lluvia.join(', ')} mm en el día. Donde las superceldas son claras, las ráfagas cuentan al menos un escalón.`,
+    `La fuerza sale del valor de acuerdo entre los modelos. Sube un escalón cada vez que pasa uno de estos: granizo, SHIP de ${FUERZA.granizo.map((x) => n1(x)).join(', ')}; ráfagas, ${FUERZA.rafagas.join(', ')} km/h; superceldas, índice de ${FUERZA.supercelda.join(', ')}; lluvia, ${FUERZA.lluvia.join(', ')} mm en el día. Donde las superceldas son claras, las ráfagas cuentan al menos un escalón.`,
     'Una tormenta que ya está también suma: por lo que muestran el satélite, los rayos y las estaciones. Solo llega a extremo si además es severa.',
     'No es un porcentaje: «alto» no quiere decir que vaya a pasar en tu casa. Una tormenta severa afecta una parte chica de la zona pintada. Los cortes son un criterio de Nubento.',
   ]),
@@ -65,14 +65,11 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
     'El WINDEX es un máximo posible: sin viento en altura que organice la tormenta, la probabilidad no pasa de media.',
   ]),
   t('tormenta', 'Superceldas', [
-    `Son tormentas que rotan y duran horas. Un modelo cuenta si, a la hora de la tormenta, hay mucha energía (CAPE de ${n0(SUP_CAPE)} J/kg o más) y el viento cambia ${n0(SUP_SHEAR_MS / KT_MS)} nudos o más entre el suelo y los 6 km.`,
-  ]),
-  t('tornado', 'Ambiente para tornados', [
-    'Se ve solo en su mapa: no suma en «Todo» y Nubento no manda avisos por esto. Los avisos oficiales son los del SMN.',
-    'Acá no hay una probabilidad: dice qué tan favorable es el ambiente. Nadie puede saber con un día de anticipación dónde va a haber un tornado.',
-    'Se usa un índice propio para Sudamérica. Junta la energía, la altura de la base de la nube, el giro del viento en los primeros 3 km y su cambio hasta los 6 km. El giro se calcula para el hemisferio sur. Antes usábamos el STP de Estados Unidos, que acá dejaba pasar a la mayoría: nuestros tornados se dan con menos energía y más viento.',
-    `Lo comparamos con 76 tornados registrados entre 1992 y 2020 en Argentina, Uruguay, Paraguay y Brasil. Desde ${TORNADO_CORTES[2]} es «favorable»: lo tenían 57 de cada 100 tornados, contra 8 de cada 100 lugares con tormenta en otros días. Desde ${TORNADO_CORTES[3]} es «muy favorable»: 38 de cada 100 tornados, contra menos de 3 de cada 100 lugares. Desde ${TORNADO_CORTES[4]} es «muy marcado» y desde ${TORNADO_CORTES[5]}, «excepcional»: ese lo tuvieron 7 de cada 100 tornados y 1 de cada 1000 lugares. Uno de cada cinco tornados no llegó ni a «poco favorable».`,
-    'El color marca donde los modelos dan tormenta, y mira hasta unos 75 km alrededor porque los tornados se suelen dar al costado del mejor ambiente. Aun en los niveles más altos, casi ninguna tormenta da uno.',
+    'Son tormentas que rotan y duran horas. Para que una rote hacen falta tres cosas a la vez, a la hora de la tormenta: energía, viento que gire con la altura en los primeros 3 km y mucho cambio de viento hasta los 6 km.',
+    `Se multiplican las tres en un índice: energía (CAPE, cada 1000 J/kg), giro (helicidad 0–3 km, cada 100 m²/s², calculada para el hemisferio sur) y cambio del viento (cada 20 m/s). Un modelo cuenta desde ${n1(SUP_SUR)}. Son los ingredientes del índice de superceldas de Estados Unidos (SCP), con cuentas y cortes nuestros.`,
+    'Antes alcanzaba con energía y viento en altura, sin mirar el giro. Lo comparamos con 76 tornados registrados entre 1992 y 2020, porque la mayoría de los fuertes sale de tormentas que rotan. Pintando la misma superficie, el índice nuevo reconoce 50 de cada 100 lugares; el anterior, 38. La mitad sigue sin aparecer.',
+    `El ICON no da los niveles bajos y no se le puede calcular el giro: ahí cuenta si hay ${n0(SUP_CAPE)} J/kg o más y el viento cambia ${n0(SUP_SHEAR_MS / KT_MS)} nudos o más. Lo que falta no baja nada.`,
+    'Cada parte del día usa el índice de esas horas. Una supercelda puede traer granizo grande, ráfagas y, pocas veces, un tornado: eso no lo pronosticamos.',
   ]),
   t('lluvia', 'Lluvia fuerte', [`Un modelo cuenta si da ${LLUVIA_FUERTE_MM} mm o más en el día en ese lugar. Que se inunde depende además de lo rápido que caiga y de cada barrio.`]),
   t(null, 'Lo que el mapa no puede saber', [
