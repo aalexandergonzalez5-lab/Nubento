@@ -1,4 +1,5 @@
 /** Lógica pura del mapa de satélite y lluvia (sin DOM ni mapa): testeable en Node. */
+import { horaMinuto } from '../../shared/formato.ts';
 import { ralear } from '../../shared/historia.ts';
 import type { RainFrame } from '../../shared/lluvia.ts';
 
@@ -39,7 +40,7 @@ export function cercano<T extends { time: number }>(xs: T[], t: number, tol: num
 
 /** "21:40" en hora argentina. */
 export function hhmm(t: number): string {
-  return new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' }).format(t);
+  return horaMinuto(t);
 }
 
 const DIA = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'numeric', timeZone: 'America/Argentina/Buenos_Aires' });

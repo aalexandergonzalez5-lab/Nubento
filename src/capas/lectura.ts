@@ -3,6 +3,7 @@
  * (dato grande, etiqueta chica, «est.» si es estimado) y un detalle plegable con las fuentes y la letra chica.
  * Todo HTML sin datos del usuario: los textos que vienen de afuera se escapan antes de llegar acá.
  */
+import { numero } from '../../shared/formato.ts';
 
 export interface Tile {
   /** Etiqueta (arriba, chica). */
@@ -44,4 +45,4 @@ export function card(o: { kick: string; value: string; unit?: string; word?: str
 }
 
 /** Número con coma decimal (es-AR). */
-export const num = (v: number, dec = 0) => v.toLocaleString('es-AR', { maximumFractionDigits: dec, minimumFractionDigits: dec });
+export const num = (v: number, dec = 0) => numero(v, dec, dec);

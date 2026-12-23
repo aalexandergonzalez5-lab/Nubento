@@ -6,6 +6,7 @@
  * Todo va sincronizado: mover o hacer zoom en cualquiera mueve a todos, la hora es la del cuadro del principal y el
  * punto tocado se marca en todos con una cruz.
  */
+import { densidad } from '../map/fluidez.ts';
 import type { Map as MlMap, Marker } from 'maplibre-gl';
 import type { PreparedStyle } from '../map/basemaps.ts';
 import { cambiarFondo } from '../map/cambiar.ts';
@@ -147,7 +148,7 @@ export class SplitView {
       pitchWithRotate: false,
       touchPitch: false,
       // Paneles chicos: menos densidad de píxeles, menos trabajo para el celular.
-      pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+      pixelRatio: Math.min(densidad(), 1.5),
       fadeDuration: 0,
       attributionControl: false,
     });

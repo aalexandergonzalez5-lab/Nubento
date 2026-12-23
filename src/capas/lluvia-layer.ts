@@ -30,6 +30,7 @@ export class LluviaLayer {
   private opacity = -1;
   private beforeId: string | undefined;
   private grupo = '';
+  private quieta = false;
 
   constructor(map: MlMap) {
     this.map = map;
@@ -76,6 +77,7 @@ export class LluviaLayer {
     for (const k of [...this.shown]) if (!want.has(k)) this.remove(k);
     for (const [k, f] of want) if (!this.shown.has(k)) this.add(k, f, p, v, o);
     const ver = cur ? frameKey(cur) : null;
+    if (this.quieta) this.ocultas(ver);
     if (ver === this.visible && o.opacity === this.opacity) return;
     if (this.visible && this.visible !== ver && this.shown.has(this.visible)) this.map.setPaintProperty(srcId(this.visible), 'raster-opacity', 0);
     if (ver && this.shown.has(ver)) this.map.setPaintProperty(srcId(ver), 'raster-opacity', o.opacity);
@@ -86,6 +88,16 @@ export class LluviaLayer {
   /** Si las teselas a la vista de ese cuadro ya están (para no mostrar un cuadro a medio cargar). */
   isLoaded(f: RainFrame | null) {
     return !f || !this.shown.has(frameKey(f)) || this.map.isSourceLoaded(srcId(frameKey(f)));
+  }
+
+  /** Mientras se mueve el mapa los cuadros que no se ven no bajan ni acomodan teselas: solo trabaja el que se ve. */
+  congelar(si: boolean) {
+    if (si === this.quieta) return;
+    this.quieta = si;
+    this.ocultas(this.visible);
+  }
+  private ocultas(menos: string | null) {
+    for (const k of this.shown) if (this.map.getLayer(srcId(k))) this.map.setLayoutProperty(srcId(k), 'visibility', this.quieta && k !== menos ? 'none' : 'visible');
   }
 
   clear() {

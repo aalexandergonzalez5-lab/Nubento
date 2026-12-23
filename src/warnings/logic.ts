@@ -220,9 +220,15 @@ function rings(f: WarningFeature): number[][][] {
   return g.type === 'Polygon' ? [(g.coordinates as number[][][])[0]] : (g.coordinates as number[][][][]).map((p) => p[0]);
 }
 
+/** Se pregunta a cada rato y el contorno de un aviso no cambia: se calcula una vez. */
+const cajas = new WeakMap<object, BBox | null>();
 export function featureBbox(f: WarningFeature): BBox | null {
+  const g = f.geometry as object | null;
+  if (!g) return null;
+  if (cajas.has(g)) return cajas.get(g)!;
   let b: BBox | null = null;
   for (const r of rings(f)) for (const [x, y] of r) b = b ? [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)] : [x, y, x, y];
+  cajas.set(g, b);
   return b;
 }
 

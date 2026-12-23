@@ -3,6 +3,7 @@
  * modelos. Es un CRITERIO DE NUBENTO (docs/tipo-tormenta.md): sin radar no se ve la rotación ni la estructura de la lluvia,
  * así que se dice lo más probable y qué otra cosa podría ser, nunca una certeza. Lo que falta no resta: se avisa.
  */
+import { numero } from './formato.ts';
 import type { SatStorm } from './tormentas-sat.ts';
 import type { Chance } from './modelos.ts';
 
@@ -65,7 +66,7 @@ const SHEAR_POCO = 10;
 /** Viento de altura respecto de la tormenta: menos de 18, HP (Rasmussen y Straka 1998); desde 30 no se dice nada. */
 const HP_MS = 18, CLASICA_MS = 30;
 
-const n0 = (x: number) => Math.round(x).toLocaleString('es-AR');
+const n0 = (x: number) => numero(Math.round(x));
 
 /** Largo y ancho de una nube de puntos (km), sin el 5 % de cada punta. */
 export function medir(ps: { lon: number; lat: number }[]): Forma['zona'] {

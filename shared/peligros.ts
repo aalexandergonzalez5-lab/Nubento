@@ -7,6 +7,7 @@
  * ve el granizo, ni la rotación, ni el viento en el suelo. Se dice en palabras, nunca un porcentaje. Los umbrales de los
  * índices sí son publicados (shared/modelos.ts: SHIP y supercelda del SPC, ráfaga severa del NWS).
  */
+import { numero } from './formato.ts';
 import { CHANCE_TEXT, FUERZA, gradoDe, KT_MS, SHIP_CINCO_CM, SHIP_FAVORABLE, SUP_CAPE, SUP_SHEAR_MS, SUPERCELL_SHEAR_MS, TORNADO_NIVEL, TORNADO_TEXT, WET_CAPE, type Chance, type Grado, type ModelDay } from './modelos.ts';
 import type { SatStorm } from './tormentas-sat.ts';
 
@@ -159,7 +160,7 @@ const LAPSE_OT = 8;
 /** Helicidad 0–3 km (m²/s²) desde la que el ambiente ayuda a que rote. Criterio de Nubento. */
 export const HELICIDAD = 150;
 
-const n1 = (x: number) => x.toLocaleString('es-AR', { maximumFractionDigits: 1 });
+const n1 = (x: number) => numero(x, 1);
 
 /**
  * Tamaño estimado de la piedra más grande que podría sostener la tormenta (cm), de 0,5 en 0,5. La corriente ascendente W sale de

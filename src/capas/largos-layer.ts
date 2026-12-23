@@ -6,6 +6,7 @@
  * se ve hacia dónde se propagó. La forma es aproximada (el satélite ve la luz a través de la nube, con píxeles de
  * ~8–14 km): une los puntos de luz por el camino más corto, no dibuja el canal exacto.
  */
+import { numero } from '../../shared/formato.ts';
 import { claimPanel, releasePanel } from './panel.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import type { LongFlashMark, LongFlashesResponse } from '../../shared/rayos.ts';
@@ -308,7 +309,7 @@ export class LongFlashLayer {
   }
 }
 
-const n1 = (x: number) => x.toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const n1 = (x: number) => numero(x, 1, 1);
 
 function bbox(f: LongFlashMark): [number, number, number, number] {
   const ps = f.pts?.length ? f.pts : [[f.a[0], f.a[1], 0], [f.b[0], f.b[1], 0]];
