@@ -6,10 +6,10 @@ Una tira siempre a la vista (granizo, ráfagas, supercelda y lluvia fuerte de ho
 - **Sin valores**: el mapa, las zonas y las fichas dicen lugar, peligro y qué tan probable es. Los números y las cuentas están solo en «Cómo se calcula» (`src/inicio/como.ts`), con las mismas constantes que usa el cálculo.
 - **Tormenta**: 0,5 mm y CAPE de 100 J/kg o más en el mismo paso. Los índices se toman en esos pasos, no en el máximo del día.
 - **Granizo grande**: SHIP de 1 o más, o de 0,5 con ambiente de supercelda (CAPE de 1000 J/kg y cortante de 20 m/s). El tamaño es una referencia por ambiente (`TAMANO`), sin validar con reportes.
-- **Ráfagas**: la más probable entre la de tormenta (WINDEX) y la que da el modelo.
+- **Ráfagas**: la más probable entre la de tormenta (WINDEX), la que da el modelo y la supercelda con un escalón menos. Esto último es solo del mapa, la tira y la pestaña: el nivel del día y los avisos no cambian.
 - **Ambiente para tornados**: STP de capa fija (`docs/fuentes-modelos.md`) de 1 o más con ambiente de supercelda. Se ve solo si se elige el mapa «Tornados»: no está en la tira, en «Todo», en el nivel del día, en Nubi ni en los avisos. Dice qué tan favorable es, no una probabilidad, y nunca supera a la supercelda.
 - **Lluvia fuerte**: 30 mm en el día. Criterio de Nubento.
-- **A qué hora**: por cada parte de 6 h, modelos con lluvia y CAPE a la vez. Aparece con la primera corrida que se calcule después de actualizar; las guardadas de antes no traen ese dato.
+- **A qué hora**: por cada parte de 6 h, modelos con lluvia y CAPE a la vez. Si uno la da ahí y los demás justo antes o después, es «media»: los modelos aciertan más el día que la hora. Aparece con la primera corrida que se calcule después de actualizar; las guardadas de antes no traen ese dato.
 - **Ingredientes**: cortes de color de Nubento, para orientar.
 - **Lo más fuerte ahora**: tormentas por satélite con probabilidad media o alta de algo (`docs/peligros.md`). El satélite no ve el granizo ni el viento en el suelo.
 
@@ -21,7 +21,7 @@ Diseño, niveles y textos propios de Nubento: no reproduce las categorías, los 
 - **Color**: probabilidad según cuántos modelos lo muestran. Azul: tormentas comunes, sin peligro severo. Los bordes están suavizados; al tocar se ve lo de ese punto. Encima de los colores van solo ciudades y un anillo chico en las tormentas severas de ahora.
 - **Moverse**: dos dedos (uno sigue bajando la página), doble toque, rueda con Ctrl y botones; en pantalla completa alcanza con un dedo.
 - **Horas**: cada peligro donde los modelos dan tormenta en esas 6 h. Hoy se abre en la parte del día en que se está (hora argentina) y avanza solo, salvo que la persona elija otra. «Resto de hoy», la tira y la pestaña cuentan desde la parte de ahora (`peligrosEn`, `quedan`). Si una corrida guardada no trae las partes, vale lo del día entero.
-- **Potencial** (`shared/potencial.ts`, `server/potencial.ts`): qué tan fuerte podría ser una tormenta si se forma, por parte del día y cada 0,5°, con los campos y los frentes de la sinóptica. La cuenta está en «Potencial con datos de Sudamérica», más abajo. Mueve al granizo y a las superceldas un escalón como mucho (`enParte`): baja si es muy bajo, sube hasta «media» si es alto y todos los modelos dan tormenta. Sin dato no cambia nada. No toca los avisos ni el tornado.
+- **Potencial** (`shared/potencial.ts`, `server/potencial.ts`): qué tan fuerte podría ser una tormenta si se forma, por parte del día y cada 0,5°, con los campos y los frentes de la sinóptica. La cuenta está en «Potencial con datos de Sudamérica», más abajo. Mueve al granizo y a las superceldas un escalón como mucho (`enParte`): baja si es muy bajo, sube hasta «media» si es alto y algún modelo ya mostraba ese peligro o todos dan tormenta. Con potencial alto y tormenta posible, las ráfagas son al menos «baja». Sin dato no cambia nada. No toca los avisos ni el tornado.
 - **La ficha de un lugar** dice además la tormenta que llega antes o la más cercana a menos de 200 km (`GET /api/riesgo/cerca`, satélite y rayos).
 - **Zonas**: provincias y países con probabilidad media o alta en el 8 % de su superficie o más.
 - **Compartir**: imagen de 1080×1350, sin la ubicación marcada.
@@ -40,4 +40,26 @@ Los ingredientes son los de siempre (CAPE, cortante profunda, helicidad, corrien
 - **CAPE**: los estudios usan la de la capa mezclada; los mapas de ECMWF traen la más inestable. Con los globos de 2026 de Resistencia, Córdoba, Mendoza, Buenos Aires, Santa Rosa, Londrina, Foz, Florianópolis, Uruguaiana y Santa Maria (IGRA, 3671 perfiles; `scripts/calibrar-potencial.ts`) se eligió 0,4 y rocío de 14 °C o más en el suelo: de 441 ambientes «severos» acierta 389 y marca 222 de más. El 20 000 pasa a 40 000: 35 de 52, 25 de más.
 - **Ayudas**: helicidad 0–3 km de 150 m²/s² para la supercelda que se desvía a la izquierda (la pasa el 34 % de los perfiles severos contra el 19 % de todos; Bechis y otros 2025 encontraron que separa mejor el tamaño del granizo que la cortante); norte de 12 m/s a 925 u 850 hPa, porque acá el máximo va de menos de 1 a 2 km de altura; frente, vaguada y aire frío arriba. Sin nada que dispare (frente, vaguada o norte) baja un escalón.
 - **Lo que no se cambió**: el SHIP desde 1 (en RELAMPAGO, el 25 % de los días con convección). El STP de los mapas usa la CAPE más inestable, que da unas 2,5 veces la mezclada. Con la mezclada, la mediana de 74 tornados del sudeste de Sudamérica fue 0,15 ([Veloso-Aguila y otros 2024](https://par.nsf.gov/servlets/purl/10495056)), así que bajar el corte marcaría de más.
-- **Límites**: no se comparó con reportes de tormentas de Argentina, y no se cuenta la tapa (CIN), que el estudio de 2025 señala como lo que más frena cerca de los Andes.
+- **Extremo**: CAPE × cortante de 80 000 m³/s³ alcanza sin ayudas para «alto» (6 de los 3671 globos).
+- **Límites**: no se comparó con reportes de tormentas de Argentina, salvo los dos días de abajo.
+
+### Comparación con el 21 y el 22 de diciembre de 2026
+
+Se rehicieron los mapas con las corridas de 00 UTC de cada día (ECMWF y GFS; el ICON ya no estaba publicado) y se compararon con 19 localidades que salieron en las noticias. Lo que se midió es si lo que pasó estaba marcado; no se sabe cuánto se marcó de más, porque donde no hubo noticias no hay dato.
+
+| | Antes | Después |
+|---|---|---|
+| 21/12 (14 lugares), granizo o supercelda «alta» | 13 | 13 |
+| 21/12, ráfagas «media» | 0 | 13 |
+| 21/12, sur de Córdoba a la tarde (la hora del desastre) | baja | media |
+| 22/12, norte de Santa Fe (4 lugares), granizo | baja | media |
+| Casillas en «alta» («Todo»), 21 y 22 | 851 y 1164 | 851 y 1164 |
+| Casillas en «media» («Todo»), 21 y 22 | 30 y 35 | 291 y 408 |
+
+- **Caleufú** (La Pampa, madrugada del 21) y **Santiago** (Rio Grande do Sul, 22) siguen en «baja».
+- **La tapa (CIN) no se usa para bajar el riesgo**: el 22 a la madrugada el GFS daba 200 a 290 J/kg en Vera y Reconquista, más que los 150 que el estudio de 2025 llama «demasiado», y hubo tormentas severas igual (de noche se alimentan de más arriba).
+- Los cortes se ajustaron mirando estos mismos días: hace falta probarlos con otros.
+
+### El mapa de ayer
+
+`server/riesgo-historia.ts` guarda en `$NUBENTO_DATOS/historia/riesgo` el primer mapa de cada día (no se corrige con las corridas nuevas) y, cada 10 minutos, dónde hay tormentas severas según satélite y rayos. Se ve con «Cómo nos fue ayer» (`GET /api/riesgo/ayer`) y se borra cuando termina el día siguiente. Las severas son estimadas: no reemplazan a los reportes.

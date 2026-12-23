@@ -9,12 +9,12 @@ import { CHANCE_TEXT, TORNADO_TEXT, type Chance, type ModelsPointResponse } from
 import { CLASE_TEXT, type Tamano } from '../../shared/peligros.ts';
 import { AYUDA_TEXT, POTENCIAL_TEXT, type Potencial } from '../../shared/potencial.ts';
 import { rumbo } from '../../shared/estaciones.ts';
-import { CAJA, CERCA_KM, HORAS, latDe, lonDe, PARTES, parteDe, partesDe, peligrosEn, potencialDe, quedan, type CercaResponse, type RiesgoResponse, type RiesgoVivoResponse } from '../../shared/riesgo.ts';
+import { CAJA, CERCA_KM, HORAS, latDe, lonDe, PARTES, parteDe, partesDe, peligrosEn, potencialDe, quedan, type CercaResponse, type RiesgoAyerResponse, type RiesgoResponse, type RiesgoVivoResponse, type SeveraVista } from '../../shared/riesgo.ts';
 import { deliver } from '../ui/entregar.ts';
 import { markSvg } from '../ui/marca.ts';
 import { esc } from '../ui/panel.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
-import { casilla, dichoZona, leer, leerVivo, manchas, nombreZona, resumenZonas, zonasDe, type Datos, type Que } from './riesgo-cuentas.ts';
+import { acertadas, casilla, dichoZona, leer, leerVivo, manchas, nombreZona, resumenZonas, zonasDe, type Datos, type Que } from './riesgo-cuentas.ts';
 import { COL, FondoRiesgo, foto, type Marca } from './riesgo-mapa.ts';
 import { riesgosDe, type RiesgoAhora } from './severo.ts';
 import { ZONAS, ZONAS_EN } from './zonas.ts';
@@ -69,6 +69,9 @@ export class MapaRiesgo {
   private abierto = false;
   private marcado = '';
   private armando = false;
+  /** Mirando el mapa que se había hecho para ayer. `false`: no quedó guardado. */
+  private ayer: { hecho: string; d: Datos; ts: SeveraVista[] } | false | null = null;
+  private enAyer = false;
 
   constructor(host: HTMLElement, c: RiesgoCtx) {
     this.host = host;
@@ -88,6 +91,9 @@ export class MapaRiesgo {
       this.elegida = false;
       if (this.punto) void this.tocar(this.punto, s);
     }
+    // A la medianoche «ayer» pasa a ser otro día.
+    if (s.fechas[0] !== this.s.fechas[0]) this.ayer = null;
+    if (s.dia || !this.ayer) this.enAyer = false;
     this.s = s;
     void this.pedir(s.dia);
     if (s.dia === 0) void this.pedirVivo();
@@ -123,6 +129,7 @@ export class MapaRiesgo {
   }
 
   private get d(): Datos | null {
+    if (this.enAyer) return this.ayer ? this.ayer.d : null;
     const x = this.datos.get(this.s.dia)?.d;
     if (x) x.desde = this.s.dia === 0 ? parteDe(Date.now()) : 0;
     // Las de hace mucho ya no están donde dice.
@@ -158,7 +165,35 @@ export class MapaRiesgo {
     return !!d?.v && (this.parte === null || d.v.partes.includes(this.parte));
   }
 
+  private async verAyer(b: HTMLButtonElement) {
+    b.disabled = true;
+    if (this.ayer === null) this.ayer = await fetch('/api/riesgo/ayer').then(async (r) => { if (r.status === 404) return false as const; const x = (await r.json()) as RiesgoAyerResponse; return { hecho: x.hecho, d: leer(x.riesgo), ts: x.severas }; }).catch(() => null);
+    b.disabled = false;
+    if (!this.ayer) return void (b.textContent = this.ayer === false ? 'Todavía no hay un mapa de ayer guardado' : 'No se pudo cargar. Tocá de nuevo.');
+    this.parar();
+    this.enAyer = true;
+    this.punto = this.ficha = null;
+    if (this.que === 'tornado' || this.que === 'potencial') this.que = 'todo';
+    this.parte = null;
+    this.pintar();
+    this.host.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  /** Lo que se había dicho para ayer, tal cual, y las severas que se vieron. */
+  private pintarAyer(a: { hecho: string; d: Datos; ts: SeveraVista[] }) {
+    const n = a.ts.length, si = acertadas(a.d, a.ts);
+    this.poner('sub', `Se ve <b>lo que decía el mapa para ayer</b>, hecho a las ${hora(Date.parse(a.hecho))}. Los círculos son las tormentas severas que se vieron.`);
+    this.poner('dias', '<button type="button" class="ini-sg" data-hoy>Volver a hoy</button>');
+    this.poner('que', '');
+    this.poner('horas', '');
+    this.poner('ficha', '');
+    this.poner('ley', `<b>Probabilidad</b>${([3, 2, 1] as const).map((c) => `<span class="p${c}"><i></i>${CHANCE_TEXT[c]}</span>`).join('')}<span><i class="co"></i>Tormentas comunes</span><span><i class="to"></i>Severa vista</span>`);
+    this.poner('zonas', `<h3>Cómo nos fue ayer</h3><p class="ini-sub">${n ? `Vimos ${n === 1 ? 'una tormenta severa' : `${n} tormentas severas`}. ${si === n ? (n === 1 ? 'Estaba' : 'Todas estaban') : si ? `${si} ${si === 1 ? 'estaba' : 'estaban'}` : n === 1 ? 'No estaba' : 'Ninguna estaba'} en zonas con riesgo medio o alto a esa hora.` : 'No vimos tormentas severas.'}</p>
+    <p class="ini-fte">Las tormentas se estiman con satélite y rayos: no son reportes confirmados, y alguna se puede escapar. Este mapa se guarda un día y se borra.</p>`);
+    this.mapa();
+  }
+
   private pintar() {
+    if (this.enAyer && this.ayer) return this.pintarAyer(this.ayer);
     const d = this.d;
     this.alDia(d);
     this.poner('sub', d ? `Se ve <b>${this.cuando(d)}</b>. Tocá cualquier lugar para ver qué puede pasar ahí.${this.conVivo(d) ? ` Suma las tormentas de las ${hora(d.v!.hora)}.` : ''}` : this.error ? 'No se pudo cargar el mapa. Se vuelve a intentar solo.' : 'Armando el mapa…');
@@ -182,7 +217,7 @@ export class MapaRiesgo {
     const hoy = this.s.dia === 0 ? `<button type="button" class="ini-sg" data-pel="${this.que === 'todo' || this.que === 'potencial' ? 'granizo' : this.que === 'lluvia' ? 'intensa' : this.que}">Ver con el satélite</button>` : '';
     return `<h3>${this.que === 'todo' ? 'Las zonas más comprometidas' : this.que === 'tornado' ? 'Dónde el ambiente ayuda a los tornados' : this.que === 'potencial' ? 'Dónde hay más potencial' : `Dónde es más probable: ${DICHO[this.que].toLowerCase()}`}</h3>${
       zs.length ? zs.slice(0, max).map(fila).join('') + (zs.length > max ? `<details><summary>Ver ${zs.length - max} más</summary>${zs.slice(max).map(fila).join('')}</details>` : '') : `<p class="ini-sub">${this.que === 'tornado' ? 'Ninguna zona tiene ambiente favorable' : this.que === 'potencial' ? 'Ninguna zona llega a potencial medio' : 'Ninguna zona llega a probabilidad media'}${this.parte === null && this.s.dia ? ' este día' : ' en esas horas'}.${this.masTarde(d)}</p>`
-    }<div class="ini-acc">${this.que === 'tornado' ? '' : '<button type="button" class="ini-pri" data-rs>Compartir el mapa</button>'}${hoy}</div>${this.esHtml()}
+    }<div class="ini-acc">${this.que === 'tornado' ? '' : '<button type="button" class="ini-pri" data-rs>Compartir el mapa</button>'}${hoy}${this.s.dia === 0 ? '<button type="button" class="ini-sg" data-ayer>Cómo nos fue ayer</button>' : ''}</div>${this.esHtml()}
     <p class="ini-fte">Hecho con ${d.modelos.map((m) => m.nombre).join(', ')}${d.g.q0.some((x) => x < 4) || d.g.q3.some((x) => x < 4) ? `${this.conVivo(d) ? ',' : ' y'} los mapas de la sinóptica` : ''}${this.conVivo(d) ? ' y las tormentas de ahora (satélite y rayos)' : ''}. Es una estimación de Nubento, no un aviso oficial: para eso está el SMN.</p>`;
   }
 
@@ -220,6 +255,7 @@ export class MapaRiesgo {
       return null;
     }
     this.fondo.map.on('click', (e) => {
+      if (this.enAyer) return;
       this.parar();
       void this.tocar({ lon: e.lngLat.lng, lat: e.lngLat.lat });
     });
@@ -246,7 +282,7 @@ export class MapaRiesgo {
   }
   private mapa() {
     const f = this.armar(), d = this.d;
-    this.host.querySelector('.mr-map')!.setAttribute('aria-label', d ? `${DICHO[this.que]}, ${nombreDia(d.fecha, this.s.dia).toLowerCase()}. Las zonas están en la lista de abajo.` : 'Mapa cargando');
+    this.host.querySelector('.mr-map')!.setAttribute('aria-label', d ? `${DICHO[this.que]}, ${this.enAyer ? 'ayer' : nombreDia(d.fecha, this.s.dia).toLowerCase()}. Las zonas están en la lista de abajo.` : 'Mapa cargando');
     if (!f) return;
     f.poner(d ? this.de(d, this.que, this.parte) : NADA);
     const { lugar: l } = this.s, ts = this.anillos(d);
@@ -257,7 +293,8 @@ export class MapaRiesgo {
   }
 
   /** Las tormentas severas que hay: solo en las horas de ahora. */
-  private anillos(d: Datos | null) {
+  private anillos(d: Datos | null): { lon: number; lat: number }[] {
+    if (this.enAyer && this.ayer) return this.ayer.ts;
     return this.s.dia === 0 && (this.parte === null || this.parte === parteDe(Date.now()) || this.conVivo(d)) ? this.s.severas : [];
   }
   /** Ahora está tranquilo, pero más tarde no: se dice, así no se pasa por alto. */
@@ -356,6 +393,8 @@ export class MapaRiesgo {
     if (c === 'grande') return this.agrandar(!this.grande);
     if (c === 'yo' && this.s.lugar) return void this.fondo?.map.easeTo({ center: [this.s.lugar.lon, this.s.lugar.lat], zoom: 5.6, duration: sinAnim() ? 0 : 500 });
     if (c) return void this.fondo?.map.easeTo({ zoom: this.fondo.map.getZoom() + (c === 'mas' ? 1 : -1), duration: sinAnim() ? 0 : 280 });
+    if (de('ayer') !== undefined) return void this.verAyer(t.closest('button')!);
+    if (de('hoy') !== undefined) { this.enAyer = false; return this.pintar(); }
     const q = de('rq') as Que | undefined, h = de('rh'), z = de('rz'), m = de('rm');
     if (q) {
       this.que = q;

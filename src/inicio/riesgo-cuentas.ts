@@ -1,6 +1,6 @@
 /** Mapa de riesgo: cuentas sobre la grilla (sin dibujar nada). */
 import { contours } from 'd3-contour';
-import { CAJA, CAPAS, enParte, PARTES, partesVivas, RIESGOS, SIN_DATO, VIVAS, type CapaRiesgo, type RiesgoId, type RiesgoResponse, type RiesgoVivoResponse } from '../../shared/riesgo.ts';
+import { CAJA, CAPAS, enParte, PARTES, parteDe, partesVivas, RIESGOS, SIN_DATO, VIVAS, type CapaRiesgo, type RiesgoId, type RiesgoResponse, type RiesgoVivoResponse } from '../../shared/riesgo.ts';
 import type { Chance } from '../../shared/modelos.ts';
 
 export type Que = 'todo' | 'potencial' | RiesgoId;
@@ -55,6 +55,12 @@ function porModelos(d: Datos, que: Que, parte: number | null, k: number): number
   }
   return m;
 }
+/** De las severas que se vieron, cuántas cayeron donde el mapa daba «media» o «alta» en esas horas (la casilla o una de al lado). */
+export const acertadas = (d: Datos, ts: { t: number; lon: number; lat: number }[]) =>
+  ts.filter((s) => {
+    const k = casilla(s.lon, s.lat), h = parteDe(s.t);
+    return k >= 0 && [0, 1, -1, CAJA.ni, -CAJA.ni].some((o) => k + o >= 0 && k + o < N && probEn(d, 'todo', d.partes[h] ? h : null, k + o) >= 2);
+  }).length;
 export const campo = (d: Datos, que: Que, parte: number | null) => Float32Array.from({ length: N }, (_, k) => porModelos(d, que, parte, k));
 export const campoTormenta = (d: Datos, parte: number | null) =>
   Float32Array.from(d.g.tormenta, (x, k) => {

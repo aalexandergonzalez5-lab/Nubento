@@ -18,6 +18,8 @@ export const SEVERA = 13_355_291, SEVERA_EXP = 3.88, SEVERA_CAPE = 100, SEVERA_C
 export const MEZCLADA = 0.4, ROCIO_MIN_C = 14;
 /** Craven, pasado a la CAPE más inestable: da una cantidad parecida de globos (60 contra 52) que 20 000 con la mezclada. */
 export const MUY_SEVERA = 40_000;
+/** Tanta energía con tanto viento que alcanza sola para «alto»: 6 de los 3671 globos de 2026. */
+export const EXTREMA = 80_000;
 /** Desde qué parte de «severa» ya es «bajo». */
 export const ALGO = 0.25;
 /** 1 o más: ambiente de tormenta severa en Sudamérica. */
@@ -52,5 +54,6 @@ export function potencialDe(x: Aire): Potencial | null {
   const v = corteDe(x.corte), s = x.rocio < ROCIO_MIN_C ? 0 : severa(x.cape * MEZCLADA, x.corte);
   const b = s >= 1 ? (v >= 2 && x.cape * x.corte >= MUY_SEVERA ? 3 : 2) : s >= ALGO ? 1 : 0;
   const dispara = q.slice(0, 4).some((y) => y[0] !== 'frio' && (y[2] || Number.isNaN(y[1])));
-  return { c: (!dispara ? Math.max(0, b - 1) : n === 1 ? Math.min(2, b) : b) as Chance, e: energiaDe(x.cape), v, a };
+  const extrema = b === 3 && x.cape * x.corte >= EXTREMA;
+  return { c: (extrema ? 3 : !dispara ? Math.max(0, b - 1) : n === 1 ? Math.min(2, b) : b) as Chance, e: energiaDe(x.cape), v, a };
 }

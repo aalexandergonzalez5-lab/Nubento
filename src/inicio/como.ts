@@ -32,10 +32,10 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   t('potencial', 'El potencial de cada zona', [
     'Dice qué tan fuerte podría ser una tormenta <b>si se forma</b> ahí. No dice que vaya a haber una. Sale de los mapas de la sinóptica (ECMWF, cada 3 horas).',
     'La base usa los mismos datos que se miran en Estados Unidos (energía y cambio del viento con la altura), pero con cortes sacados de tormentas de Sudamérica. Acá pesa más el viento en altura, y puede haber tormentas severas con menos energía, sobre todo en primavera.',
-    `Pasa a medio con la fórmula de dos Santos, Nascimento y Allen (2023), hecha con granizo grande y ráfagas del centro-sur de Brasil y usada para toda la región. A alto, si además el viento cambia ${n0(SUP_SHEAR_MS * 3.6)} km/h o más entre el suelo y 500 hPa, como en muchas tormentas con granizo de Córdoba (Elkins y Hence, 2024), y sobra energía.`,
+    `Pasa a medio con la fórmula de dos Santos, Nascimento y Allen (2023), hecha con granizo grande y ráfagas del centro-sur de Brasil y usada para toda la región. A alto, si además el viento cambia ${n0(SUP_SHEAR_MS * 3.6)} km/h o más entre el suelo y 500 hPa, como en muchas tormentas con granizo de Córdoba (Elkins y Hence, 2024), y sobra energía. Si la energía y el viento son extremos, alcanza con eso.`,
     'Esas fórmulas usan otra medida de la energía que la de los mapas. La equivalencia la medimos con más de 3600 globos de 2026, de diez observatorios de Argentina y el sur de Brasil.',
     `Después se mira qué ayuda: ${AYUDA_TEXT.frente} (${FRENTE_KM} km o menos), ${AYUDA_TEXT.norte} (${n0(NORTE_MS * 3.6)} km/h o más entre 750 y 1500 m), ${AYUDA_TEXT.giro} (${GIRO} × 10⁻⁵ por segundo o más), ${AYUDA_TEXT.rota} (helicidad de ${ROTA} m²/s² o más) y ${AYUDA_TEXT.frio} (${FRIO_C} °C o más entre 850 y 500 hPa). Para «alto» hacen falta dos. Sin un frente, una vaguada o la corriente del norte, baja un escalón. Estos cortes son de Nubento.`,
-    'En el granizo y las superceldas, un potencial muy bajo baja la probabilidad un escalón. Uno alto la sube uno, sin pasar de media y solo donde todos los modelos dan tormenta. Lo que no se sabe no cambia nada, y las tormentas que ya están nunca bajan.',
+    'En el granizo y las superceldas, un potencial muy bajo baja la probabilidad un escalón. Uno alto la sube uno, sin pasar de media, si algún modelo ya mostraba ese peligro o si todos dan tormenta. Lo que no se sabe no cambia nada, y las tormentas que ya están nunca bajan.',
   ]),
   t(null, 'Las tormentas de ahora también cuentan', [
     'Los modelos a veces no ven una tormenta que ya está. Por eso, para hoy se suman las que muestran el satélite y los rayos: si una ya está en un lugar o llegaría en las próximas 2 horas, vale lo más probable de las dos cosas.',
@@ -59,6 +59,7 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   ]),
   t('viento', 'Ráfagas muy fuertes', [
     `Se mira la ráfaga más fuerte que podría bajar de una tormenta (índice WINDEX) y la que da el propio modelo. Un modelo cuenta si llega a ${n0(GUST_SEVERE_MS * 3.6)} km/h.`,
+    'Las superceldas también dan ráfagas destructivas y estos modelos no las ven venir: donde son probables, las ráfagas cuentan un escalón menos que ellas. Lo sumamos después del 21 de diciembre de 2026, cuando una supercelda dejó más de 120 km/h en el sur de Córdoba.',
     'El WINDEX es un máximo posible: sin viento en altura que organice la tormenta, la probabilidad no pasa de media.',
   ]),
   t('tormenta', 'Superceldas', [

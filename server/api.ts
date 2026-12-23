@@ -59,6 +59,7 @@ import { CAMPOS, type CampoId } from '../shared/campos.ts';
 import type { VientosSat } from './providers/goes/vientos.ts';
 import { SatDsi } from './providers/goes/dsi.ts';
 import { crearRiesgo } from './riesgo.ts';
+import { RiesgoHistoria } from './riesgo-historia.ts';
 import { Potenciales, potencialEn } from './potencial.ts';
 import { nucleoCerca, nucleosDe, riesgoVivo, vivoEn, type Nucleo } from './nucleos.ts';
 import { crearPeligros } from './peligros.ts';
@@ -214,6 +215,7 @@ export function createApi(opts: ApiOptions): Api {
   const peligros = crearPeligros({ modelos: () => opts.modelos ?? null, gfs: () => gfs.current(), topes: satTops, cuadros: () => sat.frames().frames, contexto: contextoAhora, lluvia: (lon, lat, t) => rain.nucleo(lon, lat, t) });
   const potenciales = new Potenciales(() => opts.sinoptica ?? null);
   const riesgo = crearRiesgo(() => opts.modelos ?? null, potenciales);
+  const histRiesgo = opts.historia ? new RiesgoHistoria(join(opts.historia, 'riesgo')) : null;
   const satStorms = new SatStorms(sat, {
     peligros: (s, k, t, r) => peligros.de(s, k, t, r),
     ambiente: (lon, lat) => peligros.vientoEn(lon, lat),
@@ -637,8 +639,15 @@ export function createApi(opts: ApiOptions): Api {
       const v = `${modelos.version()}|${potenciales.version()}`;
       if (v === armado || !modelos.fechas().length) return;
       armado = v;
-      void (async () => { for (const d of [0, 1, 2]) await riesgo(d); })().catch(() => (armado = ''));
+      void (async () => {
+        const hoy = await riesgo(0);
+        // Con un modelo solo todavía no es el mapa del día: se guarda cuando están al menos dos.
+        if (hoy && modelos.dia(modelos.fechas()[0]).modelos.length > 1) await histRiesgo?.guardar(hoy.json).catch(() => {});
+        for (const d of [1, 2]) await riesgo(d);
+        await histRiesgo?.limpiar();
+      })().catch(() => (armado = ''));
     }, 30_000).unref();
+    if (histRiesgo) setInterval(() => { const n = nucleosAhora(Date.now()); if (n) void histRiesgo.ver(n.ns, n.hora).catch(() => {}); }, 60_000).unref();
   }
 
   async function pushRoute(req: Request, path: string): Promise<Response> {
@@ -908,6 +917,10 @@ export function createApi(opts: ApiOptions): Api {
         const n = nucleosAhora(Date.now());
         if (!n) return json({ hora: null, capas: null }, 200, { 'cache-control': 'public, max-age=30' });
         return new Response((n.json ??= JSON.stringify(riesgoVivo(n.ns, n.hora))), { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=60' } });
+      }
+      if (path === '/api/riesgo/ayer') {
+        const r = await histRiesgo?.ayer();
+        return r ? json(r, 200, { 'cache-control': 'public, max-age=600' }) : json({ error: 'De ayer no quedó un mapa guardado' }, 404, { 'cache-control': 'no-store' });
       }
       if (path === '/api/riesgo/cerca') {
         const lon = Number(url.searchParams.get('lon') ?? NaN), lat = Number(url.searchParams.get('lat') ?? NaN);
