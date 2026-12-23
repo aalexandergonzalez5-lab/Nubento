@@ -514,13 +514,13 @@ const mayus = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 /** Qué tipo de tormenta sería, en un renglón. */
 function tipoHtml(s: SatStorm, de: string): string {
   const t = s.tipo;
-  return t ? `<p class="ts-tn"><span>${de}</span><b>${TIPO[t.id].nombre}</b><em>${SEGURO[t.c]}</em></p>` : '';
+  return t ? `<p class="ts-tn"><span>${de}</span><b>${TIPO[t.id].nombre}</b><em>${SEGURO[t.c]}${t.id === 'supercelda' && t.variante ? ` · ${t.variante === 'clasica' ? 'clásica' : `quizás ${t.variante.toUpperCase()}`}` : ''}</em></p>` : '';
 }
 /** El porqué del tipo, para el detalle. */
 function tipoNotas(s: SatStorm): string[] {
   const t = s.tipo;
   if (!t) return [];
-  const mas = [t.adentro ? `${t.adentro > 1 ? 'es probable que tenga' : 'podría tener'} una supercelda adentro` : '', t.variante && VARIANTE[t.variante] ? `${t.adentro ? 'si la tiene, ' : 'si lo es, '}${VARIANTE[t.variante]}` : ''].filter(Boolean).join('; ');
+  const mas = [t.adentro ? `${t.adentro > 1 ? 'es probable que tenga' : 'podría tener'} una supercelda adentro` : '', t.variante && VARIANTE[t.variante] ? `${t.adentro ? 'si la tiene, ' : t.id === 'supercelda' ? 'si lo es, ' : 'si fuera supercelda, '}${VARIANTE[t.variante]}` : ''].filter(Boolean).join('; ');
   return [
     `<b>${TIPO[t.id].nombre}:</b> ${TIPO[t.id].es}${t.otra ? ` También podría ser: ${minus(TIPO[t.otra].nombre)}.` : ''}${mas ? ` ${mayus(mas)}.` : ''}${t.falta ? ` ${t.falta}` : ''}`,
     `<b>Cómo se sabe el tipo:</b> ${t.ve.join('; ')}.${t.ccm ? ' La nube ya tiene el tamaño de un complejo convectivo de mesoescala (CCM); para serlo también tiene que durar 6 horas y ser redondeada.' : ''}`,
@@ -588,8 +588,8 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse, abierto = false
     'Señales con método publicado: topes que sobresalen y U/V fría (Bedka y otros 2010), salto de rayos (Schultz y otros 2009), desvío de las superceldas (Bunkers y otros 2000), rayos según el viento (Cintineo y otros 2018). Satélite GOES-19 de la NOAA.',
   ].filter(Boolean);
   return `<div class="lf-h"><b><i class="ts-dot" style="background:${['#94a3b8', '#facc15', '#f97316', '#dc2626'][clase]}"></i>${(s.big ? SISTEMA_TEXT : CLASE_TEXT)[clase]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
-<div class="rc-kick">${madre ? `NÚCLEO DE UN SISTEMA DE ${madre.partes!.length} · ` : ''}satélite ${r.time ? hhmm(Date.parse(r.time)) : ''}</div>
-${tipoHtml(conTipo, madre ? 'Sistema' : 'Tipo')}
+<div class="rc-kick">${madre ? `${madre.tipo?.id === 'supercelda' ? `1 DE ${madre.partes!.length} NÚCLEOS DE LA TORMENTA` : `NÚCLEO DE UN SISTEMA DE ${madre.partes!.length}`} · ` : ''}satélite ${r.time ? hhmm(Date.parse(r.time)) : ''}</div>
+${tipoHtml(conTipo, madre ? (madre.tipo?.id === 'supercelda' ? 'Toda' : 'Sistema') : 'Tipo')}
 <div class="rc-grid ts-pr">${t.fuerte.filter((x) => x.prob).map(tile).join('')}</div><div class="rc-grid ts-g4">${t.fuerte.filter((x) => !x.prob).map(tile).join('')}</div>
 ${s.rates ? `<div class="ts-ray"><span>Rayos por minuto, últimos 20 min</span>${spark(s.rates, s.jump ? Date.parse(s.jump.at) : null, end)}</div>` : ''}
 ${section('Alrededor', t.alrededor)}

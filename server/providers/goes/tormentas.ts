@@ -62,8 +62,8 @@ export interface StormsDeps {
   dsi(lon: number, lat: number): { cape: number; li: number; time: string } | null;
   /** Qué puede traer, juntando la tormenta con los modelos. `topK`: su tope más frío (K). */
   peligros?(s: SatStorm, topK: number, t: number, r?: number): Peligros;
-  /** El ambiente de los modelos donde está: cortante 0–6 km y viento en 250 hPa (m/s). */
-  ambiente?(lon: number, lat: number): { shear: number | null; alto: { u: number; v: number } | null };
+  /** El ambiente de los modelos donde está: cortante 0–6 km y viento en 250 hPa (m/s), y base de la nube (m). */
+  ambiente?(lon: number, lat: number, t: number): { shear: number | null; alto: { u: number; v: number } | null; base?: number | null };
 }
 
 interface Comp {
@@ -393,12 +393,12 @@ export class SatStorms {
   }
 
   private tipo(s: SatStorm, fl: Flash[], cs: CeldaRayos[], scan: number): SatStorm['tipo'] {
-    const amb = this.deps.ambiente?.(s.lon, s.lat) ?? { shear: null, alto: null };
     const sup = (x: SatStorm) => x.pel?.supercelda.c ?? 0, top = [...(s.partes ?? [])].sort((a, b) => sup(b) - sup(a) || b.perMin - a.perMin)[0];
+    const amb = this.deps.ambiente?.((top ?? s).lon, (top ?? s).lat, scan) ?? { shear: null, alto: null }, pel = (top ?? s).pel;
     const m = top ? top.motion : (cs[0]?.motion ?? s.motion);
     const g = m && m.kmh >= 10 && amb.alto ? { u: (m.kmh / 3.6) * Math.sin((m.heading * Math.PI) / 180), v: (m.kmh / 3.6) * Math.cos((m.heading * Math.PI) / 180) } : null;
-    return tipoDe(s, { zona: medir(fl.filter((x) => x.t >= scan - 10 * MIN)), celdas: cs.length, sup: (top?.pel ?? s.pel)?.supercelda.c ?? 0 },
-      { shear: amb.shear, arriba: g ? Math.hypot(amb.alto!.u - g.u, amb.alto!.v - g.v) : null });
+    return tipoDe(s, { zona: medir(fl.filter((x) => x.t >= scan - 10 * MIN)), celdas: cs.length, sup: (pel ?? s.pel)?.supercelda.c ?? 0 },
+      { shear: amb.shear, arriba: g ? Math.hypot(amb.alto!.u - g.u, amb.alto!.v - g.v) : null, base: amb.base ?? null, kmh: m?.kmh ?? null, ancho: pel?.intensa?.ancho ?? null, mucha: pel?.intensa?.c === 3 });
   }
 }
 

@@ -12,7 +12,7 @@ const F = {
   goes: ['GOES-19: nubes y rayos', 'Satélite de la NOAA. Solo en el mapa de hoy', 'https://registry.opendata.aws/noaa-goes/'],
   lluvia: ['Lluvia por satélite', 'Cálculo de Nubento con las nubes y los rayos del GOES-19. Solo hoy', 'https://github.com/aalexandergonzalez5-lab/Nubento/blob/main/docs/lluvia-satelite.md'],
   estaciones: ['Estaciones', 'SMN, aeropuertos (METAR) e INA. Solo hoy', 'https://www.smn.gob.ar/'],
-  acp: ['Avisos a corto plazo', 'SMN, CC BY 4.0. Solo hoy', 'https://www.smn.gob.ar/alertas'],
+  acp: ['Avisos a corto plazo', 'SMN, CC BY 4.0. De referencia: no cambian el cálculo', 'https://www.smn.gob.ar/alertas'],
   globos: ['Globos sonda', 'Los servicios de cada país, por la NOAA', 'https://www.ncei.noaa.gov/products/weather-balloon/integrated-global-radiosonde-archive'],
   ship: ['Índice SHIP', 'SPC, Estados Unidos', 'https://www.spc.noaa.gov/exper/mesoanalysis/help/help_sigh.html'],
   scp: ['Índice de superceldas (SCP)', 'SPC, Estados Unidos: de ahí salen los ingredientes', 'https://www.spc.noaa.gov/exper/mesoanalysis/help/help_scp.html'],

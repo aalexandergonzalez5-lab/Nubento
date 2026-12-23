@@ -33,7 +33,7 @@ export interface Peligros {
   rafagas: { c: Chance; kmh: number | null };
   supercelda: { c: Chance };
   /** Lluvia intensa: la que puede anegar en poco rato. `mmh`: la más fuerte que estima el satélite ahí; `mm`: lo que dejaría en un lugar si sigue a este paso. Ausente en lo guardado antes. */
-  intensa?: { c: Chance; mmh: number | null; mm: number | null };
+  intensa?: { c: Chance; mmh: number | null; mm: number | null; /** Ancho de la zona de 10 mm/h o más (km). */ ancho?: number };
   /** Solo para la ficha: hasta cuánto podría soplar ESTA tormenta (km/h), velocidad de la corriente que sube (km/h) y cuánto pasa el tope la tropopausa (km). */
   viento?: number | null;
   /** Desde cuánto: la ráfaga se da de tanto a tanto (`vientoDe` a `viento`). Ausente en lo guardado antes. */
@@ -48,7 +48,7 @@ export interface Peligros {
   /** Lo que midieron las estaciones por donde pasa, y qué más se sumó (server/evidencia.ts). Ausentes si no hay nada. */
   abajo?: string[];
   suma?: string[];
-  /** Lo medido o el SMN ya dicen que es por lo menos así de fuerte. */
+  /** Lo medido ya dice que es por lo menos así de fuerte. */
   piso?: Clase;
 }
 
@@ -87,8 +87,6 @@ export interface Evidencia {
   llueve?: boolean;
   /** El aire medido tiene más energía que el de los modelos. */
   aire: boolean;
-  /** Aviso a corto plazo del SMN donde está la tormenta, y qué nombra. */
-  acp: { /** 1: «ocasional»; 2: lo nombra a secas. */ granizo: 0 | 1 | 2; rafagas: boolean; severa: boolean } | null;
   abajo: string[];
   suma: string[];
 }
@@ -312,16 +310,16 @@ export function peligrosDe(s: SatStorm, d: ModelDay | null, alturaKm: number | n
   const cl = Math.max(chance('intensa', proba('intensa', dt)), (l?.h1 ?? 0) >= SUMO_MM ? 2 : 0) as Chance;
   if (l && l.mmh >= LLUVIA_MMH[0]) ve.push(`el satélite estima lluvia ${l.mmh >= LLUVIA_MMH[2] ? 'torrencial' : l.mmh >= LLUVIA_MMH[1] ? 'muy fuerte' : 'fuerte'} abajo${s.motion && s.motion.kmh < 20 ? ', y casi no se mueve' : ''}`);
   const capeW = cape === null && !s.cape ? null : Math.max(cape ?? 0, s.cape?.cape ?? 0), w = corriente(sg, capeW, s.ot?.maxDiffK ?? 0);
-  // Lo medido manda sobre lo estimado, siempre para arriba. Que el SMN lo nombre alcanza para «media»; si dice «ocasional», para «baja».
+  // Lo medido manda sobre lo estimado, siempre para arriba. Los avisos del SMN se muestran de referencia y no cambian nada.
   const sube = (c: Chance, ...a: number[]) => Math.max(c, ...a) as Chance;
-  const piso = !x ? 0 : Math.max(x.rafaga > 1 ? 3 : x.rafaga, x.granizo, x.acp ? (x.acp.severa ? 3 : 1) : 0) as Clase;
+  const piso = !x ? 0 : Math.max(x.rafaga > 1 ? 3 : x.rafaga, x.granizo) as Clase;
   return {
-    granizo: { c: sube(cg, x?.granizo ? x.granizo + 1 : 0, x?.acp?.granizo ?? 0), tam, ...(n.frio && { frio: true }) },
+    granizo: { c: sube(cg, x?.granizo ? x.granizo + 1 : 0), tam, ...(n.frio && { frio: true }) },
     cm,
     cmDe,
-    rafagas: { c: sube(cr as Chance, x?.bajon ? (Math.min(2, cr + 1) as Chance) : 0, x?.rafaga ? x.rafaga + 1 : 0, x?.acp?.rafagas ? 2 : 0), kmh },
+    rafagas: { c: sube(cr as Chance, x?.bajon ? (Math.min(2, cr + 1) as Chance) : 0, x?.rafaga ? x.rafaga + 1 : 0), kmh },
     supercelda: { c: sc },
-    intensa: { c: sube(cl, x?.llueve ? 3 : 0), mmh: l && Math.round(l.mmh), mm: mm === null ? null : Math.round(mm / 5) * 5 },
+    intensa: { c: sube(cl, x?.llueve ? 3 : 0), mmh: l && Math.round(l.mmh), mm: mm === null ? null : Math.round(mm / 5) * 5, ...(l && { ancho: Math.round(l.ancho) }) },
     // Si una estación ya midió más, manda eso.
     viento: Math.max(r1, medida && medida + 20),
     vientoDe: Math.max(r0, medida),

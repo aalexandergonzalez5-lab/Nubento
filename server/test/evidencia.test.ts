@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { evidenciaDe, preparar, type Contexto } from '../evidencia.ts';
+import { baseMedida, evidenciaDe, preparar, type Contexto } from '../evidencia.ts';
 import { claseDe, peligrosDe } from '../../shared/peligros.ts';
 import type { EstacionMeteo } from '../../shared/estaciones.ts';
 import type { ModelDay } from '../../shared/modelos.ts';
@@ -41,6 +41,14 @@ test('evidencia: la estación por donde la tormenta ya pasó también cuenta', (
   assert.equal(pel(con([e]), storm({ motion: { kmh: 70, heading: 90 } })).rafagas.c, 3);
 });
 
+test('base de la nube: la medida cerca, sin las estaciones con lluvia ni las viejas', () => {
+  const l = (o: object) => con([est({ temp: 31, hum: 40, ...o })]).estaciones;
+  assert.ok(Math.abs(baseMedida(l({}), -60, -34, T)! - 1900) < 60);
+  assert.equal(baseMedida(l({ cielo: 'Lluvia' }), -60, -34, T), null);
+  assert.equal(baseMedida(l({}), -62, -34, T), null, 'a más de 60 km no');
+  assert.equal(baseMedida(l({}), -60, -34, T + 3 * 60 * MIN), null);
+});
+
 test('evidencia: bajón de temperatura, aire con más energía, globo y ACP', () => {
   const antes: [number, number][] = [[T - 60 * MIN, 33]];
   assert.ok(evidenciaDe(con([est({ temp: 24 })], {}, antes), storm(), dia(), T)!.bajon);
@@ -53,9 +61,11 @@ test('evidencia: bajón de temperatura, aire con más energía, globo y ACP', ()
   assert.equal(evidenciaDe(con([], { sondeos }), storm(), dia({ cape: 2800 }), T), null);
   const acp = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...caja(-60, -34, 0.5), [-60.5, -34.5]]] }, properties: { kind: 'acp', event: 'TORMENTAS FUERTES', description: 'CON GRANIZO', onset: null, expires: new Date(T + 60 * MIN).toISOString() } } as never;
   const p = pel(con([], { avisos: [acp] }));
-  assert.deepEqual([p.granizo.c, p.rafagas.c, claseDe(storm(), p)], [2, 1, 1]);
+  const sin = pel(con([]));
+  assert.deepEqual([p.granizo, p.rafagas, p.supercelda, p.intensa, p.piso, claseDe(storm(), p)], [sin.granizo, sin.rafagas, sin.supercelda, sin.intensa, undefined, claseDe(storm(), sin)], 'el ACP es solo de referencia');
+  assert.match(p.suma!.join(), /SMN/);
   const sev = { ...(acp as object), properties: { ...(acp as { properties: object }).properties, event: 'TORMENTAS SEVERAS' } } as never;
-  assert.equal(claseDe(storm(), pel(con([], { avisos: [sev] }))), 3);
+  assert.equal(claseDe(storm(), pel(con([], { avisos: [sev] }))), claseDe(storm(), sin));
 });
 
 test('evidencia: en un sistema enorme va a la celda que tiene la estación, y de ahí al lugar', () => {
@@ -65,10 +75,3 @@ test('evidencia: en un sistema enorme va a la celda que tiene la estación, y de
   assert.deepEqual(vivoEn(ns, -60, -34)!.abajo, ['ráfagas muy fuertes en Junín']);
 });
 
-test('ACP con «ocasional caída de granizo»: sube a baja, no a media', () => {
-  const acp = { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...caja(-60, -34, 0.5), [-60.5, -34.5]]] }, properties: { kind: 'acp', event: 'TORMENTAS FUERTES', description: 'CON GRANIZO', onset: null, expires: new Date(T + 60 * MIN).toISOString() } } as never;
-  const de = (description: string) => evidenciaDe({ ...con([]), avisos: [{ ...(acp as object), properties: { ...(acp as { properties: object }).properties, description } } as never] }, storm(), dia(), T)?.acp?.granizo;
-  assert.equal(de('CON RAFAGAS Y OCASIONAL CAIDA DE GRANIZO'), 1);
-  assert.equal(de('CON RAFAGAS Y GRANIZO'), 2);
-  assert.equal(de('CON RAFAGAS'), 0);
-});

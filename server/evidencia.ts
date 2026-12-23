@@ -2,7 +2,7 @@
  * Lo demás que Nubento sabe de una tormenta, para juntarlo con el satélite y los modelos (shared/peligros.ts): lo que
  * miden las estaciones oficiales por donde pasa, el aire que tiene alrededor, el último globo, los ACP del SMN y los frentes.
  *
- * REGLA: todo esto solo SUMA. Que no haya estación, que no informe o que esté tranquila no dice nada de la tormenta: puede
+ * REGLA: todo esto solo SUMA, y los ACP ni eso: van de referencia. Que no haya estación, que no informe o que esté tranquila no dice nada de la tormenta: puede
  * caer granizo a 5 km y la estación no enterarse. Umbrales: criterio de Nubento, salvo las ráfagas (NWS, ver push/medido.ts).
  */
 import type { EstacionMeteo } from '../shared/estaciones.ts';
@@ -11,6 +11,7 @@ import type { ModelDay } from '../shared/modelos.ts';
 import type { Evidencia } from '../shared/peligros.ts';
 import type { SondeosResponse } from '../shared/sondeos.ts';
 import { distanciaA, FRENTE_TEXT, type Frente } from '../shared/sinoptica.ts';
+import { baseNube } from '../shared/tipo-tormenta.ts';
 import type { SatStorm } from '../shared/tormentas-sat.ts';
 import type { WarningFeature } from '../shared/warnings.ts';
 import { activeAt, warningsAtPoint } from '../src/warnings/logic.ts';
@@ -57,6 +58,13 @@ export function preparar(es: EstacionMeteo[], antes: (id: string, desde: number)
   });
 }
 
+/** Base de la nube (m) según lo medido cerca, donde no llueve: la del medio de las tres más cercanas a 60 km. null: nadie mide ahí. */
+export function baseMedida(es: EstacionLista[], lon: number, lat: number, t: number): number | null {
+  const b = es.filter((x) => x.e.temp !== null && x.e.hum !== null && Math.abs(t - x.t) <= 90 * MIN && x.bajon < 3 && !mojada(x.e))
+    .map((x) => ({ km: distKm(x.e.lon, x.e.lat, lon, lat), m: baseNube(x.e.temp!, x.e.hum!) })).filter((x) => x.km <= 60).sort((p, q) => p.km - q.km).slice(0, 3).map((x) => x.m).sort((p, q) => p - q);
+  return b.length ? b[(b.length - 1) >> 1] : null;
+}
+
 export interface Contexto {
   estaciones: EstacionLista[];
   avisos: WarningFeature[];
@@ -77,7 +85,7 @@ function distancia(s: SatStorm, x: EstacionLista, t: number, r?: number): number
 export function evidenciaDe(c: Contexto, s: SatStorm, d: ModelDay | null, t: number, r?: number): Evidencia | null {
   // Sin rayos no hay tormenta: el viento de una estación abajo de una nube cualquiera no es de ella.
   if (!s.flashes10) return null;
-  const out: Evidencia = { rafaga: 0, granizo: 0, bajon: false, aire: false, acp: null, abajo: [], suma: [] };
+  const out: Evidencia = { rafaga: 0, granizo: 0, bajon: false, aire: false, abajo: [], suma: [] };
   const lat0 = Math.min(s.lat, ...s.hull.map((p) => p[1])) - 1.5, lat1 = Math.max(s.lat, ...s.hull.map((p) => p[1])) + 1.5;
   const zona = c.estaciones.filter((x) => x.e.lat >= lat0 && x.e.lat <= lat1 && x.t <= t + 20 * MIN);
   const debajo = zona.filter((x) => t - x.t <= VALE.lluvia && distancia(s, x, t, r) <= (r === undefined ? MARGEN.nube : MARGEN.celda));
@@ -118,12 +126,8 @@ export function evidenciaDe(c: Contexto, s: SatStorm, d: ModelDay | null, t: num
     out.suma.push(`el globo de ${globo.n} midió más energía que los modelos`);
   }
   const acps = warningsAtPoint(c.avisos.filter((f) => f.properties.kind === 'acp' && activeAt(f, t)), s.lon, s.lat);
-  if (acps.length) {
-    const txt = acps.map((f) => `${f.properties.event} ${f.properties.description ?? ''}`).join(' ').toLowerCase();
-    // «Ocasional caída de granizo» es la frase de siempre: dice que puede caer alguno, no que sea probable.
-    out.acp = { granizo: !/granizo/.test(txt) ? 0 : /granizo/.test(txt.replace(/ocasional(es)?\s+(ca[ií]das?\s+de\s+)?granizo/g, '')) ? 2 : 1, rafagas: /r[aá]faga/.test(txt), severa: /sever/.test(txt) };
-    out.suma.push('el SMN tiene un aviso a corto plazo ahí');
-  }
+  // Solo de referencia: el aviso se muestra en la ficha y no cambia ninguna probabilidad.
+  if (acps.length) out.suma.push('el SMN tiene un aviso a corto plazo ahí (de referencia: no cambia el cálculo)');
   const fr = c.frentes.map((f) => ({ f, km: distanciaA(f.p, s.lon, s.lat).km })).sort((a, b) => a.km - b.km)[0];
   if (fr && fr.km <= FRENTE_KM) out.suma.push(`está cerca de un ${FRENTE_TEXT[fr.f.k].toLowerCase()}`);
   return out.abajo.length || out.suma.length ? out : null;

@@ -48,12 +48,12 @@ export const comoHtml = (): string => `<h2>Cómo se calcula</h2><p class="ini-su
   ]),
   t(null, 'Las estaciones y todo lo demás', [
     `A cada tormenta se le suma lo que miden las estaciones oficiales por donde pasa: ráfagas (fuertes desde ${RAFAGA_KMH[0]} km/h, muy fuertes desde ${RAFAGA_KMH[1]}), granizo que informa un observador, mucha lluvia o un bajón de temperatura de 7 °C o más en poco más de una hora.`,
-    'También se mira si las estaciones de alrededor o el último globo miden un aire con más energía que el de los modelos, y si el SMN tiene un aviso a corto plazo ahí.',
+    'También se mira si las estaciones de alrededor o el último globo miden un aire con más energía que el de los modelos. Si el SMN tiene un aviso a corto plazo ahí, la ficha lo dice de referencia: no cambia ninguna probabilidad.',
     '<b>Todo esto solo suma.</b> Si no hay una estación cerca, no informa o está tranquila, la tormenta no baja: el granizo puede caer a pocos kilómetros sin que ninguna lo mida.',
   ]),
   t(null, 'Lo propio de cada tormenta', [
     'A cada núcleo se le mira además hacia dónde va. En este hemisferio las superceldas se corren a la izquierda del viento que las empuja: si una lo hace y sus vecinas no, la ficha lo dice.',
-    `Una tormenta sola no alcanza: el aire también tiene que acompañar a esa hora. Si no coinciden los modelos en un SHIP de ${n1(AMBIENTE.ship[1])} o más, el granizo y la supercelda quedan en «baja», aunque la tormenta tenga muchos rayos. Lo que ya se midió abajo o avisó el SMN sí lo sube.`,
+    `Una tormenta sola no alcanza: el aire también tiene que acompañar a esa hora. Si no coinciden los modelos en un SHIP de ${n1(AMBIENTE.ship[1])} o más, el granizo y la supercelda quedan en «baja», aunque la tormenta tenga muchos rayos. Lo que ya se midió abajo sí lo sube.`,
     'Granizo y superceldas: pesan qué tan alta es la nube respecto de la tropopausa, cuántos rayos tiene, cuánto se enfría el aire con la altura, el SHIP y cómo gira el viento. «Alta» pide además un tope que sobresalga de la nube, y «media», eso o al menos 5 rayos por minuto: un aire muy bueno solo no alcanza.',
     `Lluvia intensa: cuánto llueve según el satélite (fuerte desde ${LLUVIA_MMH[0]} mm por hora), qué tan ancha es esa zona, qué tan lento va, qué tan alta es la nube y cuántos rayos tiene. También cuenta lo que ya midió una estación o sumó en la última hora.`,
     'Las cuentas de granizo, superceldas y lluvia intensa se ajustaron con 6346 núcleos de tormenta vistos a la vez por satélite y por radar. Son de Estados Unidos, porque acá no hay un radar público para comparar: de cada 10 que decían «alta», entre 6 y 7 lo tuvieron.',
