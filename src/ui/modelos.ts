@@ -413,10 +413,12 @@ function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
   const ds = dsOf(dates[i]);
   const k = dayProbs(ds);
   const L = lv[i];
-  const probTxt = (x: Prob) => `Prob. ${CHANCE_TEXT[x.c].toLowerCase()}`;
+  // Sin ningún modelo que dé tormenta no hay nada: «nula», no «muy baja». La lluvia tiene su propia cuenta.
+  const palDe = (x: Prob) => (!x.c && !(x === k.rain ? (k.cd.precip ?? 0) > 0 : k.storm.n) ? 'Nula' : CHANCE_TEXT[x.c]);
+  const probTxt = (x: Prob) => `Prob. ${palDe(x).toLowerCase()}`;
   const byTxt = (x: Prob) => (x.of ? `${inN(x.n, x.of)}` : 'sin dato');
   const sub = (label: string, x: Prob) =>
-    x.of ? `<li><span>${label}</span>${meter(x.c)}<b class="r${x.c}">${CHANCE_TEXT[x.c]}</b><em>${byTxt(x)}</em></li>` : '';
+    x.of ? `<li><span>${label}</span>${meter(x.c)}<b class="r${x.c}">${palDe(x)}</b><em>${byTxt(x)}</em></li>` : '';
   const row = (label: string, x: Prob, subs: string, help: string) =>
     x.of
       ? `<details class="mh-r">
@@ -431,7 +433,7 @@ function home(r: ModelsPointResponse, dayIdx: number, expert: boolean): string {
     <div class="rc-st"><span>Próximos días</span>${infoBtn('mh-help', 'el resumen')}</div>
     ${infoText(
       'mh-help',
-      'Resumen de tres modelos de pronóstico (ECMWF, GFS e ICON). Cada número es el <b>acuerdo entre modelos</b> (el del medio; con dos, el promedio), no el más alto. La <b>probabilidad</b> sale de cuántos modelos lo muestran: ninguno, muy baja; la mitad o menos, baja; más de la mitad, media; todos, alta. Es un criterio de Nubento, no una probabilidad calculada. Tocá cada fila para ver el detalle. Los umbrales son los del SPC (Servicio Meteorológico de EE.UU.). Temperaturas del <b>ECMWF</b> (si no tiene el día, el acuerdo entre modelos), aproximadas: salen de los pasos cada 3 o 6 h.',
+      'Resumen de tres modelos de pronóstico (ECMWF, GFS e ICON). Cada número es el <b>acuerdo entre modelos</b> (el del medio; con dos, el promedio), no el más alto. La <b>probabilidad</b> sale de cuántos modelos lo muestran: ninguno, muy baja (o nula, si no hay tormentas ese día); la mitad o menos, baja; más de la mitad, media; todos, alta. Es un criterio de Nubento, no una probabilidad calculada. Tocá cada fila para ver el detalle. Los umbrales son los del SPC (Servicio Meteorológico de EE.UU.). Temperaturas del <b>ECMWF</b> (si no tiene el día, el acuerdo entre modelos), aproximadas: salen de los pasos cada 3 o 6 h.',
     )}
     <div class="mh-days" role="group" aria-label="Día">${cards}</div>
     ${bestTxt}

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { consejosHtml, diaSevero, ingredientesHtml, riesgosDe, severasHtml, tiraHtml } from '../../src/inicio/severo.ts';
+import { consejosHtml, diaSevero, ingredientesHtml, riesgosDe, severasHtml, tiraHtml, tormentaDe } from '../../src/inicio/severo.ts';
 import { manchas } from '../../src/inicio/riesgo-cuentas.ts';
 import { CAPAS, partesDe } from '../../shared/riesgo.ts';
 import { severasDe, sondeoDe } from '../inicio.ts';
@@ -24,6 +24,18 @@ test('riesgos: el granizo no puede ser más probable que la tormenta', () => {
   assert.match(riesgosDe([dia({ precip: 40 }), dia({ precip: 5 })])[3].texto, /no se ponen de acuerdo/);
   // En palabras: ni centímetros, ni km/h, ni milímetros.
   for (const ds of [[dia(), dia()], [seco], [dia({ precip: 40 }), dia({ precip: 5 })]]) for (const x of riesgosDe(ds)) assert.doesNotMatch(x.nombre + x.texto + x.pal, /\d/);
+});
+
+test('sin nada es «Nulo»; con una chance mínima, «Casi nulo»', () => {
+  const pal = (ds: ModelDay[], v: Parameters<typeof riesgosDe>[1] = null) => riesgosDe(ds, v).map((x) => x.pal);
+  assert.deepEqual([pal([seco, seco]), tormentaDe([seco, seco]).pal], [['Nulo', 'Nulo', 'Nulo', 'Nulo'], 'Nula']);
+  // Un modelo da una tormenta floja: no hay señal de granizo, pero algo puede haber.
+  const floja = dia({ ship: 0, windex: 0, rota: 0, shearStorm: 0, shear: 3, cape: 300, capeStorm: 300, gust: 5 });
+  assert.deepEqual([pal([floja, seco]), tormentaDe([floja, seco]).pal], [['Casi nulo', 'Casi nulo', 'Casi nulo', 'Casi nulo'], 'Baja']);
+  // Una tormenta cerca, aunque los modelos no la vean.
+  assert.ok(!pal([seco], { granizo: { c: 0, tam: 1 }, rafagas: { c: 0 }, supercelda: { c: 0 } }).includes('Nulo'));
+  // Con viento o llovizna sin tormenta, esos dos no son «nulos».
+  assert.deepEqual(pal([{ ...seco, gust: 20, precip: 5, capeStorm: 0 }]), ['Nulo', 'Casi nulo', 'Nulo', 'Casi nulo']);
 });
 
 test('no hay pronóstico de tornados: ni mapas, ni inicio, ni avisos; solo el corredor con los que ya pasaron', async () => {

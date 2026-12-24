@@ -41,9 +41,13 @@ const DANO: Record<Chance, string> = { 0: 'Nada fuera de lo común en una tormen
 export type RiesgoAhora = { granizo: Vivo['granizo']; rafagas: { c: Chance }; supercelda: { c: Chance }; lluvia?: Chance; r?: Vivo['r'] };
 /** Que haya tormenta, sea fuerte o no: lo que dan los modelos, y lo que ya está o viene. */
 export const PROB_TORMENTA: Record<Chance, string> = { 0: 'Casi nula', 1: 'Baja', 2: 'Media', 3: 'Alta' };
-export function tormentaDe(ds: ModelDay[], v: Pick<Vivo, 'eta' | 'firme' | 'baja'> | null = null, en: ReturnType<typeof peligrosEn> = null): { c: Chance; r: Grado; texto: string } {
+/** Queda alguna chance ese día: algún modelo da tormenta, aunque sea a otra hora (en la hora fallan más), o hay una cerca. Si no, el riesgo es «nulo» y no «casi nulo». */
+const hayAlgo = (ds: ModelDay[], v: unknown) => !!v || peligrosDia(ds).tormenta.n > 0;
+/** Desde esta ráfaga del modelo (km/h) el viento no es «nulo», aunque no haya tormenta. */
+const VIENTO_KMH = 40;
+export function tormentaDe(ds: ModelDay[], v: Pick<Vivo, 'eta' | 'firme' | 'baja'> | null = null, en: ReturnType<typeof peligrosEn> = null): { c: Chance; r: Grado; pal: string; texto: string } {
   const m = en ? en.tormenta : peligrosDia(ds).tormenta.c, c = Math.max(m, !v ? 0 : v.firme === false || v.baja ? 2 : 3) as Chance;
-  return { c, r: GRADO_TORMENTA[c], texto: v ? (v.eta ? (v.firme === false || v.baja ? 'Hay una cerca que podría llegar' : 'Hay una en camino') : 'Hay una ahora') : c ? 'Con rayos y lluvia, sea fuerte o no' : 'Los modelos no la muestran' };
+  return { c, r: GRADO_TORMENTA[c], pal: c || hayAlgo(ds, v) ? PROB_TORMENTA[c] : 'Nula', texto: v ? (v.eta ? (v.firme === false || v.baja ? 'Hay una cerca que podría llegar' : 'Hay una en camino') : 'Hay una ahora') : c ? 'Con rayos y lluvia, sea fuerte o no' : 'Los modelos no la muestran' };
 }
 /** Los peligros de un día en el lugar, en palabras: los valores y las cuentas se explican en como.ts. `v`: las tormentas de ahora que ya están o llegan; vale lo más probable de las dos cosas. `en`: solo unas horas (peligrosEn). */
 export function riesgosDe(ds: ModelDay[], v: RiesgoAhora | null = null, en: ReturnType<typeof peligrosEn> = null): Riesgo[] {
@@ -60,11 +64,13 @@ export function riesgosDe(ds: ModelDay[], v: RiesgoAhora | null = null, en: Retu
     { id: 'supercelda', nombre: 'Supercelda', corto: 'Supercelda', ico: 'tormenta', ...supercelda, texto: supercelda.n ? 'Tormentas que rotan: las que dan el peor granizo y viento' : hay ? 'Falta energía o viento que gire con la altura' : sin },
     { id: 'lluvia', nombre: 'Lluvia fuerte', corto: 'Lluvia fuerte', ico: 'lluvia', ...lluvia, texto: (v?.lluvia ?? 0) >= 2 ? 'La tormenta puede juntar agua rápido en calles y zonas bajas' : lo === null || hi === null ? 'Sin datos' : en && !hay ? sin : hi < RAIN_MM ? 'Casi sin lluvia' : lluvia.c >= 2 ? 'Puede juntarse agua en calles y zonas bajas' : lluvia.n ? 'Los modelos no se ponen de acuerdo en cuánta' : 'Puede llover, pero no tanto' },
   ];
+  const algo = hayAlgo(ds, v), viento = Math.max(0, ...ds.map((d) => d.gust ?? 0)) * 3.6 >= VIENTO_KMH;
+  const nulo = (id: RiesgoId) => !algo && !(id === 'rafagas' && viento) && !(id === 'lluvia' && (hi === null || hi >= RAIN_MM));
   return xs.map((x) => {
     // Sin el nivel de la tormenta de ahora (lo guardado antes), vale su probabilidad con fuerza «clara».
     const de = (en ? en.r[x.id] : gradoDe(dia[x.id].c, dia[x.id].f)) as Grado;
     const va = !v ? 0 : v.r?.[x.id] ?? gradoDe(x.id === 'lluvia' ? v.lluvia ?? 0 : v[x.id].c, 1), r = Math.max(de, va) as Grado;
-    return { ...x, r, pal: GRADO_TEXT[r] };
+    return { ...x, r, pal: !r && nulo(x.id) ? 'Nulo' : GRADO_TEXT[r] };
   });
 }
 
@@ -76,7 +82,7 @@ export function tiraHtml(r: ModelsPointResponse, f: string, v: Vivo | null = nul
   const ds = diasDe(r, f), en = restoDe(r, f, ds, now);
   if (!ds.length) return '';
   const t = tormentaDe(ds, v, en);
-  return `<button type="button" class="sv-tira" data-v="severo"><b>${en ? 'Severo, lo que queda de hoy' : 'Tiempo severo hoy'} <i>Ver el mapa</i></b><p class="g${t.r} tor">${iconoSvg('tormenta')}Probabilidad de tormenta<strong>${PROB_TORMENTA[t.c]}</strong></p><span>${riesgosDe(ds, v, en)
+  return `<button type="button" class="sv-tira" data-v="severo"><b>${en ? 'Severo, lo que queda de hoy' : 'Tiempo severo hoy'} <i>Ver el mapa</i></b><p class="g${t.r} tor">${iconoSvg('tormenta')}Probabilidad de tormenta<strong>${t.pal}</strong></p><span>${riesgosDe(ds, v, en)
     .map((x) => `<span class="sv-c g${x.r}">${iconoSvg(x.ico)}${x.corto}<strong>${x.pal}</strong>${medidor(x.r)}</span>`)
     .join('')}</span></button>`;
 }
@@ -92,13 +98,13 @@ export function diaSevero(r: ModelsPointResponse | null, fechas: string[], i: nu
     const k = Math.floor(new Date(t - 3 * 3600_000).getUTCHours() / 6);
     if (t === now ? !v.eta : k * 6 >= h - 5) ps[k] = { mm: ps[k]?.mm ?? 0, c: 3 };
   }
-  const pico = dayProbs(ds).cd.peakHour, t = tormentaDe(ds, v, en), tor = `<li class="sv-p g${t.r} tor">${iconoSvg('tormenta')}<div><b>Tormenta</b><span>${t.texto}</span></div><em>${PROB_TORMENTA[t.c]}</em></li>`;
+  const pico = dayProbs(ds).cd.peakHour, t = tormentaDe(ds, v, en), tor = `<li class="sv-p g${t.r} tor">${iconoSvg('tormenta')}<div><b>Tormenta</b><span>${t.texto}</span></div><em>${t.pal}</em></li>`;
   const que = L.level ? `${L.wet} de ${L.of} modelos dan tormentas${pico !== null ? `. El aire está más cargado cerca de las ${pico} h` : ''}.` : 'Ningún modelo da tormentas en tu zona.';
   return `<h2>¿Puede haber tiempo severo?</h2>
     <div class="sv-seg" role="group" aria-label="Día">${fechas.map((f, k) => `<button type="button" data-sd="${k}" aria-pressed="${k === i}">${nombreDia(f, k)}</button>`).join('')}</div>
     ${v?.clase ? `<div class="sv-n p${v.clase}"><b>${v.eta ? (v.firme === false ? `${CLASE_TEXT[v.clase]} a ${v.km} km: ${v.baja ? 'se está debilitando' : 'podría llegar'}` : `Viene una ${CLASE_TEXT[v.clase].toLowerCase()}`) : `${CLASE_TEXT[v.clase]} en tu zona ahora`}</b><p>${v.eta ? `${v.firme === false ? 'Si llega, sería' : 'Llegaría'} ${llegadaTxt(now, v.eta, hora)}, desde el ${rumbo(v.hacia)}. ` : ''}Lo muestran el satélite y los rayos.${v.abajo ? ` Las estaciones midieron ${esc(v.abajo.join('; '))}.` : ''}</p></div>` : ''}<div class="sv-n p${fin ? 0 : L.level}"><b>${fin ? 'Por hoy no se esperan más tormentas' : nivelTexto(L)}</b><p>${fin ? 'Los modelos las daban para las horas que ya pasaron.' : que}</p></div>
     <ul class="sv-l">${tor}${rs.map((x) => `<li class="sv-p g${x.r}">${iconoSvg(x.ico)}<div><b>${x.nombre}</b><span>${x.texto}</span></div><em>${x.pal}${medidor(x.r)}</em></li>`).join('')}</ul>
-    ${ps.some(Boolean) ? `<h3>¿A qué hora habría tormentas?</h3><ol class="sv-h">${ps.map((q, k) => { const ya = h >= (k + 1) * 6; return `<li class="p${q && !ya ? q.c : 0}${ya ? ' ya' : ''}"><b>${PARTES[k]}</b>${HORAS[k]} h<strong>${ya ? 'Ya pasó' : q ? CHANCE_TEXT[q.c] : 'Sin dato'}</strong></li>`; }).join('')}</ol>` : ''}
+    ${ps.some(Boolean) ? `<h3>¿A qué hora habría tormentas?</h3><ol class="sv-h">${ps.map((q, k) => { const ya = h >= (k + 1) * 6; return `<li class="p${q && !ya ? q.c : 0}${ya ? ' ya' : ''}"><b>${PARTES[k]}</b>${HORAS[k]} h<strong>${ya ? 'Ya pasó' : q ? q.c ? CHANCE_TEXT[q.c] : t.pal === 'Nula' ? 'Nula' : 'Casi nula' : 'Sin dato'}</strong></li>`; }).join('')}</ol>` : ''}
     <p class="ini-fte">Es información no oficial: manda siempre el aviso del SMN. <button type="button" class="ini-link" data-como>Cómo se calcula</button></p>`;
 }
 
