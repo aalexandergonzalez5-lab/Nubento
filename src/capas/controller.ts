@@ -776,6 +776,7 @@ export class CapasController {
         for (let t = 0; t < 40 && this.loading; t++) await new Promise((r) => setTimeout(r, 150));
         await Promise.all([this.sat?.lista(), this.split?.prepared(), this.tsat?.precargar(this.horas), this.sinop?.precargar(this.slots.map((c) => c.time)), this.conRayos && this.rayos?.completar(), this.largos?.precargar(), this.splitHooks?.avisos.listos()]);
         this.rayos?.ocultar(true);
+        this.animandoVideo = video;
         this.animando(video);
       },
       end: () => {
@@ -820,12 +821,13 @@ export class CapasController {
       },
       notas: (t) => {
         const a = this.splitHooks?.avisos, megas = this.opts.megarrayos && !this.futuro;
-        return `${megas ? (this.largos?.falta(t) ? ' · Megarrayos: sin datos a esta hora' : ' · Megarrayos: 100 km o más') : ''}${a && (a.ver('acp') || a.ver('alertas')) && a.falta(t) ? ' · Avisos: pueden faltar a esta hora' : ''}`;
+        return `${megas ? (this.largos?.falta(t) ? ' · Megarrayos: sin datos a esta hora' : this.animandoVideo ? ' · Megarrayos (100 km o más) en cámara lenta' : ' · Megarrayos: 100 km o más') : ''}${a && (a.ver('acp') || a.ver('alertas')) && a.falta(t) ? ' · Avisos: pueden faltar a esta hora' : ''}`;
       },
       foco: () => {
         const g = this.sigue;
         return g?.datos && !this.futuro ? { lugar: (t) => g.lugar(t)!, recuadro: (c, t, x, y, s) => g.recuadro(c, t, x, y, s) } : null;
       },
+      megas: () => (this.opts.megarrayos && !this.futuro ? (this.largos?.paraVideo() ?? null) : null),
       horaRayos: () => this.hora ?? this.rayos?.store.latest ?? Date.now(),
       libre: () => {
         const c = this.map.getContainer(), R = c.getBoundingClientRect();
@@ -862,7 +864,7 @@ export class CapasController {
           { id: 'rayos', nombre: 'Rayos', puesta: () => this.conRayos, poner: (si) => this.cambiar(si ? { rayos: true } : { rayos: false, rayosDensidad: false }) },
           { id: 'megarrayos', nombre: 'Megarrayos', puesta: () => this.opts.megarrayos, poner: (si) => this.cambiar({ megarrayos: si }) },
           ...(['acp', 'alertas'] as const).map((k) => ({ id: k, nombre: k === 'acp' ? 'Avisos ACP' : 'Alertas', puesta: () => this.splitHooks?.avisos.ver(k) ?? false, poner: (si: boolean) => this.splitHooks?.avisos.poner(k, si) })),
-          { id: 'seguimiento', nombre: 'Seguimiento de tormentas', puesta: () => this.opts.nowcast, poner: (si) => this.cambiar({ nowcast: si, ...(si ? { tormentasSat: true } : {}) }) },
+          { id: 'seguimiento', nombre: 'Seguimiento de tormentas', puesta: () => this.opts.nowcast || this.opts.tormentasSat, poner: (si) => this.cambiar({ nowcast: si, tormentasSat: si }) },
         ],
       }, animacion),
     );
@@ -943,6 +945,10 @@ export class CapasController {
       if (document.documentElement.classList.contains('en-inicio')) return this.pause();
       // Con el dedo en el mapa la animación espera: mover y animar a la vez traba.
       if (this.map.isMoving()) return;
+      if (this.opts.megarrayos && !this.futuro && this.slots[this.index]) {
+        const t = this.slots[this.index].time, z = paso && paso.a > paso.de ? this.slots[paso.a]?.time : undefined;
+        this.largos?.cuadro(z ? t + (z - t) * Math.min(1, this.f) : t);
+      }
       const [ini, fin] = this.tramo, n = fin + 1;
       if (!paso) {
         if ((espera -= dt) > 0) return;
@@ -962,7 +968,9 @@ export class CapasController {
         paso = { de: this.index, a: next, fluye: this.entre(this.index, next, 0) };
         this.f = cuarto = 0;
       }
-      this.f += dt / (paso.fluye ? pasoMs(this.pasados) : FRAME_MS);
+      // Con megarrayos va más despacio: hay que poder seguir a cada uno.
+      const ms = paso.fluye ? pasoMs(this.pasados) : FRAME_MS;
+      this.f += dt / (this.opts.megarrayos && !this.futuro ? Math.max(ms * 1.3, Math.min(2800, 26_000 / this.pasados)) : ms);
       if (this.f < 1) {
         if (!paso.fluye) return;
         this.entre(paso.de, paso.a, this.f);
@@ -987,6 +995,7 @@ export class CapasController {
   }
 
   private cuadro = 0;
+  private animandoVideo = false;
   /** Por dónde va entre una imagen y la que sigue (0 a 1). */
   private f = 0;
   /** Minutos desde la imagen: los rayos caen en su minuto real; las tormentas siguen a la velocidad que se les midió. */

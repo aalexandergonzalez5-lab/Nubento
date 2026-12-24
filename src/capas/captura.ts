@@ -6,6 +6,7 @@
  * siempre la de la última imagen real. Los rayos se dibujan acá, cada uno en su minuto real, y por eso avanzan parejo.
  */
 import { AGE_CLASSES, SIZE_SCALE } from './rayos.ts';
+import type { PintorMegas } from './megas-anim.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import { colorDe, enEscala, posEscala, type Palette } from './paletas.ts';
 
@@ -68,6 +69,8 @@ export interface CaptureSource {
   panels(): CapturePanel[];
   product(): string;
   rayos(): CaptureRayos | null;
+  /** Los megarrayos del video: cada uno se va dibujando (null: apagados). */
+  megas(): PintorMegas | null;
   /** Qué más se dibuja y si a esa hora falta algo (para el pie). */
   notas(t: number): string;
   /** Se sigue una sola tormenta: dónde está a cada hora (la cámara va con ella) y su recuadro. */
@@ -424,9 +427,15 @@ export const suave = (f: number) => f * f * (3 - 2 * f);
 const esquina = (w: number, h: number): [number, number, number] => { const s = Math.min(w, h) / 560; return [14 * s, 36 * s, s * 1.15]; };
 
 async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: number, sal: Salida, avance: (f: number) => void, corte: Corte) {
-  const idx = videoFrames(src.count(), (i) => src.complete(i)), R = src.rayos(), F = src.foco();
+  const idx = videoFrames(src.count(), (i) => src.complete(i)), R = src.rayos(), F = src.foco(), M = src.megas();
   if (F) await recorrer(F, src.panels(), idx.map((i) => src.time(i)), corte);
-  const out = lienzo(w, h), g = out.getContext('2d')!, n = Math.max(2, Math.round((PASO_MS[q.velocidad] / 1000) * Math.min(1, CUADROS_LARGO / idx.length) * sal.fps));
+  // Con megarrayos va más lento (hasta 4 veces), sin que un video de muchas horas se haga eterno.
+  const base = (PASO_MS[q.velocidad] / 1000) * Math.min(1, CUADROS_LARGO / idx.length), paso = M ? Math.max(base, Math.min(4, 36 / idx.length) * (PASO_MS[q.velocidad] / 1000)) : base;
+  const out = lienzo(w, h), g = out.getContext('2d')!, n = Math.max(2, Math.round(paso * sal.fps));
+  /** Segundos de video ya armados: a ese ritmo crecen los megarrayos, no al de las horas que pasan. */
+  let seg = 0;
+  const sale = async (veces: number) => { await sal.cuadro(out, veces); seg += veces / sal.fps; };
+  const megas = (t: number) => { if (M?.avanzar(t, seg)) src.panels().forEach((p, i) => M.pintar(g, p.map, seg, rs[i]!, rs[i]!.w / Math.max(1, p.map.getContainer().clientWidth))); };
   let hechos = 0, faltan = 0, a: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number; i: number } | null = null, rayos: ReturnType<typeof rayosEn> = () => {};
   /** Con las nubes a mitad de camino; `cola`: cómo terminó el paso anterior, que se apaga (los frentes y avisos cambian de golpe). */
   const medio = lienzo(w, h), cola = lienzo(w, h);
@@ -444,6 +453,7 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
       g.globalAlpha = 1;
     }
     rayos(g, de.t + (hasta - de.t) * f, true);
+    megas(de.t + (hasta - de.t) * f);
     g.drawImage(de.r, 0, 0);
     F?.recuadro(g, de.t + (hasta - de.t) * f, ...esquina(w, h));
     marca(total);
@@ -465,6 +475,7 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
       g.globalAlpha = 1;
     }
     rayos(g, de.t + (b.t - de.t) * f, true);
+    megas(de.t + (b.t - de.t) * f);
     g.drawImage((f < 0.5 ? de : b).r, 0, 0);
     F?.recuadro(g, de.t + (b.t - de.t) * f, ...esquina(w, h));
     marca(total);
@@ -478,11 +489,14 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
         const ps = src.panels(), hasta = src.time(i);
         for (let k = 1; k < n; k++) {
           if (corte.cancelado) throw new Cancelado();
-          mirar(F, ps, a.t + (hasta - a.t) * (k / n));
-          await src.entre(a.i, i, k / n);
-          mapas(ps, rs, w, h, medio);
+          // Tan lento, las nubes se corren cuadro por medio y no se nota: el video se arma en la mitad de tiempo.
+          if (!M || F || k % 2 || k === n - 1) {
+            mirar(F, ps, a.t + (hasta - a.t) * (k / n));
+            await src.entre(a.i, i, k / n);
+            mapas(ps, rs, w, h, medio);
+          }
           pintarMovido(a, hasta, k, (j - 1 + k / n) / (idx.length - 1));
-          await sal.cuadro(out, 1);
+          await sale(1);
         }
         cola.getContext('2d')!.drawImage(medio, 0, 0);
         movido = true;
@@ -507,17 +521,17 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
       if (a && !movido && !F && j + 1 < idx.length) sigue = src.go(idx[j + 1]!);
       if (!a) {
         pintar(b, 0, 0);
-        await sal.cuadro(out, Math.round(sal.fps * 0.4));
+        await sale(Math.round(sal.fps * 0.4));
       } else if (movido) {
         // El primer cuadro del paso que sigue ya se corre: acá va la imagen real, con lo que cambió encima apagándose.
         medio.getContext('2d')!.drawImage(b.c, 0, 0);
         pintarMovido(b, b.t, 0, j / (idx.length - 1));
-        await sal.cuadro(out, 1);
+        await sale(1);
       } else
         for (let k = 1; k <= n; k++) {
           if (corte.cancelado) throw new Cancelado();
           pintar(b, k / n, (j - 1 + k / n) / (idx.length - 1));
-          await sal.cuadro(out, 1);
+          await sale(1);
         }
       a = b;
       avance((j + 1) / idx.length);
@@ -527,8 +541,10 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
     await (sigue as Promise<boolean> | null)?.catch(() => false);
   }
   if (hechos < 2) throw new Error(FALTAN);
-  if (hayCola && a) for (let k = 1; k < 5; k++) (pintarMovido(a, (a as { t: number }).t, k, 1), await sal.cuadro(out, 1));
-  await sal.cuadro(out, Math.round(sal.fps * 1.6));
+  if (hayCola && a) for (let k = 1; k < 5; k++) (pintarMovido(a, (a as { t: number }).t, k, 1), await sale(1));
+  // Los megarrayos que venían creciendo terminan de verse.
+  if (M && a) for (let k = 0; k < sal.fps * 2.6; k++) (pintar(a, 0, 1), await sale(1));
+  else await sale(Math.round(sal.fps * 1.6));
 }
 
 /** ¿Puede este navegador armar un MP4 común (H.264)? Los celulares de los últimos años, sí; si no, queda el GIF. */

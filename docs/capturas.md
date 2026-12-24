@@ -27,4 +27,5 @@ Lo que más tardaba era esperar cada imagen, no codificar el video. Por eso:
 rayos y su tope a esa hora. Antes de grabar se recorre el camino una vez para que el mapa de fondo ya esté bajado.
 
 **Megarrayos**: el servidor guarda los de 100 km o más de las últimas 24 h (`server/providers/glm/historia-largos.ts`, se borran solos). En la
-animación se ven los de los últimos 15 minutos y se van apagando. Si de una hora no hay datos, el pie lo dice.
+animación (`src/capas/megas-anim.ts`) cada uno nace a su hora donde empezó y avanza por su recorrido en el orden real, en cámara lenta (duran
+unos segundos); después se apaga. Si de una hora no hay datos, el pie lo dice.

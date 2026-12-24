@@ -13,6 +13,8 @@ import type { LongFlashMark, LongFlashesResponse } from '../../shared/rayos.ts';
 import { ponerDatos } from '../map/datos.ts';
 import { hhmm } from './logic.ts';
 import { historia } from './cuadros-sat.ts';
+import { PintorMegas } from './megas-anim.ts';
+import { liviano } from '../map/fluidez.ts';
 
 const SRC = 'nb-largos';
 const L_HALO = 'nb-largos-halo';
@@ -34,8 +36,8 @@ const SPEEDS = [
 const REFRESH_MS = 60_000;
 export const LARGO_COLORS = ['#ffffff', '#67e8f9', '#3b82f6'] as const;
 
-const OP_LINE = ['*', ['get', 'o'], ['case', ['==', ['get', 'mega'], 1], 1, 0.7]] as never;
-const OP_HALO = ['*', ['get', 'o'], ['case', ['==', ['get', 'mega'], 1], 0.55, 0.3]] as never;
+const OP_LINE = ['case', ['==', ['get', 'mega'], 1], 1, 0.7] as never;
+const OP_HALO = ['case', ['==', ['get', 'mega'], 1], 0.55, 0.3] as never;
 
 export class LongFlashLayer {
   private map: MlMap;
@@ -49,6 +51,9 @@ export class LongFlashLayer {
   /** Con cuánta historia se pidieron (min): la media hora de ahora o todo lo que abarca la barra. */
   private pedidos = 0;
   private animando = false;
+  /** Mientras se anima, en vez de las capas: un lienzo donde cada uno nace y avanza. */
+  private lienzo: HTMLCanvasElement | null = null;
+  private pintor: { p: PintorMegas; de: LongFlashesResponse } | null = null;
   /** Repetición en curso (null: ninguna). */
   private play: { f: LongFlashMark; dur: number; t0: number; speed: number; raf: number; done: boolean } | null = null;
   private speed = 0.5;
@@ -254,9 +259,35 @@ export class LongFlashLayer {
     this.sync();
   }
 
-  /** Mientras se anima se ven los de los últimos 15 minutos: con media hora se juntan demasiados. */
+  /** Mientras se anima no se ven todos juntos: cada uno aparece a su hora y se va dibujando (`cuadro`, o el video). */
   setAnimando(on: boolean) {
     this.animando = on;
+    this.pintor = null;
+    if (!on) this.lienzo?.remove(), (this.lienzo = null);
+    this.sync();
+  }
+
+  /** El que los dibuja en el video. */
+  paraVideo(): PintorMegas | null {
+    return this.visible && this.data ? new PintorMegas(this.data.flashes, this.data.megaKm) : null;
+  }
+
+  /** Un cuadro de la animación en el mapa, a la hora `t`. */
+  cuadro(t: number) {
+    if (!this.visible || !this.animando || !this.data) return void (this.lienzo && (this.lienzo.remove(), (this.lienzo = null)));
+    if (this.pintor?.de !== this.data) this.pintor = { p: new PintorMegas(this.data.flashes, this.data.megaKm), de: this.data };
+    const s = performance.now() / 1000, hay = this.pintor.p.avanzar(t, s), c = this.map.getContainer(), k = Math.min(liviano() ? 1 : 2, devicePixelRatio || 1);
+    if (!hay && !this.lienzo) return;
+    if (!this.lienzo) {
+      this.lienzo = document.createElement('canvas');
+      this.lienzo.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+      this.map.getCanvasContainer().append(this.lienzo);
+    }
+    const l = this.lienzo, w = Math.round(c.clientWidth * k), h = Math.round(c.clientHeight * k);
+    if (l.width !== w || l.height !== h) (l.width = w), (l.height = h);
+    const g = l.getContext('2d')!;
+    g.clearRect(0, 0, w, h);
+    if (hay) this.pintor.p.pintar(g, this.map, s, { x: 0, y: 0, w, h }, k);
   }
 
   /** Trae los de todo lo que abarca la barra de tiempo, antes de animar. */
@@ -274,7 +305,7 @@ export class LongFlashLayer {
   shown(): LongFlashMark[] {
     if (!this.visible || !this.data) return [];
     const end = this.time ?? Infinity;
-    const desde = this.time === null ? Date.parse(this.data.latest ?? '') - 30 * 60_000 : this.time - (this.animando ? 15 : 30) * 60_000;
+    const desde = this.time === null ? Date.parse(this.data.latest ?? '') - 30 * 60_000 : this.time - 30 * 60_000;
     return this.data.flashes.filter((f) => Date.parse(f.t) <= end && Date.parse(f.t) > desde);
   }
 
@@ -305,14 +336,12 @@ export class LongFlashLayer {
     for (const f of [...this.shown()].reverse()) {
       const mega = f.km >= (this.data?.megaKm ?? 100) ? 1 : 0;
       const pts = f.pts ?? [];
-      // Animando, los de hace un rato se van apagando: se ve cuáles son nuevos.
-      const o = this.animando && this.time !== null ? Math.max(0.2, 1 - Math.max(0, this.time - Date.parse(f.t) - 3 * 60_000) / 720_000) : 1;
       const dur = Math.max(0.001, pts.reduce((m, p) => Math.max(m, p[2]), 0));
       for (const [i, j] of f.edges ?? []) {
         const a = pts[i], b = pts[j];
-        out.push({ type: 'Feature', properties: { mega, o, p: Math.max(a[2], b[2]) / dur }, geometry: { type: 'LineString', coordinates: [[a[0], a[1]], [b[0], b[1]]] } });
+        out.push({ type: 'Feature', properties: { mega, p: Math.max(a[2], b[2]) / dur }, geometry: { type: 'LineString', coordinates: [[a[0], a[1]], [b[0], b[1]]] } });
       }
-      if (!mega || o < 0.5) continue;
+      if (!mega) continue;
       for (const e of [f.a, f.b]) out.push({ type: 'Feature', properties: { k: 'end' }, geometry: { type: 'Point', coordinates: e } });
       out.push({ type: 'Feature', properties: { k: 'txt', label: `${Math.round(f.km)} km` }, geometry: { type: 'Point', coordinates: [f.lon, f.lat] } });
     }
@@ -321,8 +350,8 @@ export class LongFlashLayer {
 
   private sync() {
     if (!this.map.getSource(SRC)) return;
-    ponerDatos(this.map, SRC, this.geojson());
-    for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible ? 'visible' : 'none');
+    if (!this.animando) ponerDatos(this.map, SRC, this.geojson());
+    for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible && !this.animando ? 'visible' : 'none');
   }
 
   /** El rayo largo que pasa más cerca de un punto (a menos de `km` de alguno de sus puntos de luz). */
