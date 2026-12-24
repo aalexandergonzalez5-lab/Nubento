@@ -29,7 +29,7 @@ import type { MapaRiesgo } from './mapa-riesgo.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { ahoraDatos, cercanasHtml, cieloAhora, estacionHtml, porModeloHtml, proximasHtml, SIN_ESTACION } from './numeros.ts';
 import { alrededorSvg, dichoTormenta, paraMirar, resumen } from './alrededor.ts';
-import { cambioLuz, contraAyer, duracion, fecha, hora, n0, n1, nombreDia, nubes, rayoCerca, veredicto, type Veredicto } from './texto.ts';
+import { cambioLuz, contraAyer, duracion, fecha, hora, n0, n1, nombreDia, rayoCerca, veredicto, type Veredicto } from './texto.ts';
 
 export type Destino = 'satelite' | 'lluvia' | 'rayos' | 'tormentas' | 'alertas' | 'acp' | 'rios' | 'estaciones' | 'sondeos' | 'sinoptica';
 export interface Lugar {
@@ -394,7 +394,8 @@ export class Inicio {
     vuelta.dataset.lado = lado;
     vuelta.title = `Mirar al ${lado === 'N' ? 'sur' : 'norte'}`;
     vuelta.setAttribute('aria-label', vuelta.title);
-    const html = cieloSvg({ w, h, lado, sat: d?.cielo ?? null, tormentas: d?.tormentas?.lista ?? [], alt, astro: this.astro, nubes: d?.cielo ? d.cielo.tapa : nubes(d?.estacion?.cielo ?? null) ?? (d?.modelo ? d.modelo.nubes / 100 : 0), tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? d?.modelo?.viento ?? null });
+    const cub = d ? (cieloAhora(d, Date.now())?.cubierto ?? 0) : 0;
+    const html = cieloSvg({ w, h, lado, sat: d?.cielo ?? null, tormentas: d?.tormentas?.lista ?? [], alt, astro: this.astro, nubes: d?.cielo ? d.cielo.tapa : cub, cubierto: cub, tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? d?.modelo?.viento ?? null });
     if (svg.dataset.k === html) return;
     svg.dataset.k = html;
     svg.innerHTML = html;
@@ -489,7 +490,9 @@ export class Inicio {
     const t = this.c.otro() ? null : paraMirar(d?.tormentas?.lista ?? []);
     if (!t) return '';
     const r = rumbo(t.hacia), que = t.km === 0 ? 'Tormenta sobre tu zona' : t.eta !== null && !t.baja ? `${t.firme === false ? 'Puede venir' : 'Se acerca'} una tormenta del ${r}` : `Tormenta al ${r}, a ${n0(t.km)} km`;
-    return `<button type="button" class="ini-mirar" data-tresd="camara" data-hacia="${Math.round(t.hacia)}">${trazo('<path d="M4 8h3l1.5-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13.300" r="3.300"/>', 24)}<span><b>${que}</b><small>Podés verla en Nubes 3D (cámara)</small></span></button>`;
+    // Con la tormenta encima no se invita a salir a apuntar: se abre el mapa en 3D.
+    const con = t.km > 0;
+    return `<button type="button" class="ini-mirar" data-tresd="${con ? 'camara' : 'nubes'}" data-hacia="${Math.round(t.hacia)}">${trazo('<path d="M4 8h3l1.5-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13.300" r="3.300"/>', 24)}<span><b>${que}</b><small>Podés verla en Nubes 3D${con ? ' (cámara)' : ''}</small></span></button>`;
   }
 
   private alrededorHtml(d: InicioResponse, p: Lugar, now: number) {
