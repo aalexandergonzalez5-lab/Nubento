@@ -3,6 +3,7 @@
  * propio, siempre de noche y con lo mínimo: costa, ríos grandes, países, provincias y ciudades. El mar va encima de las
  * manchas: así quedan recortadas en la costa.
  */
+import { limites } from '../map/basemaps.ts';
 import * as ml from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { ExpressionSpecification, FilterSpecification, GeoJSONSource, LayerSpecification, StyleSpecification } from 'maplibre-gl';
@@ -45,7 +46,7 @@ function estilo(fundido: number): StyleSpecification {
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     sources: {
       osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
-      limites: { type: 'geojson', data: new URL('/limites.json', location.href).href, tolerance: 0.5 },
+      limites: { type: 'geojson', data: limites(), tolerance: 0.6, buffer: 16 },
       a: { type: 'geojson', data: VACIO, tolerance: 0.2 }, b: { type: 'geojson', data: VACIO, tolerance: 0.2 }, puntos: { type: 'geojson', data: VACIO }, corredor: { type: 'geojson', data: VACIO }, reales: { type: 'geojson', data: VACIO },
     },
     layers: [
@@ -58,15 +59,17 @@ function estilo(fundido: number): StyleSpecification {
       { id: 'cor-l', type: 'line', source: 'corredor', layout: { 'line-join': 'round' }, paint: { 'line-color': VIOLETA, 'line-width': ['match', ['get', 'n'], 0, 2, 1.2], 'line-dasharray': [3, 2], 'line-opacity': ['match', ['get', 'n'], 0, 0.95, 0.6] } },
       { id: 'agua', type: 'fill', ...src, 'source-layer': 'water', filter: ['!=', ['get', 'brunnel'], 'tunnel'], paint: { 'fill-color': AGUA } },
       { id: 'rios', type: 'line', ...src, 'source-layer': 'waterway', minzoom: 5, filter: ['==', ['get', 'class'], 'river'], paint: { 'line-color': AGUA, 'line-opacity': 0.55, 'line-width': zoom(5, 0.5, 8, 1.4) } },
-      ...(['br', 'lejos'] as const).flatMap((k): LayerSpecification[] => {
-        const base = { type: 'line' as const, source: 'limites', minzoom: k === 'br' ? 6.5 : 5, filter: [k === 'br' ? '==' : '!=', ['get', 'p'], 'br'] as unknown as FilterSpecification, layout: { 'line-join': 'round' as const } };
+      ...([['br', ['br'], 5.6, zoom(3, 0.3, 5, 0.4, 8, 1)], ['lejos', ['ar', 'cl'], 4.8, zoom(3, 0.35, 5, 0.6, 8, 1)]] as const).flatMap(([k, p, borde, ancho]): LayerSpecification[] => {
+        const base = { type: 'line' as const, source: 'limites', filter: ['match', ['get', 'p'], p, true, false] as unknown as FilterSpecification, layout: { 'line-join': 'round' as const } };
         return [
-          { ...base, id: `depto-${k}-s`, paint: { 'line-color': 'rgba(7,16,41,.4)', 'line-width': zoom(5, 1.6, 8, 2.8) } },
-          { ...base, id: `depto-${k}`, paint: { 'line-color': 'rgba(255,255,255,.5)', 'line-width': zoom(5, 0.5, 8, 1) } },
+          { ...base, id: `depto-${k}-s`, minzoom: borde, paint: { 'line-color': 'rgba(7,16,41,.4)', 'line-width': zoom(5, 1.6, 8, 2.8) } },
+          { ...base, id: `depto-${k}`, paint: { 'line-color': '#fff', 'line-width': ancho, 'line-opacity': k === 'br' ? zoom(3, 0.12, 5, 0.25, 6.5, 0.5) : zoom(3, 0.25, 5, 0.45, 6.5, 0.55) } },
         ];
       }),
-      linea('prov-s', [['==', ['get', 'admin_level'], 4]], 'rgba(7,16,41,.55)', zoom(3, 1.8, 7, 4)),
-      linea('prov', [['==', ['get', 'admin_level'], 4]], 'rgba(255,255,255,.8)', zoom(3, 0.7, 7, 1.8)),
+      ...([['prov-s', 'rgba(7,16,41,.55)', zoom(3, 1.8, 7, 4)], ['prov', 'rgba(255,255,255,.85)', zoom(3, 0.8, 7, 1.8)]] as const).flatMap(([id, color, ancho]): LayerSpecification[] => [
+        { id: `${id}-l`, type: 'line', source: 'limites', maxzoom: 7, filter: ['==', ['get', 'p'], 'pr'], layout: { 'line-join': 'round' }, paint: { 'line-color': color, 'line-width': ancho } },
+        linea(id, [['==', ['get', 'admin_level'], 4]], color, ancho, 7),
+      ]),
       linea('pais-s', [['==', ['get', 'admin_level'], 2], ['!=', ['get', 'disputed'], 1]], 'rgba(7,16,41,.6)', zoom(3, 2.8, 7, 4.5)),
       linea('pais', [['==', ['get', 'admin_level'], 2], ['!=', ['get', 'disputed'], 1]], 'rgba(255,255,255,.92)', zoom(3, 1.2, 7, 2.2)),
       ...nombre('pueblo', [['==', ['get', 'class'], 'town']], 6.6, zoom(6.6, 11, 8, 12.5)),

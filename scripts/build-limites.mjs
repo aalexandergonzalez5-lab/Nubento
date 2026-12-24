@@ -1,10 +1,10 @@
 /**
- * Genera public/limites.json: los límites internos de cada provincia o estado, para verlos de lejos (el mapa de fondo los trae recién
- * de cerca). Solo líneas y una sola vez cada una: van sin los bordes de provincia, país y costa, que ya se dibujan.
+ * Genera src/map/limites.json: los límites internos de cada provincia o estado, para verlos de lejos (el mapa de fondo los trae recién
+ * de cerca). Solo líneas y una sola vez cada una.
  *  - br: municipios de Paraná, Santa Catarina y Río Grande del Sur. IBGE, API de malhas.
  *  - ar: departamentos y partidos; cl: provincias. OpenStreetMap (ODbL), de las teselas de OpenFreeMap. (En el archivo de Georef los bordes
  *    de dos vecinos no coinciden y las líneas salen cortadas.)
- * Uruguay y Paraguay no hacen falta: sus departamentos vienen en el mapa de fondo como provincias.
+ *  - pr: provincias, estados y regiones de Sudamérica, y los departamentos de Uruguay y Paraguay (para OpenStreetMap son lo mismo).
  *
  * Uso: npm i --no-save topojson-server topojson-client topojson-simplify world-atlas && node scripts/build-limites.mjs
  */
@@ -26,8 +26,8 @@ const bajar = async (u) => {
 };
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const redondear = (ls) => ls.map((l) => l.map(([x, y]) => [r3(x), r3(y)]).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1])).filter((l) => l.length > 1);
-/** Área mínima (grados²) de los quiebres que quedan: unos 300 m. */
-const QUIEBRE = 1.2e-5;
+/** Área mínima (grados²) de los quiebres que quedan: unos 500 m. */
+const QUIEBRE = 4e-5;
 
 async function brasil() {
   const out = [];
@@ -38,16 +38,16 @@ async function brasil() {
   return out;
 }
 
-/** Límites de un nivel de OpenStreetMap adentro de un país (`id`: su código en Natural Earth). */
-async function osm(id, nivel, [x0, x1], [y0, y1]) {
+/** Límites de un nivel de OpenStreetMap adentro de un país (`id`: su código en Natural Earth; null: todo el rectángulo). */
+async function osm(id, nivel, [x0, x1], [y0, y1], Z = 9, quiebre = QUIEBRE) {
   const w = JSON.parse(readFileSync(createRequire(import.meta.url).resolve('world-atlas/countries-50m.json'), 'utf8'));
-  const polis = feature(w, w.objects.countries.geometries.find((x) => x.id === id)).geometry.coordinates.map((p) => p[0]);
-  const adentro = (x, y) => polis.some((r) => {
+  const polis = feature(w, w.objects.countries.geometries.find((x) => x.id === (id ?? '032'))).geometry.coordinates.map((p) => p[0]);
+  const adentro = (x, y) => !id || polis.some((r) => {
     let c = false;
     for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
     return c;
   });
-  const Z = 9, N = 2 ** Z, lon = (x) => (x / N) * 360 - 180, lat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * 180) / Math.PI;
+  const N = 2 ** Z, lon = (x) => (x / N) * 360 - 180, lat = (y) => (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / N))) * 180) / Math.PI;
   const ts = [];
   for (let x = x0; x < x1; x++) for (let y = y0; y < y1; y++) {
     let si = false;
@@ -62,7 +62,7 @@ async function osm(id, nivel, [x0, x1], [y0, y1]) {
       const l = new VectorTile(new Pbf(b)).layers.boundary;
       for (let i = 0; i < (l?.length ?? 0); i++) {
         const f = l.feature(i), E = f.extent;
-        if (f.properties.admin_level !== nivel || f.properties.maritime === 1) continue;
+        if (f.properties.admin_level !== nivel || f.properties.maritime === 1 || f.properties.disputed === 1) continue;
         for (const s of f.loadGeometry()) {
           // Cada tesela trae un borde de más que ya está en la vecina.
           let tira = [];
@@ -87,12 +87,12 @@ async function osm(id, nivel, [x0, x1], [y0, y1]) {
       }
     }
   }));
-  const t = simplify(presimplify(topology({ d: { type: 'MultiLineString', coordinates: out } })), QUIEBRE);
+  const t = simplify(presimplify(topology({ d: { type: 'MultiLineString', coordinates: out } })), quiebre);
   console.log(id, ts.length, 'teselas');
   return feature(t, t.objects.d).geometry.coordinates;
 }
 
-const [ar, br, cl] = await Promise.all([osm('032', 5, [150, 181], [286, 354]), brasil(), osm('152', 6, [146, 162], [280, 354])]);
-const features = Object.entries({ ar, br, cl }).map(([p, c]) => ({ type: 'Feature', properties: { p }, geometry: { type: 'MultiLineString', coordinates: redondear(c) } }));
+const [ar, br, cl, pr] = await Promise.all([osm('032', 5, [150, 181], [286, 354]), brasil(), osm('152', 6, [146, 162], [280, 354]), osm(null, 4, [34, 52], [58, 89], 7, 3e-4)]);
+const features = Object.entries({ ar, br, cl, pr }).map(([p, c]) => ({ type: 'Feature', properties: { p }, geometry: { type: 'MultiLineString', coordinates: redondear(c) } }));
 for (const f of features) console.log(f.properties.p, f.geometry.coordinates.length, 'líneas', f.geometry.coordinates.flat().length, 'puntos');
-writeFileSync(new URL('../public/limites.json', import.meta.url), JSON.stringify({ type: 'FeatureCollection', features }));
+writeFileSync(new URL('../src/map/limites.json', import.meta.url), JSON.stringify({ type: 'FeatureCollection', features }));

@@ -3,6 +3,7 @@
  * o un servidor OpenFreeMap self-hosted) alcanza con agregar una entrada acá:
  * el resto de la app solo conoce `beforeId` (dónde insertar capas meteorológicas).
  */
+import limitesUrl from './limites.json?url';
 import type { StyleSpecification, LayerSpecification } from 'maplibre-gl';
 
 export type Theme = 'claro' | 'oscuro';
@@ -113,6 +114,8 @@ const COLORS: Record<Theme, { prov: string; country: string; depto: string; halo
 
 const SRC = 'openmaptiles';
 const LIMITES = 'nb-limites';
+/** Dirección completa: el mapa lo pide desde otro hilo. El nombre cambia con cada versión, así que se baja una sola vez. */
+export const limites = () => new URL(limitesUrl, location.href).href;
 const isCapital = ['match', ['get', 'capital'], [2, 4], true, false];
 /** Prioridad al chocar etiquetas: capital del país, capitales de provincia, después por tamaño (rank). */
 const SORT = ['case', ['==', ['get', 'capital'], 2], 0, ['==', ['get', 'capital'], 4], 1, ['+', 2, ['coalesce', ['get', 'rank'], 10]]];
@@ -122,39 +125,30 @@ function enhance(style: StyleSpecification, theme: Theme, pueblos: Pueblos) {
   const pz = PLACE_ZOOM[pueblos];
   for (const l of style.layers) if (REPLACED.includes(l.id)) l.layout = { ...l.layout, visibility: 'none' };
   const land = ['!=', ['get', 'maritime'], 1];
-  // El mapa de fondo trae los departamentos recién de cerca: de lejos van los nuestros (scripts/build-limites.mjs).
-  style.sources[LIMITES] = { type: 'geojson', data: new URL('/limites.json', location.href).href, tolerance: 0.5, attribution: 'Municipios de Brasil: IBGE' };
-  // Línea oscura con borde claro (de noche, al revés): se distingue sobre cualquier color de nube, del gris al bordó.
-  const depto = (id: string, de: { source: string; 'source-layer'?: string }, filter: unknown, minzoom: number, maxzoom: number, k = 1): LayerSpecification[] => {
-    const ancho = (x: number) => ['interpolate', ['linear'], ['zoom'], 5, (0.75 + x) * k, 7, (1.2 + x) * k, 9, (1.5 + x) * k, 12, (1.9 + x) * k] as never;
-    // Los nuestros aparecen de a poco; los del mapa de fondo toman la posta de golpe para que no parpadee.
-    const ver = (o: number) => (minzoom === 9 ? o : ['interpolate', ['linear'], ['zoom'], minzoom, 0, minzoom + 0.2, o]) as never;
-    const base = { type: 'line' as const, ...de, minzoom, maxzoom, filter: filter as never, layout: { 'line-join': 'round' as const } };
+  // Provincias y departamentos salen de un archivo nuestro que queda guardado en el equipo (scripts/build-limites.mjs): están desde el
+  // primer momento y a cualquier distancia. De cerca, donde hace falta más detalle, siguen los del mapa de fondo.
+  style.sources[LIMITES] = { type: 'geojson', data: limites(), tolerance: 0.6, buffer: 16, attribution: 'Municipios de Brasil: IBGE' };
+  const zoom = (...xs: number[]) => ['interpolate', ['linear'], ['zoom'], ...xs] as never;
+  const nuestros = (...p: string[]) => ({ source: LIMITES, filter: ['match', ['get', 'p'], p, true, false] as never });
+  const delFondo = (...n: number[]) => ({ source: SRC, 'source-layer': 'boundary', filter: ['all', ['match', ['get', 'admin_level'], n, true, false], land] as never });
+  /** Línea oscura con borde claro (de noche, al revés): se distingue sobre cualquier color de nube, del gris al bordó. El borde va recién de cerca. */
+  const doble = (id: string, de: ReturnType<typeof nuestros> | ReturnType<typeof delFondo>, color: string, [z0, z1]: [number, number], borde: [number, number], ancho: number[], ver: number[]): LayerSpecification[] => {
+    const base = { type: 'line' as const, ...de, maxzoom: z1, layout: { 'line-join': 'round' as const } }, mas = (d: number) => zoom(...ancho.map((v, k) => (k % 2 ? v + d : v)));
+    const [desde, o] = borde;
     return [
-      { ...base, id: `${id}-halo`, paint: { 'line-color': c.halo, 'line-width': ancho(2), 'line-opacity': ver(0.65) } } as LayerSpecification,
-      { ...base, id, paint: { 'line-color': c.depto, 'line-width': ancho(0), 'line-opacity': ver(1) } } as LayerSpecification,
-    ];
+      { ...base, id: `${id}-halo`, minzoom: Math.max(z0, desde), paint: { 'line-color': c.halo, 'line-width': mas(2.1), 'line-opacity': zoom(desde, 0, desde + 1, o) } },
+      { ...base, id, minzoom: z0, paint: { 'line-color': color, 'line-width': mas(0), 'line-opacity': zoom(...ver) } },
+    ] as LayerSpecification[];
   };
-  const pais = (...p: string[]) => ['match', ['get', 'p'], p, true, false];
+  const W_DEPTO = [2, 0.35, 4, 0.5, 5, 0.75, 7, 1.2, 9, 1.5, 12, 1.9], W_PROV = [2, 0.6, 4, 1.1, 7, 2, 12, 3];
   const lines: LayerSpecification[] = [
-    // Los municipios de Brasil son mucho más chicos: de más lejos taparían el mapa.
-    ...depto('nb-depto-br', { source: LIMITES }, pais('br'), 6.5, 24),
-    ...depto('nb-depto-lejos', { source: LIMITES }, pais('ar', 'cl'), 5, 9),
+    // Los municipios de Brasil son mucho más chicos: de lejos van más suaves, para que no tapen las nubes.
+    ...doble('nb-depto-br', nuestros('br'), c.depto, [2, 24], [5.6, 0.65], W_DEPTO, [2, 0.05, 4, 0.22, 5, 0.4, 6.2, 1]),
+    ...doble('nb-depto-lejos', nuestros('ar', 'cl'), c.depto, [2, 9], [4.8, 0.65], W_DEPTO, [2, 0.3, 4, 0.5, 5.2, 1]),
     // Departamentos/partidos: ayudan a ubicarse (y los avisos del SMN van por departamento).
-    ...depto('nb-depto', { source: SRC, 'source-layer': 'boundary' }, ['all', ['match', ['get', 'admin_level'], [5, 6], true, false], land], 9, 24),
-    {
-      // Halo debajo de la línea de provincia: se distingue también encima de la lluvia y de los avisos.
-      id: 'nb-prov-halo', type: 'line', source: SRC, 'source-layer': 'boundary',
-      filter: ['all', ['==', ['get', 'admin_level'], 4], land] as never,
-      layout: { 'line-join': 'round' },
-      paint: { 'line-color': c.halo, 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 2.2, 7, 4.4, 12, 6.4] as never },
-    },
-    {
-      id: 'nb-prov', type: 'line', source: SRC, 'source-layer': 'boundary',
-      filter: ['all', ['==', ['get', 'admin_level'], 4], land] as never,
-      layout: { 'line-join': 'round' },
-      paint: { 'line-color': c.prov, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 7, 2, 12, 3] as never },
-    },
+    ...doble('nb-depto', delFondo(5, 6), c.depto, [9, 24], [4.8, 0.65], W_DEPTO, [9, 1]),
+    ...doble('nb-prov-lejos', nuestros('pr'), c.prov, [2, 7], [3, 0.75], W_PROV, [2, 0.8, 4, 1]),
+    ...doble('nb-prov', delFondo(4), c.prov, [7, 24], [3, 0.75], W_PROV, [7, 1]),
     {
       id: 'nb-country', type: 'line', source: SRC, 'source-layer': 'boundary',
       filter: ['all', ['==', ['get', 'admin_level'], 2], land, ['!=', ['get', 'disputed'], 1]] as never,
