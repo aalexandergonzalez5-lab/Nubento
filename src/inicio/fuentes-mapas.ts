@@ -31,7 +31,7 @@ const F = {
   tornadosBr: ['Tornados del sur de Brasil', 'dos Santos y otros, 2023', 'https://par.nsf.gov/servlets/purl/10510960'],
   lista: ['Lista de tornados registrados', 'Veloso-Aguila, 2024, CC BY 4.0', 'https://doi.org/10.5281/zenodo.10476311'],
   era5: ['ERA5', '30 años de clima (Copernicus)', 'https://cds.climate.copernicus.eu'],
-  osm: ['OpenStreetMap', 'Fondo del mapa, con OpenFreeMap y OpenMapTiles', 'https://www.openstreetmap.org/copyright'],
+  osm: ['OpenStreetMap', 'Fondo y límites del mapa, con OpenFreeMap y OpenMapTiles. Municipios de Brasil: IBGE', 'https://www.openstreetmap.org/copyright'],
   limites: ['Zonas', 'Países de Natural Earth y provincias del IGN', 'https://www.naturalearthdata.com/'],
 } satisfies Record<string, Fuente>;
 type Id = keyof typeof F;
