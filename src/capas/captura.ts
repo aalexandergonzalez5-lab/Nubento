@@ -8,7 +8,7 @@
 import { SAT_REGION } from '../../shared/satelite.ts';
 import { AGE_CLASSES, SIZE_SCALE } from './rayos.ts';
 import type { PintorMegas } from './megas-anim.ts';
-import { LLEVAR_MIN } from './con-la-nube.ts';
+import { LLEVAR_MIN } from '../../shared/con-la-nube.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import { colorDe, enEscala, posEscala, type Palette } from './paletas.ts';
 

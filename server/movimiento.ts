@@ -2,7 +2,7 @@
  * Desplazamiento de las nubes entre dos imágenes infrarrojas: flujo óptico de Lucas y Kanade (1981) por niveles, de lo grande a
  * lo chico (Bouguet 2000), mirando solo lo frío: el suelo que se calienta con el sol no «se mueve». shared/movimiento.ts.
  */
-import { gzipSync } from 'node:zlib';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { MOV_H, MOV_U, MOV_W } from '../shared/movimiento.ts';
 import { SAT_GRID } from '../shared/satelite.ts';
 
@@ -112,6 +112,13 @@ export class Movimientos {
   private sat: { guardadas(): { id: string; t: number }[]; irFrame(id: string): { ir: Uint8Array } | null };
   constructor(sat: Movimientos['sat']) {
     this.sat = sat;
+  }
+  private abierto: { z: Buffer; m: Int8Array } | null = null;
+  /** Lo mismo que `entre`, sin comprimir. */
+  ver(a: number, b: number): Int8Array | null {
+    const z = this.entre(a, b);
+    if (z && this.abierto?.z !== z) this.abierto = { z, m: new Int8Array(gunzipSync(z)) };
+    return z && this.abierto!.m;
   }
   /** Entre las imágenes de esas horas (ms). null: falta alguna. */
   entre(a: number, b: number): Buffer | null {

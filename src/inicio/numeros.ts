@@ -2,7 +2,8 @@
 import { CHANCE_TEXT, consensus, type ModelsPointResponse } from '../../shared/modelos.ts';
 import { HORAS, PARTES, partesDe } from '../../shared/riesgo.ts';
 import { rumbo, type HistorialEstacion, type PuntoHist } from '../../shared/estaciones.ts';
-import type { EstacionCerca, SuperficieModelo } from '../../shared/inicio.ts';
+import type { EstacionCerca, InicioResponse, SuperficieModelo } from '../../shared/inicio.ts';
+import { NUBE } from '../../shared/nubes.ts';
 import { hace } from '../estaciones/ficha.ts';
 import { esc } from '../ui/panel.ts';
 import { iconoSvg } from '../warnings/iconos.ts';
@@ -49,6 +50,23 @@ const hpa = (x: number) => `${Math.round(x)} hPa`;
 /** Sin ninguna estación cerca: todo sale del modelo. */
 export const SIN_ESTACION = { id: '', temp: null, rocio: null, st: null, hum: null, viento: null, dir: null, rafaga: null, presion: null, presionEn: null, lluvia: null, cielo: null, alt: null } as unknown as EstacionCerca;
 export const cieloModelo = (m: SuperficieModelo): string => (m.nubes <= 12 ? 'Despejado' : m.nubes <= 50 ? 'Algo nublado' : m.nubes <= 87 ? 'Mayormente nublado' : 'Nublado');
+
+const cuanto = (p: number) => (p <= 0.12 ? 'Despejado' : p <= 0.5 ? 'Algo nublado' : p <= 0.87 ? 'Mayormente nublado' : 'Nublado');
+/** Lo que el satélite no ve y un observador o un sensor sí: lluvia, niebla, bruma, nieve. */
+const FENOMENO = /lluvi|llovizn|tormenta|chaparr|nieve|nevad|precipit|granizo|niebla|neblina|bruma|humo|polvo/i;
+const frase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+/**
+ * Cómo está el cielo: el satélite, que mira justo tu zona. Si una estación a 30 km o menos informó hace poco lluvia o niebla, manda
+ * ella. Sin satélite, la estación; y si no, el modelo. `luego`: solo si en una hora cambia bastante.
+ */
+export function cieloAhora(d: InicioResponse, now: number): { txt: string; de: string; luego: string } | null {
+  const e = d.estacion, c = d.cielo, m = d.modelo;
+  const luego = c?.luego && Math.abs(c.luego.cubierto - c.cubierto) >= 0.35
+    ? c.luego.cubierto > c.cubierto ? `Se vienen más nubes desde el ${rumbo(c.luego.de)}${c.luego.tipo ? `: ${NUBE[c.luego.tipo].nombre.toLowerCase()}` : ''}.` : 'En la próxima hora se iría despejando.' : '';
+  if (e?.cielo && ((e.km <= 30 && now - Date.parse(e.t) < 80 * 60_000 && FENOMENO.test(e.cielo)) || !c)) return { txt: frase(e.cielo), de: '', luego };
+  if (c) return { txt: `${cuanto(c.cubierto)}${c.llueve ? ', puede estar lloviendo' : ''}`, de: `${c.tipo && c.cubierto > 0.12 ? `${c.tipo === 'yu' ? 'Yunque' : NUBE[c.tipo].nombre} · ` : ''}satélite ${hora(Date.parse(c.hora))}`, luego };
+  return m ? { txt: cieloModelo(m), de: 'Cielo según el modelo', luego: '' } : null;
+}
 
 /** Lo que se mira primero, debajo de la temperatura. Lo que la estación no informa se completa con el modelo, y lo dice. */
 export function ahoraDatos(e: EstacionCerca, m: SuperficieModelo | null, h: HistorialEstacion | null, sol: { sale: number | null; sePone: number | null } | null, now: number): string {

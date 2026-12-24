@@ -3,7 +3,7 @@
 .ini[hidden] { display: none; }
 .en-inicio :is(.topbar, .rbar, .panel, .est-card) { visibility: hidden; }
 
-.ini-cielo { position: relative; height: clamp(170px, 24svh, 260px); }
+.ini-cielo { position: relative; height: clamp(236px, 30svh, 290px); }
 .ci { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .ci-arco { fill: none; stroke-width: 1.5; stroke-dasharray: 1 6; stroke-linecap: round; }
 .ci-arco.sol { stroke: #ffe08a; }
@@ -494,13 +494,31 @@ button.ini-ver { cursor: pointer; }
 /* Sobre el cielo: la tormenta que se puede ver y los puntos cardinales. */
 .ini-cielo .ini-aire { position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 8px; max-width: 1160px; margin: 0 auto; padding: 8px 14px 0; }
 .ini-aire > :first-child { flex: 1; min-width: 0; }
-.ini-aire .ini-b[aria-pressed=false] { opacity: .6; }
+.ini-aire [data-i=vuelta] svg path { transform-origin: 12px 12px; transition: transform .3s; }
+.ini-aire [data-lado=S] svg path { transform: rotate(180deg); }
+.no-anim .ini-aire svg path { transition: none; }
 .ini-mirar { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; min-height: 48px; padding: 6px 14px 6px 11px; border: 0; border-radius: 14px; background: rgb(5 16 48 / .72); color: #fff; font: inherit; line-height: 1.25; text-align: left; cursor: pointer; }
 .ini-mirar svg { flex: none; color: #ffd257; }
 .ini-mirar b { display: block; font-size: 14.5px; }
 .ini-mirar small { display: block; font-size: 13px; color: #d6e2ff; }
-.ci-card { fill: #fff; font-size: 13.5px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: rgb(5 16 48 / .55); stroke-width: 3px; }
-.ci-card.c2 { font-size: 11.5px; opacity: .85; }
+.ci-card { fill: var(--muted); font-size: 13px; font-weight: 700; text-anchor: middle; }
+/* Las nubes del satélite, según el tipo y la luz que hay (--l). */
+.cn-b { fill: color-mix(in srgb, #fff calc(var(--l) * 100%), #2c3856); }
+.cn-s { fill: color-mix(in srgb, #dfe5ee calc(var(--l) * 100%), #28334f); }
+.cn-g { fill: color-mix(in srgb, #c3ccd9 calc(var(--l) * 100%), #28334f); }
+.cn-o { fill: color-mix(in srgb, #8d99ac calc(var(--l) * 100%), #1c263f); }
+.cn-h { fill: none; stroke: color-mix(in srgb, #fff calc(var(--l) * 100%), #4a5878); stroke-width: 3.5; stroke-linecap: round; opacity: .8; }
+.cn-h.f { stroke-width: 9; opacity: .32; }
+.to { cursor: pointer; }
+.to-c { fill: color-mix(in srgb, #f6f8fc calc(var(--l) * 100%), #34405f); }
+.to-m { fill: color-mix(in srgb, #c5cfde calc(var(--l) * 100%), #2a3553); }
+.to-s { fill: color-mix(in srgb, #66748d calc(var(--l) * 100%), #161f36); }
+.to-l { fill: none; stroke: #a9c4ee; stroke-width: 2; opacity: .7; }
+.to-r { fill: #ffd23d; stroke: #7a4b00; stroke-width: .8; }
+.to-t { fill: #fff; font-size: 13.5px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: rgb(5 16 48 / .7); stroke-width: 3.5px; }
+.ci-llu { fill: none; stroke: #cfe0fb; stroke-width: 1.4; stroke-linecap: round; opacity: .55; }
+.ini-luego { padding: 8px 0 2px; font-size: 15px; font-weight: 600; }
+.ci-card.c2 { font-size: 11.5px; font-weight: 600; }
 .ini-3d { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 16px; }
 .ini-3d button { display: flex; align-items: center; gap: 13px; min-height: 62px; padding: 10px 16px; border: 0; border-radius: 16px; background: var(--bg); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
 .ini-3d svg { flex: none; color: var(--accent); }

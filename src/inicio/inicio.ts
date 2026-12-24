@@ -27,7 +27,7 @@ import { fuentesHtml } from './fuentes-mapas.ts';
 import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraHtml } from './severo.ts';
 import type { MapaRiesgo } from './mapa-riesgo.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
-import { ahoraDatos, cercanasHtml, cieloModelo, estacionHtml, porModeloHtml, proximasHtml, SIN_ESTACION } from './numeros.ts';
+import { ahoraDatos, cercanasHtml, cieloAhora, estacionHtml, porModeloHtml, proximasHtml, SIN_ESTACION } from './numeros.ts';
 import { alrededorSvg, dichoTormenta, paraMirar, resumen } from './alrededor.ts';
 import { cambioLuz, contraAyer, duracion, fecha, hora, n0, n1, nombreDia, nubes, rayoCerca, veredicto, type Veredicto } from './texto.ts';
 
@@ -70,8 +70,6 @@ export interface InicioCtx {
 const CADA_MS = 2 * 60_000;
 const DIA = 86_400_000;
 const LS_RECIENTES = 'nb.lugares';
-/** Los puntos cardinales, acá y en la cámara. */
-const cardinales = () => localStorage.getItem('nb.cardinales') !== '0';
 /** Sin ubicación se muestra el cielo de acá, dicho con todas las letras. */
 const CAPITAL = { lon: -58.38, lat: -34.6 };
 
@@ -128,7 +126,7 @@ export class Inicio {
           <button type="button" class="ini-lugar" data-i="buscar"></button>
           <button type="button" class="ini-b" data-i="campana" aria-label="Avisos al celu">${ICO.campana}<i></i></button>
           <button type="button" class="ini-b" data-i="ajustes" aria-label="Ajustes">${ICO.ajustes}</button></header>
-        <div class="ini-aire"><div data-s="mirar"></div><button type="button" class="ini-b" data-i="cardinales" aria-label="Puntos cardinales" title="Puntos cardinales">${trazo('<circle cx="12" cy="12" r="9"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>', 22)}</button></div>
+        <div class="ini-aire"><div data-s="mirar"></div><button type="button" class="ini-b" data-i="vuelta">${trazo('<circle cx="12" cy="12" r="9"/><path d="M12 5.500l3 6.500H9z" fill="currentColor"/><path d="M9 12l3 6.500 3-6.500"/>', 23)}</button></div>
       </div>
       <main class="ini-suelo">
         <div data-s="lugares"></div>
@@ -379,6 +377,8 @@ export class Inicio {
     if (t.getBoundingClientRect().top < 0) this.host.scrollTo({ top: this.host.scrollTop + t.getBoundingClientRect().top - 6 });
   }
 
+  /** Para dónde eligió mirar; null: lo decide el dibujo. */
+  private lado: 'N' | 'S' | null = null;
   private pintarCielo() {
     const box = this.host.querySelector<HTMLElement>('.ini-cielo')!;
     const svg = box.querySelector<SVGSVGElement>('.ci')!;
@@ -388,13 +388,18 @@ export class Inicio {
     const d = this.dato;
     const alt = this.astro?.sol.alt ?? Math.asin(cosZenith(q.lat, q.lon, Date.now())) * (180 / Math.PI);
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    box.querySelector('[data-i=cardinales]')!.setAttribute('aria-pressed', String(cardinales()));
-    const html = cieloSvg({ w, h, cardinales: cardinales(), alt, astro: this.astro, nubes: nubes(d?.estacion?.cielo ?? null) ?? (d?.modelo ? d.modelo.nubes / 100 : 0), tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? d?.modelo?.viento ?? null });
+    // Si hay una tormenta para mirar, se mira hacia ella; si no, al norte, por donde pasa el Sol.
+    const tm = paraMirar(d?.tormentas?.lista ?? []), lado = this.lado ?? (tm && tm.km > 0 && Math.cos((tm.hacia * Math.PI) / 180) < -0.05 ? 'S' : 'N');
+    const vuelta = box.querySelector<HTMLElement>('[data-i=vuelta]')!;
+    vuelta.dataset.lado = lado;
+    vuelta.title = `Mirar al ${lado === 'N' ? 'sur' : 'norte'}`;
+    vuelta.setAttribute('aria-label', vuelta.title);
+    const html = cieloSvg({ w, h, lado, sat: d?.cielo ?? null, tormentas: d?.tormentas?.lista ?? [], alt, astro: this.astro, nubes: d?.cielo ? d.cielo.tapa : nubes(d?.estacion?.cielo ?? null) ?? (d?.modelo ? d.modelo.nubes / 100 : 0), tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? d?.modelo?.viento ?? null });
     if (svg.dataset.k === html) return;
     svg.dataset.k = html;
     svg.innerHTML = html;
     const s = this.astro?.sol, l = this.astro?.luna;
-    svg.setAttribute('aria-label', `El cielo mirando al norte${s && l ? `: Sol ${s.alt > 0 ? `a ${Math.round(s.alt)}° de altura` : 'debajo del horizonte'}, Luna ${l.alt > 0 ? `a ${Math.round(l.alt)}°` : 'debajo del horizonte'}` : ''}`);
+    svg.setAttribute('aria-label', `El cielo mirando al ${lado === 'N' ? 'norte' : 'sur'}${s && l ? `: Sol ${s.alt > 0 ? `a ${Math.round(s.alt)}° de altura` : 'debajo del horizonte'}, Luna ${l.alt > 0 ? `a ${Math.round(l.alt)}°` : 'debajo del horizonte'}` : ''}`);
   }
 
   private lugaresHtml() {
@@ -413,13 +418,11 @@ export class Inicio {
 
   private ahoraHtml(d: InicioResponse | null) {
     const e = d?.estacion, m = d?.modelo ?? null;
-    if (!e && m)
-      return `<div class="ini-temp"><p class="ini-num">${n0(m.temp)}<sup>°</sup></p><div><p class="ini-cie">${cieloModelo(m)}</p><p>Según el modelo ${m.nombre}</p></div></div>${ahoraDatos(SIN_ESTACION, m, null, this.astro?.sol ?? null, Date.now())}`;
-    if (!e) return `<p class="ini-esp">${d ? 'No hay una estación oficial con datos recientes a menos de 120 km.' : this.error ? 'No pudimos conectarnos. Probamos de nuevo en un minuto.' : 'Buscando la estación más cercana…'}</p>`;
-    const ay = contraAyer(e.temp!, Date.parse(e.t), this.puntos);
-    const st = e.st !== null && Math.abs(e.st - e.temp!) >= 1 ? `Se sienten ${n0(e.st)}°` : '';
-    return `<div class="ini-temp"><p class="ini-num">${n0(e.temp!)}<sup>°</sup></p>
-        <div><p class="ini-cie">${esc(e.cielo ? e.cielo.charAt(0).toUpperCase() + e.cielo.slice(1).toLowerCase() : m ? cieloModelo(m) : st || 'Temperatura medida')}</p>${!e.cielo && m ? '<p>Cielo según el modelo</p>' : ''}${(e.cielo || m) && st ? `<p>${st}</p>` : ''}${ay ? `<p>${ay}</p>` : ''}</div></div>${ahoraDatos(e, m, this.historia, this.astro?.sol ?? null, Date.now())}`;
+    if (!e && !m) return `<p class="ini-esp">${d ? 'No hay una estación oficial con datos recientes a menos de 120 km.' : this.error ? 'No pudimos conectarnos. Probamos de nuevo en un minuto.' : 'Buscando la estación más cercana…'}</p>`;
+    const ay = e ? contraAyer(e.temp!, Date.parse(e.t), this.puntos) : '', c = cieloAhora(d!, Date.now());
+    const st = e && e.st !== null && Math.abs(e.st - e.temp!) >= 1 ? `Se sienten ${n0(e.st)}°` : '';
+    return `<div class="ini-temp"><p class="ini-num">${n0(e ? e.temp! : m!.temp)}<sup>°</sup></p>
+        <div><p class="ini-cie">${esc(c?.txt ?? (st || 'Temperatura medida'))}</p>${c && st ? `<p>${st}</p>` : ''}${ay ? `<p>${ay}</p>` : ''}${e ? '' : `<p>Temperatura del modelo ${m!.nombre}</p>`}${c?.de ? `<p class="ini-de">${c.de}</p>` : ''}</div></div>${c?.luego ? `<p class="ini-luego">${c.luego}</p>` : ''}${ahoraDatos(e ?? SIN_ESTACION, m, e ? this.historia : null, this.astro?.sol ?? null, Date.now())}`;
   }
 
   private nubiHtml(v: Veredicto | null, dia: boolean) {
@@ -485,7 +488,7 @@ export class Inicio {
   private mirarHtml(d: InicioResponse | null) {
     const t = this.c.otro() ? null : paraMirar(d?.tormentas?.lista ?? []);
     if (!t) return '';
-    const r = rumbo(t.hacia), que = t.km === 0 ? 'Tormenta sobre tu zona' : t.eta !== null && !t.baja ? `${t.firme === false ? 'Puede acercarse' : 'Se acerca'} una tormenta desde el ${r}` : `Tormenta al ${r}, a ${n0(t.km)} km`;
+    const r = rumbo(t.hacia), que = t.km === 0 ? 'Tormenta sobre tu zona' : t.eta !== null && !t.baja ? `${t.firme === false ? 'Puede venir' : 'Se acerca'} una tormenta del ${r}` : `Tormenta al ${r}, a ${n0(t.km)} km`;
     return `<button type="button" class="ini-mirar" data-tresd="camara" data-hacia="${Math.round(t.hacia)}">${trazo('<path d="M4 8h3l1.5-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13.300" r="3.300"/>', 24)}<span><b>${que}</b><small>Podés verla en Nubes 3D (cámara)</small></span></button>`;
   }
 
@@ -686,7 +689,7 @@ export class Inicio {
     if (ec) return this.c.abrirEstacion(ec);
     const b = t.closest<HTMLElement>('[data-i]');
     switch (b?.dataset.i) {
-      case 'cardinales': localStorage.setItem('nb.cardinales', cardinales() ? '0' : '1'); return this.pintarCielo();
+      case 'vuelta': this.lado = b.dataset.lado === 'N' ? 'S' : 'N'; return this.pintarCielo();
       case 'buscar': return this.c.buscar();
       case 'campana': return this.c.campana();
       case 'ajustes': return this.c.ajustes();

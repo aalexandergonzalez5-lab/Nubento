@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
 import { alturaDe, BARRIDO_MS, derecho, derechoCon, paralaje } from '../../shared/paralaje.ts';
 import { SAT_GRID as G, VIS_GRID, satCode, satTemp } from '../../shared/satelite.ts';
-import { llevado, par, velocidad } from '../../src/capas/con-la-nube.ts';
+import { llevado, par, velocidad } from '../../shared/con-la-nube.ts';
 import { MOV_H, MOV_PASO, MOV_U, MOV_W } from '../../shared/movimiento.ts';
 import { HistoriaSat } from '../providers/goes/historia.ts';
 

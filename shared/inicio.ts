@@ -1,4 +1,5 @@
 /** Lo que muestra la pantalla de inicio de un lugar (GET /api/inicio): tipos compartidos servidor ↔ web. */
+import type { NubeId } from './nubes.ts';
 import type { Chance, Grado } from './modelos.ts';
 import type { EstacionMeteo } from './estaciones.ts';
 import type { Clase, Peligros } from './peligros.ts';
@@ -123,12 +124,37 @@ export interface SuperficieModelo {
   nubes: number;
 }
 
+/** Las nubes hacia un lado, a cierta distancia: la más común ahí. */
+export interface ParteCielo {
+  az: number;
+  km: number;
+  tipo: NubeId;
+  /** Parte cubierta (0 a 1) y altura del tope (km). */
+  cubierto: number;
+  alto: number;
+}
+/** El cielo del lugar según el satélite. */
+export interface CieloSat {
+  hora: string;
+  cubierto: number;
+  /** Cuánta luz tapan (0 a 1): un cirrus cubre pero deja pasar el sol. */
+  tapa: number;
+  tipo: NubeId | null;
+  partes: ParteCielo[];
+  /** Lo que llegaría en una hora si las nubes siguen como van, y de dónde. null: casi no se mueven o no se sabe. */
+  luego: { cubierto: number; tipo: NubeId | null; de: number } | null;
+  /** Llueve ahí según la lluvia estimada. */
+  llueve: boolean;
+}
+
 export interface InicioResponse {
   generado: string;
   /** Se le pueden hacer preguntas libres a Nubi. */
   ia: boolean;
   estacion: EstacionCerca | null;
   modelo?: SuperficieModelo | null;
+  /** null: sin imagen reciente. */
+  cielo?: CieloSat | null;
   /** Otras oficiales alrededor, repartidas para que no se amontonen en el dibujo. */
   vecinas: EstacionCerca[];
   /** Las que siguen en distancia a la principal, sin repartir. */
