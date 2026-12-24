@@ -107,11 +107,12 @@ const REPLACED = [
 ];
 
 const COLORS: Record<Theme, { prov: string; country: string; depto: string; halo: string; text: string; city: string; town: string; state: string; dot: string }> = {
-  claro: { prov: '#8a94a6', country: '#4b5563', depto: '#aab2bf', halo: 'rgba(255,255,255,0.9)', text: '#111827', city: '#1f2937', town: '#374151', state: '#6b7280', dot: '#111827' },
-  oscuro: { prov: '#7b8aa3', country: '#b6c2d4', depto: '#4a566a', halo: 'rgba(2,6,23,0.9)', text: '#f8fafc', city: '#e2e8f0', town: '#cbd5e1', state: '#8796ad', dot: '#f8fafc' },
+  claro: { prov: '#5b667a', country: '#4b5563', depto: '#78839a', halo: 'rgba(255,255,255,0.9)', text: '#111827', city: '#1f2937', town: '#374151', state: '#6b7280', dot: '#111827' },
+  oscuro: { prov: '#a9b6cc', country: '#b6c2d4', depto: '#71809c', halo: 'rgba(2,6,23,0.9)', text: '#f8fafc', city: '#e2e8f0', town: '#cbd5e1', state: '#8796ad', dot: '#f8fafc' },
 };
 
 const SRC = 'openmaptiles';
+const LIMITES = 'nb-limites';
 const isCapital = ['match', ['get', 'capital'], [2, 4], true, false];
 /** Prioridad al chocar etiquetas: capital del país, capitales de provincia, después por tamaño (rank). */
 const SORT = ['case', ['==', ['get', 'capital'], 2], 0, ['==', ['get', 'capital'], 4], 1, ['+', 2, ['coalesce', ['get', 'rank'], 10]]];
@@ -121,16 +122,30 @@ function enhance(style: StyleSpecification, theme: Theme, pueblos: Pueblos) {
   const pz = PLACE_ZOOM[pueblos];
   for (const l of style.layers) if (REPLACED.includes(l.id)) l.layout = { ...l.layout, visibility: 'none' };
   const land = ['!=', ['get', 'maritime'], 1];
+  // El mapa de fondo trae los departamentos recién de cerca: de lejos van los nuestros (scripts/build-limites.mjs).
+  style.sources[LIMITES] = { type: 'geojson', data: new URL('/limites.json', location.href).href, tolerance: 0.5, attribution: 'Municipios de Brasil: IBGE' };
+  const lejos = (id: string, p: string[], minzoom: number, maxzoom: number): LayerSpecification => ({
+    id, type: 'line', source: LIMITES, minzoom, maxzoom,
+    filter: ['match', ['get', 'p'], p, true, false] as never,
+    layout: { 'line-join': 'round' },
+    paint: {
+      'line-color': c.depto,
+      'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 9, 1.1, 12, 1.5] as never,
+      'line-opacity': ['interpolate', ['linear'], ['zoom'], minzoom, 0, minzoom + 0.7, 0.85] as never,
+    },
+  });
   const lines: LayerSpecification[] = [
+    lejos('nb-depto-lejos', ['ar', 'cl'], 5, 9),
+    // Los municipios de Brasil son mucho más chicos: de más lejos taparían el mapa.
+    lejos('nb-depto-br', ['br'], 6.5, 24),
     {
       // Departamentos/partidos: ayudan a ubicarse (y los avisos del SMN van por departamento).
-      id: 'nb-depto', type: 'line', source: SRC, 'source-layer': 'boundary', minzoom: 6.5,
+      id: 'nb-depto', type: 'line', source: SRC, 'source-layer': 'boundary', minzoom: 9,
       filter: ['all', ['match', ['get', 'admin_level'], [5, 6], true, false], land] as never,
       paint: {
         'line-color': c.depto,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 6.5, 0.5, 9, 0.9, 12, 1.4] as never,
-        'line-opacity': ['interpolate', ['linear'], ['zoom'], 6.5, 0.5, 8, 0.9] as never,
-        'line-dasharray': [3, 2],
+        'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.1, 12, 1.5] as never,
+        'line-opacity': 0.85,
       },
     },
     {
