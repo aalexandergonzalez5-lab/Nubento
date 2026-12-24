@@ -84,7 +84,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
   return out;
 }
 
-const slim = (x: LongFlash, path: boolean) => ({ t: new Date(x.t0).toISOString(), s: Math.round((x.t1 - x.t0) / 100) / 10, km: x.km, lon: x.lon, lat: x.lat, a: x.a, b: x.b, parts: x.parts, ...(path ? { pts: x.pts, edges: x.edges } : {}) });
+const slim = (x: LongFlash, path: boolean) => ({ t: new Date(x.t0).toISOString(), s: Math.round((x.t1 - x.t0) / 100) / 10, km: x.km, lon: x.lon, lat: x.lat, a: x.a, b: x.b, parts: x.parts, ...(x.junto ? { junto: x.junto } : {}), ...(x.salto ? { salto: x.salto } : {}), ...(path ? { pts: x.pts, edges: x.edges } : {}) });
 
 export class GlmFeed {
   private files = new Map<string, { start: number; end: number; flashes: Flash[]; groups?: Groups }>();

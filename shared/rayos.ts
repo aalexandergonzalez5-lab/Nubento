@@ -24,6 +24,10 @@ export interface LightningResponse {
 }
 
 /** Un rayo largo (largo = mayor distancia entre dos de sus pedazos de luz; ver server/providers/glm/largos.ts). */
+/** Una unión más larga que esto (km) es un tramo donde el satélite no vio luz: va punteada. */
+export const HUECO_KM = 20;
+export const kmEntre = (a: number[], b: number[]) => Math.hypot((a[1] - b[1]) * 111.2, (a[0] - b[0]) * 111.2 * Math.cos((a[1] * Math.PI) / 180));
+
 export interface LongFlashMark {
   /** Inicio (ISO). */
   t: string;
@@ -38,6 +42,10 @@ export interface LongFlashMark {
   b: [number, number];
   /** Rayos del procesamiento del satélite que se unieron en este. */
   parts: number;
+  /** Cayó pegado a otro a la vez y se midió aparte: lo que darían si fueran uno solo (km). */
+  junto?: number;
+  /** En algún momento la luz saltó esta distancia (km): el largo queda en duda. */
+  salto?: number;
   /** Forma aproximada: puntos (lon, lat, segundos desde el inicio) y uniones entre ellos. */
   pts?: [number, number, number][];
   edges?: [number, number][];

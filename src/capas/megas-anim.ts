@@ -4,7 +4,10 @@
  * Lo mismo dibuja el mapa (en un lienzo encima) y el video.
  */
 import type { Map as MlMap } from 'maplibre-gl';
-import type { LongFlashMark } from '../../shared/rayos.ts';
+import { HUECO_KM, kmEntre, type LongFlashMark } from '../../shared/rayos.ts';
+
+/** El largo; con «~» si la medida tiene dudas. */
+export const kmTxt = (f: LongFlashMark) => `${f.junto || f.salto ? '~' : ''}${Math.round(f.km)} km`;
 
 const QUIETO = 0.35, APAGA = 0.6, TONOS = 6;
 /** Segundos en pantalla que tarda en recorrerse: más largo el que más duró. */
@@ -13,12 +16,13 @@ export const crece = (s: number) => Math.min(1.8, Math.max(0.9, s * 0.25));
 interface Mega {
   t: number;
   km: number;
+  cartel: string;
   crece: number;
   /** En el mundo (0 a 1), para no proyectar punto por punto en cada cuadro. */
   xs: Float64Array;
   ys: Float64Array;
   /** Uniones: del punto que se iluminó antes al de después, y entre qué momentos (0 a 1). */
-  uniones: { i: number; j: number; a: number; b: number; tono: number; canal: boolean }[];
+  uniones: { i: number; j: number; a: number; b: number; tono: number; canal: boolean; hueco: boolean }[];
   ini: number;
   cx: number;
   cy: number;
@@ -50,19 +54,25 @@ function camino(pts: [number, number, number][], edges: [number, number][], ini:
   return out;
 }
 
+/** El canal de un rayo: de donde empezó a cada extremo. Las uniones (i · 1000 + j) que no están son ramas. */
+export function canalDe(f: LongFlashMark): Set<number> {
+  const pts = f.pts ?? [];
+  return camino(pts, f.edges ?? [], pts.reduce((m, p, i) => (p[2] < pts[m][2] ? i : m), 0), [f.a, f.b]);
+}
+
 export function preparar(f: LongFlashMark): Mega | null {
   const pts = f.pts ?? [];
   if (!pts.length || !f.edges?.length) return null;
   const dur = Math.max(0.001, ...pts.map((p) => p[2]));
   // El canal: de donde empezó a cada extremo. Lo demás son ramas y va más fino, así se sigue el recorrido.
-  const ini = pts.reduce((m, p, i) => (p[2] < pts[m][2] ? i : m), 0), canal = camino(pts, f.edges, ini, [f.a, f.b]);
+  const ini = pts.reduce((m, p, i) => (p[2] < pts[m][2] ? i : m), 0), canal = canalDe(f);
   const uniones = f.edges.map(([p, q]) => {
     const [i, j] = pts[p][2] <= pts[q][2] ? [p, q] : [q, p], b = pts[j][2] / dur;
     // Dos pedazos que se vieron a la vez igual se unen de a poco: nada aparece de golpe.
     const largo = Math.max(0.05, b - pts[i][2] / dur), fin = Math.max(b, largo);
-    return { i, j, a: fin - largo, b: fin, tono: Math.round(b * (TONOS - 1)), canal: canal.has(p * 1000 + q) };
+    return { i, j, a: fin - largo, b: fin, tono: Math.round(b * (TONOS - 1)), canal: canal.has(p * 1000 + q), hueco: kmEntre(pts[p], pts[q]) > HUECO_KM };
   });
-  return { t: Date.parse(f.t), km: f.km, crece: crece(f.s), xs: Float64Array.from(pts, (p) => mx(p[0])), ys: Float64Array.from(pts, (p) => my(p[1])), uniones, ini, cx: mx(f.lon), cy: my(f.lat), nace: null };
+  return { t: Date.parse(f.t), km: f.km, cartel: kmTxt(f), crece: crece(f.s), xs: Float64Array.from(pts, (p) => mx(p[0])), ys: Float64Array.from(pts, (p) => my(p[1])), uniones, ini, cx: mx(f.lon), cy: my(f.lat), nace: null };
 }
 
 /** Por dónde va una unión cuando el rayo va por `p` (0: no empezó; 1: entera). */
@@ -103,12 +113,12 @@ export class PintorMegas {
     g.lineCap = g.lineJoin = 'round';
     for (const m of vivos) {
       const seg = s - m.nace!, p = Math.min(1, seg / m.crece), brillo = 1 - Math.min(1, Math.max(0, (seg - m.crece) / QUIETO)), a = 1 - Math.min(1, Math.max(0, (seg - m.crece - QUIETO) / APAGA));
-      const w = w0 * (m.km >= 200 ? 1.25 : 1), todo = new Path2D(), ramas = new Path2D(), tonos: (Path2D | undefined)[] = [], puntas: [number, number][] = [];
+      const w = w0 * (m.km >= 200 ? 1.25 : 1), todo = new Path2D(), ramas = new Path2D(), huecos = new Path2D(), tonos: (Path2D | undefined)[] = [], puntas: [number, number][] = [];
       for (const u of m.uniones) {
         const f = avance(u, p);
         if (!f) continue;
         const x0 = m.xs[u.i] * e + ox, y0 = m.ys[u.i] * e + oy, x1 = x0 + (m.xs[u.j] - m.xs[u.i]) * e * f, y1 = y0 + (m.ys[u.j] - m.ys[u.i]) * e * f;
-        for (const c of u.canal ? [todo, (tonos[u.tono] ??= new Path2D())] : [ramas]) c.moveTo(x0, y0), c.lineTo(x1, y1);
+        for (const c of u.hueco ? [huecos] : u.canal ? [todo, (tonos[u.tono] ??= new Path2D())] : [ramas]) c.moveTo(x0, y0), c.lineTo(x1, y1);
         if (f < 1 && u.canal) puntas.push([x1, y1]);
       }
       const trazo = (c: Path2D, color: string, ancho: number, alfa: number) => { g.strokeStyle = color; g.lineWidth = ancho * w; g.globalAlpha = alfa * a; g.stroke(c); };
@@ -117,6 +127,9 @@ export class PintorMegas {
       if (brillo > 0) trazo(todo, '#93c5fd', 11, 0.28 * brillo), trazo(todo, '#93c5fd', 7, 0.35 * brillo);
       trazo(todo, '#1e1b4b', 5, 0.75);
       tonos.forEach((c, i) => c && trazo(c, COLORES[i], 3, 1));
+      g.setLineDash([3 * w, 5 * w]);
+      trazo(huecos, '#e0f2fe', 1.6, 0.85);
+      g.setLineDash([]);
       const punto = (x: number, y: number, radio: number, alfa: number, col = '#fff') => { g.globalAlpha = alfa * a; g.fillStyle = col; g.beginPath(); g.arc(x, y, radio * w, 0, 7); g.fill(); };
       // Donde empezó: un destello que se abre.
       const x = m.xs[m.ini] * e + ox, y = m.ys[m.ini] * e + oy, d = Math.min(1, seg / 0.45);
@@ -124,7 +137,7 @@ export class PintorMegas {
       punto(x, y, 4.6, 0.9, '#1e1b4b');
       punto(x, y, 3.3, 1);
       for (const [px, py] of puntas) punto(px, py, 7, 0.35, '#93c5fd'), punto(px, py, 3, 1);
-      if (p > 0.7) carteles.push({ x: m.cx * e + ox, y: m.cy * e + oy, t: `${Math.round(m.km)} km`, a: a * Math.min(1, (p - 0.7) / 0.3) });
+      if (p > 0.7) carteles.push({ x: m.cx * e + ox, y: m.cy * e + oy, t: m.cartel, a: a * Math.min(1, (p - 0.7) / 0.3) });
     }
     // Los largos, sin pisarse: primero el más grande.
     const px = 12.5 * w0, puestos: { x: number; y: number }[] = [];

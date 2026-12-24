@@ -24,8 +24,15 @@ import type { Groups } from './parse.ts';
 export const MEGA_KM = 100;
 export const JOIN_KM = 16.5;
 export const JOIN_MS = 330;
+/**
+ * Criterio de Nubento, medido el 24/12/2026 en 23 megarrayos (31.025 pedazos): dentro de un mismo rayo del LCFA, el 99 % de la luz nueva
+ * aparece a menos de 38 km de la que ya había, y el 97,5 % a menos de 22. Más lejos que lo primero se lo toma como otro rayo; entre las
+ * dos cosas queda en duda.
+ */
+export const APARTE_KM = 38;
+export const DUDA_KM = 22;
 /** Puntos que se mandan para dibujar un rayo (los demás se resumen). */
-const MAX_PATH = 160;
+const MAX_PATH = 400;
 
 const R_KM = 6371;
 const RAD = Math.PI / 180;
@@ -50,6 +57,10 @@ export interface LongFlash {
   groups: number;
   /** Rayos del LCFA que se unieron. */
   parts: number;
+  /** Cayó pegado a otro a la vez: lo que medirían si fueran uno solo (km). */
+  junto?: number;
+  /** Algún pedazo arrancó lejos de los demás: a cuánto (km). */
+  salto?: number;
   /** Puntos (lon, lat, segundos desde el inicio) y las uniones entre ellos (árbol más corto: forma del rayo). */
   pts: [number, number, number][];
   edges: [number, number][];
@@ -114,51 +125,55 @@ export function longFlashes(sets: GroupSet[], minKm = 50): LongFlash[] {
     if (!m) members.set(r, (m = []));
     m.push(i);
   }
-  const partsOf = new Map<number, Set<number>>();
-  for (let f = 0; f < flashIds.size; f++) {
-    const r = find(f);
-    let s = partsOf.get(r);
-    if (!s) partsOf.set(r, (s = new Set()));
-    s.add(f);
-  }
   const out: LongFlash[] = [];
-  for (const [r, m] of members) {
-    if (m.length < 2) continue;
-    // Caja rápida: si ni la diagonal llega al mínimo, no hace falta medir.
-    let s = 90, no = -90, w = 180, e = -180;
-    for (const i of m) {
-      if (LA[i] < s) s = LA[i];
-      if (LA[i] > no) no = LA[i];
-      if (LO[i] < w) w = LO[i];
-      if (LO[i] > e) e = LO[i];
+  for (const todos of members.values()) {
+    if (todos.length < 2 || !puede(todos, LA, LO, minKm)) continue;
+    const suyos = separar(todos, F, LA, LO), junto = suyos.length > 1 ? farthest(todos, LA, LO)[2] : 0;
+    for (const { m, salto } of suyos) {
+      if (m.length < 2 || !puede(m, LA, LO, minKm)) continue;
+      const [ia, ib, km] = farthest(m, LA, LO);
+      if (km < minKm) continue;
+      let sx = 0, sy = 0;
+      const partes = new Set<number>();
+      for (const i of m) {
+        sx += LO[i];
+        sy += LA[i];
+        partes.add(F[i]);
+      }
+      const t0 = T[m[0]], t1 = T[m[m.length - 1]];
+      out.push({
+        t0,
+        t1,
+        km: Math.round(km * 10) / 10,
+        a: [round3(LO[ia]), round3(LA[ia])],
+        b: [round3(LO[ib]), round3(LA[ib])],
+        lon: round3(sx / m.length),
+        lat: round3(sy / m.length),
+        groups: m.length,
+        parts: partes.size,
+        // Un vecino que casi no cambia el largo no es una duda.
+        ...(junto > km * 1.1 ? { junto: Math.round(junto) } : {}),
+        ...(salto > DUDA_KM ? { salto: Math.round(salto) } : {}),
+        ...shape(m, T, LA, LO, t0),
+      });
     }
-    if (gcKm(s, w, no, e) < minKm) continue;
-    const [ia, ib, km] = farthest(m, LA, LO);
-    if (km < minKm) continue;
-    let sx = 0, sy = 0;
-    for (const i of m) {
-      sx += LO[i];
-      sy += LA[i];
-    }
-    const t0 = T[m[0]], t1 = T[m[m.length - 1]];
-    const path = shape(m, T, LA, LO, t0);
-    out.push({
-      t0,
-      t1,
-      km: Math.round(km * 10) / 10,
-      a: [round3(LO[ia]), round3(LA[ia])],
-      b: [round3(LO[ib]), round3(LA[ib])],
-      lon: round3(sx / m.length),
-      lat: round3(sy / m.length),
-      groups: m.length,
-      parts: partsOf.get(r)!.size,
-      ...path,
-    });
   }
   return out.sort((x, y) => y.km - x.km);
 }
 
 const round3 = (v: number) => Math.round(v * 1000) / 1000;
+
+/** ¿Puede llegar a `min` km? Si ni la diagonal de su caja llega, no hace falta medirlo. */
+function puede(m: number[], LA: Float32Array, LO: Float32Array, min: number): boolean {
+  let s = 90, n = -90, w = 180, e = -180;
+  for (const i of m) {
+    if (LA[i] < s) s = LA[i];
+    if (LA[i] > n) n = LA[i];
+    if (LO[i] < w) w = LO[i];
+    if (LO[i] > e) e = LO[i];
+  }
+  return gcKm(s, w, n, e) >= min;
+}
 
 /** Los dos pedazos más alejados: envolvente convexa (en km planos) y luego la distancia esférica entre sus vértices. */
 function farthest(m: number[], LA: Float32Array, LO: Float32Array): [number, number, number] {
@@ -187,13 +202,53 @@ function farthest(m: number[], LA: Float32Array, LO: Float32Array): [number, num
 }
 
 /**
- * Forma del rayo para dibujar: hasta MAX_PATH pedazos (repartidos en el tiempo) unidos por el árbol más corto
- * (Prim). Es una forma aproximada del recorrido, no el canal exacto: el GLM ve la luz, no el canal.
+ * ¿Es un solo rayo? La regla de unión junta también a dos que caen cerca a la vez. Cada rayo del LCFA que lo forma tiene que haber
+ * arrancado cerca de lo que ya se había iluminado; si arrancó a más de APARTE_KM es otro rayo, y lo que sigue se queda con el que tiene
+ * más cerca. Devuelve los pedazos de cada uno y el salto más grande que quedó adentro (km).
+ */
+function separar(m: number[], F: Int32Array, LA: Float32Array, LO: Float32Array): { m: number[]; salto: number }[] {
+  const de = new Map<number, number>(), saltos: number[] = [], cos = Math.cos(LA[m[0]] * RAD);
+  for (let q = 0; q < m.length; q++) {
+    const i = m[q];
+    if (de.has(F[i])) continue;
+    let d = Infinity, cerca = -1;
+    for (let b = 0; b < q; b++) {
+      const j = m[b], dx = (LO[i] - LO[j]) * 111.2 * cos, dy = (LA[i] - LA[j]) * 111.2, x = dx * dx + dy * dy;
+      if (x < d) (d = x), (cerca = j);
+    }
+    d = Math.sqrt(d);
+    if (cerca < 0 || d > APARTE_KM) de.set(F[i], saltos.push(0) - 1);
+    else {
+      const k = de.get(F[cerca])!;
+      de.set(F[i], k);
+      saltos[k] = Math.max(saltos[k], d);
+    }
+  }
+  const out = saltos.map((salto) => ({ m: [] as number[], salto }));
+  for (const i of m) out[de.get(F[i])!].m.push(i);
+  return out;
+}
+
+/**
+ * Forma del rayo para dibujar: los pedazos se juntan por cuadros de unos 8 km (el píxel del sensor), cada uno con la hora en que se
+ * iluminó por primera vez, y se unen por el árbol más corto (Prim). Es una forma aproximada del recorrido, no el canal exacto: el GLM
+ * ve la luz, no el canal. Una unión de más de HUECO_KM (shared/rayos.ts) es un tramo sin luz en el medio.
  */
 function shape(m: number[], T: Float64Array, LA: Float32Array, LO: Float32Array, t0: number): { pts: [number, number, number][]; edges: [number, number][] } {
-  const sel = m.length <= MAX_PATH ? m : Array.from({ length: MAX_PATH }, (_, q) => m[Math.floor((q * (m.length - 1)) / (MAX_PATH - 1))]);
-  const cos = Math.cos(LA[sel[0]] * RAD);
-  const n = sel.length;
+  const cos = Math.cos(LA[m[0]] * RAD);
+  let P: { t: number; x: number; y: number; n: number }[] = [];
+  for (let paso = 8; ; paso *= 1.25) {
+    const c = new Map<string, (typeof P)[number]>();
+    for (const i of m) {
+      const k = `${Math.round((LA[i] * 111.2) / paso)}|${Math.round((LO[i] * 111.2 * cos) / paso)}`, o = c.get(k);
+      if (o) (o.x += LO[i]), (o.y += LA[i]), o.n++;
+      else c.set(k, { t: T[i], x: LO[i], y: LA[i], n: 1 });
+    }
+    P = [...c.values()];
+    if (P.length <= MAX_PATH) break;
+  }
+  for (const p of P) (p.x /= p.n), (p.y /= p.n);
+  const n = P.length;
   const inTree = new Uint8Array(n), dist = new Float64Array(n).fill(Infinity), from = new Int32Array(n).fill(-1);
   dist[0] = 0;
   const edges: [number, number][] = [];
@@ -204,7 +259,7 @@ function shape(m: number[], T: Float64Array, LA: Float32Array, LO: Float32Array,
     if (from[u] >= 0) edges.push([from[u], u]);
     for (let v = 0; v < n; v++) {
       if (inTree[v]) continue;
-      const dx = (LO[sel[v]] - LO[sel[u]]) * cos, dy = LA[sel[v]] - LA[sel[u]];
+      const dx = (P[v].x - P[u].x) * cos, dy = P[v].y - P[u].y;
       const d = dx * dx + dy * dy;
       if (d < dist[v]) {
         dist[v] = d;
@@ -212,5 +267,5 @@ function shape(m: number[], T: Float64Array, LA: Float32Array, LO: Float32Array,
       }
     }
   }
-  return { pts: sel.map((i) => [round3(LO[i]), round3(LA[i]), Math.round((T[i] - t0) / 10) / 100] as [number, number, number]), edges };
+  return { pts: P.map((p) => [round3(p.x), round3(p.y), Math.round((p.t - t0) / 10) / 100] as [number, number, number]), edges };
 }
