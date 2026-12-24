@@ -12,6 +12,7 @@
  *   GET /api/satelite/cuadros · /api/satelite/teselas/{foto|ir}/{id}/{z}/{x}/{y}.png (con el valor codificado) · /api/satelite/punto?id=&lon=&lat=
  *   GET /api/satelite/topes?id= (topes que sobresalen y sus rayos) · /api/satelite/tormentas?id= (cada tormenta y sus señales)
  *   GET /api/satelite/inestabilidad · /api/satelite/teselas/cape/{id}/{z}/{x}/{y}.png (CAPE y LI del GOES-19, cielo despejado)
+ *   GET /api/satelite/mapa3d · /mapa3d/ir?id=&paso=1|2 · /mapa3d/nubes?t= (las nubes de toda la zona, para volar en 3D)
  *   GET /api/satelite/cuadros?vapor=1 · /api/satelite/teselas/wv/{id}/{z}/{x}/{y}.png (vapor de agua)
  *
  * Dos modos para los avisos del SMN:
@@ -873,6 +874,16 @@ export function createApi(opts: ApiOptions): Api {
       if (!/^\d{11}$/.test(id) || !Number.isFinite(lon) || !Number.isFinite(lat)) return json({ error: 'falta qué tormenta seguir' }, 400);
       const s = await seguidor.de(id, lon, lat);
       return s ? json(s, 200, { 'cache-control': 'public, max-age=60' }) : json({ error: 'en esa imagen no hay una tormenta ahí' }, 404);
+    }
+    if (path.startsWith('/api/satelite/mapa3d')) {
+      // Las nubes de toda la zona, para volar en 3D: la lista, cada imagen y la altura medida (shared/mapa3d.ts).
+      const parte = path.slice('/api/satelite/mapa3d'.length), q = url.searchParams, zip = (b: Buffer | null) =>
+        b ? new Response(new Uint8Array(b), { headers: { ...(parte ? { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip' } : { 'content-type': 'application/json' }), 'cache-control': parte ? 'public, max-age=86400, immutable' : 'public, max-age=30' } }) : json({ error: 'todavía no hay imágenes para armarlo' }, parte ? 404 : 503, { 'cache-control': 'no-store' });
+      if (parte === '/ir') return zip(await relieves.imagen(q.get('id') ?? '', q.get('paso') === '2' ? 2 : 1));
+      if (parte === '/nubes') return zip(await relieves.medidas(Number(q.get('t'))));
+      if (parte) return json({ error: 'no existe' }, 404);
+      await Promise.race([Promise.all([sat.refresh(), gfs.get(), glm.refresh(Date.now(), 30), histSat?.lista, satNubes?.refresh()]), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
+      return zip(await relieves.mapa());
     }
     if (path === '/api/satelite/relieve') {
       const cielo = url.searchParams.has('cielo');

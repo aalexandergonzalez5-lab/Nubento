@@ -1,13 +1,15 @@
 /**
  * El dibujo en 3D (WebGL 2, sin librerías). Las nubes tienen volumen: por cada punto de la pantalla se avanza de a pasos por el
  * aire y se suma lo que hay, con el techo, el piso y el espesor de una textura por imagen. Eso va en un lienzo más chico y se
- * agranda: es lo que más trabajo le da al celular. Unidades: km (x este, y norte, z arriba).
+ * agranda: es lo que más trabajo le da al celular. El ojo está en grados y km de alto, y todo lo demás se mide en km desde él
+ * (x este, y norte, z arriba), con la curva de la Tierra: así vale igual parado en el suelo que desde el espacio.
  */
-import { TIERRA_KM, type RelieveResponse } from '../../shared/relieve.ts';
+import { TECHO } from '../../shared/mapa3d.ts';
+import { TIERRA_KM } from '../../shared/relieve.ts';
 
 export type V3 = [number, number, number];
 export interface Vista {
-  /** Ojo, y para dónde mira (grados: rumbo desde el norte y altura). */
+  /** Ojo (lon, lat, km de alto ya estirados por `ex`), y para dónde mira (grados: rumbo desde el norte y altura). */
   ojo: V3;
   az: number;
   alt: number;
@@ -16,16 +18,14 @@ export interface Vista {
   giro?: number;
   /** Cuánto se estira la altura. */
   ex: number;
-  /** Baja lo lejano por la curva de la Tierra (0 o 1). */
-  curva: number;
 }
 export interface Escena {
   /** Imagen (con fracción: entre una y la siguiente). */
   i: number;
-  /** Km que se corre por imagen. */
-  mov: [number, number];
-  /** Km que ya se corrieron los copos. */
-  deriva: [number, number];
+  /** Imágenes con hora distinta que ya pasaron: con ellas se corren los copos. */
+  pasos: number;
+  /** Las nubes se corren entre esta imagen y la siguiente (0 o 1: la última puede estar dos veces). */
+  corre: number;
   sol: V3;
   /** 0 noche, 1 día; y cuánto de atardecer. */
   dia: number;
@@ -34,60 +34,81 @@ export interface Escena {
   color: number;
   arriba: V3;
   abajo: V3;
-  /** x, y, z, fuerza de hasta 6 destellos que alumbran la nube. */
+  /** x, y, z, fuerza de hasta 6 destellos que alumbran la nube (km desde el ojo; z, alto). */
   luces: number[];
   /** x, y, z, brillo de cada rayo. */
   rayos: Float32Array;
+  /** Tamaño de los rayos (0 a 1): más chicos desde lejos. */
+  tam: number;
 }
+/** Zona en grados. */
+export interface Caja { w: number; s: number; e: number; n: number }
+export interface Lamina { W: number; H: number; d: Uint8Array }
 
-const CURVA = (2 * TIERRA_KM).toFixed(1);
+const KM = 111.32, CURVA = (2 * TIERRA_KM).toFixed(1);
+/** Pisos: toda la zona, los alrededores y lo que está justo adelante. */
+export const PISOS = 3;
 const PANTALLA_V = `#version 300 es
 in vec2 a;out vec2 u;void main(){u=a;gl_Position=vec4(a*2.-1.,1.,1.);}`;
-const SUELO_V = `#version 300 es
-precision highp float;layout(location=0) in vec2 a;uniform vec4 merc;uniform vec3 ojo;uniform mat4 M;uniform float curva,R;out vec2 u,p;
-void main(){p=(a*2.-1.)*R*1.12;float la=(merc.x+p.y/111.32)*.0174532925;float y=log(tan(.785398+la*.5));u=vec2(.5+p.x/merc.w,(y-merc.z)/(merc.y-merc.z));vec2 d=p-ojo.xy;gl_Position=M*vec4(d,-ojo.z-curva*dot(d,d)/${CURVA},1.);}`;
-const SUELO_F = `#version 300 es
-precision highp float;in vec2 u,p;uniform sampler2D T,A;uniform vec2 org,tam;uniform float R,hay,dia,borde;uniform vec3 abajo,sol;out vec4 o;
-void main(){float d=length(p)/R;vec4 s=texture(A,(p+sol.xy/max(sol.z,.35)*5.-org)/tam);vec3 c=mix(vec3(.13,.18,.2),texture(T,u).rgb*1.25,hay)*mix(.3,1.,dia);c*=1.-.6*smoothstep(.05,.9,s.w)*step(d,.97);
-c=mix(c,vec3(.55,.68,.9),(smoothstep(.985,.99,d)-smoothstep(.996,1.001,d))*borde*.8);c=mix(c,abajo,(1.-borde)*smoothstep(.1,.95,d)*.8);
-float al=1.-smoothstep(mix(.8,1.,borde),mix(1.1,1.006,borde),d);o=vec4(c*al,al);}`;
-const CIELO_F = `#version 300 es
-precision highp float;in vec2 u;uniform vec3 arriba,abajo,f,r,s;uniform float real;out vec4 o;
-void main(){vec3 d=normalize(f+r*(u.x*2.-1.)+s*(u.y*2.-1.));float g=real>.5?degrees(asin(d.z)):u.y*30.;vec3 c=mix(abajo,arriba,pow(clamp(g/60.,0.,1.),.6));if(real<.5)c*=.5;else if(g<0.)c=mix(c*.85,(arriba+abajo)*.12+vec3(.03,.05,.05),smoothstep(0.,-1.5,g));o=vec4(c,1.);}`;
+/** De km desde el ojo a grados, y de ahí al lugar en la textura (el norte es la fila 0). */
+const LUGAR = `uniform vec2 aca;uniform vec4 caja;uniform float bordeUv;
+vec2 grados(vec2 p){float la=aca.y+p.y/${KM};return vec2(aca.x+p.x/(${KM}*max(.15,cos(la*.0174532925))),la);}
+vec2 enCaja(vec2 g){return vec2((g.x-caja.x)*caja.z,(caja.y-g.y)*caja.w);}
+float filo(vec2 u,float b){vec2 e=min(u,1.-u);return smoothstep(0.,b,min(e.x,e.y));}`;
+const FONDO_F = `#version 300 es
+precision highp float;precision highp int;in vec2 u;uniform sampler2D A,T0,T1,T2;uniform vec3 arriba,abajo,f,r,s,sol;uniform float oz,dia,cerca,ex;uniform vec4 pi[3];uniform float hay[3];out vec4 o;
+${LUGAR}
+vec3 capa(sampler2D T,vec4 c,float h,vec2 g,float y,vec3 col){vec2 v=vec2((g.x-c.x)*c.y,(y-c.w)*c.z);vec3 t=texture(T,v).rgb;return h<.01?col:mix(col,t,h*filo(v,.09));}
+void main(){
+vec3 d=normalize(f+r*(u.x*2.-1.)+s*(u.y*2.-1.));float k=dot(d.xy,d.xy)/${CURVA},D=d.z*d.z-4.*k*oz,t=d.z<0.&&D>0.?2.*oz/(-d.z+sqrt(D)):-1.;
+// Derivadas parejas: sin esto queda una raya en el horizonte.
+vec2 p=d.xy*max(t,0.);vec2 g=grados(p);float y=log(tan(.785398+clamp(g.y,-85.,85.)*.0087266));
+vec3 c=vec3(.045,.085,.13);c=capa(T0,pi[0],hay[0],g,y,c);c=capa(T1,pi[1],hay[1],g,y,c);c=capa(T2,pi[2],hay[2],g,y,c);
+float esp=smoothstep(12.,260.,oz);
+if(t>=0.){vec2 v=enCaja(grados(p+sol.xy/max(sol.z,.35)*5.));float so=texture(A,v).w*filo(v,.02);
+c*=1.3*mix(.22,1.,dia)*(1.-.55*smoothstep(.05,.9,so));float m=1.-exp(-t/(cerca+oz*7.));c=mix(c,abajo,m*.82);}
+else{float dip=degrees(acos(${TIERRA_KM.toFixed(1)}/(${TIERRA_KM.toFixed(1)}+oz))),h=degrees(asin(d.z))+dip;c=mix(abajo,arriba,pow(clamp(h/60.,0.,1.),.6));
+c=mix(c,mix(vec3(.012,.018,.045),abajo*1.05,exp(-max(h,0.)*.75)),esp);}
+o=vec4(c,1.);}`;
 const NUBE_F = `#version 300 es
-precision highp float;precision highp sampler3D;in vec2 u;uniform sampler2D A,B,pal;uniform sampler3D N;
-uniform vec3 ojo,f,r,s,sol,arriba,abajo;uniform vec2 org,tam,mov,deriva;uniform float fr,ex,curva,R,color,dia,ocaso,pasos;uniform vec4 luces[6];out vec4 o;
-vec4 S(vec2 p){vec4 v=texture(A,(p-mov*fr-org)/tam);if(fr>.001)v=mix(v,texture(B,(p+mov*(1.-fr)-org)/tam),fr);v.w*=1.-smoothstep(.86*R,.98*R,length(p));return v;}
+precision highp float;precision highp sampler3D;in vec2 u;uniform sampler2D A,B,V,pal;uniform sampler3D N;
+uniform vec3 f,r,s,sol,arriba,abajo;uniform float fr,ex,oz,color,dia,ocaso,pasos,andado,corre,lejos,cerca;uniform vec4 luces[6];out vec4 o;
+${LUGAR}
+vec4 S(vec2 q,vec2 m){vec4 v=texture(A,q-m*fr);if(fr>.001)v=mix(v,texture(B,q+m*(1.-fr)),fr);v.w*=filo(q,bordeUv);v.xy*=${TECHO.toFixed(1)};return v;}
 void main(){
 vec3 d=normalize(f+r*(u.x*2.-1.)+s*(u.y*2.-1.));
-// Tramo del rayo dentro del cilindro de nubes (radio R, hasta 19 km).
-float a=dot(d.xy,d.xy),b=dot(ojo.xy,d.xy),c=dot(ojo.xy,ojo.xy)-R*R,q=b*b-a*c;if(q<0.)discard;q=sqrt(q);
-float t0=max(0.,(-b-q)/a),t1=(-b+q)/a,H=19.*ex,k=curva*a/${CURVA};
-if(curva<.5){float za=(H-ojo.z)/d.z,zb=-ojo.z/d.z;t0=max(t0,min(za,zb));t1=min(t1,max(za,zb));}
-else if(d.z<0.){float D=d.z*d.z-4.*k*ojo.z;if(D>0.)t1=min(t1,(-d.z-sqrt(D))/(2.*k));}
-else t1=min(t1,H/max(d.z,.02));
-if(t1<=t0)discard;
-float L=t1-t0,g=t0<.5&&L>60.?4.:.001,G=exp(g)-1.,az=.15+.7*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
+// Tramo del rayo dentro de la capa de nubes (hasta 19 km), con la curva de la Tierra.
+float H=19.*ex,k=dot(d.xy,d.xy)/${CURVA},DH=d.z*d.z-4.*k*(oz-H),D0=d.z*d.z-4.*k*oz,t0=0.,t1;
+if(oz>H){if(d.z>=0.||DH<=0.)discard;t0=2.*(oz-H)/(-d.z+sqrt(DH));}
+if(d.z<0.&&D0>0.)t1=2.*oz/(-d.z+sqrt(D0));else t1=d.z<0.?(-d.z+sqrt(DH))/(2.*k):2.*(H-oz)/(d.z+sqrt(DH));
+t1=min(t1,lejos);if(t1<=t0)discard;
+float L=t1-t0,g=L>60.?clamp(log(1.+L/(t0+7.)),.001,4.):.001,G=exp(g)-1.,az=.15+.7*fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453);
 vec3 luzSol=mix(vec3(1.,.97,.9),vec3(1.,.62,.36),ocaso)*mix(.12,1.,dia),alto=mix(vec3(.10,.13,.24),vec3(.52,.62,.78),dia),bajo=mix(vec3(.05,.065,.12),vec3(.25,.30,.38),dia);
 vec2 sh=sol.xy/max(length(sol.xy),.001);float su=sol.z/max(length(sol.xy),.05);
 vec3 col=vec3(0.);float T=1.,ta=t0;
 for(float n=0.;n<pasos;n++){
 float tb=t0+L*(exp(g*(n+1.)/pasos)-1.)/G,dt=tb-ta,t=ta+dt*az;ta=tb;
-vec3 p=ojo+d*t;p.z=(p.z+k*t*t)/ex;if(p.z<0.||p.z>19.)continue;
-vec4 v=S(p.xy);if(v.w<.04||p.z>v.x+.3||p.z<v.y-1.2)continue;
-vec3 w=vec3(p.xy-deriva,p.z*1.7);float gr=min(1.,(v.x-v.y)/6.);
-float n1=texture(N,w*.0135).r,n2=texture(N,w*.047+.3).r,ne=n1*.62+n2*.38,filo=mix(.25,1.6,gr)*(1.-ne);
-float den=smoothstep(0.,mix(.35,1.1,gr),v.x-filo-p.z)*smoothstep(-.3,.6,p.z-v.y-(ne-.5)*.8)*smoothstep(.75-v.w*1.25,1.05-v.w*.8,ne);
+vec3 p=d*t;p.z=(p.z+oz+k*t*t)/ex;if(p.z<0.||p.z>19.)continue;
+vec2 gr2=grados(p.xy),q=enCaja(gr2);if(q.x<0.||q.y<0.||q.x>1.||q.y>1.)continue;
+vec2 mg=corre+andado>0.?texture(V,q).xy:vec2(0.),m=corre*vec2(mg.x*caja.z,-mg.y*caja.w);
+vec4 v=S(q,m);if(v.w<.04||p.z>v.x+.3||p.z<v.y-1.2)continue;
+vec2 kq=vec2(caja.z/(${KM}*max(.15,cos(gr2.y*.0174532925))),-caja.w/${KM});
+vec3 w=vec3((gr2-mg*andado+vec2(60.,35.))*vec2(92.,${KM}),p.z*1.7);float gr=min(1.,(v.x-v.y)/6.),nit=1.-smoothstep(500.,2200.,t);
+float n1=texture(N,w*.0135).r,n2=texture(N,w*.047+.3).r,ne=mix(.5,n1*.62+n2*.38,nit),fi=mix(.25,1.6,gr)*(1.-ne);
+// De cerca se agrega un detalle más fino: si no, al lado de la nube se ve lisa.
+float pr=1.-smoothstep(14.,70.,t);if(pr>.01){float n3=texture(N,w*.17+.6).r-.5;ne+=n3*.3*pr;fi-=n3*.55*pr;}
+float den=smoothstep(0.,mix(.35,1.1,gr),v.x-fi-p.z)*smoothstep(-.3,.6,p.z-v.y-(ne-.5)*.8)*smoothstep(.75-v.w*1.25,1.05-v.w*.8,ne);
 if(den<.01)continue;
 float sig=mix(.10,1.5,v.w*v.w);
 // Sombra: cuánta nube hay entre este punto y el Sol, mirada en dos lugares.
-vec4 s1=S(p.xy+sh*3.),s2=S(p.xy+sh*11.);
-float som=max(0.,min(s1.x-(p.z+3.*su),4.))*s1.w+max(0.,min(s2.x-(p.z+11.*su),7.))*s2.w*.8,hondo=max(0.,v.x-filo-p.z);
-float ns=texture(N,(w+vec3(sol.xy*4.,sol.z*5.))*.0135).r*.6+texture(N,(w+sol*2.6)*.047+.3).r*.4,lu=clamp((exp(-som*.3)*(.3+.7*exp(-hondo*.45))+.08)*(1.+(ne-ns)*mix(.8,1.3,gr)+clamp((v.x-s1.x)*.38,-.45,.5)),.04,1.2);
+vec4 s1=S(q+sh*3.*kq,m),s2=S(q+sh*11.*kq,m);
+float som=max(0.,min(s1.x-(p.z+3.*su),4.))*s1.w+max(0.,min(s2.x-(p.z+11.*su),7.))*s2.w*.8,hondo=max(0.,v.x-fi-p.z);
+float ns=mix(.5,texture(N,(w+vec3(sol.xy*4.,sol.z*5.))*.0135).r*.6+texture(N,(w+sol*2.6)*.047+.3).r*.4,nit),lu=clamp((exp(-som*.3)*(.3+.7*exp(-hondo*.45))+.08)*(1.+(ne-ns)*mix(.8,1.3,gr)+clamp((v.x-s1.x)*.38,-.45,.5)),.04,1.2);
 vec3 cc=luzSol*lu*.6+mix(bajo,alto,.12+.88*exp(-hondo*.2*v.w))*(.3+.5*ne);
-if(color>.01){vec3 ti=texture(pal,vec2(clamp((v.z*100.+110.)/140.,0.,1.),.5)).rgb;cc=mix(cc,ti*(.45+.65*lu),color);}
+// De código a °C: (código − 1) × 0,7 + 160 K.
+if(color>.01){float gc=(v.z*255.-1.)*.7-113.15;vec3 ti=texture(pal,vec2(clamp((gc+110.)/140.,0.,1.),.5)).rgb;cc=mix(cc,ti*(.45+.65*lu),color);}
 for(int i=0;i<6;i++){if(luces[i].w>.01){vec3 e=vec3(p.xy-luces[i].xy,(p.z-luces[i].z)*1.6);cc+=vec3(.72,.8,1.)*luces[i].w*exp(-dot(e,e)/260.);}}
-cc=mix(cc,abajo,curva*(1.-exp(-t/260.))*.75);
+cc=mix(cc,abajo,(1.-exp(-t/(cerca+oz*14.)))*.75);
 float al=1.-exp(-den*sig*dt/mix(1.,ex,.6));col+=T*al*cc;T*=1.-al;if(T<.02){T=0.;break;}
 }
 o=vec4(col,1.-T);}`;
@@ -96,7 +117,7 @@ const UNIR_F = `#version 300 es
 precision highp float;in vec2 u;uniform sampler2D C;uniform vec2 px;out vec4 o;
 void main(){o=texture(C,u)*.28;for(int k=0;k<4;k++){vec2 e=vec2(k<2?1.:-1.,k%2==0?1.:-1.);o+=texture(C,u+e*px*.95)*.11+texture(C,u+vec2(e.x*float(k%2),e.y*float(1-k%2))*px*1.7)*.07;}}`;
 const RAYO_V = `#version 300 es
-precision highp float;layout(location=0) in vec4 a;uniform vec3 ojo;uniform mat4 M;uniform float px,ex,curva;out float b;void main(){b=a.w;vec2 d=a.xy-ojo.xy;gl_Position=M*vec4(d,a.z*ex-ojo.z-curva*dot(d,d)/${CURVA},1.);gl_PointSize=px*(.6+.9*a.w);}`;
+precision highp float;layout(location=0) in vec4 a;uniform mat4 M;uniform float px,ex,oz;out float b;void main(){b=a.w;gl_Position=M*vec4(a.xy,a.z*ex-oz-dot(a.xy,a.xy)/${CURVA},1.);gl_PointSize=px*(.6+.9*a.w);}`;
 const RAYO_F = `#version 300 es
 precision highp float;in float b;out vec4 o;void main(){float d=length(gl_PointCoord-.5)*2.;float g=exp(-d*d*5.)*b,n=smoothstep(.3,.05,d)*b;o=vec4(vec3(1.,.86,.38)*g+vec3(1.)*n,0.);}`;
 
@@ -108,13 +129,18 @@ export function ejes(v: Pick<Vista, 'az' | 'alt' | 'giro'>): [V3, V3, V3] {
   return [f, r.map((x, k) => x * Math.cos(g) - u[k] * Math.sin(g)) as V3, u.map((x, k) => x * Math.cos(g) + r[k] * Math.sin(g)) as V3];
 }
 export function matriz(v: Pick<Vista, 'az' | 'alt' | 'fov' | 'giro'>, aspecto: number): Float32Array {
-  const [f, r, u] = ejes(v), t = 1 / Math.tan((v.fov * Math.PI) / 360), n = 0.5, l = 2500, A = (l + n) / (n - l), B = (2 * l * n) / (n - l);
+  const [f, r, u] = ejes(v), t = 1 / Math.tan((v.fov * Math.PI) / 360), n = 0.5, l = 14_000, A = (l + n) / (n - l), B = (2 * l * n) / (n - l);
   return Float32Array.from([0, 1, 2].flatMap((k) => [(t / aspecto) * r[k], t * u[k], -A * f[k], f[k]]).concat([0, 0, B, 0]));
 }
-/** Lugar en la pantalla (0 a 1, desde arriba a la izquierda) y distancia hacia adelante. null: queda atrás. */
-export function proyectar(M: Float32Array, v: Vista, p: V3): [number, number, number] | null {
-  const x = p[0] - v.ojo[0], y = p[1] - v.ojo[1], z = p[2] * v.ex - v.ojo[2] - (v.curva * (x * x + y * y)) / (2 * TIERRA_KM), c = (k: number) => M[k] * x + M[k + 4] * y + M[k + 8] * z + M[k + 12], w = c(3);
-  return w <= 0.1 ? null : [0.5 + c(0) / w / 2, 0.5 - c(1) / w / 2, w];
+/** Km al este y al norte del ojo (cada grado de longitud mide lo que en ese paralelo). */
+export const desdeOjo = (ojo: V3, lon: number, lat: number): [number, number] => [(lon - ojo[0]) * KM * Math.cos((lat * Math.PI) / 180), (lat - ojo[1]) * KM];
+/** Lugar en la pantalla (0 a 1, desde arriba a la izquierda) y distancia hacia adelante de un punto (km desde el ojo; z, alto real). null: queda atrás o lo tapa la Tierra. */
+export function proyectar(M: Float32Array, v: Vista, p: V3, curva = 1): [number, number, number] | null {
+  const [x, y] = p, d2 = x * x + y * y, z = p[2] * v.ex - v.ojo[2] - (curva * d2) / (2 * TIERRA_KM), c = (k: number) => M[k] * x + M[k + 4] * y + M[k + 8] * z + M[k + 12], w = c(3);
+  if (w <= 0.1) return null;
+  // Más allá del horizonte: lo que alcanza a ver el ojo más lo que asoma el punto.
+  if (curva && Math.sqrt(d2) > Math.sqrt(2 * TIERRA_KM * v.ojo[2]) + Math.sqrt(2 * TIERRA_KM * p[2] * v.ex) + 1) return null;
+  return [0.5 + c(0) / w / 2, 0.5 - c(1) / w / 2, w];
 }
 
 type Prog = { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null> };
@@ -136,22 +162,26 @@ function copos(): Uint8Array {
 export class Dibujo {
   readonly canvas: HTMLCanvasElement;
   private g: WebGL2RenderingContext;
-  private progs: Record<'cielo' | 'suelo' | 'nube' | 'unir' | 'rayo', Prog>;
+  private progs: Record<'fondo' | 'nube' | 'unir' | 'rayo', Prog>;
   private quad: WebGLBuffer;
   private bRayos: WebGLBuffer;
   private tex: WebGLTexture[] = [];
-  private suelo: WebGLTexture;
+  private suelos: WebGLTexture[];
+  private flecha: WebGLTexture;
   private paleta: WebGLTexture;
   private copo: WebGLTexture;
   private chico: { t: WebGLTexture; f: WebGLFramebuffer; w: number; h: number };
-  private hay = 0;
-  private merc = [0, 1, 0, 1];
-  private org = [0, 0];
-  private tam = [1, 1];
-  private R = 200;
+  /** De cada piso: oeste, 1/ancho, 1/alto y sur (en Mercator), y cuánto se ve (0 a 1). */
+  private pi = new Float32Array(PISOS * 4);
+  private hay = new Float32Array(PISOS);
+  private caja: Caja = { w: 0, s: 0, e: 1, n: 1 };
+  private borde = 0.02;
   /** Puntos del lienzo de nubes y pasos por punto: bajan solos si el equipo no llega. */
   puntos = 110_000;
   pasos = 56;
+  /** Hasta dónde se buscan nubes (km) y a cuántos km la bruma empieza a taparlas. */
+  lejos = 3500;
+  nitidez = 260;
 
   constructor(canvas: HTMLCanvasElement) {
     const g = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
@@ -171,17 +201,15 @@ export class Dibujo {
       if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(`no compila: ${g.getProgramInfoLog(p)} ${g.getAttachedShaders(p)?.map((x) => g.getShaderInfoLog(x)).join(' ')}`);
       return { p, u: new Map() };
     };
-    this.progs = { cielo: prog(PANTALLA_V, CIELO_F), suelo: prog(SUELO_V, SUELO_F), nube: prog(PANTALLA_V, NUBE_F), unir: prog(PANTALLA_V, UNIR_F), rayo: prog(RAYO_V, RAYO_F) };
+    this.progs = { fondo: prog(PANTALLA_V, FONDO_F), nube: prog(PANTALLA_V, NUBE_F), unir: prog(PANTALLA_V, UNIR_F), rayo: prog(RAYO_V, RAYO_F) };
     this.quad = g.createBuffer()!;
     this.bRayos = g.createBuffer()!;
-    // En cuadraditos por el suelo: la curva y la proyección del mapa salen por esquina.
-    const N = 24, q: number[] = [];
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) for (const [a, b] of [[0, 0], [1, 0], [0, 1], [0, 1], [1, 0], [1, 1]]) q.push((x + a) / N, (y + b) / N);
     g.bindBuffer(g.ARRAY_BUFFER, this.quad);
-    g.bufferData(g.ARRAY_BUFFER, Float32Array.from(q), g.STATIC_DRAW);
+    g.bufferData(g.ARRAY_BUFFER, Float32Array.from([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1]), g.STATIC_DRAW);
     this.paleta = this.textura();
-    this.suelo = this.textura();
-    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4));
+    const vacia = () => { const t = this.textura(); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); return t; };
+    this.suelos = Array.from({ length: PISOS }, vacia);
+    this.flecha = vacia();
     this.copo = g.createTexture()!;
     g.bindTexture(g.TEXTURE_3D, this.copo);
     for (const k of [g.TEXTURE_MIN_FILTER, g.TEXTURE_MAG_FILTER]) g.texParameteri(g.TEXTURE_3D, k, g.LINEAR);
@@ -197,28 +225,33 @@ export class Dibujo {
     return t;
   }
 
-  /** `cuadros`: los datos de cada imagen (relieve()), de norte a sur. */
-  poner(r: RelieveResponse, cuadros: Float32Array[]) {
-    const g = this.g, kx = 111.32 * Math.cos((r.lat * Math.PI) / 180), ky = 111.32;
+  /** `cuadros`: techo, piso, temperatura y nube de cada imagen (shared/mapa3d.ts), de norte a sur. `borde`: qué parte se desvanece en la orilla. */
+  poner(caja: Caja, cuadros: Lamina[], borde: number) {
+    const g = this.g;
     for (const t of this.tex) g.deleteTexture(t);
-    this.tex = cuadros.map((d) => {
+    this.tex = cuadros.map((c) => {
       const t = this.textura();
-      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA16F, r.W, r.H, 0, g.RGBA, g.FLOAT, d);
+      g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, c.W, c.H, 0, g.RGBA, g.UNSIGNED_BYTE, c.d);
       return t;
     });
-    // La fila 0 de la textura es el norte: el origen va arriba y el tamaño en y es negativo.
-    this.org = [(r.w - r.lon - r.step / 2) * kx, (r.nn - r.lat + r.step / 2) * ky];
-    this.tam = [r.W * r.step * kx, -r.H * r.step * ky];
-    this.R = r.km;
+    this.caja = caja;
+    this.borde = borde;
+    this.mov(null, 1, 1);
+  }
+  /** Grados que se corren las nubes por imagen, en una grilla sobre la misma zona. */
+  mov(d: Float32Array | null, W: number, H: number) {
+    const g = this.g;
+    g.bindTexture(g.TEXTURE_2D, this.flecha);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RG16F, W, H, 0, g.RG, g.FLOAT, d ?? new Float32Array(2));
   }
 
-  /** Foto del mapa para el piso: norte, sur (grados) y ancho (km) que cubre, centrada en el lugar. */
-  piso(img: TexImageSource | null, lat = 0, n = 1, s = 0, ancho = 1) {
+  /** Foto del mapa para el piso `k` y qué parte del mundo cubre. null: sin foto. */
+  piso(k: number, img: TexImageSource | null, c?: Caja) {
     const g = this.g, y = (d: number) => Math.log(Math.tan(Math.PI / 4 + (d * Math.PI) / 360));
-    this.hay = img ? 1 : 0;
-    this.merc = [lat, y(n), y(s), ancho];
-    if (!img) return;
-    g.bindTexture(g.TEXTURE_2D, this.suelo);
+    this.hay[k] = img ? 1 : 0;
+    if (!img || !c) return;
+    this.pi.set([c.w, 1 / (c.e - c.w), 1 / (y(c.n) - y(c.s)), y(c.s)], k * 4);
+    g.bindTexture(g.TEXTURE_2D, this.suelos[k]);
     g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true);
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img);
     g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false);
@@ -242,7 +275,7 @@ export class Dibujo {
     const n = (k: string, ...x: number[]) => (x.length === 1 ? g.uniform1f(lu(k), x[0]) : x.length === 2 ? g.uniform2f(lu(k), x[0], x[1]) : x.length === 3 ? g.uniform3f(lu(k), x[0], x[1], x[2]) : g.uniform4f(lu(k), x[0], x[1], x[2], x[3]));
     const tx = (k: string, c: number, t: WebGLTexture, tipo: number = g.TEXTURE_2D) => { g.activeTexture(g.TEXTURE0 + c); g.bindTexture(tipo, t); g.uniform1i(lu(k), c); };
     const cinta = (x: WebGLBuffer, c: number) => { g.bindBuffer(g.ARRAY_BUFFER, x); g.enableVertexAttribArray(0); g.vertexAttribPointer(0, c, g.FLOAT, false, 0, 0); };
-    const todo = () => g.drawArrays(g.TRIANGLES, 0, 24 * 24 * 6), mirada = () => { n('f', ...f); n('r', ...rr); n('s', ...ss); };
+    const todo = () => g.drawArrays(g.TRIANGLES, 0, 6), c = this.caja, mirada = () => { n('f', ...f); n('r', ...rr); n('s', ...ss); n('aca', v.ojo[0], v.ojo[1]); n('oz', v.ojo[2]); n('ex', v.ex); n('caja', c.w, c.n, 1 / (c.e - c.w), 1 / (c.n - c.s)); n('sol', ...e.sol); n('arriba', ...e.arriba); n('abajo', ...e.abajo); n('dia', e.dia); };
     g.disable(g.DEPTH_TEST);
     cinta(this.quad, 2);
     const C = this.chico;
@@ -263,9 +296,9 @@ export class Dibujo {
       usar(this.progs.nube);
       mirada();
       tx('A', 0, this.tex[a]); tx('B', 1, this.tex[b]); tx('pal', 2, this.paleta); tx('N', 3, this.copo, g.TEXTURE_3D);
-      n('org', ...this.org); n('tam', ...this.tam); n('mov', ...e.mov); n('deriva', e.deriva[0], e.deriva[1]); n('fr', a === b ? 0 : i - a);
-      n('ojo', ...v.ojo); n('ex', v.ex); n('curva', v.curva); n('R', this.R); n('pasos', this.pasos);
-      n('sol', ...e.sol); n('arriba', ...e.arriba); n('abajo', ...e.abajo); n('color', e.color); n('dia', e.dia); n('ocaso', e.ocaso);
+      tx('V', 4, this.flecha);
+      n('fr', a === b ? 0 : i - a); n('corre', e.corre); n('andado', e.pasos); n('pasos', this.pasos); n('color', e.color); n('ocaso', e.ocaso);
+      n('cerca', this.nitidez); n('lejos', this.lejos); n('bordeUv', this.borde);
       g.uniform4fv(lu('luces'), Float32Array.from({ length: 24 }, (_, x) => e.luces[x] ?? 0));
       todo();
     }
@@ -273,23 +306,21 @@ export class Dibujo {
     g.viewport(0, 0, w, h);
     g.enable(g.BLEND);
     g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
-    usar(this.progs.cielo);
+    usar(this.progs.fondo);
     mirada();
-    n('arriba', ...e.arriba); n('abajo', ...e.abajo); n('real', v.curva);
+    n('cerca', this.nitidez);
+    if (this.tex.length) tx('A', 0, this.tex[i - a > 0.5 ? b : a]);
+    this.suelos.forEach((t, k) => tx(`T${k}`, 1 + k, t));
+    g.uniform4fv(lu('pi'), this.pi); g.uniform1fv(lu('hay'), this.hay);
     todo();
     if (!this.tex.length) return;
-    usar(this.progs.suelo);
-    tx('T', 2, this.suelo); tx('A', 0, this.tex[i - a > 0.5 ? b : a]);
-    n('org', ...this.org); n('tam', ...this.tam); n('merc', ...this.merc); n('ojo', ...v.ojo); n('curva', v.curva); n('R', this.R); n('hay', this.hay); n('dia', e.dia); n('borde', 1 - v.curva); n('abajo', ...e.abajo); n('sol', ...e.sol);
-    g.uniformMatrix4fv(lu('M'), false, M);
-    todo();
     usar(this.progs.unir);
     tx('C', 0, C.t);
     n('px', 1 / C.w, 1 / C.h);
     todo();
     if (e.rayos.length) {
       usar(this.progs.rayo);
-      n('ojo', ...v.ojo); n('ex', v.ex); n('curva', v.curva); n('px', Math.min(w, h) * 0.05);
+      n('oz', v.ojo[2]); n('ex', v.ex); n('px', Math.min(w, h) * 0.05 * e.tam);
       g.uniformMatrix4fv(lu('M'), false, M);
       cinta(this.bRayos, 4);
       g.bufferData(g.ARRAY_BUFFER, e.rayos, g.DYNAMIC_DRAW);

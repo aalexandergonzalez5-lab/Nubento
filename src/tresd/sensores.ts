@@ -11,6 +11,8 @@ export class Sensores {
   ajuste = 0;
   /** El celular no dice dónde está el norte: hay que acomodarlo a mano. */
   sinNorte = false;
+  /** Ya se avisó que anda (lo usa la pantalla). */
+  avisado = false;
   private f: V3 | null = null;
   private u: V3 = [0, 0, 1];
   private decl: number;
@@ -23,24 +25,23 @@ export class Sensores {
     this.avisar = avisar;
   }
 
-  /** En iPhone hay que pedir permiso, y solo justo después de un toque. */
+  /**
+   * Empieza a escuchar y sigue hasta apagar(): la primera lectura puede tardar (mientras está abierto un cartel de permiso, el
+   * celular no manda nada). false: el iPhone necesita que se toque un botón para dar permiso.
+   */
   async prender(): Promise<boolean> {
     const p = (window as { DeviceOrientationEvent?: Pide }).DeviceOrientationEvent;
-    if (!p) return false;
-    // Aunque diga que no, se prueba: en algunos navegadores los datos llegan igual.
-    await p.requestPermission?.().catch(() => 'denied');
+    if (!p) return true;
     addEventListener('deviceorientationabsolute' as 'deviceorientation', this.leer);
     addEventListener('deviceorientation', this.leer);
-    return new Promise((ok) => {
-      const t0 = performance.now(), v = setInterval(() => { if (this.mira || performance.now() - t0 > 2500) { clearInterval(v); ok(!!this.mira); } }, 80);
-    });
+    return p.requestPermission ? p.requestPermission().then((r) => r === 'granted', () => false) : true;
   }
 
   private leer = (e: Ev) => {
     if (e.alpha === null || e.beta === null || e.gamma === null) return;
     const abs = e.type === 'deviceorientationabsolute' || e.absolute, ios = e.webkitCompassHeading;
     // Llegan los dos eventos: si hay uno con norte, el otro no sirve.
-    if (abs) this.absoluto = true;
+    if (abs) { if (!this.absoluto) this.f = null; this.absoluto = true; }
     else if (this.absoluto) return;
     let a = e.alpha;
     if (ios !== undefined && ios >= 0) {
