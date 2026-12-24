@@ -13,6 +13,7 @@ import type { OtResponse } from '../../../shared/topes.ts';
 import type { SatStormsResponse } from '../../../shared/tormentas-sat.ts';
 import type { TrazaResponse } from '../../../shared/peligros.ts';
 import { sirve } from '../../../shared/historia.ts';
+import { BARRIDO_MS, derecho } from '../../../shared/paralaje.ts';
 
 const deflateP = promisify(deflate);
 const ABIERTAS = 6;
@@ -27,6 +28,8 @@ export class HistoriaSat {
   private dir: string;
   /** Hora de cada imagen guardada. */
   private horas = new Map<string, number>();
+  /** Guardadas antes de poner cada nube en su lugar (archivos .ir, con la hora del disco): se pasan solas a .nub. */
+  private torcidas = new Map<string, string>();
   private abiertas = new Map<string, Uint8Array>();
   private calc = new Map<string, Buffer>();
   readonly lista: Promise<void>;
@@ -34,18 +37,32 @@ export class HistoriaSat {
   constructor(dir: string) {
     this.dir = dir;
     this.lista = this.cargar().catch(() => undefined);
+    void this.lista.then(() => this.enderezar()).catch(() => undefined);
   }
 
   private async cargar() {
     await mkdir(this.dir, { recursive: true });
     const ahora = Date.now();
     for (const f of await readdir(this.dir)) {
-      const m = /^(\d{11})-(\d{13})\.(ir|calc)$/.exec(f);
+      const m = /^(\d{11})-(\d{13})\.(ir|nub|calc)$/.exec(f);
       if (!m) continue;
       const t = Number(m[2]);
       if (!sirve(t, ahora)) await unlink(join(this.dir, f)).catch(() => undefined);
-      else if (m[3] === 'ir') this.horas.set(m[1], t);
+      else if (m[3] === 'nub') this.horas.set(m[1], t);
+      else if (m[3] === 'ir') this.torcidas.set(m[1], f);
       else this.calc.set(m[1], await readFile(join(this.dir, f)));
+    }
+    for (const [id, f] of this.torcidas) if (!this.horas.has(id)) this.horas.set(id, Number(f.slice(12, 25)) + BARRIDO_MS);
+      else (this.torcidas.delete(id), await unlink(join(this.dir, f)).catch(() => undefined));
+  }
+
+  private async enderezar() {
+    for (const [id, f] of this.torcidas) {
+      // De a una y con pausa: son ~0,2 s cada una.
+      await new Promise((r) => setTimeout(r, 150));
+      if (this.ir(id)) await this.escribir(`${id}-${this.horas.get(id)}.nub`, (await deflateP(this.ir(id)!, { level: 6 })) as Buffer);
+      this.torcidas.delete(id);
+      await unlink(join(this.dir, f)).catch(() => undefined);
     }
   }
 
@@ -62,7 +79,7 @@ export class HistoriaSat {
 
   async guardar(id: string, t: number, ir: Uint8Array, ahora = Date.now()) {
     if (this.horas.has(id) || !sirve(t, ahora)) return;
-    await this.escribir(`${id}-${t}.ir`, (await deflateP(ir, { level: 6 })) as Buffer);
+    await this.escribir(`${id}-${t}.nub`, (await deflateP(ir, { level: 6 })) as Buffer);
     this.horas.set(id, t);
   }
 
@@ -72,8 +89,10 @@ export class HistoriaSat {
     let g = hit;
     if (!g) {
       try {
-        g = new Uint8Array(inflateSync(readFileSync(join(this.dir, `${id}-${t}.ir`))));
+        const vieja = this.torcidas.get(id);
+        g = new Uint8Array(inflateSync(readFileSync(join(this.dir, vieja ?? `${id}-${t}.nub`))));
         if (g.length !== SAT_GRID.W * SAT_GRID.H) throw new Error('tamaño');
+        if (vieja) g = derecho(g);
       } catch {
         // Archivo cortado o borrado: se olvida (si todavía sirve, se vuelve a bajar).
         this.horas.delete(id);
@@ -103,7 +122,7 @@ export class HistoriaSat {
       this.horas.delete(id);
       this.abiertas.delete(id);
       this.calc.delete(id);
-      for (const x of ['ir', 'calc']) await unlink(join(this.dir, `${id}-${t}.${x}`)).catch(() => undefined);
+      for (const x of ['nub', 'calc']) await unlink(join(this.dir, `${id}-${t}.${x}`)).catch(() => undefined);
     }
   }
 }

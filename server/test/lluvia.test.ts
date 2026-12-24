@@ -4,14 +4,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { SAT_GRID } from '../../shared/satelite.ts';
-import { alturaDe, lluviaDe, paralaje } from '../providers/lluvia/calculo.ts';
+import { alturaDe, derecho, paralaje } from '../../shared/paralaje.ts';
+import { lluviaDe } from '../providers/lluvia/calculo.ts';
 import { RR_GRID, RR_HI, rrCode, rrValue, rainWord } from '../../shared/lluvia.ts';
 import { idDe, idTime, SatRain } from '../providers/lluvia/index.ts';
 import { calcularEnHilo } from '../providers/lluvia/hilo.ts';
 import { decodePngRgba } from '../png.ts';
 
 const N = RR_GRID.W * RR_GRID.H;
-const END = Date.UTC(2026, 11, 22, 14, 0);
+const END = Date.UTC(2026, 11, 22, 14, 7, 30);
 /** Una imagen cada 10 min hasta END, con sus rayos. `falta`: horas sin imagen. */
 const base = (g: Uint8Array, falta: (t: number) => boolean = () => false) => {
   const im: { id: string; t: number }[] = [];
@@ -147,6 +148,7 @@ test('el cálculo: núcleo frío con rayos llueve fuerte, yunque parejo casi nad
   pone(lon + px * h, lat + py * h, 24, 222);
   pone(lon + px * h, lat + py * h, 7, 200);
   pone(-68, -45, 24, 222);
+  ir.set(derecho(ir));
   const rayos: number[] = [];
   for (let i = 0; i < 400; i++) rayos.push(lon + Math.sin(i * 7) * 0.12, lat + Math.cos(i * 5) * 0.12, (i % 200) / 10);
   const g = lluviaDe(ir, ir, Float32Array.from(rayos));

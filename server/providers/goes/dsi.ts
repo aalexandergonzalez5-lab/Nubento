@@ -5,7 +5,7 @@
 import { CAPE_STOPS, capeColor, type DsiInfo } from '../../../shared/inestabilidad.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { DSI_GRID } from './abi.ts';
-import { ABI_BUCKET, frameId, type AbiReader } from './index.ts';
+import { ABI_BUCKET, frameId, horaDe, type AbiReader } from './index.ts';
 import { encodePngIndexed } from '../../png.ts';
 import { errorText, fileTimes, listKeys, type GlmUpstream } from '../glm/index.ts';
 
@@ -75,14 +75,14 @@ export class SatDsi {
       if (!keys.length) throw new Error('NOAA no publicó índices de estabilidad en las últimas 2 h');
       const id = frameId(keys[0]);
       if (id !== this.id) {
-        const b = await this.read(`${ABI_BUCKET}/${keys[0]}`, fileTimes(keys[0])!.start);
+        const b = await this.read(`${ABI_BUCKET}/${keys[0]}`, horaDe(keys[0]));
         const f = new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4);
         const n = DSI_GRID.W * DSI_GRID.H;
         if (f.length !== 2 * n) throw new Error('archivo de estabilidad con otro tamaño');
         this.cape = f.slice(0, n);
         this.li = f.slice(n);
         this.id = id;
-        this.time = fileTimes(keys[0])!.start;
+        this.time = horaDe(keys[0]);
         this.tiles.clear();
         this.tileBytes = 0;
       }

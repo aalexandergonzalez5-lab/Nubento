@@ -4,14 +4,11 @@ import { NUBES_GRID } from './providers/goes/abi.ts';
 import type { CampoNubes } from './providers/goes/nubes.ts';
 import { SAT_GRID } from '../shared/satelite.ts';
 import type { Nucleo } from '../shared/seguir.ts';
-import { paralaje } from './providers/lluvia/calculo.ts';
 
 const KM = 111.32, RAD = Math.PI / 180, MIN = 60_000;
 /** El centro se redondea: así dos personas mirando la misma tormenta usan el mismo recorte, y no queda la ubicación de nadie. */
 const CADA = 0.2;
 const GUARDA = 12;
-/** Alto de un núcleo (km) para ponerlo en su lugar verdadero: en la imagen está corrido, los rayos no. */
-const TOPE = 12;
 /** Tope de rayos que se mandan: con más se saltean parejo. */
 const RAYOS = 6000;
 
@@ -55,8 +52,7 @@ export class Relieve {
   }
 
   private async armar(lon: number, lat: number, km: number, fs: { id: string; t: number }[], nubes: RelieveResponse['nubes']): Promise<RelieveResponse | null> {
-    const G = SAT_GRID, dx = km / (KM * Math.cos(lat * RAD)), dy = km / KM, par = paralaje(lon, lat);
-    // Un poco más de margen: los topes altos se ven corridos.
+    const G = SAT_GRID, dx = km / (KM * Math.cos(lat * RAD)), dy = km / KM;
     const i0 = Math.max(0, Math.floor((lon - dx - G.w) / G.step) - 6), i1 = Math.min(G.W - 1, Math.ceil((lon + dx - G.w) / G.step) + 6);
     const j0 = Math.max(0, Math.floor((G.n - lat - dy) / G.step) - 6), j1 = Math.min(G.H - 1, Math.ceil((G.n - lat + dy) / G.step) + 6);
     const perfil = this.d.perfil(lon, lat), W = i1 - i0 + 1, H = j1 - j0 + 1;
@@ -72,7 +68,7 @@ export class Relieve {
       const ns = (await this.d.nucleos(f.id, f.t)) ?? [];
       cuadros.push({
         t: f.t, ir: Buffer.from(c).toString('base64'),
-        n: ns.filter((n) => Math.abs(n.lon - lon) < dx && Math.abs(n.lat - lat) < dy).map((n) => [r3(n.lon - par[0] * TOPE), r3(n.lat - par[1] * TOPE), Math.round(n.r ?? 14), Math.round(n.perMin * 10) / 10]),
+        n: ns.filter((n) => Math.abs(n.lon - lon) < dx && Math.abs(n.lat - lat) < dy).map((n) => [n.lon, n.lat, Math.round(n.r ?? 14), Math.round(n.perMin * 10) / 10]),
       });
     }
     if (!cuadros.length) return null;
@@ -82,6 +78,6 @@ export class Relieve {
       for (const x of this.d.rayos(t, t + MIN - 1) ?? []) if (Math.abs(x.lon - lon) < dx && Math.abs(x.lat - lat) < dy) xs.push(Math.round((x.lon - lon) * 100), Math.round((x.lat - lat) * 100), Math.round((x.t - desde) / 1000));
     const n = xs.length / 3, salto = Math.max(1, n / RAYOS), rayos: number[] = [];
     for (let k = 0; k < n; k += salto) rayos.push(...xs.slice(Math.floor(k) * 3, Math.floor(k) * 3 + 3));
-    return { lon: r3(lon), lat: r3(lat), km, w: r3(G.w + (i0 + 0.5) * G.step + 1e-9), nn: r3(G.n - (j0 + 0.5) * G.step), step: G.step, W, H, perfil: { hTrop: perfil.hTrop, tTrop: perfil.tTrop, h20: perfil.h20 }, par, nubes, cuadros, desde, rayos };
+    return { lon: r3(lon), lat: r3(lat), km, w: r3(G.w + (i0 + 0.5) * G.step + 1e-9), nn: r3(G.n - (j0 + 0.5) * G.step), step: G.step, W, H, perfil: { hTrop: perfil.hTrop, tTrop: perfil.tTrop, h20: perfil.h20 }, par: [0, 0], nubes, cuadros, desde, rayos };
   }
 }

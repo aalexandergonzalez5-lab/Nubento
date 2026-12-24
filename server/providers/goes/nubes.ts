@@ -5,13 +5,14 @@
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { errorText, fileTimes, listKeys, type GlmUpstream } from '../glm/index.ts';
 import { NUBES_GRID } from './abi.ts';
-import { ABI_BUCKET, frameId, type AbiReader } from './index.ts';
+import { origenes } from '../../../shared/paralaje.ts';
+import { ABI_BUCKET, frameId, horaDe, type AbiReader } from './index.ts';
 
 const MIN_REFRESH_MS = 60_000;
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
 export interface CampoNubes {
-  /** Inicio del barrido (ms). */
+  /** Cuándo se vio esta zona (ms). */
   t: number;
   alto: Uint8Array;
   tau: Uint8Array;
@@ -55,9 +56,11 @@ export class SatNubes {
       const id = [...a.keys()].filter((k) => c.has(k)).sort().at(-1);
       if (!id) throw new Error('NOAA no publicó la altura de las nubes en las últimas 2 h');
       if (id !== this.hay?.id) {
-        const t = fileTimes(a.get(id)!)!.start, alto = await this.read.alto(`${ABI_BUCKET}/${a.get(id)}`, t), tau = await this.read.espesor(`${ABI_BUCKET}/${c.get(id)}`, t), n = NUBES_GRID.W * NUBES_GRID.H;
+        const t = horaDe(a.get(id)!), alto = await this.read.alto(`${ABI_BUCKET}/${a.get(id)}`, t), tau = await this.read.espesor(`${ABI_BUCKET}/${c.get(id)}`, t), n = NUBES_GRID.W * NUBES_GRID.H;
         if (alto.length !== n || tau.length !== n) throw new Error('archivo de nubes con otro tamaño');
-        this.hay = { id, t, alto, tau };
+        // Cada nube en su lugar: el satélite la ve corrida.
+        const o = origenes(NUBES_GRID, Float32Array.from(alto, (c) => c / 10)), mover = (x: Uint8Array) => Uint8Array.from(o, (k) => x[k]);
+        this.hay = { id, t, alto: mover(alto), tau: mover(tau) };
       }
       Object.assign(this.status, { ok: true, error: null, items: 1, lastSuccess: new Date().toISOString() });
     } catch (e) {

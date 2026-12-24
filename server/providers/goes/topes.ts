@@ -11,8 +11,6 @@ import { findColdUV, findOvershootingTops, OT_FLASH_KM, type ColdUV, type OtMark
 import { tropAt, wind250At, type IsoGrid } from '../gfs/index.ts';
 import type { Flash } from '../glm/parse.ts';
 
-/** Argentina se barre ~7,5 min después del inicio de la imagen. */
-const SCAN_OFFSET_MS = 7.5 * 60_000;
 /** Rayos que se comparan: los 10 min alrededor del barrido. */
 const FLASH_HALF_MS = 5 * 60_000;
 
@@ -43,7 +41,7 @@ export class SatTops {
     const base: OtResponse = { generatedAt: new Date().toISOString(), frame: fid, time: null, gfs: g ? { run: g.run, valid: g.valid } : null, flashesFrom: null, tops: [], reason: null };
     const f = fid ? this.sat.irFrame(fid) : null;
     if (!f) return { ...base, frame: null, reason: 'todavía no hay imagen del satélite' };
-    const scan = f.time + SCAN_OFFSET_MS;
+    const scan = f.time;
     base.time = new Date(scan).toISOString();
     if (!g) return { ...base, reason: 'falta la tropopausa del modelo (GFS)' };
     const key = `${fid}|${g.run}|${g.valid}`;

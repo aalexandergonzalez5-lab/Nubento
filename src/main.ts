@@ -1622,7 +1622,7 @@ inicio = new Inicio($('inicio'), {
   ajustes: () => openAjustes(true),
   comentar: () => showComentarios('pantalla de inicio'),
   comunidad: () => comunidad?.abrir(),
-  tresD: (modo, p) => void abrir3D({ modo, lon: p.lon, lat: p.lat }),
+  tresD: (modo, p, hacia) => void abrir3D({ modo, lon: p.lon, lat: p.lat, hacia }),
 });
 /** El cielo en 3D: se baja recién al abrirlo. */
 async function abrir3D(a: Omit<import('./tresd/tresd.ts').Abrir, 'yo'>) {

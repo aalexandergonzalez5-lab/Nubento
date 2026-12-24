@@ -106,7 +106,7 @@ test('tope que se enfría: promedio en un cuadrado de ~10 km, esta imagen menos 
   const key = (n: number, m: number, h = String(n).padStart(2, '0'), mm = String(m).padStart(2, '0')) => `ABI-L2-CMIPF/2026/351/${h}/OR_ABI-L2-CMIPF-M6C13_G19_s2026351${h}${mm}213_e2026351${h}${mm}522_c2026351${h}${mm}599.nc`;
   const up = { text: async (u: string) => (u.includes('C13') && u.includes('/03/') ? `<Key>${key(3, 0)}</Key><Key>${key(3, 10)}</Key>` : ''), bytes: async () => new Uint8Array() };
   // 03:00 a −40 °C; 03:10 a −52 °C: se enfrió 12 °C.
-  const s = new GoesSat(up, { ir: async (_u: string, t: number) => new Uint8Array(SAT_GRID.W * SAT_GRID.H).fill(satCode(new Date(t).getUTCMinutes() === 10 ? 221 : 233)), vis: async () => new Uint8Array() });
+  const s = new GoesSat(up, { ir: async (_u: string, t: number) => new Uint8Array(SAT_GRID.W * SAT_GRID.H).fill(satCode(new Date(t).getUTCMinutes() >= 10 ? 221 : 233)), vis: async () => new Uint8Array() });
   await s.refresh(Date.UTC(2026, 11, 17, 3, 25));
   for (let i = 0; i < 20 && s.frames().frames.length < 2; i++) await new Promise((r) => setTimeout(r, 5));
   const f = s.frames().frames;

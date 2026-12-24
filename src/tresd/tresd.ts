@@ -26,6 +26,8 @@ export interface Abrir {
   lat: number;
   /** El lugar de la persona, para el aviso de rayos cerca. */
   yo?: { lon: number; lat: number } | null;
+  /** Hacia dónde está la tormenta que se quiere ver (grados), si se entró por ella. */
+  hacia?: number;
 }
 
 const RAD = Math.PI / 180;
@@ -96,6 +98,7 @@ class TresD {
   private i = 0;
   private anda = false;
   private color = 1;
+  private cardinales = localStorage.getItem('nb.cardinales') !== '0';
   private movido = 0;
   private ult = 0;
   private espera = 0;
@@ -299,7 +302,7 @@ class TresD {
   /** Al entrar se mira a lo más interesante: la tormenta que más alto se ve; si no hay, al norte. */
   private mirarAlgo() {
     const d = this.d!, cs = d.cielo ? vecinas(d.cielo, d.r.cuadros.at(-1)!.n, d.max) : [], t = cs.filter((c) => c.tipo === 'cb').sort((a, b) => b.alt - a.alt)[0];
-    Object.assign(this.v, { az: t?.az ?? 0, alt: 15 });
+    Object.assign(this.v, { az: this.a.hacia ?? t?.az ?? 0, alt: 15 });
   }
   private encuadrar() {
     this.orb = { az: this.orb.az, alt: 32, d: innerHeight > innerWidth ? 420 : 330, x: 0, y: 0 };
@@ -332,7 +335,7 @@ class TresD {
     }
     if (cielo) {
       const [x, y] = this.casa(), lejos = (az: number, alt: number): V3 => [x + Math.sin(az * RAD) * Math.cos(alt * RAD) * 1e4, y + Math.cos(az * RAD) * Math.cos(alt * RAD) * 1e4, Math.sin(alt * RAD) * 1e4];
-      for (let k = 0; k < 8; k++) poner(lejos(k * 45, 0), `<b>${['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'][k]}</b>`, 'card', 80);
+      if (this.cardinales) for (let k = 0; k < 8; k++) poner(lejos(k * 45, 0), `<b>${['N', 'NE', 'E', 'SE', 'S', 'SO', 'O', 'NO'][k]}</b>`, 'card', 80);
       const s = this.astro;
       if (s) {
         if (s.sol.alt > -1) poner(lejos(s.sol.az, s.sol.alt), '<i class="sol"></i><b>Sol</b>', 'astro', 70);
@@ -352,11 +355,13 @@ class TresD {
 
   private ponerCarteles(M: Float32Array, v: Vista, w: number, h: number) {
     const ls = this.q('.td-ls').children as HTMLCollectionOf<HTMLElement>, puestos: number[][] = [], abajo = h - this.q('.td-ab').offsetHeight, cielo = this.modo === 'cielo' || this.modo === 'camara';
+    // Los puntos cardinales van sobre el horizonte; si se apunta más alto, suben para que siempre se vean.
+    const card = Math.tan(Math.max(0, v.alt - 9) * RAD) * 1e4;
     this.carteles.forEach((c, k) => {
       const e = ls[k];
       if (!e) return;
       // Lo del cielo muy lejano no baja con la curva de la Tierra.
-      const p = proyectar(M, c.clase === 'card' || c.clase === 'astro' ? { ...v, curva: 0 } : v, c.p), x = p ? p[0] * w : -999, y = p ? p[1] * h : 0, ancho = c.toque ? 74 : 26, alto = c.toque ? 21 : 13;
+      const p = proyectar(M, c.clase === 'card' || c.clase === 'astro' ? { ...v, curva: 0 } : v, c.clase === 'card' ? [c.p[0], c.p[1], card] : c.p), x = p ? p[0] * w : -999, y = p ? p[1] * h : 0, ancho = c.toque ? 74 : 26, alto = c.toque ? 21 : 13;
       const si = !!p && x > 8 && x < w - 8 && y > 62 && y < abajo - (c.toque ? 26 : 16) && (c === this.elegido || !puestos.some((q) => Math.abs(q[0] - x) < q[2] + ancho && Math.abs(q[1] - y) < q[3] + alto));
       e.style.visibility = si ? '' : 'hidden';
       if (!si) return;
@@ -388,8 +393,14 @@ class TresD {
     }
     if (h !== this.ultima) f.innerHTML = this.ultima = h;
   }
+  /** Para qué lado girar hasta la tormenta por la que se entró. */
+  private guia(): string {
+    if (this.a.hacia === undefined) return '';
+    const g = ((this.a.hacia - this.v.az + 540) % 360) - 180;
+    return Math.abs(g) < 14 ? ' · acá está la tormenta' : g < 0 ? ' · ◀ tormenta' : ' · tormenta ▶';
+  }
   private rotulo() {
-    const v = this.v, r = this.q('.td-rumbo'), t = this.modo === 'nubes' ? `<b>${hhmm(this.d!.r.cuadros[Math.round(this.i)].t)}</b> · satélite` : `<b>${rumbo(v.az)}</b> · ${Math.max(0, Math.round(v.alt))}° de alto`;
+    const v = this.v, r = this.q('.td-rumbo'), t = this.modo === 'nubes' ? `<b>${hhmm(this.d!.r.cuadros[Math.round(this.i)].t)}</b> · satélite` : `<b>${rumbo(v.az)}</b> · ${Math.max(0, Math.round(v.alt))}° de alto${this.guia()}`;
     if (r.innerHTML !== t) r.innerHTML = t;
   }
 
@@ -397,7 +408,7 @@ class TresD {
     const c = this.q('.td-ctl'), d = this.d, b = (t: string, h: string, on = false, l = '') => `<button type="button" class="td-ch" data-t="${t}" aria-pressed="${on}"${l ? ` aria-label="${l}"` : ''}>${h}</button>`;
     let h = '';
     if (this.modo === 'nubes' && d && d.cuadros.length > 1) h = `${b('play', this.anda ? '❚❚' : '▶', false, this.anda ? 'Pausar' : 'Reproducir')}<input type="range" data-t="barra" min="0" max="${d.cuadros.length - 1}" step="0.05" value="${this.i}" aria-label="Hora"/>${b('color', 'Colores', !!this.color)}`;
-    else if (this.modo === 'cielo' && matchMedia('(pointer: coarse)').matches) h = b('brujula', 'Seguir el celular', !!this.sensor);
+    else if (this.modo !== 'nubes') h = b('card', 'Puntos cardinales', this.cardinales) + (this.modo === 'cielo' && matchMedia('(pointer: coarse)').matches ? b('brujula', 'Seguir el celular', !!this.sensor) : '');
     c.innerHTML = h;
     this.q('.td-fte').innerHTML = d ? `Satélite GOES-19 de la NOAA, ${hhmm(d.r.nubes?.t ?? d.r.cuadros.at(-1)!.t)}. Altura medida; lo de abajo del tope es estimado.${this.modo === 'camara' ? '' : ' Suelo: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>.'}` : '';
   }
@@ -419,6 +430,7 @@ class TresD {
       case 'camara': return void this.camara();
       case 'play': if (this.i > this.d!.cuadros.length - 1.05) this.i = 0; this.anda = !this.anda; break;
       case 'color': this.color = this.color ? 0 : 1; break;
+      case 'card': this.cardinales = !this.cardinales; localStorage.setItem('nb.cardinales', this.cardinales ? '1' : '0'); this.armar(); break;
       case 'brujula': return void this.brujula();
       default: return;
     }
@@ -582,7 +594,9 @@ class TresD {
       for (const r of d.rayos) {
         const v = ahora - r.t;
         if (v < 0 || v > ancho) continue;
-        xs.push(r.x, r.y, 5 + ((r.t * 7) % 5), (1 - v / ancho) ** 1.5);
+        // Donde iba la tormenta a la hora que se mira: si no, los de hace un rato quedan atrás.
+        const f = ((live ? fin : ahora) - r.t) / 600;
+        xs.push(r.x + d.mov[0] * f, r.y + d.mov[1] * f, 5 + ((r.t * 7) % 5), (1 - v / ancho) ** 1.5);
       }
     // La nube se prende de adentro, suave y como mucho dos veces por segundo.
     if (live && t - luces.t > 480) { luces.t = t; luces.l = xs.slice(-24); }

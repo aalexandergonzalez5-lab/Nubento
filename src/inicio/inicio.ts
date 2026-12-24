@@ -28,7 +28,7 @@ import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraH
 import type { MapaRiesgo } from './mapa-riesgo.ts';
 import { cieloSvg, lunaSvg } from './cielo.ts';
 import { ahoraDatos, cercanasHtml, cieloModelo, estacionHtml, porModeloHtml, proximasHtml, SIN_ESTACION } from './numeros.ts';
-import { alrededorSvg, dichoTormenta, resumen } from './alrededor.ts';
+import { alrededorSvg, dichoTormenta, paraMirar, resumen } from './alrededor.ts';
 import { cambioLuz, contraAyer, duracion, fecha, hora, n0, n1, nombreDia, nubes, rayoCerca, veredicto, type Veredicto } from './texto.ts';
 
 export type Destino = 'satelite' | 'lluvia' | 'rayos' | 'tormentas' | 'alertas' | 'acp' | 'rios' | 'estaciones' | 'sondeos' | 'sinoptica';
@@ -64,12 +64,14 @@ export interface InicioCtx {
   comentar(): void;
   comunidad(): void;
   /** El cielo en 3D: con la cámara o para girar. */
-  tresD(m: 'camara' | 'nubes', p: { lon: number; lat: number }): void;
+  tresD(m: 'camara' | 'nubes', p: { lon: number; lat: number }, hacia?: number): void;
 }
 
 const CADA_MS = 2 * 60_000;
 const DIA = 86_400_000;
 const LS_RECIENTES = 'nb.lugares';
+/** Los puntos cardinales, acá y en la cámara. */
+const cardinales = () => localStorage.getItem('nb.cardinales') !== '0';
 /** Sin ubicación se muestra el cielo de acá, dicho con todas las letras. */
 const CAPITAL = { lon: -58.38, lat: -34.6 };
 
@@ -126,6 +128,7 @@ export class Inicio {
           <button type="button" class="ini-lugar" data-i="buscar"></button>
           <button type="button" class="ini-b" data-i="campana" aria-label="Avisos al celu">${ICO.campana}<i></i></button>
           <button type="button" class="ini-b" data-i="ajustes" aria-label="Ajustes">${ICO.ajustes}</button></header>
+        <div class="ini-aire"><div data-s="mirar"></div><button type="button" class="ini-b" data-i="cardinales" aria-label="Puntos cardinales" title="Puntos cardinales">${trazo('<circle cx="12" cy="12" r="9"/><path d="M15.500 8.500l-2 5-5 2 2-5z"/>', 22)}</button></div>
       </div>
       <main class="ini-suelo">
         <div data-s="lugares"></div>
@@ -285,6 +288,7 @@ export class Inicio {
     this.poner('medido', p && d?.estacion ? estacionHtml(d.estacion, d.modelo ?? null, this.historia, now) : '');
     this.poner('cercanas', p && d ? cercanasHtml(d.cercanas ?? []) : '');
     const v = p ? veredicto({ now, p, inicio: d, avisos: this.c.avisos()?.data.features ?? null, modelos, sinRayo: true }) : null;
+    this.poner('mirar', p ? this.mirarHtml(d) : '');
     this.poner('veredicto', v ? this.veredictoHtml(v) : '');
     const ra = p && d ? rayoCerca(d.rayos, this.datos!.at, now) : null;
     this.poner('rayo', ra ? `<button type="button" class="ini-ray${ra.cerca ? ' cerca' : ''}" data-ir="rayos">${ICO.rayos}<span><b>${ra.titulo}</b><small>${ra.texto}</small></span><i aria-hidden="true">›</i></button>` : '');
@@ -384,7 +388,8 @@ export class Inicio {
     const d = this.dato;
     const alt = this.astro?.sol.alt ?? Math.asin(cosZenith(q.lat, q.lon, Date.now())) * (180 / Math.PI);
     svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-    const html = cieloSvg({ w, h, alt, astro: this.astro, nubes: nubes(d?.estacion?.cielo ?? null) ?? (d?.modelo ? d.modelo.nubes / 100 : 0), tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? d?.modelo?.viento ?? null });
+    box.querySelector('[data-i=cardinales]')!.setAttribute('aria-pressed', String(cardinales()));
+    const html = cieloSvg({ w, h, cardinales: cardinales(), alt, astro: this.astro, nubes: nubes(d?.estacion?.cielo ?? null) ?? (d?.modelo ? d.modelo.nubes / 100 : 0), tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? d?.modelo?.viento ?? null });
     if (svg.dataset.k === html) return;
     svg.dataset.k = html;
     svg.innerHTML = html;
@@ -474,6 +479,14 @@ export class Inicio {
   private veredictoHtml(v: Veredicto) {
     const t = `<h2>${esc(v.titulo)}</h2><p>${esc(v.texto)}</p>`;
     return v.ir ? `<button type="button" class="ini-ver t-${v.tono}" data-ir="${v.ir}">${t}<span class="ini-ir">${v.ir === 'acp' || v.ir === 'alertas' ? 'Ver el aviso' : 'Ver en el mapa'}</span></button>` : `<div class="ini-ver t-${v.tono}">${t}</div>`;
+  }
+
+  /** La tormenta se puede buscar en el cielo con la cámara. Solo si se está mirando el lugar propio. */
+  private mirarHtml(d: InicioResponse | null) {
+    const t = this.c.otro() ? null : paraMirar(d?.tormentas?.lista ?? []);
+    if (!t) return '';
+    const r = rumbo(t.hacia), que = t.km === 0 ? 'Tormenta sobre tu zona' : t.eta !== null && !t.baja ? `${t.firme === false ? 'Puede acercarse' : 'Se acerca'} una tormenta desde el ${r}` : `Tormenta al ${r}, a ${n0(t.km)} km`;
+    return `<button type="button" class="ini-mirar" data-tresd="camara" data-hacia="${Math.round(t.hacia)}">${trazo('<path d="M4 8h3l1.5-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13.300" r="3.300"/>', 24)}<span><b>${que}</b><small>Podés verla en Nubes 3D (cámara)</small></span></button>`;
   }
 
   private alrededorHtml(d: InicioResponse, p: Lugar, now: number) {
@@ -657,8 +670,8 @@ export class Inicio {
     if (t.closest('[data-s="sevdia"] [data-como]')) return this.verComo();
     const ir = t.closest<HTMLElement>('[data-ir]')?.dataset.ir as Destino | undefined;
     if (ir) return this.c.abrir(ir);
-    const tr = t.closest<HTMLElement>('[data-tresd]')?.dataset.tresd as 'camara' | 'nubes' | undefined, aca = this.c.otro() ?? this.c.user();
-    if (tr) return void (aca && this.c.tresD(tr, aca));
+    const b3 = t.closest<HTMLElement>('[data-tresd]')?.dataset, tr = b3?.tresd as 'camara' | 'nubes' | undefined, aca = this.c.otro() ?? this.c.user();
+    if (tr) return void (aca && this.c.tresD(tr, aca, b3?.hacia === undefined ? undefined : Number(b3.hacia)));
     const nubi = t.closest<HTMLElement>('[data-nubi]')?.dataset.nubi;
     if (nubi !== undefined) return void this.charlar(nubi || undefined);
     const sd = t.closest<HTMLElement>('[data-sd]')?.dataset.sd;
@@ -673,6 +686,7 @@ export class Inicio {
     if (ec) return this.c.abrirEstacion(ec);
     const b = t.closest<HTMLElement>('[data-i]');
     switch (b?.dataset.i) {
+      case 'cardinales': localStorage.setItem('nb.cardinales', cardinales() ? '0' : '1'); return this.pintarCielo();
       case 'buscar': return this.c.buscar();
       case 'campana': return this.c.campana();
       case 'ajustes': return this.c.ajustes();

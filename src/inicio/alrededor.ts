@@ -52,6 +52,14 @@ export function resumen(d: InicioResponse): string {
   return `${partes.join(' y ')} en ${ALREDEDOR_KM} km a la redonda`;
 }
 
+/** Hasta acá una tormenta alta se levanta bien del horizonte (12 km de alto a 150 km: ~4°). */
+export const VER_KM = 150;
+/** Para mirarla con el celular: la que viene o, si no viene ninguna, la más cercana. null: no hay ninguna a la vista. */
+export function paraMirar(ts: TormentaCerca[]): TormentaCerca | null {
+  const xs = ts.filter((t) => t.km <= VER_KM).sort((a, b) => a.km - b.km);
+  return xs.find((t) => t.eta !== null && !t.baja) ?? xs[0] ?? null;
+}
+
 export function dichoTormenta(t: TormentaCerca, now: number): { que: string; como: string } {
   const que = `${nombreTormenta(t)} ${t.km === 0 ? 'sobre tu zona' : `a ${n0(t.km)} km`}`;
   const va = t.mov && t.mov.kmh >= 10 ? `Va hacia el ${rumbo(t.mov.heading)} a ${n0(t.mov.kmh)} km/h` : 'Casi no se mueve o todavía no se sabe adónde va';
