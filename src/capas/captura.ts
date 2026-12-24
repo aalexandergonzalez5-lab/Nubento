@@ -5,6 +5,7 @@
  * siguiente las nubes se desplazan según el movimiento medido entre las dos (fluir.ts), y lo demás se funde. La hora escrita es
  * siempre la de la última imagen real. Los rayos se dibujan acá, cada uno en su minuto real, y por eso avanzan parejo.
  */
+import { SAT_REGION } from '../../shared/satelite.ts';
 import { AGE_CLASSES, SIZE_SCALE } from './rayos.ts';
 import type { PintorMegas } from './megas-anim.ts';
 import type { Map as MlMap } from 'maplibre-gl';
@@ -165,6 +166,11 @@ export interface Pedido {
   animacion: boolean;
   gif: boolean;
   velocidad: Velocidad;
+  /** Primera y última hora del video (ms). null: hasta donde haya. */
+  desde: number | null;
+  hasta: number | null;
+  /** Siguiendo una tormenta: empieza con toda la zona y se acerca a ella. */
+  acercar: boolean;
 }
 export interface Archivo {
   blob: Blob;
@@ -371,6 +377,32 @@ export function videoFrames(n: number, complete: (i: number) => boolean, max = 5
   return xs.length <= max ? xs : Array.from({ length: max }, (_, k) => xs[Math.round((k * (xs.length - 1)) / (max - 1))]!);
 }
 
+/** Primer y último cuadro entre dos horas. Si no quedan al menos dos (cambió la barra de tiempo), van todos. */
+export function entreHoras(n: number, hora: (i: number) => number, desde: number | null, hasta: number | null): [number, number] {
+  let a = 0, b = n - 1;
+  if (desde !== null) while (a < n && hora(a) < desde) a++;
+  if (hasta !== null) while (b >= 0 && hora(b) > hasta) b--;
+  return b - a >= 1 ? [a, b] : [0, n - 1];
+}
+
+/** Qué cuadros van, cuántos segundos dura el paso entre dos y cuánto dura todo. */
+export function planDe(src: CaptureSource, q: Pedido): { idx: number[]; paso: number; seg: number } {
+  const [a, b] = entreHoras(src.count(), (i) => src.time(i), q.desde, q.hasta), M = src.megas(), F = src.foco();
+  const idx = videoFrames(b - a + 1, (i) => src.complete(a + i)).map((i) => a + i);
+  // Con megarrayos va más lento (hasta 4 veces), sin que un video de muchas horas se haga eterno.
+  const k = PASO_MS[q.velocidad] / 1000, base = k * Math.min(1, CUADROS_LARGO / idx.length), paso = M ? Math.max(base, Math.min(4, 36 / idx.length) * k) : base;
+  return { idx, paso, seg: (idx.length - 1) * paso + (M ? 3 : 2) + (F && q.acercar ? ACERCA_S + 0.5 : 0) };
+}
+/** Lo que tarda la cámara en acercarse a la tormenta, y desde cuántos niveles de zoom más lejos. */
+const ACERCA_S = 2.4, LEJOS = 1.3;
+
+/** Hasta qué zoom se puede alejar un mapa de `w`×`h` centrado en `c` sin que se vea dónde termina la imagen del satélite. */
+export function zoomMinimo([lon, lat]: [number, number], w: number, arriba: number, abajo: number): number {
+  const Y = (l: number) => 0.5 - Math.log(Math.tan(Math.PI / 4 + (l * Math.PI) / 360)) / (2 * Math.PI), R = SAT_REGION;
+  const z = (px: number, d: number) => Math.log2(px / (512 * Math.max(d, 1e-6)));
+  return Math.max(z(w / 2, (lon - R.w) / 360), z(w / 2, (R.e - lon) / 360), z(arriba, Y(lat) - Y(R.n)), z(abajo, Y(R.s) - Y(lat)));
+}
+
 function stamp() {
   const d = new Date();
   const p = (n: number) => String(n).padStart(2, '0');
@@ -397,7 +429,7 @@ export async function crear(src: CaptureSource, q: Pedido, avance: (f: number) =
         if (!blob) throw new Error('el navegador no pudo armar la imagen');
         return { blob, nombre: `${nombre}.png` };
       }
-      const salida = q.gif ? await gif(w, h) : await mp4(w, h);
+      const salida = q.gif ? await gif(w, h) : await mp4(w, h, planDe(src, q).seg);
       try {
         await grabar(src, q, rs, w, h, salida, avance, corte);
         return { blob: await salida.fin(), nombre: `${nombre}.${q.gif ? 'gif' : 'mp4'}` };
@@ -427,10 +459,8 @@ export const suave = (f: number) => f * f * (3 - 2 * f);
 const esquina = (w: number, h: number): [number, number, number] => { const s = Math.min(w, h) / 560; return [14 * s, 36 * s, s * 1.15]; };
 
 async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: number, sal: Salida, avance: (f: number) => void, corte: Corte) {
-  const idx = videoFrames(src.count(), (i) => src.complete(i)), R = src.rayos(), F = src.foco(), M = src.megas();
+  const { idx, paso } = planDe(src, q), R = src.rayos(), F = src.foco(), M = src.megas();
   if (F) await recorrer(F, src.panels(), idx.map((i) => src.time(i)), corte);
-  // Con megarrayos va más lento (hasta 4 veces), sin que un video de muchas horas se haga eterno.
-  const base = (PASO_MS[q.velocidad] / 1000) * Math.min(1, CUADROS_LARGO / idx.length), paso = M ? Math.max(base, Math.min(4, 36 / idx.length) * (PASO_MS[q.velocidad] / 1000)) : base;
   const out = lienzo(w, h), g = out.getContext('2d')!, n = Math.max(2, Math.round(paso * sal.fps));
   /** Segundos de video ya armados: a ese ritmo crecen los megarrayos, no al de las horas que pasan. */
   let seg = 0;
@@ -519,6 +549,39 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
       const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t) + src.notas(t)), t, i };
       // Sin nubes que correr se pasa con un fundido, y mientras tanto el mapa ya va poniendo la que sigue.
       if (a && !movido && !F && j + 1 < idx.length) sigue = src.go(idx[j + 1]!);
+      if (hechos === 1 && F && q.acercar) {
+        const cerca = ps.map((p) => p.map.getZoom()), pie = conRayos(R, t) + src.notas(t), pasos = Math.round(ACERCA_S * sal.fps);
+        const lejos = ps.map((p, k) => {
+          const e = p.map.getContainer(), alto = e.clientHeight, y = (alto - (p.map.getPadding().bottom ?? 0)) / 2;
+          return Math.min(cerca[k]!, Math.max(cerca[k]! - LEJOS, zoomMinimo(F.lugar(t), e.clientWidth, y, alto - y) + 0.05));
+        });
+        const poner = async (f: number, espera: number) => {
+          ps.forEach((p, k) => p.map.jumpTo({ center: F.lugar(t), zoom: lejos[k]! * (1 - f) + cerca[k]! * f }));
+          // Recién al dibujar el mapa pide lo que le falta: antes de eso dice que está todo.
+          for (const hasta = performance.now() + espera; ; ) {
+            for (const p of ps) p.map.redraw();
+            const listo = ps.every((p) => entero(p.map));
+            if (listo || corte.cancelado || performance.now() > hasta) return listo;
+            await new Promise((r) => setTimeout(r, 16));
+          }
+        };
+        // Una pasada antes, para que el fondo de cada altura ya esté bajado. Si lo de lejos no llega, empieza de cerca: nunca con huecos.
+        let listo = lejos.some((z, k) => cerca[k]! - z > 0.3);
+        for (let k = 1; k <= 4 && listo; k++) listo = await poner(1 - k / 4, 8000);
+        for (let k = 0; k <= pasos && listo; k++) {
+          if (corte.cancelado) throw new Cancelado();
+          await poner(suave(k / pasos), 3000);
+          mapas(ps, rs, w, h, medio);
+          g.globalAlpha = 1;
+          g.drawImage(medio, 0, 0);
+          rayosEn(R, ps, rs, t, t)(g, t, true);
+          g.drawImage(rotulos(ps, rs, w, h, pie), 0, 0);
+          F.recuadro(g, t, ...esquina(w, h));
+          marca(0);
+          await sale(k ? 1 : Math.round(sal.fps * 0.5));
+        }
+        ps.forEach((p, k) => p.map.jumpTo({ center: F.lugar(t), zoom: cerca[k]! }));
+      }
       if (!a) {
         pintar(b, 0, 0);
         await sale(Math.round(sal.fps * 0.4));
@@ -551,8 +614,11 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
 export const canMakeVideo = () => typeof VideoEncoder !== 'undefined';
 
 /** MP4 H.264 estándar (cuadros fijos, índice al principio): lo abren la galería del celu, WhatsApp, Instagram, etc. */
-async function mp4(w: number, h: number): Promise<Salida> {
-  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, QUALITY_VERY_HIGH, canEncodeVideo } = await import('mediabunny');
+/** Lo que pesa como mucho un video, y el detalle por segundo que alcanza para que las nubes no «latan» (medido). */
+const PESO_MAX = 14e6, BITS = [2.5e6, 6e6] as const;
+
+async function mp4(w: number, h: number, seg: number): Promise<Salida> {
+  const { BufferTarget, CanvasSource, Mp4OutputFormat, Output, canEncodeVideo } = await import('mediabunny');
   const FPS = 30;
   // La medida más grande que acepta el codificador del equipo (siempre par).
   let W = 0, H = 0;
@@ -566,8 +632,9 @@ async function mp4(w: number, h: number): Promise<Salida> {
   if (!W) throw new Error('este navegador no puede armar el video. Elegí GIF');
   const vc = lienzo(W, H), g = vc.getContext('2d', { alpha: false })!;
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
-  // Con menos calidad, o empezando de cero más seguido, la imagen «late» en las nubes lisas.
-  const video = new CanvasSource(vc, { codec: 'avc', bitrate: QUALITY_VERY_HIGH, keyFrameInterval: 10 });
+  // Empezando de cero más seguido, la imagen «late» en las nubes lisas. Uno largo reparte el peso, sin bajar del mínimo.
+  const bitrate = Math.round(Math.max(BITS[0], Math.min(BITS[1], (PESO_MAX * 8) / seg)));
+  const video = new CanvasSource(vc, { codec: 'avc', bitrate, keyFrameInterval: 10 });
   output.addVideoTrack(video, { frameRate: FPS });
   await output.start();
   let t = 0;

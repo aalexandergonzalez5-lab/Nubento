@@ -1185,6 +1185,16 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .cap-fs small { font-size: 11.5px; line-height: 1.2; color: var(--muted); text-align: center; }
 .cap-fs [aria-pressed='true'], .cap-cs [aria-pressed='true'] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .cap-fs [aria-pressed='true'] i { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.cap-rg p { display: flex; justify-content: space-between; margin: 0 0 2px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.cap-rg > div { position: relative; height: 40px; }
+.cap-rg > div::before, .cap-rg i { content: ''; position: absolute; top: 17px; height: 6px; border-radius: 3px; left: 0; right: 0; background: var(--border); }
+.cap-rg i { left: calc(13px + (100% - 26px) * var(--a)); right: calc(13px + (100% - 26px) * (1 - var(--b))); background: var(--accent); }
+.cap-rg input { position: absolute; inset: 0; width: 100%; height: 40px; margin: 0; background: none; -webkit-appearance: none; appearance: none; pointer-events: none; touch-action: pan-y; }
+.cap-rg input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 10px; }
+.cap-rg input::-webkit-slider-runnable-track { background: none; }
+.cap-rg input::-moz-range-track { background: none; }
+.cap-rg input::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 26px; height: 26px; border-radius: 50%; border: 3px solid var(--accent); background: #fff; cursor: grab; box-shadow: 0 1px 4px rgba(8,11,18,.3); }
+.cap-rg input::-moz-range-thumb { pointer-events: auto; width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--accent); background: #fff; cursor: grab; }
 .cap-cs { display: flex; flex-wrap: wrap; gap: 8px; }
 .cap-cs button { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 13px 0 10px; border: 1.5px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; }
 .cap-cs [aria-pressed='true'] { color: var(--fg); font-weight: 600; }

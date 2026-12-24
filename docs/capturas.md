@@ -11,6 +11,9 @@ todo en el navegador.
   GIF a 8 cuadros por segundo y hasta 720 px, para que no pese tanto.
 - **Avisos**: ACP y alertas se prenden o apagan en la ventana, y en cada cuadro van los que estaban publicados a esa hora.
 - **Hasta 24 h**: en la misma ventana se elige cuánto tiempo abarca (docs/historia-24h.md). Con 12 y 24 h cada paso dura menos.
+- **Desde y hasta**: dos perillas sobre la misma barra recortan el video a las horas que interesan (`entreHoras`); abajo dice cuántas imágenes
+  son y cuánto va a durar (`planDe`).
+- **Peso**: el video usa hasta 6 Mbit/s y apunta a no pasar de unos 14 MB; uno largo baja el detalle por segundo, nunca de 2,5 Mbit/s.
 - **Nada vacío**: si una imagen no baja, se pide de nuevo; si igual no llega, esa hora se saltea, y si faltan casi todas, avisa en vez de
   guardar un mapa sin nubes. En el mapa también se vuelven a pedir solas (`src/capas/pintor.ts`).
 - MP4 con [mediabunny](https://mediabunny.dev) (WebCodecs); GIF con [gifenc](https://github.com/mattdesl/gifenc) (MIT, `docs/licencias/`).
@@ -24,7 +27,8 @@ Lo que más tardaba era esperar cada imagen, no codificar el video. Por eso:
 - Antes de empezar se espera la lista de nubes de toda la barra (`SatLayer.lista`); una hora sin imagen de nubes se saltea.
 
 **Siguiendo una tormenta** la cámara va con ella (`foco` en `CaptureSource`), el video dura lo que ella, y arriba sale un recuadro con sus
-rayos y su tope a esa hora. Antes de grabar se recorre el camino una vez para que el mapa de fondo ya esté bajado.
+rayos y su tope a esa hora. Por defecto empieza mostrando toda la zona y se acerca con la hora quieta (`q.acercar`), sin alejarse tanto
+como para que se vea dónde termina la imagen del satélite (`zoomMinimo`). Antes de grabar se recorre el camino una vez para que el mapa de fondo ya esté bajado.
 
 **Megarrayos**: el servidor guarda los de 100 km o más de las últimas 24 h (`server/providers/glm/historia-largos.ts`, se borran solos). En la
 animación (`src/capas/megas-anim.ts`) cada uno nace a su hora donde empezó y avanza por su recorrido en el orden real, en cámara lenta (duran

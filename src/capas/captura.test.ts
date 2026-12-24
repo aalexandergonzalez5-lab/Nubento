@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fmtTimes, reparto, suave, videoFrames } from './captura.ts';
+import { entreHoras, fmtTimes, reparto, suave, videoFrames, zoomMinimo } from './captura.ts';
 import { parseLink } from './enlace.ts';
 
 test('video: solo cuadros con dato en todos los paneles; si son muchos, salteados parejo', () => {
@@ -39,4 +39,21 @@ test('GIF: los cuadros hechos por separado y pegados dan un archivo válido', as
   assert.deepEqual([a[6], a[8]], [8, 6]);
   // El segundo empieza con su control (cuánto dura), sin repetir el encabezado.
   assert.deepEqual([...b.slice(0, 6)], [0x21, 0xf9, 4, b[3], 25, 0]);
+});
+
+test('video: desde y hasta qué hora; si no quedan dos imágenes, van todas', () => {
+  const h = (i: number) => i * 10;
+  assert.deepEqual(entreHoras(7, h, null, null), [0, 6]);
+  assert.deepEqual(entreHoras(7, h, 20, 45), [2, 4]);
+  assert.deepEqual(entreHoras(7, h, 15, null), [2, 6]);
+  assert.deepEqual(entreHoras(7, h, 200, 300), [0, 6]);
+  assert.deepEqual(entreHoras(7, h, 30, 30), [0, 6]);
+});
+
+test('video: al alejarse no se ve el borde de la imagen del satélite', () => {
+  // A 4,4° del borde este: a ese zoom, medio ancho (270 px) entra justo.
+  const z = zoomMinimo([-51.4, -32.4], 540, 430, 530);
+  assert.ok(Math.abs((270 / (512 * 2 ** z)) * 360 - 4.4) < 0.01, String(z));
+  // En el medio de la zona se puede alejar mucho más.
+  assert.ok(zoomMinimo([-61, -36], 540, 430, 530) < z - 1);
 });
