@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { altCode, tauCode } from '../../shared/nubes.ts';
 import { cieloAhora } from '../../src/inicio/numeros.ts';
-import { cieloSvg } from '../../src/inicio/cielo.ts';
+import { cieloCapas, pasoDe } from '../../src/inicio/cielo.ts';
 import type { InicioResponse } from '../../shared/inicio.ts';
 import { cieloDe } from '../cielo.ts';
 import { NUBES_GRID as G } from '../providers/goes/abi.ts';
@@ -52,7 +52,17 @@ test('cielo: manda la lluvia o la niebla que informa una estación cercana y rec
 });
 
 test('cielo: la tormenta se dibuja solo del lado al que se mira', () => {
-  const t = { km: 40, hacia: 200, eta: 30, rayosMin: 3 }, o = { w: 400, h: 220, alt: 50, astro: null, nubes: 0, cubierto: 0, tormenta: false, sat: null, viento: 5, tormentas: [t] as never };
-  assert.ok(cieloSvg({ ...o, lado: 'S' }).includes('40 km · viene'));
-  assert.ok(!cieloSvg({ ...o, lado: 'N' }).includes('40 km'));
+  const t = { km: 40, hacia: 200, eta: 30, rayosMin: 3 }, o = { w: 400, h: 220, alt: 50, astro: null, nubes: 0, cubierto: 0, tormenta: false, sat: null, mov: null, viento: 5, tormentas: [t] as never };
+  assert.ok(cieloCapas({ ...o, lado: 'S' }).frente.includes('40 km · viene'));
+  assert.ok(!cieloCapas({ ...o, lado: 'N' }).frente.includes('40 km'));
+});
+
+test('cielo: las nubes del dibujo van para donde van las de verdad', () => {
+  const c = cieloDe(campo(() => [5, 10]), [], LON, LAT, [0.65 / 60, 0], null, T)!;
+  assert.ok(c.mov!.hacia === 90 && Math.abs(c.mov!.kmh - 60) < 2, JSON.stringify(c.mov));
+  assert.ok(pasoDe(c.mov, 'N') > 0, 'mirando al norte, el este queda a la derecha');
+  assert.ok(pasoDe(c.mov, 'S') < 0, 'mirando al sur, a la izquierda');
+  assert.ok(pasoDe({ kmh: 120, hacia: 90 }, 'N') > pasoDe({ kmh: 30, hacia: 90 }, 'N'));
+  assert.equal(pasoDe(null, 'N'), 0);
+  assert.equal(pasoDe({ kmh: 1, hacia: 90 }, 'N'), 0);
 });

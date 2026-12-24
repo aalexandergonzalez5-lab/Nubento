@@ -5,17 +5,36 @@
 
 .ini-cielo { position: relative; height: clamp(236px, 30svh, 290px); }
 .ci { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* Las nubes pasan: solo se corren capas ya dibujadas, sin volver a pintar. */
+.ci-mov { position: absolute; inset: 0 0 24px; overflow: hidden; pointer-events: none; }
+.ci-mov .ci { overflow: visible; inset: 0 auto auto 0; height: calc(100% + 24px); }
+.ci-mov .ci-cerca { width: 200%; }
+.ci-mov .ci-cae { height: calc(200% + 48px); }
+.ci-lejos.b { opacity: 0; }
+.ci-mov.va .ci-cerca { animation: ci-pasa var(--t) linear infinite var(--s); will-change: transform; }
+.ci-mov.va .ci-lejos { animation: ci-va 20s linear infinite; will-change: transform, opacity; }
+.ci-mov.va .ci-lejos.b { animation-delay: -10s; }
+.ci-cae:not(:empty) { animation: ci-cae .9s linear infinite; will-change: transform; }
+@keyframes ci-pasa { to { transform: translate3d(-50%, 0, 0); } }
+@keyframes ci-va { 0% { transform: translate3d(calc(var(--d) * -1), 0, 0); opacity: 0; } 50% { opacity: 1; } 100% { transform: translate3d(var(--d), 0, 0); opacity: 0; } }
+@keyframes ci-cae { from { transform: translate3d(0, -50%, 0); } to { transform: none; } }
+.to.rayo .to-r { animation: ci-rayo var(--r) steps(1) var(--e) infinite; }
+@keyframes ci-rayo { 0% { opacity: .3; } 88% { opacity: 1; } 91% { opacity: .4; } 94% { opacity: 1; } 98% { opacity: .3; } }
 .ci-arco { fill: none; stroke-width: 1.5; stroke-dasharray: 1 6; stroke-linecap: round; }
 .ci-arco.sol { stroke: #ffe08a; }
 .ci-arco.luna { stroke: #dbe6ff; opacity: .6; }
 .ci-pl { fill: #ffe9b8; }
 .ci-piso { fill: var(--suelo); }
+/* Las aspas, sobre la torre: 45 px arriba del suelo. */
+.ci-molino { position: absolute; left: calc(32% - 16px); bottom: 53px; width: 32px; height: 32px; pointer-events: none; }
 .ci-sil, .ci-molino { fill: var(--silueta); }
-.ci-molino:not(.quieto) { animation: molino var(--v) linear infinite; }
+.ci-molino:not(.quieto) { animation: molino var(--v) linear infinite; will-change: transform; }
+.fuera, .fuera * { animation-play-state: paused !important; }
 @keyframes molino { to { transform: rotate(360deg); } }
 .ci-nube { fill: color-mix(in srgb, #fff calc(var(--l) * 100%), #26324f); }
 .ci-tor .ci-nube { fill: color-mix(in srgb, #6b7890 calc(var(--l) * 100%), #1a2338); }
-.no-anim .ci-molino { animation: none !important; }
+.no-anim .ci-molino, .no-anim .ini-cielo .ci, .no-anim .to-r { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .ini-cielo .ci, .to-r { animation: none !important; } }
 .lu-som { fill: #2a3963; }
 .lu-luz { fill: #f4efdf; }
 .lu-mar { fill: #a9a493; opacity: .55; }
