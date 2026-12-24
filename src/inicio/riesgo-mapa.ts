@@ -45,6 +45,7 @@ function estilo(fundido: number): StyleSpecification {
     glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     sources: {
       osm: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
+      limites: { type: 'geojson', data: new URL('/limites.json', location.href).href, tolerance: 0.5 },
       a: { type: 'geojson', data: VACIO, tolerance: 0.2 }, b: { type: 'geojson', data: VACIO, tolerance: 0.2 }, puntos: { type: 'geojson', data: VACIO }, corredor: { type: 'geojson', data: VACIO }, reales: { type: 'geojson', data: VACIO },
     },
     layers: [
@@ -57,9 +58,15 @@ function estilo(fundido: number): StyleSpecification {
       { id: 'cor-l', type: 'line', source: 'corredor', layout: { 'line-join': 'round' }, paint: { 'line-color': VIOLETA, 'line-width': ['match', ['get', 'n'], 0, 2, 1.2], 'line-dasharray': [3, 2], 'line-opacity': ['match', ['get', 'n'], 0, 0.95, 0.6] } },
       { id: 'agua', type: 'fill', ...src, 'source-layer': 'water', filter: ['!=', ['get', 'brunnel'], 'tunnel'], paint: { 'fill-color': AGUA } },
       { id: 'rios', type: 'line', ...src, 'source-layer': 'waterway', minzoom: 5, filter: ['==', ['get', 'class'], 'river'], paint: { 'line-color': AGUA, 'line-opacity': 0.55, 'line-width': zoom(5, 0.5, 8, 1.4) } },
-      linea('depto', [['match', ['get', 'admin_level'], [5, 6], true, false]], 'rgba(255,255,255,.2)', zoom(6.5, 0.5, 8, 0.8), 6.5),
-      linea('prov-s', [['==', ['get', 'admin_level'], 4]], 'rgba(7,16,41,.45)', zoom(3, 1.5, 7, 3)),
-      linea('prov', [['==', ['get', 'admin_level'], 4]], 'rgba(255,255,255,.5)', zoom(3, 0.55, 7, 1.2)),
+      ...(['br', 'lejos'] as const).flatMap((k): LayerSpecification[] => {
+        const base = { type: 'line' as const, source: 'limites', minzoom: k === 'br' ? 6.5 : 5, filter: [k === 'br' ? '==' : '!=', ['get', 'p'], 'br'] as unknown as FilterSpecification, layout: { 'line-join': 'round' as const } };
+        return [
+          { ...base, id: `depto-${k}-s`, paint: { 'line-color': 'rgba(7,16,41,.4)', 'line-width': zoom(5, 1.6, 8, 2.8) } },
+          { ...base, id: `depto-${k}`, paint: { 'line-color': 'rgba(255,255,255,.5)', 'line-width': zoom(5, 0.5, 8, 1) } },
+        ];
+      }),
+      linea('prov-s', [['==', ['get', 'admin_level'], 4]], 'rgba(7,16,41,.55)', zoom(3, 1.8, 7, 4)),
+      linea('prov', [['==', ['get', 'admin_level'], 4]], 'rgba(255,255,255,.8)', zoom(3, 0.7, 7, 1.8)),
       linea('pais-s', [['==', ['get', 'admin_level'], 2], ['!=', ['get', 'disputed'], 1]], 'rgba(7,16,41,.6)', zoom(3, 2.8, 7, 4.5)),
       linea('pais', [['==', ['get', 'admin_level'], 2], ['!=', ['get', 'disputed'], 1]], 'rgba(255,255,255,.92)', zoom(3, 1.2, 7, 2.2)),
       ...nombre('pueblo', [['==', ['get', 'class'], 'town']], 6.6, zoom(6.6, 11, 8, 12.5)),

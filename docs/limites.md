@@ -11,3 +11,6 @@ El mapa de fondo (OpenFreeMap) trae los departamentos recién desde zoom 9. De m
 | Uruguay y Paraguay | Departamentos | siempre | Vienen en el mapa de fondo como provincias |
 
 Se apagan con «Resaltar límites y ciudades», en Ajustes.
+
+Van con dos trazos: línea oscura y borde claro (en el modo oscuro, al revés), por encima de las nubes, para que se vean sobre cualquier color
+del satélite. Provincias y países usan lo mismo, más gruesos. El mapa de tiempo severo (`src/inicio/riesgo-mapa.ts`) usa el mismo archivo.
