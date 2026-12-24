@@ -56,6 +56,10 @@ import { HistoriaAvisos } from './avisos-historia.ts';
 import { HistoriaRayos } from './providers/glm/historia.ts';
 import { HistoriaLargos } from './providers/glm/historia-largos.ts';
 import { Seguidor } from './seguir.ts';
+import { Relieve } from './relieve.ts';
+import { SatNubes } from './providers/goes/nubes.ts';
+import { RADIOS } from '../shared/relieve.ts';
+import { SAT_REGION } from '../shared/satelite.ts';
 import { HistoriaSat } from './providers/goes/historia.ts';
 import { countNear, SatTops } from './providers/goes/topes.ts';
 import { abiProcess, GoesSat } from './providers/goes/index.ts';
@@ -74,7 +78,7 @@ import { idTime, SatRain } from './providers/lluvia/index.ts';
 import { cuadroDe, DIA_MIN } from '../shared/historia.ts';
 import { isRain, RR_HISTORY } from '../shared/lluvia.ts';
 import { bulboHumedo, ptypeOf, TW_FRIO } from '../shared/tipo-precip.ts';
-import { GfsIsotherms, ptypeAt, type GfsUpstream } from './providers/gfs/index.ts';
+import { GfsIsotherms, nivelesAt, ptypeAt, type GfsUpstream } from './providers/gfs/index.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
 import { createEditor, storeFromEnv, type EditorStore } from './editor.ts';
 import { createComentarios } from './comentarios.ts';
@@ -265,6 +269,12 @@ export function createApi(opts: ApiOptions): Api {
     () => (histSat ? histSat.imagenes() : sat.frames().frames.map((f): [string, number] => [f.id, Date.parse(f.time)])),
     (id) => { const v = calculado(id); return v === undefined ? satStorms.get(id) : (v?.tormentas ?? null); },
   );
+  const lector = opts.dsi ? null : abiProcess(), satNubes = lector && new SatNubes(opts.glmUpstream ?? httpGlm(), lector);
+  const relieves = new Relieve({
+    nubes: () => satNubes?.actual() ?? null,
+    imagenes: () => sat.guardadas(), ir: (id) => sat.irFrame(id)?.ir ?? null, nucleos: (id, t) => seguidor.nucleos(id, t),
+    perfil: (lon, lat) => { const g = gfs.current(); return g ? nivelesAt(g, lon, lat) : null; }, rayos: (a, b) => glm.flashesBetween(a, b),
+  });
   const SIN_HISTORIA = 'de esa hora no quedaron guardados los rayos';
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
@@ -857,6 +867,16 @@ export function createApi(opts: ApiOptions): Api {
       if (!/^\d{11}$/.test(id) || !Number.isFinite(lon) || !Number.isFinite(lat)) return json({ error: 'falta qué tormenta seguir' }, 400);
       const s = await seguidor.de(id, lon, lat);
       return s ? json(s, 200, { 'cache-control': 'public, max-age=60' }) : json({ error: 'en esa imagen no hay una tormenta ahí' }, 404);
+    }
+    if (path === '/api/satelite/relieve') {
+      const cielo = url.searchParams.has('cielo');
+      // Tormentas en 3D: un recorte de la última hora y media alrededor de un punto.
+      const lon = Number(url.searchParams.get('lon') || NaN), lat = Number(url.searchParams.get('lat') || NaN), km = Number(url.searchParams.get('km'));
+      if (!(lon > SAT_REGION.w && lon < SAT_REGION.e && lat > SAT_REGION.s && lat < SAT_REGION.n) || !(RADIOS as readonly number[]).includes(km)) return json({ error: 'lugar fuera de la zona del satélite' }, 400);
+      await Promise.race([Promise.all([sat.refresh(), gfs.get(), glm.refresh(Date.now(), 30), histSat?.lista, satNubes?.refresh()]), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
+      const r = await relieves.de(lon, lat, km, cielo);
+      if (!r) return json({ error: 'todavía no hay imágenes para armarlo' }, 503, { 'cache-control': 'no-store' });
+      return json(r, 200, { 'cache-control': 'public, max-age=60' });
     }
     if (path === '/api/satelite/traza') {
       // Por dónde pasaron los topes que sobresalen en las últimas 2 h.

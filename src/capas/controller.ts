@@ -193,6 +193,7 @@ export class CapasController {
     this.largos = new LongFlashLayer(this.map, llego);
     this.peligro = new PeligroLayer(this.map);
     this.tsat = new SatStormsLayer(this.map, llego);
+    this.tsat.on3d = (s) => document.dispatchEvent(new CustomEvent('nb-3d', { detail: { modo: 'nubes', lon: s.lon, lat: s.lat } }));
     this.tsat.onSeguir = (s, frame) => void this.seguirTormenta(s, frame);
     // Al ponerse a dibujar, el menú abierto taparía el mapa.
     document.addEventListener('nb-analizar', () => {

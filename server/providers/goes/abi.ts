@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { SAT_GRID, VIS_GRID, satCode, visCode, type GridSpec } from '../../../shared/satelite.ts';
 import { E, NO, O, S } from '../../../shared/grilla.ts';
 import { cosZenith } from '../../../shared/sol.ts';
+import { altCode, tauCode } from '../../../shared/nubes.ts';
 
 export interface GeoProj {
   /** Altura del satélite sobre el centro de la Tierra (m): perspective_point_height + semi_major_axis. */
@@ -233,6 +234,18 @@ export async function parseC01(buf: Uint8Array | string, t: number): Promise<Uin
     if (cz >= 0.05) out[k] = visCode(v / Math.max(cz, 0.25));
   });
   return out;
+}
+
+/** Grilla de la altura y el espesor de las nubes: 0,05° (~5 km). */
+export const NUBES_GRID: GridSpec = { ...SAT_GRID, step: 0.05, W: SAT_GRID.W / 2, H: SAT_GRID.H / 2 };
+/** Altura del tope (ABI-L2-ACHAF, ~10 km) en bytes: solo la de calidad buena o marginal. */
+export async function parseAlto(src: Uint8Array | string): Promise<Uint8Array> {
+  const [h, q] = await readVars(src, NUBES_GRID, ['HT', 'DQF']);
+  return Uint8Array.from(h, (v, i) => (q[i] <= 1 ? altCode(v) : 0));
+}
+/** Espesor óptico (ABI-L2-CODF, ~4 km) en bytes. */
+export async function parseEspesor(src: Uint8Array | string): Promise<Uint8Array> {
+  return Uint8Array.from((await readVars(src, NUBES_GRID, ['COD']))[0], tauCode);
 }
 
 /** Grilla de los índices de estabilidad: 0,1° (~10 km, como el producto DSI). */

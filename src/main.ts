@@ -257,6 +257,7 @@ async function initMap() {
   map.addControl(new FondoControl(), 'bottom-right');
   map.addControl(new NubiControl(), 'bottom-right');
   map.addControl(lapizBtn, 'bottom-right');
+  map.addControl(new Boton3D(), 'bottom-right');
   map.addControl(new ml.NavigationControl({ showCompass: false }), 'bottom-right');
   map.addControl(new ml.ScaleControl({ unit: 'metric', maxWidth: 90 }), 'bottom-left');
   map.addControl(legends, 'bottom-left');
@@ -820,6 +821,22 @@ class LapizControl implements IControl {
 const lapizBtn = new LapizControl();
 
 /** Nubi también está en el mapa. */
+/** Las nubes en 3D, donde esté mirando el mapa. */
+class Boton3D implements IControl {
+  private el = document.createElement('div');
+  onAdd() {
+    this.el.className = 'maplibregl-ctrl maplibregl-ctrl-group';
+    this.el.innerHTML = '<button type="button" class="b3d" title="Ver las nubes en 3D" aria-label="Ver las nubes en 3D">3D</button>';
+    this.el.querySelector('button')!.addEventListener('click', () => {
+      const c = map.getCenter(), u = state.user, aca = u && map.getBounds().contains([u.lon, u.lat]) ? u : { lon: c.lng, lat: c.lat };
+      void abrir3D({ modo: 'nubes', lon: aca.lon, lat: aca.lat });
+    });
+    return this.el;
+  }
+  onRemove() {
+    this.el.remove();
+  }
+}
 class NubiControl implements IControl {
   private el = document.createElement('div');
   onAdd() {
@@ -1605,7 +1622,17 @@ inicio = new Inicio($('inicio'), {
   ajustes: () => openAjustes(true),
   comentar: () => showComentarios('pantalla de inicio'),
   comunidad: () => comunidad?.abrir(),
+  tresD: (modo, p) => void abrir3D({ modo, lon: p.lon, lat: p.lat }),
 });
+/** El cielo en 3D: se baja recién al abrirlo. */
+async function abrir3D(a: Omit<import('./tresd/tresd.ts').Abrir, 'yo'>) {
+  try {
+    (await import('./tresd/tresd.ts')).abrirTresD({ ...a, yo: state.user });
+  } catch (e) {
+    console.warn('No se pudo abrir el 3D', e);
+  }
+}
+document.addEventListener('nb-3d', (e) => void abrir3D((e as CustomEvent).detail));
 
 // ---------- comunidad ----------
 /** Cuentas, gente en el mapa y chat: se baja recién cuando el servidor dice que está prendida. */

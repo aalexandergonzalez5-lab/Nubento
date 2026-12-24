@@ -1633,3 +1633,6 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .sg-b button { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 40px; padding: 0 8px; border: 1px solid var(--border); border-radius: 11px; background: var(--bg-2); color: var(--fg); font: inherit; font-weight: 650; white-space: nowrap; cursor: pointer; }
 .sg-b [data-sg='ver'] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .ts-seguir { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-height: 40px; margin-top: 8px; border: 0; border-radius: 11px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: 13px; font-weight: 650; cursor: pointer; }
+
+.ts-seguir.ts-3d { background: color-mix(in srgb, var(--fg) 10%, var(--bg)); color: var(--fg); }
+.maplibregl-ctrl-group .b3d { font: 800 14px/1 'Archivo Variable', system-ui, sans-serif; color: var(--fg); }

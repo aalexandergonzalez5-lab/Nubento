@@ -64,6 +64,7 @@ export class SatStormsLayer {
   private solo: ((s: SatStorm, t: number) => boolean) | null = null;
   private filtradas = new WeakMap<SatStormsResponse, SatStormsResponse>();
   /** Se tocó «Seguir esta tormenta». */
+  on3d: ((s: SatStorm) => void) | null = null;
   onSeguir: ((s: SatStorm, frame: string) => void) | null = null;
   /** Ids de las tormentas que dibuja el seguimiento. */
   private tracked = new Set<number>();
@@ -446,6 +447,8 @@ export class SatStormsLayer {
         }
         const s = (e.target as HTMLElement).closest('[data-seguir]') && this.elegida(), f = this.frame();
         if (s && f) this.onSeguir?.(s, f.id);
+        const x = (e.target as HTMLElement).closest('[data-tresd]') && this.elegida();
+        if (x) this.on3d?.(x);
       });
       this.map.getContainer().append(this.box);
     }
@@ -624,7 +627,7 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse, abierto = false
   ].filter(Boolean);
   return `<div class="lf-h"><b><i class="ts-dot" style="background:${['#94a3b8', '#facc15', '#f97316', '#dc2626'][clase]}"></i>${(s.big ? SISTEMA_TEXT : CLASE_TEXT)[clase]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
 <div class="rc-kick">${madre && madre.partes!.length > 1 ? `${madre.tipo?.id === 'supercelda' ? `1 DE ${madre.partes!.length} NÚCLEOS DE LA TORMENTA` : `NÚCLEO DE UN SISTEMA DE ${madre.partes!.length}`} · ` : ''}satélite ${r.time ? hhmm(Date.parse(r.time)) : ''}</div>
-${tipoHtml(conTipo, madre ? (madre.tipo?.id === 'supercelda' ? 'Toda' : 'Sistema') : 'Tipo')}${seguir ? `<button type="button" class="ts-seguir" data-seguir>${trazo(ICO.camino, 17)}Seguir solo esta tormenta</button>` : ''}
+${tipoHtml(conTipo, madre ? (madre.tipo?.id === 'supercelda' ? 'Toda' : 'Sistema') : 'Tipo')}${seguir ? `<button type="button" class="ts-seguir" data-seguir>${trazo(ICO.camino, 17)}Seguir solo esta tormenta</button><button type="button" class="ts-seguir ts-3d" data-tresd>${trazo('<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M4 7.500l8 4.500 8-4.500M12 12v9"/>', 17)}Verla en 3D</button>` : ''}
 <div class="rc-grid ts-pr">${t.fuerte.filter((x) => x.prob).map(tile).join('')}</div><div class="rc-grid ts-g4">${t.fuerte.filter((x) => !x.prob).map(tile).join('')}</div>
 ${s.rates ? `<div class="ts-ray"><span>Rayos por minuto, últimos 20 min</span>${spark(s.rates, s.jump ? Date.parse(s.jump.at) : null, end)}</div>` : ''}
 ${section('Alrededor', t.alrededor)}
