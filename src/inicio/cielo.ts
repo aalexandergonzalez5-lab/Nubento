@@ -82,7 +82,9 @@ export interface CieloOpts {
   /** Altura del Sol (sirve antes de que llegue la astronomía). */
   alt: number;
   astro: Astro | null;
+  /** Cuánta luz tapan y cuánto cielo cubren las nubes (0 a 1). */
   nubes: number;
+  cubierto: number;
   tormenta: boolean;
   /** Hacia dónde se mira. */
   lado: 'N' | 'S';
@@ -138,9 +140,9 @@ export function cieloSvg(o: CieloOpts): string {
       if (p.cubierto > 0.65) s += nubeDe(id, x! + (x! < cx ? 1 : -1) * R * 0.24, y + 7, z * 0.85, 0.5 + 0.3 * p.cubierto);
     }
     // Lo que se tiene encima, arriba de todo.
-    const id = o.sat.tipo === 'cb' ? 'ns' : o.sat.tipo;
-    if (id && o.sat.cubierto > 0.08) {
-      const n = Math.max(1, Math.round(o.sat.cubierto * Math.max(4, w / 170)));
+    const id = o.sat.tipo === 'cb' ? 'ns' : (o.sat.tipo ?? 'cu');
+    if (o.cubierto > 0.12) {
+      const n = Math.max(1, Math.round(o.cubierto * Math.max(4, w / 170)));
       for (let i = 0; i < n; i++) s += nubeDe(id, ((i * 0.37 + 0.3) % 1) * w, 40 + ((i * 53) % Math.max(30, piso * 0.36)), w < 600 ? 1 : 1.35, 0.85);
     }
     s += '</g>';

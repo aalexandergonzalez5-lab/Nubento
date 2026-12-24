@@ -7,7 +7,7 @@ import { NUBE } from '../../shared/nubes.ts';
 import { hace } from '../estaciones/ficha.ts';
 import { esc } from '../ui/panel.ts';
 import { iconoSvg } from '../warnings/iconos.ts';
-import { aire, hora, lecturaEn, n0, n1, nombreDia } from './texto.ts';
+import { aire, hora, lecturaEn, n0, n1, nombreDia, nubes } from './texto.ts';
 
 const HORA = 3600_000;
 const LUNA = '<svg class="tt" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 14.6A8.5 8.5 0 0 1 9.4 4a8.5 8.5 0 1 0 10.6 10.6Z"/></svg>';
@@ -56,16 +56,30 @@ const cuanto = (p: number) => (p <= 0.12 ? 'Despejado' : p <= 0.5 ? 'Algo nublad
 const FENOMENO = /lluvi|llovizn|tormenta|chaparr|nieve|nevad|precipit|granizo|niebla|neblina|bruma|humo|polvo/i;
 const frase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 /**
- * Cómo está el cielo: el satélite, que mira justo tu zona. Si una estación a 30 km o menos informó hace poco lluvia o niebla, manda
- * ella. Sin satélite, la estación; y si no, el modelo. `luego`: solo si en una hora cambia bastante.
+ * Cuánto pesa cada fuente en lo nublado que está: los pesos que mejor dieron contra lo que ven los observadores (docs/inicio.md).
+ * Si falta una, se reparte entre las otras.
  */
-export function cieloAhora(d: InicioResponse, now: number): { txt: string; de: string; luego: string } | null {
-  const e = d.estacion, c = d.cielo, m = d.modelo;
+const PESO = { sat: 0.4, estacion: 0.4, modelo: 0.2, satSolo: 0.6, modeloSolo: 0.4 };
+/** Hasta cuándo y hasta dónde sirve lo que informó la estación. */
+const FRESCO = 80 * 60_000, CERCA_KM = 60;
+/**
+ * Cómo está el cielo, con satélite, estación y modelo juntos. Si una estación a 30 km o menos informó hace poco lluvia o niebla,
+ * manda ella. `luego`: solo si en una hora cambia bastante.
+ */
+export function cieloAhora(d: InicioResponse, now: number): { txt: string; de: string; luego: string; cubierto: number } | null {
+  const e = d.estacion, c = d.cielo, m = d.modelo, dice = e?.cielo && e.km <= CERCA_KM && now - Date.parse(e.t) < FRESCO ? nubes(e.cielo) : null;
+  const xs = [
+    c && { que: `satélite ${hora(Date.parse(c.hora))}`, v: c.cubierto, p: dice === null ? PESO.satSolo : PESO.sat },
+    dice !== null && { que: 'estación', v: dice, p: PESO.estacion },
+    m && { que: 'modelo', v: m.nubes / 100, p: dice === null ? PESO.modeloSolo : PESO.modelo },
+  ].filter((x) => !!x);
+  const cubierto = xs.length ? xs.reduce((s, x) => s + x.v * x.p, 0) / xs.reduce((s, x) => s + x.p, 0) : (nubes(e?.cielo ?? null) ?? 0);
   const luego = c?.luego && Math.abs(c.luego.cubierto - c.cubierto) >= 0.35
     ? c.luego.cubierto > c.cubierto ? `Se vienen más nubes desde el ${rumbo(c.luego.de)}${c.luego.tipo ? `: ${NUBE[c.luego.tipo].nombre.toLowerCase()}` : ''}.` : 'En la próxima hora se iría despejando.' : '';
-  if (e?.cielo && ((e.km <= 30 && now - Date.parse(e.t) < 80 * 60_000 && FENOMENO.test(e.cielo)) || !c)) return { txt: frase(e.cielo), de: '', luego };
-  if (c) return { txt: `${cuanto(c.cubierto)}${c.llueve ? ', puede estar lloviendo' : ''}`, de: `${c.tipo && c.cubierto > 0.12 ? `${c.tipo === 'yu' ? 'Yunque' : NUBE[c.tipo].nombre} · ` : ''}satélite ${hora(Date.parse(c.hora))}`, luego };
-  return m ? { txt: cieloModelo(m), de: 'Cielo según el modelo', luego: '' } : null;
+  if (e?.cielo && ((e.km <= 30 && now - Date.parse(e.t) < FRESCO && FENOMENO.test(e.cielo)) || !xs.length)) return { txt: frase(e.cielo), de: '', luego, cubierto };
+  if (!xs.length) return null;
+  const ques = xs.map((x) => x.que), de = ques.length > 1 ? `${ques.slice(0, -1).join(', ')} y ${ques.at(-1)}` : ques[0];
+  return { txt: `${cuanto(cubierto)}${c?.llueve ? ', puede estar lloviendo' : ''}`, de: `${c?.tipo && cubierto > 0.12 ? `${c.tipo === 'yu' ? 'Yunque' : NUBE[c.tipo].nombre} · ` : 'Según '}${de}`, luego, cubierto };
 }
 
 /** Lo que se mira primero, debajo de la temperatura. Lo que la estación no informa se completa con el modelo, y lo dice. */

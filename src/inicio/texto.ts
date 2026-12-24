@@ -132,9 +132,10 @@ export function nubes(cielo: string | null): number | null {
   if (!cielo) return null;
   const s = cielo.toLowerCase();
   if (/cubiert|lluvi|llovizn|tormenta|chaparr|nieve|precipit/.test(s)) return 1;
-  if (/parcial|algo|ligera|poco|escas/.test(s)) return 0.4;
+  if (/parcial/.test(s)) return 0.5;
+  if (/algo|ligera|poco|escas/.test(s)) return 0.3;
   if (/niebla|neblina|humo/.test(s)) return 0.7;
-  if (/nubl|nubos/.test(s)) return 0.75;
+  if (/nubl|nubos/.test(s)) return 0.85;
   if (/despejad|soleado|claro|buen/.test(s)) return 0;
   return null;
 }

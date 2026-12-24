@@ -43,12 +43,16 @@ test('cielo: manda la lluvia o la niebla que informa una estación cercana y rec
   const cielo = cieloDe(campo(() => null), [], LON, LAT, null, null, T)!;
   const e = (x: object) => ({ estacion: { cielo: 'Neblina', km: 8, t: new Date(T).toISOString(), ...x }, modelo: { nubes: 90 }, cielo }) as unknown as InicioResponse;
   assert.equal(cieloAhora(e({}), T)!.txt, 'Neblina');
-  for (const x of [{ km: 60 }, { t: new Date(T - 2 * 3600_000).toISOString() }, { cielo: 'Nublado' }]) assert.equal(cieloAhora(e(x), T)!.txt, 'Despejado');
-  assert.equal(cieloAhora({ ...e({ cielo: null }), cielo: null }, T)!.de, 'Cielo según el modelo');
+  for (const x of [{ km: 60 }, { t: new Date(T - 2 * 3600_000).toISOString() }, { cielo: 'Nublado' }]) assert.equal(cieloAhora(e(x), T)!.txt.split(',')[0], x.cielo ? 'Mayormente nublado' : 'Algo nublado');
+  // Pesos: 0,4 estación (0,85) + 0,2 modelo (0,9); sin estación, 0,4 del modelo; con el modelo solo, lo suyo.
+  assert.ok(Math.abs(cieloAhora(e({ cielo: 'Nublado' }), T)!.cubierto - 0.52) < 1e-9);
+  assert.ok(Math.abs(cieloAhora(e({ cielo: null }), T)!.cubierto - 0.36) < 1e-9);
+  const solo = cieloAhora({ ...e({ cielo: null }), cielo: null }, T)!;
+  assert.deepEqual([solo.txt, solo.de], ['Nublado', 'Según modelo']);
 });
 
 test('cielo: la tormenta se dibuja solo del lado al que se mira', () => {
-  const t = { km: 40, hacia: 200, eta: 30, rayosMin: 3 }, o = { w: 400, h: 220, alt: 50, astro: null, nubes: 0, tormenta: false, sat: null, viento: 5, tormentas: [t] as never };
+  const t = { km: 40, hacia: 200, eta: 30, rayosMin: 3 }, o = { w: 400, h: 220, alt: 50, astro: null, nubes: 0, cubierto: 0, tormenta: false, sat: null, viento: 5, tormentas: [t] as never };
   assert.ok(cieloSvg({ ...o, lado: 'S' }).includes('40 km · viene'));
   assert.ok(!cieloSvg({ ...o, lado: 'N' }).includes('40 km'));
 });

@@ -44,7 +44,7 @@ test('fases con nombre y textos cortos', () => {
   assert.equal(duracion(31 * 60_000), '31 min');
   assert.equal(duracion(3600_000 * 2 - 10_000), '2 h 0 min');
   assert.equal(cambioLuz(-95_000), '1 min 35 s menos que ayer');
-  assert.equal(nubes('Parcialmente nublado'), 0.4);
+  assert.equal(nubes('Parcialmente nublado'), 0.5);
   assert.equal(nubes('Cubierto con lluvia'), 1);
   assert.equal(nubes('Despejado'), 0);
   const ps: PuntoHist[] = [[NOW - 24 * 3600_000, 20.2, null, null, null, null, null], [NOW, 24, null, null, null, null, null]];
