@@ -48,3 +48,11 @@ adentro y necesita `import.meta.url`, que se pierde si la función se empaqueta 
 - Opciones (menú del mapa, se guardan en el navegador): mostrar u ocultar, ventana 5/15/30 min, símbolo.
 - Se piden cada 30 s mientras se ven; con la pestaña oculta, no.
 - Al tocar un punto: cuántos rayos hubo a menos de 10 km y hace cuánto el último (observado, ±10 km).
+
+## Cuándo un megarrayo son dos (criterio de Nubento)
+
+La regla de unión del GLM (16,5 km y 330 ms) también junta a dos rayos que caen pegados a la vez. En 23 megarrayos del 24/12/2026 (31.025
+pedazos), dentro de un mismo rayo del LCFA el 99 % de la luz nueva apareció a menos de 38 km de la que ya había y el 97,5 % a menos de 22. Por eso:
+si uno de los rayos que se unen **arrancó a más de 38 km** de todo lo iluminado antes, se mide aparte (`junto`: lo que darían si fueran uno); si arrancó
+a entre 22 y 38, el largo queda en duda (`salto`). En la web esos van con «~». La forma se arma con un punto cada 8 km o más (el píxel del
+sensor); una unión de más de 20 km es un tramo donde no se vio luz y va punteada.
