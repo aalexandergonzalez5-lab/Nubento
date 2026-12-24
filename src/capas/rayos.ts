@@ -520,6 +520,15 @@ export class Lightning {
     return { n, newestMin: n ? newest : null };
   }
 
+  /** Cuántos cayeron adentro de una zona, en la ventana que se ve. */
+  contar(dentro: (lon: number, lat: number) => boolean): { n: number; min: number } | null {
+    const { ref } = this.refInfo(), min = this.opts().rayosMin;
+    if (!this.store.latest) return null;
+    let n = 0;
+    this.store.each(ref - min * MIN, ref, (x, y) => void (dentro(x, y) && n++));
+    return { n, min };
+  }
+
   // ---------- historial en el mapa ----------
 
   /** Abre la barrita del historial sobre el mapa, en la hora elegida (por defecto, una hora antes). */

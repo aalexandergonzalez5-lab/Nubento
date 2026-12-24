@@ -295,6 +295,14 @@ export class CapasController {
   private get hora(): number | null {
     return this.index !== this.pasados - 1 && this.slots[this.index] ? this.slots[this.index].time : null;
   }
+  /** La hora de la imagen que se ve (la última incluida). */
+  get horaVista(): number | null {
+    return this.slots[this.index]?.time ?? null;
+  }
+  /** Rayos de una zona, en la hora que se mira. null: los rayos están apagados. */
+  rayosEn(dentro: (lon: number, lat: number) => boolean): { n: number; min: number } | null {
+    return this.conRayos && !this.futuro ? (this.rayos?.contar(dentro) ?? null) : null;
+  }
   /** Se mira una hora que todavía no pasó: solo hay carta, nada de satélite. */
   private get futuro(): boolean {
     return this.pasados > 0 && this.index >= this.pasados;

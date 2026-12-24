@@ -9,11 +9,12 @@ import type { GeoJSONSource, Map as MlMap, PointLike } from 'maplibre-gl';
 import { simbolo } from '../capas/sinoptica-layer.ts';
 import { esc } from '../ui/panel.ts';
 import { LAPIZ } from './icono.ts';
-import { aGeo, borrar, FRENTES, leer, simplificar, suavizar, type Punto, type Tipo, type Trazo } from './logica.ts';
+import { aGeo, borrar, FRENTES, leer, simplificar, suavizar, type Medida, type Punto, type Tipo, type Trazo } from './logica.ts';
+import { adentro, desde, KM_S, km, medida, pasoDe, TRUENO_MAX_S } from './medir.ts';
 
 type Herramienta = 'mano' | 'goma' | Tipo;
 type XY = [number, number];
-const SRC = 'nb-dib', CAPAS = ['nb-dib-relleno', 'nb-dib-borde', 'nb-dib-linea', 'nb-dib-frio', 'nb-dib-caliente', 'nb-dib-punta', 'nb-dib-texto'];
+const SRC = 'nb-dib', CAPAS = ['nb-dib-relleno', 'nb-dib-borde', 'nb-dib-linea', 'nb-dib-frio', 'nb-dib-caliente', 'nb-dib-punta', 'nb-dib-texto', 'nb-dib-guion', 'nb-dib-marca', 'nb-dib-dato'];
 const COLORES: [string, string][] = [['#facc15', 'Amarillo'], ['#ef4444', 'Rojo'], ['#ffffff', 'Blanco'], ['#22d3ee', 'Celeste'], ['#22c55e', 'Verde'], ['#111827', 'Negro']];
 const GROSOR = [3, 5, 8];
 const GOMA_PX = 15, MAX = 400, LS = 'nb.dibujo';
@@ -21,7 +22,8 @@ const oscuro = (c: string) => parseInt(c.slice(1, 3), 16) * 0.3 + parseInt(c.sli
 const borde = (c: string) => (oscuro(c) ? '#ffffff' : '#0f172a');
 
 const ico = (d: string) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-const HERRAMIENTAS: [Herramienta, string, string, string][] = [
+type Item = [Herramienta, string, string, string];
+const HERRAMIENTAS: Item[] = [
   ['mano', 'Mover', ico('<path d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"/>'), 'Mové el mapa y tocá las tormentas para ver sus datos.'],
   ['lapiz', 'Lápiz', LAPIZ, 'Dibujá con un dedo. Con dos, movés el mapa.'],
   ['goma', 'Goma', ico('<path d="m8 20-4.3-4.3a1.6 1.6 0 0 1 0-2.3l9.7-9.7a1.6 1.6 0 0 1 2.3 0l4.6 4.6a1.6 1.6 0 0 1 0 2.3L11.6 20H8ZM8.5 8.6l6.9 6.9M11.6 20H20"/>'), 'Pasala por arriba. Del lápiz borra solo la parte que tocás.'],
@@ -32,6 +34,26 @@ const HERRAMIENTAS: [Herramienta, string, string, string][] = [
   ['frio', 'F. frío', ico('<path d="M3 16h18"/><path d="m5 16 3-6 3 6M13 16l3-6 3 6" fill="currentColor"/>').replace('<svg', `<svg style="color:${FRENTES.frio}"`), 'Dibujá la línea del frente. Si los picos quedan al revés, «Dar vuelta».'],
   ['caliente', 'F. cálido', ico('<path d="M3 15h18"/><path d="M5 15a3 3 0 0 1 6 0ZM13 15a3 3 0 0 1 6 0Z" fill="currentColor"/>').replace('<svg', `<svg style="color:${FRENTES.caliente}"`), 'Dibujá la línea del frente. Si queda al revés, «Dar vuelta».'],
 ];
+const MEDIR: Item[] = [
+  HERRAMIENTAS[0]!,
+  ['regla', 'Distancia', ico('<path d="m3.5 15.5 12-12 5 5-12 12-5-5ZM7 12l2 2M10 9l2.5 2.5M13 6l2 2"/>'), 'Arrastrá de un punto a otro, o tocá varios para sumar tramos.'],
+  ['area', 'Área', ico('<path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M8 8h8v8H8z" fill="currentColor" fill-opacity=".35"/>'), 'Rodeá la zona sin soltar, o tocá cada esquina.'],
+  ['radio', 'Radio', ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 12h8.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/>'), 'Arrastrá desde el centro: te dice cuántos km hay al borde.'],
+  ['anillos', 'Anillos', ico('<circle cx="12" cy="12" r="2.2"/><circle cx="12" cy="12" r="5.6"/><circle cx="12" cy="12" r="9"/>'), 'Tocá un lugar y ves qué queda cerca y qué queda lejos.'],
+  ['veloc', 'Velocidad', ico('<path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-5"/><circle cx="12" cy="14" r="1.3" fill="currentColor"/>'), 'Tocá una tormenta. Después cambiá la hora en la barra y tocala otra vez.'],
+  ['llega', 'Llegada', ico('<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>'), '¿Cuándo llega? Arrastrá desde la tormenta hasta el lugar.'],
+  ['trueno', 'Trueno', ico('<path d="M13 3 6 13h5l-1 8 8-11h-5.5L13 3Z"/>'), 'Tocá apenas veas un rayo y de nuevo al oír el trueno: sabés a qué distancia cayó.'],
+  HERRAMIENTAS[2]!,
+];
+const TODAS = [...HERRAMIENTAS, ...MEDIR];
+/** Lo que se marca tocando de a un punto. */
+const DE_A_PUNTOS = new Set<Herramienta>(['poligono', 'area', 'regla', 'veloc']);
+/** Lo que se sabe afuera del dibujo: la hora de la imagen, los rayos de una zona y dónde está la persona. */
+export interface Afuera {
+  hora(): number | null;
+  rayos(dentro: (lon: number, lat: number) => boolean): { n: number; min: number } | null;
+  yo(): { lon: number; lat: number } | null;
+}
 
 /** La punta de la flecha, con borde para que se vea sobre cualquier color. */
 function punta(c: string): ImageData {
@@ -69,10 +91,18 @@ export class ModoAnalisis {
   private esquinas: { en: MlMap; ps: Punto[] } | null = null;
   private dedos = new Set<number>();
   private lugarTexto: Punto | null = null;
+  /** La hora de la imagen en la primera marca de «Velocidad». */
+  private hora1 = 0;
+  private kmh = 40;
+  /** Cuándo se vio el rayo, y el segundero. */
+  private rayo: { t: number; reloj: number } | null = null;
+  private nota = '';
+  private afuera: Afuera;
   private cambio: () => void;
   activo = false;
 
-  constructor(cambio: () => void) {
+  constructor(afuera: Afuera, cambio: () => void) {
+    this.afuera = afuera;
     this.cambio = cambio;
     this.el.className = 'dib';
     this.el.setAttribute('aria-label', 'Herramientas de análisis');
@@ -82,8 +112,9 @@ export class ModoAnalisis {
     this.caja.className = 'dib-texto';
     this.caja.innerHTML = '<input type="text" maxlength="40" aria-label="Texto para el mapa" placeholder="Escribí acá" autocomplete="off" enterkeyhint="done"><button type="submit">Poner</button><button type="button" data-d="notexto" aria-label="Cancelar">×</button>';
     this.svg.classList.add('dib-svg');
-    this.el.innerHTML = `<p class="dib-ay" aria-live="polite"></p>
-      <div class="dib-h" role="toolbar" aria-label="Herramientas">${HERRAMIENTAS.map(([k, n, i]) => `<button type="button" data-h="${k}">${i}<span>${n}</span></button>`).join('')}</div>
+    const caja = (id: string, n: string, xs: Item[]) => `<div class="dib-h" data-p="${id}" role="toolbar" aria-label="${n}">${xs.map(([k, t, i]) => `<button type="button" data-h="${k}">${i}<span>${t}</span></button>`).join('')}</div>`;
+    this.el.innerHTML = `<div class="dib-ps" role="group" aria-label="Qué hacer"><button type="button" data-parte="dibujar">Dibujar</button><button type="button" data-parte="medir">Medir</button></div><p class="dib-ay" aria-live="polite"></p>
+      ${caja('dibujar', 'Dibujar', HERRAMIENTAS)}${caja('medir', 'Medir', MEDIR)}
       <div class="dib-c"><div class="dib-col" role="group" aria-label="Color">${COLORES.map(([c, n]) => `<button type="button" data-c="${c}" aria-label="${n}" title="${n}"><i style="background:${c}"></i></button>`).join('')}</div>
       <button type="button" data-d="grosor"><i></i></button>
       <button type="button" data-d="atras" aria-label="Deshacer" title="Deshacer">${ico('<path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11h-3"/>')}</button>
@@ -94,6 +125,7 @@ export class ModoAnalisis {
       const b = (e.target as HTMLElement).closest<HTMLElement>('button'), d = b?.dataset;
       if (!d) return;
       if (d.h) this.elegir(d.h as Herramienta);
+      else if (d.parte) this.ver(d.parte as 'dibujar' | 'medir');
       else if (d.c) (this.color = d.c), this.pintarBarra();
       else if (d.d === 'grosor') (this.g = (this.g + 1) % GROSOR.length), this.pintarBarra();
       else if (d.d === 'atras') this.deshacer();
@@ -101,6 +133,9 @@ export class ModoAnalisis {
       else if (d.d === 'todo') this.soltar(), this.poner([]);
       else if (d.d === 'cerrar') this.cerrarPoligono();
       else if (d.d === 'vuelta') this.darVuelta();
+      else if (d.d === 'mas' || d.d === 'menos') this.otraVelocidad(d.d === 'mas' ? 5 : -5);
+      else if (d.d === 'rayo') this.vioRayo();
+      else if (d.d === 'trueno') this.oyoTrueno();
       else if (d.d === 'notexto') this.cerrarTexto();
       else if (d.d === 'listo') this.salir();
     };
@@ -133,6 +168,10 @@ export class ModoAnalisis {
   get hay() {
     return this.trazos.length > 0;
   }
+  /** Cambió la imagen: los rayos de la zona medida son otros. */
+  otraHora() {
+    if (this.activo && (this.her === 'area' || this.her === 'veloc')) (this.nota = ''), this.pintarBarra();
+  }
   /** Un toque en el mapa es del dibujo y no abre nada. */
   get dibujando() {
     return this.activo && this.her !== 'mano';
@@ -149,7 +188,7 @@ export class ModoAnalisis {
     this.el.hidden = this.cab.hidden = false;
     // Las fuentes quedan en el botón (i), que sigue a la vista.
     document.querySelector('#map .maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
-    this.elegir('lapiz');
+    this.ver('dibujar');
     this.cambio();
   }
   salir() {
@@ -159,6 +198,7 @@ export class ModoAnalisis {
   private apagar() {
     this.soltar();
     this.cerrarTexto();
+    this.cortarRayo();
     this.activo = false;
     delete document.documentElement.dataset.analisis;
     this.el.hidden = this.cab.hidden = true;
@@ -201,7 +241,11 @@ export class ModoAnalisis {
     for (const k of ['frio', 'caliente'] as const)
       m.addLayer({ id: `nb-dib-${k}`, type: 'symbol', source: SRC, filter: ['==', ['get', 'k'], k], layout: { 'symbol-placement': 'line', 'symbol-spacing': 28, 'icon-image': `nb-fr-${k}`, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false, 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
     m.addLayer({ id: CAPAS[5]!, type: 'symbol', source: SRC, filter: de('punta'), layout: { 'icon-image': ['concat', 'nb-dib-', ['get', 'c']] as never, 'icon-rotate': ['get', 'r'] as never, 'icon-rotation-alignment': 'map', 'icon-anchor': 'center', 'icon-size': ['+', 0.45, ['*', 0.085, ['get', 'g']]] as never, 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+    const encima = { 'text-allow-overlap': true, 'text-ignore-placement': true } as const;
     m.addLayer({ id: CAPAS[6]!, type: 'symbol', source: SRC, filter: de('texto'), layout: { 'text-field': ['get', 't'] as never, 'text-font': ['Noto Sans Bold'], 'text-size': ['+', 12, ['*', 1.8, ['get', 'g']]] as never, 'text-max-width': 14, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': c, 'text-halo-color': casi, 'text-halo-width': 2 } });
+    m.addLayer({ id: CAPAS[7]!, type: 'line', source: SRC, filter: de('guion'), paint: { 'line-color': c, 'line-width': ['get', 'g'] as never, 'line-dasharray': [1.6, 1.4] } });
+    m.addLayer({ id: CAPAS[8]!, type: 'circle', source: SRC, filter: de('marca'), paint: { 'circle-color': c, 'circle-radius': ['+', 2.5, ['*', 0.5, ['get', 'g']]] as never, 'circle-stroke-color': casi, 'circle-stroke-width': 1.5 } });
+    m.addLayer({ id: CAPAS[9]!, type: 'symbol', source: SRC, filter: de('dato'), layout: { 'text-field': ['get', 't'] as never, 'text-font': ['Noto Sans Bold'], 'text-size': 14, 'text-max-width': 20, 'text-anchor': ['get', 'a'] as never, 'text-offset': ['get', 'o'] as never, ...encima }, paint: { 'text-color': '#ffffff', 'text-halo-color': '#0f172a', 'text-halo-width': 2 } });
   }
 
   private pintar(m: MlMap) {
@@ -242,6 +286,7 @@ export class ModoAnalisis {
     if (habia !== this.hay) this.cambio();
   }
   private sumar(z: Trazo) {
+    this.nota = '';
     this.poner([...this.trazos, z].slice(-MAX));
   }
   private deshacer() {
@@ -264,14 +309,79 @@ export class ModoAnalisis {
     if (i >= 0) this.poner(this.trazos.map((z, k) => (k === i ? { ...z, p: [...z.p].reverse() } : z)));
   }
 
+  // ---------- medir ----------
+  /** Lo último medido con esta herramienta. */
+  private get ultima(): Trazo | null {
+    return this.trazos.findLast((z) => z.k === this.her) ?? null;
+  }
+  private otraVelocidad(mas: number) {
+    this.kmh = Math.max(5, Math.min(150, this.kmh + mas));
+    const u = this.ultima;
+    if (u) this.poner(this.trazos.map((z) => (z === u ? { ...z, v: this.kmh } : z)));
+    this.pintarBarra();
+  }
+  private marcarVelocidad(m: MlMap, p: Punto) {
+    const t = this.afuera.hora(), q = this.esquinas;
+    if (t === null) return this.avisar('Prendé el satélite: hace falta la hora de cada imagen.');
+    if (!q) {
+      this.hora1 = t;
+      this.esquinas = { en: m, ps: [p] };
+    } else if (t === this.hora1) return this.avisar('Es la misma hora: mové la barra de tiempo y tocá la tormenta otra vez.');
+    else {
+      this.esquinas = null;
+      const z: Trazo = { k: 'veloc', p: [q.ps[0]!, p], h: [this.hora1, t], color: this.color, g: GROSOR[this.g]! };
+      this.sumar(z);
+      // La misma velocidad sirve para «Llegada».
+      const v = (km(z.p[0]!, z.p[1]!) / Math.abs(t - this.hora1)) * 3_600_000;
+      if (v >= 5) this.kmh = Math.min(150, Math.round(v / 5) * 5);
+    }
+    this.pintarVivo();
+    this.pintarBarra();
+  }
+  private avisar(t: string) {
+    this.nota = t;
+    this.pintarVivo();
+    this.pintarBarra();
+  }
+  private vioRayo() {
+    this.cortarRayo();
+    this.nota = '';
+    this.rayo = { t: performance.now(), reloj: window.setInterval(() => {
+      if (performance.now() - this.rayo!.t > TRUENO_MAX_S * 1000) (this.cortarRayo(), this.avisar('Pasó más de un minuto: cayó a más de 25 km y el trueno no llega a oírse.'));
+      else this.pintarBarra();
+    }, 250) };
+    this.pintarBarra();
+  }
+  private cortarRayo() {
+    clearInterval(this.rayo?.reloj);
+    this.rayo = null;
+  }
+  private oyoTrueno() {
+    if (!this.rayo) return;
+    const d = Math.max(0.1, ((performance.now() - this.rayo.t) / 1000) * KM_S), yo = this.afuera.yo(), m = [...this.mapas.keys()][0]!, c = m.getCenter();
+    this.cortarRayo();
+    const p: Punto = yo ? [yo.lon, yo.lat] : [c.lng, c.lat];
+    this.sumar({ k: 'trueno', p: [p], v: d, color: this.color, g: GROSOR[this.g]! });
+    if (!yo) this.avisar(`${medida(this.ultima!).largo} El círculo está en el medio del mapa porque no sé tu ubicación.`);
+    const a = desde(p, 225, d * 2), b = desde(p, 45, d * 2);
+    m.fitBounds([a, b], { padding: { top: 90, bottom: this.el.offsetHeight + 20, left: 20, right: 20 }, maxZoom: 14 });
+  }
+
   // ---------- la barra ----------
+  private ver(p: 'dibujar' | 'medir') {
+    for (const b of this.el.querySelectorAll<HTMLElement>('[data-parte]')) b.setAttribute('aria-pressed', String(b.dataset.parte === p));
+    for (const c of this.el.querySelectorAll<HTMLElement>('[data-p]')) c.hidden = c.dataset.p !== p;
+    this.elegir(p === 'medir' ? 'regla' : 'lapiz');
+  }
   private elegir(h: Herramienta) {
     this.soltar();
     this.cerrarTexto();
+    this.cortarRayo();
+    this.nota = '';
     this.her = h;
     this.gestos();
     this.pintarBarra();
-    this.el.querySelector(`[data-h="${h}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    this.el.querySelector(`.dib-h:not([hidden]) [data-h="${h}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   private pintarBarra() {
     const q = <T extends HTMLElement>(s: string) => this.el.querySelector<T>(s)!;
@@ -286,10 +396,27 @@ export class ModoAnalisis {
     q<HTMLButtonElement>('[data-d="atras"]').disabled = !this.atras.length && !this.esquinas;
     q<HTMLButtonElement>('[data-d="adelante"]').disabled = !this.adelante.length;
     q<HTMLButtonElement>('[data-d="todo"]').disabled = !this.hay;
-    const ay = HERRAMIENTAS.find(([k]) => k === this.her)![3], lista = this.esquinas;
-    const boton = lista && lista.ps.length > 2 ? '<button type="button" data-d="cerrar">Cerrar polígono</button>' : this.her in FRENTES && this.trazos.some((z) => z.k === this.her) ? '<button type="button" data-d="vuelta">Dar vuelta</button>' : '';
-    const html = `<span>${esc(lista ? (lista.ps.length > 2 ? 'Seguí marcando o cerralo.' : 'Tocá la esquina que sigue.') : ay)}</span>${boton}`;
+    const [txt, boton] = this.ayuda();
+    const html = `<span>${esc(txt)}</span>${boton}`;
     if (q('.dib-ay').innerHTML !== html) q('.dib-ay').innerHTML = html;
+  }
+
+  /** El renglón de arriba: cómo se usa o, si ya se midió, el resultado. Y su botón. */
+  private ayuda(): [string, string] {
+    const b = (d: string, t: string, mas = '') => `<button type="button" data-d="${d}"${mas}>${t}</button>`, h = this.her, q = this.esquinas?.ps.length ?? 0, u = MEDIR.some(([k]) => k === h) ? this.ultima : null;
+    if (h === 'trueno') return [this.nota || (this.rayo ? `${Math.floor((performance.now() - this.rayo.t) / 1000)} segundos… tocá cuando oigas el trueno.` : u ? medida(u).largo : TODAS.find(([k]) => k === h)![3]), this.rayo ? b('trueno', 'Oí el trueno') : b('rayo', 'Vi el rayo')];
+    const vel = h === 'llega' ? `<span class="dib-v">${b('menos', '−', ' aria-label="Más lenta"')}<b>${this.kmh} km/h</b>${b('mas', '+', ' aria-label="Más rápida"')}</span>` : '';
+    if (this.nota) return [this.nota, vel];
+    if (q) {
+      if (h === 'veloc') return ['Ahora cambiá la hora en la barra y tocá la misma tormenta.', ''];
+      if (h === 'regla') return ['Tocá el punto que sigue.', q > 1 ? b('cerrar', 'Terminar') : ''];
+      return [q > 2 ? 'Seguí marcando o cerrá la zona.' : 'Tocá la esquina que sigue.', q > 2 ? b('cerrar', h === 'area' ? 'Cerrar' : 'Cerrar polígono') : ''];
+    }
+    if (u) {
+      const x = u.k === 'area' ? this.afuera.rayos((lon, lat) => adentro(u.p, lon, lat)) : null;
+      return [`${medida(u).largo}${x ? ` Adentro, ${x.n === 1 ? '1 rayo' : `${x.n.toLocaleString('es-AR')} rayos`} en ${x.min} min.` : ''}`, vel];
+    }
+    return [TODAS.find(([k]) => k === h)![3], h in FRENTES && this.trazos.some((z) => z.k === h) ? b('vuelta', 'Dar vuelta') : vel];
   }
 
   // ---------- el dedo ----------
@@ -355,10 +482,17 @@ export class ModoAnalisis {
       this.pintarVivo();
       return this.pedirTexto(lugar(b));
     }
-    if (h === 'poligono' && (this.esquinas || largo < 24)) {
+    if (h === 'trueno') return this.pintarVivo();
+    if (h === 'veloc') return this.marcarVelocidad(en, lugar(b));
+    if (h === 'anillos') {
+      const w = en.getCanvas().clientWidth, y = b[1];
+      this.sumar({ k: h, p: [lugar(b)], v: pasoDe(km(lugar([0, y]), lugar([w, y]))), ...base });
+      return this.pintarVivo();
+    }
+    if (DE_A_PUNTOS.has(h) && (this.esquinas || largo < 24)) {
       this.esquinas ??= { en, ps: [] };
       const p0 = this.esquinas.ps[0] && en.project(this.esquinas.ps[0]);
-      if (p0 && this.esquinas.ps.length > 2 && Math.hypot(p0.x - b[0], p0.y - b[1]) < 20) return this.cerrarPoligono();
+      if (h !== 'regla' && p0 && this.esquinas.ps.length > 2 && Math.hypot(p0.x - b[0], p0.y - b[1]) < 20) return this.cerrarPoligono();
       this.esquinas.ps.push(lugar(b));
       this.pintarVivo();
       return this.pintarBarra();
@@ -370,7 +504,9 @@ export class ModoAnalisis {
     } else if (largo >= 14) {
       if (h === 'flecha' || h === 'circulo') {
         if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 8) this.sumar({ k: h, p: [lugar(a), lugar(b)], ...base });
-      } else if (h === 'poligono') {
+      } else if (h === 'regla' || h === 'radio' || h === 'llega') {
+        if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 8) this.sumar(this.tramo(h, lugar(a), lugar(b)));
+      } else if (h === 'poligono' || h === 'area') {
         const q = simplificar(suavizar(simplificar(ps, 2)), 0.6);
         if (q.length > 2) this.sumar({ k: h, p: q.map(lugar), ...base });
       } else if (h !== 'mano') this.sumar({ k: h, p: simplificar(suavizar(simplificar(ps, 4), 3), 0.4).map(lugar), ...base });
@@ -378,6 +514,9 @@ export class ModoAnalisis {
     // La capa del mapa tarda un instante en aparecer: el trazo queda hasta entonces, así no parpadea.
     this.pintarVivo(ps);
     this.limpiarSvg = window.setTimeout(() => this.pintarVivo(), 140);
+  }
+  private tramo(k: Medida, a: Punto, b: Punto): Trazo {
+    return { k, p: [a, b], color: this.color, g: GROSOR[this.g]!, ...(k === 'llega' ? { v: this.kmh, h: [this.afuera.hora() ?? Date.now()] } : {}) };
   }
   private goma(a: XY, b: XY) {
     const m = this.vivo!.en, l = (p: XY): Punto => { const x = m.unproject(p as PointLike); return [x.lng, x.lat]; };
@@ -389,7 +528,8 @@ export class ModoAnalisis {
   private cerrarPoligono() {
     const q = this.esquinas;
     this.esquinas = null;
-    if (q && q.ps.length > 2) this.sumar({ k: 'poligono', p: q.ps, color: this.color, g: GROSOR[this.g]! });
+    const k = this.her === 'regla' || this.her === 'area' ? this.her : 'poligono';
+    if (q && q.ps.length > (k === 'regla' ? 1 : 2)) this.sumar({ k, p: q.ps, color: this.color, g: GROSOR[this.g]! });
     this.pintarVivo();
     this.pintarBarra();
   }
@@ -417,11 +557,18 @@ export class ModoAnalisis {
       } else if (h === 'circulo') {
         const r = Math.hypot(b[0] - a[0], b[1] - a[1]);
         out = linea(`M${a[0] - r} ${a[1]}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`, true);
-      } else if (h !== 'texto' && !this.esquinas) out = linea(camino(ps), h === 'poligono');
+      } else if (h === 'regla' || h === 'llega' || h === 'radio') {
+        const en = this.vivo?.en, l = (p: XY): Punto => { const x = en!.unproject(p as PointLike); return [x.lng, x.lat]; }, d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (!this.esquinas && d > 6) {
+          out = h === 'radio' ? linea(`M${a[0] - d} ${a[1]}a${d} ${d} 0 1 0 ${2 * d} 0a${d} ${d} 0 1 0 ${-2 * d} 0`, true) + linea(camino([a, b])) : linea(camino([a, b]));
+          // El número al lado del dedo, sin quedar abajo.
+          if (en) out += `<text x="${b[0]}" y="${b[1] - 34}" text-anchor="middle" fill="#fff" stroke="#0f172a" stroke-width="4" paint-order="stroke">${esc(medida(this.tramo(h, l(a), l(b))).corto)}</text>`;
+        }
+      } else if (h !== 'texto' && h !== 'veloc' && h !== 'anillos' && h !== 'trueno' && !this.esquinas) out = linea(camino(ps), h === 'poligono' || h === 'area');
     }
     if (this.esquinas) {
       const q = this.esquinas.ps.map((p): XY => { const x = this.esquinas!.en.project(p); return [x.x, x.y]; });
-      out = linea(camino(q), true) + q.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i ? 5 : 7}" fill="${c}" stroke="${o}" stroke-width="2"/>`).join('');
+      out = linea(camino(q), h !== 'regla') + q.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i ? 5 : 7}" fill="${c}" stroke="${o}" stroke-width="2"/>`).join('');
     }
     this.svg.innerHTML = out;
   }
