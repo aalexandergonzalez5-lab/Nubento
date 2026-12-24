@@ -336,7 +336,8 @@ async function initMap() {
     if (capas?.tap(e.lngLat.lng, e.lngLat.lat, e.point) || !enPanel) return;
     pickAt(e.lngLat);
   });
-  map.on('moveend', mirarEstaciones);
+  // Mientras el mapa acompaña a una tormenta se mueve en cada cuadro: se mira recién al parar.
+  map.on('moveend', (e) => (e as { sigue?: boolean }).sigue || mirarEstaciones());
   mirarEstaciones();
   const setCursor = (c: string) => () => (map.getCanvas().style.cursor = c);
   for (const l of WARNING_FILL_LAYERS) {

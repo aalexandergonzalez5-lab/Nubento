@@ -17,6 +17,7 @@ import { CLASE_TEXT, claseDe, LLUVIA_MMH, SISTEMA_TEXT, colorPeligro, comoEs, et
 import { SEGURO, TIPO } from '../../shared/tipo-tormenta.ts';
 import { CHANCE_TEXT, type Chance } from '../../shared/modelos.ts';
 import { section, tile, type Tile } from './lectura.ts';
+import { ICO, trazo } from '../ui/salida.ts';
 
 const SRC = 'nb-tsat';
 const L_FILL = 'nb-tsat-fill';
@@ -59,6 +60,11 @@ export class SatStormsLayer {
   private peligro: PeligroId | null = null;
   /** El seguimiento (trayectorias-layer.ts) usa estas tormentas aunque la capa esté apagada. */
   private tracking = false;
+  /** Siguiendo una sola tormenta: las demás no se muestran ni se tocan. */
+  private solo: ((s: SatStorm, t: number) => boolean) | null = null;
+  private filtradas = new WeakMap<SatStormsResponse, SatStormsResponse>();
+  /** Se tocó «Seguir esta tormenta». */
+  onSeguir: ((s: SatStorm, frame: string) => void) | null = null;
   /** Ids de las tormentas que dibuja el seguimiento. */
   private tracked = new Set<number>();
   private time: number | null = null;
@@ -189,19 +195,19 @@ export class SatStormsLayer {
     const f = this.frame();
     const r = f && this.byFrame.get(f.id);
     if (!f || !r) return null;
-    const time = Date.parse(f.time);
+    const time = Date.parse(f.time), solo = this.solo;
     const past: { min: number; storms: SatStorm[] }[] = [];
     for (const p of this.previous(f)) {
       const q = this.byFrame.get(p.id);
       if (!q) break;
       past.push({ min: (time - Date.parse(p.time)) / 60_000, storms: porNucleo(q.storms) });
     }
-    return { time, storms: porNucleo(r.storms), past };
+    return { time, storms: porNucleo(r.storms).filter((s) => !solo || solo(s, time)), past };
   }
 
   /** Baja de una vez las tormentas de toda la animación (de a cuatro, para no ahogar al servidor). */
   async precargar(horas: number[]) {
-    if (!this.visible && !this.tracking) return;
+    if (!this.visible && !this.tracking && !this.solo) return;
     if (!this.frames.length || this.hv !== historia.v) await this.load(true);
     const desde = Math.min(...horas) - 31 * 60_000, faltan = this.frames.filter((f) => Date.parse(f.time) >= desde && !this.byFrame.has(f.id) && !this.pending.has(f.id));
     await Promise.all([0, 1, 2, 3].map(async () => {
@@ -251,9 +257,29 @@ export class SatStormsLayer {
     return cuadroDe(this.frames, this.time);
   }
 
+  /** Las de la imagen que se mira (con una sola en seguimiento, esa). */
   current(): SatStormsResponse | null {
+    const f = this.frame(), r = this.todas(), solo = this.solo;
+    if (!f || !r || !solo) return r;
+    let v = this.filtradas.get(r);
+    if (!v) this.filtradas.set(r, (v = { ...r, storms: porNucleo(r.storms).filter((s) => solo(s, Date.parse(f.time))) }));
+    return v;
+  }
+  private todas(): SatStormsResponse | null {
     const f = this.frame();
     return f ? (this.byFrame.get(f.id) ?? null) : null;
+  }
+
+  /** Mostrar solo la tormenta que cumple esto (null: todas). */
+  setSolo(f: ((s: SatStorm, t: number) => boolean) | null) {
+    this.solo = f;
+    this.filtradas = new WeakMap();
+    this.sync();
+  }
+  /** Abre la ficha de la que se sigue. */
+  abrirUnica() {
+    const s = this.lista()[0];
+    if (s) this.select(s.id);
   }
 
   private async load(force: boolean) {
@@ -313,8 +339,8 @@ export class SatStormsLayer {
       const c = q ? colorPeligro(s.pel, q) || PEL_COLORS[0] : SIG_COLORS[Math.min(3, ns)];
       // Si la dibuja el seguimiento, el texto ya lo pone él: uno solo por tormenta.
       const label = this.tracking && this.tracked.has(s.id) ? '' : q ? etiqueta(s.pel, q) : `${n1(s.perMin)} rayos/min${ns ? ` · ${ns} señal${ns > 1 ? 'es' : ''}` : ''}`;
-      const sel = s === elegida ? 1 : 0, n0 = out.length;
-      if (sel && s.hull.length > 2) out.push({ type: 'Feature', properties: { k: 'hull', c }, geometry: { type: 'Polygon', coordinates: [[...s.hull, s.hull[0]]] } });
+      const sel = s === elegida || this.solo ? 1 : 0, n0 = out.length;
+      if (s === elegida && !this.solo && s.hull.length > 2) out.push({ type: 'Feature', properties: { k: 'hull', c }, geometry: { type: 'Polygon', coordinates: [[...s.hull, s.hull[0]]] } });
       // Seguimiento: camino a 60 min con marcas cada 15 y cono de desvío posible (±15°).
       if (!this.tracking && s.motion && s.motion.kmh >= 10) {
         const cos = Math.cos((s.lat * Math.PI) / 180);
@@ -418,6 +444,8 @@ export class SatStormsLayer {
           this.select(null);
           this.sync();
         }
+        const s = (e.target as HTMLElement).closest('[data-seguir]') && this.elegida(), f = this.frame();
+        if (s && f) this.onSeguir?.(s, f.id);
       });
       this.map.getContainer().append(this.box);
     }
@@ -442,7 +470,7 @@ export class SatStormsLayer {
     // Al pasar a otra imagen se sigue desde donde está ahora, no desde donde se la tocó.
     this.selS = s;
     const abierto = !!this.box.querySelector<HTMLDetailsElement>('.rc-more')?.open, y = this.box.scrollTop;
-    this.box.innerHTML = stormCardHtml(s.place ? s : { ...s, place: nearPlace(this.map, s.lon, s.lat) }, this.current()!, abierto);
+    this.box.innerHTML = stormCardHtml(s.place ? s : { ...s, place: nearPlace(this.map, s.lon, s.lat) }, this.todas()!, abierto, !this.solo);
     this.box.scrollTop = y;
   }
 }
@@ -508,6 +536,13 @@ function spark(rates: number[], jumpAt: number | null, end: number): string {
   }</svg>`;
 }
 
+/** «Tormenta en Rafaela, Santa Fe», «Tormenta cerca de Bagé» o, sin nombres a mano, con las coordenadas. */
+export function nombreDeTormenta(map: MlMap, s: SatStorm): string {
+  lugares = null;
+  const p = s.place ?? nearPlace(map, s.lon, s.lat);
+  return `Tormenta ${p ? (p.startsWith('cerca') ? p : `en ${p}`) : `a ${lugarTxt(null, s)}`}`;
+}
+const lugarTxt = (place: string | null, s: SatStorm) => place ?? `${n1(Math.abs(s.lat))}° S, ${n1(Math.abs(s.lon))}° O`;
 const minus = (x: string) => x.replace(/^[A-Z](?=[a-zí])/, (c) => c.toLowerCase());
 const mayus = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
@@ -566,14 +601,14 @@ export function tilesDe(s: SatStorm): { fuerte: Tile[]; alrededor: Tile[] } {
 }
 
 /** Ficha de una tormenta o de un núcleo: cuadritos arriba; señales, porqués y fuentes en el detalle. */
-export function stormCardHtml(s: SatStorm, r: SatStormsResponse, abierto = false): string {
+export function stormCardHtml(s: SatStorm, r: SatStormsResponse, abierto = false, seguir = false): string {
   const p = s.pel, end = r.time ? Date.parse(r.time) : Date.now(), madre = s.de ? r.storms.find((x) => x.id === s.de) : null;
   const que = (k: SatSignal) => k === 'ot' && s.ot ? `hasta ${Math.round(s.ot.maxDiffK)} °C más frío que el yunque${s.ot.hace ? `, hace ${s.ot.hace} min` : ''}` : k === 'uv' && s.uv ? `zona ${s.uv.diffK} °C más cálida a ${s.uv.km} km` : k === 'salto' && s.jump ? `${hhmm(Date.parse(s.jump.at))}, subió a ${n1(s.jump.rate)}/min` : '';
   const chips = (['ot', 'uv', 'salto'] as const).map((k) => {
     const on = s.signals.includes(k);
     return `<li class="${on ? 'on' : ''}"><i>${on ? '✓' : '–'}</i><b>${SIGNAL_TEXT[k]}</b><span>${on ? que(k) : k === 'salto' && !s.jumpOk ? 'faltan rayos para evaluarlo' : 'no se ve'}</span></li>`;
   }).join('');
-  const place = s.place ?? `${n1(Math.abs(s.lat))}° S, ${n1(Math.abs(s.lon))}° O`, clase = claseDe(s, p), t = tilesDe(s), conTipo = madre ?? s;
+  const place = lugarTxt(s.place, s), clase = claseDe(s, p), t = tilesDe(s), conTipo = madre ?? s;
   const notas = [
     ...tipoNotas(conTipo),
     p ? `<b>Lo que se ve:</b> ${p.ve.length ? p.ve.join('; ') : 'ninguna señal de tormenta severa por ahora'}.` : '',
@@ -589,7 +624,7 @@ export function stormCardHtml(s: SatStorm, r: SatStormsResponse, abierto = false
   ].filter(Boolean);
   return `<div class="lf-h"><b><i class="ts-dot" style="background:${['#94a3b8', '#facc15', '#f97316', '#dc2626'][clase]}"></i>${(s.big ? SISTEMA_TEXT : CLASE_TEXT)[clase]} · ${esc(place)}</b><button type="button" data-tx aria-label="Cerrar">✕</button></div>
 <div class="rc-kick">${madre && madre.partes!.length > 1 ? `${madre.tipo?.id === 'supercelda' ? `1 DE ${madre.partes!.length} NÚCLEOS DE LA TORMENTA` : `NÚCLEO DE UN SISTEMA DE ${madre.partes!.length}`} · ` : ''}satélite ${r.time ? hhmm(Date.parse(r.time)) : ''}</div>
-${tipoHtml(conTipo, madre ? (madre.tipo?.id === 'supercelda' ? 'Toda' : 'Sistema') : 'Tipo')}
+${tipoHtml(conTipo, madre ? (madre.tipo?.id === 'supercelda' ? 'Toda' : 'Sistema') : 'Tipo')}${seguir ? `<button type="button" class="ts-seguir" data-seguir>${trazo(ICO.camino, 17)}Seguir solo esta tormenta</button>` : ''}
 <div class="rc-grid ts-pr">${t.fuerte.filter((x) => x.prob).map(tile).join('')}</div><div class="rc-grid ts-g4">${t.fuerte.filter((x) => !x.prob).map(tile).join('')}</div>
 ${s.rates ? `<div class="ts-ray"><span>Rayos por minuto, últimos 20 min</span>${spark(s.rates, s.jump ? Date.parse(s.jump.at) : null, end)}</div>` : ''}
 ${section('Alrededor', t.alrededor)}

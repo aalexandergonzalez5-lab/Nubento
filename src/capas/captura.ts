@@ -40,6 +40,11 @@ export interface CapturePanel {
   info: CaptureInfo;
 }
 
+export interface Foco {
+  lugar(t: number): [number, number];
+  recuadro(g: CanvasRenderingContext2D, t: number, x: number, y: number, s: number): void;
+}
+
 export interface CaptureSource {
   count(): number;
   index(): number;
@@ -63,8 +68,10 @@ export interface CaptureSource {
   panels(): CapturePanel[];
   product(): string;
   rayos(): CaptureRayos | null;
-  /** ¿Se dibujan avisos y a esa hora puede faltar alguno? */
-  faltanAvisos(t: number): boolean;
+  /** Qué más se dibuja y si a esa hora falta algo (para el pie). */
+  notas(t: number): string;
+  /** Se sigue una sola tormenta: dónde está a cada hora (la cámara va con ella) y su recuadro. */
+  foco(): Foco | null;
   /** Hora hasta la que se dibujan los rayos en una foto (ms). */
   horaRayos(): number;
   /** Lo que se ve del mapa principal sin el menú ni el panel encima (px de su contenedor). */
@@ -198,6 +205,8 @@ async function conMedida<T>(src: CaptureSource, f: Formato, fn: (rs: Rect[]) => 
     // Entra todo lo que se veía, arriba de la franja de datos.
     const c = main.cameraForBounds([[Math.min(a.lng, b.lng), Math.min(a.lat, b.lat)], [Math.max(a.lng, b.lng), Math.max(a.lat, b.lat)]], { padding: { top: 0, left: 0, right: 0, bottom: franjaDe(rs[0]!, true) / k } });
     if (c?.center !== undefined && c.zoom !== undefined) for (const m of maps) m.jumpTo({ center: c.center, zoom: c.zoom });
+    // La tormenta va en el medio de lo que queda arriba de la franja de datos.
+    if (src.foco()) maps.forEach((m, i) => m.setPadding({ top: 0, left: 0, right: 0, bottom: franjaDe(rs[i]!, true) / k }));
     return await fn(rs);
   } finally {
     fundidos();
@@ -275,17 +284,36 @@ function rotulos(ps: CapturePanel[], rs: Rect[], w: number, h: number, extra: st
 }
 
 const MIN = 60_000;
-/** Dibujante de rayos: ubica todos una sola vez (el mapa no se mueve) y después los pinta para cualquier hora. */
-function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: number, hasta: number) {
+/** Lleva la cámara a donde está la tormenta a esa hora. */
+const mirar = (F: Foco | null, ps: CapturePanel[], t: number) => { if (F) for (const p of ps) p.map.jumpTo({ center: F.lugar(t) }); };
+/** Pasa una vez por todo el camino para que el mapa de fondo ya esté bajado cuando la cámara llegue. */
+async function recorrer(F: Foco, ps: CapturePanel[], ts: number[], corte: Corte) {
+  const m = ps[0]!.map;
+  let ult: { x: number; y: number } | null = null;
+  for (const t of ts) {
+    const p = m.project(F.lugar(t)), lado = Math.min(m.getContainer().clientWidth, m.getContainer().clientHeight);
+    if (corte.cancelado || (ult && Math.hypot(p.x - m.project(m.getCenter()).x, p.y - m.project(m.getCenter()).y) < lado * 0.3)) continue;
+    ult = p;
+    mirar(F, ps, t);
+    for (let k = 0; k < 40 && !ps.every((q) => q.map.areTilesLoaded()); k++) await new Promise((r) => setTimeout(r, 50));
+  }
+}
+/** Dibujante de rayos: ubica todos una sola vez y después los pinta para cualquier hora. Si la cámara sigue una tormenta, se corren todos juntos con el mapa. */
+function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: number, hasta: number, F: Foco | null = null) {
   if (!R) return () => {};
   const todos: { x: number; y: number; t: number; p: number }[] = [];
-  const vivos = ps.map((p, i) => { const b = p.map.getBounds(); return { p, r: rs[i]!, k: rs[i]!.w / Math.max(1, p.map.getContainer().clientWidth), w: b.getWest(), e: b.getEast(), s: b.getSouth(), n: b.getNorth(), i }; });
+  const vivos = ps.map((p, i) => { const b = p.map.getBounds(); return { p, r: rs[i]!, k: rs[i]!.w / Math.max(1, p.map.getContainer().clientWidth), w: b.getWest(), e: b.getEast(), s: b.getSouth(), n: b.getNorth(), i, c: p.map.getCenter(), q: p.map.project(p.map.getCenter()) }; });
+  const f0 = F?.lugar(desde);
   R.each(desde - R.ventana * MIN, hasta, (lon, lat, t) => {
-    for (const v of vivos)
-      if (lon >= v.w && lon <= v.e && lat >= v.s && lat <= v.n) {
+    // Con cámara que se mueve, lo que va a entrar en cuadro mientras el rayo se ve.
+    const f = F?.lugar(t), x = f ? f[0] - f0![0] : 0, y = f ? f[1] - f0![1] : 0;
+    for (const v of vivos) {
+      const mx = F ? (v.e - v.w) * 0.25 : 0, my = F ? (v.n - v.s) * 0.25 : 0;
+      if (lon - x >= v.w - mx && lon - x <= v.e + mx && lat - y >= v.s - my && lat - y <= v.n + my) {
         const q = v.p.map.project([lon, lat]);
         todos.push({ x: v.r.x + q.x * v.k, y: v.r.y + q.y * v.k, t, p: v.i });
       }
+    }
   });
   todos.sort((a, b) => a.t - b.t);
   const z = ps[0]!.map.getZoom(), tam = SIZE_SCALE[R.tam] * (0.6 + 0.4 * Math.min(1, Math.max(0, (z - 3) / 6))) * vivos[0]!.k * 0.44;
@@ -303,7 +331,7 @@ function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: 
     return l;
   });
   return (g: CanvasRenderingContext2D, t: number, destello: boolean) => {
-    const nuevos: typeof todos = [];
+    const nuevos: typeof todos = [], mov = vivos.map((v) => { const a = F ? v.p.map.project(v.c) : v.q; return { x: (a.x - v.q.x) * v.k, y: (a.y - v.q.y) * v.k }; });
     for (const q of todos) {
       const m = (t - q.t) / MIN;
       if (m < 0) break;
@@ -311,7 +339,9 @@ function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: 
       const l = sellos[AGE_CLASSES.findIndex((c) => m < c.max)]!;
       // El que está por salir se va apagando.
       g.globalAlpha = Math.min(1, (R.ventana - m) / 1.5);
-      g.drawImage(l, q.x - l.width / 2, q.y - l.height / 2);
+      const d = mov[q.p]!, r = rs[q.p]!, x = q.x + d.x, y = q.y + d.y;
+      if (F && (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h)) continue;
+      g.drawImage(l, x - l.width / 2, y - l.height / 2);
       if (destello && m < 1.6) nuevos.push(q);
     }
     if (nuevos.length <= 250)
@@ -321,7 +351,7 @@ function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: 
         g.lineWidth = 1.6 * tam;
         g.strokeStyle = '#fff';
         g.beginPath();
-        g.arc(q.x, q.y, (5 + 13 * f) * tam, 0, 7);
+        g.arc(q.x + mov[q.p]!.x, q.y + mov[q.p]!.y, (5 + 13 * f) * tam, 0, 7);
         g.stroke();
       }
     g.globalAlpha = 1;
@@ -330,7 +360,6 @@ function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: 
 
 const conRayos = (R: CaptureRayos | null, t: number) => (!R ? '' : R.falta(t) ? ' · Rayos: sin datos a esta hora' : ` · Rayos de los últimos ${R.ventana} min`);
 
-const SIN_AVISOS = ' · Avisos: pueden faltar a esta hora';
 /** Cuadros del video: los que tienen dato en todos los paneles (si no alcanza, los que haya); si pasan de `max`, salteados parejo. */
 export function videoFrames(n: number, complete: (i: number) => boolean, max = 50): number[] {
   const all = Array.from({ length: n }, (_, i) => i);
@@ -354,10 +383,13 @@ export async function crear(src: CaptureSource, q: Pedido, avance: (f: number) =
     return await conMedida(src, q.formato, async (rs) => {
       const nombre = `nubento-${src.product()}-${stamp()}-${FORMATOS[q.formato].nombre.toLowerCase()}`;
       if (!q.animacion || src.count() < 2) {
+        const F = src.foco();
+        mirar(F, src.panels(), src.time(volver));
         if (!(await src.go(volver))) throw new Error(FALTAN);
         const ps = src.panels(), out = mapas(ps, rs, w, h), g = out.getContext('2d')!, t = src.horaRayos(), R = src.rayos();
         rayosEn(R, ps, rs, t, t)(g, t, false);
-        g.drawImage(rotulos(ps, rs, w, h, conRayos(R, t) + (src.faltanAvisos(t) ? SIN_AVISOS : '')), 0, 0);
+        g.drawImage(rotulos(ps, rs, w, h, conRayos(R, t) + src.notas(src.time(volver))), 0, 0);
+        F?.recuadro(g, src.time(volver), ...esquina(w, h));
         const blob = await new Promise<Blob | null>((r) => out.toBlob(r, 'image/png'));
         if (!blob) throw new Error('el navegador no pudo armar la imagen');
         return { blob, nombre: `${nombre}.png` };
@@ -388,24 +420,32 @@ interface Salida {
 /** Suave al salir y al llegar. */
 export const suave = (f: number) => f * f * (3 - 2 * f);
 
+/** Dónde va el recuadro de la tormenta: debajo del nombre de la web. */
+const esquina = (w: number, h: number): [number, number, number] => { const s = Math.min(w, h) / 560; return [14 * s, 36 * s, s * 1.15]; };
+
 async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: number, sal: Salida, avance: (f: number) => void, corte: Corte) {
-  const idx = videoFrames(src.count(), (i) => src.complete(i)), R = src.rayos();
+  const idx = videoFrames(src.count(), (i) => src.complete(i)), R = src.rayos(), F = src.foco();
+  if (F) await recorrer(F, src.panels(), idx.map((i) => src.time(i)), corte);
   const out = lienzo(w, h), g = out.getContext('2d')!, n = Math.max(2, Math.round((PASO_MS[q.velocidad] / 1000) * Math.min(1, CUADROS_LARGO / idx.length) * sal.fps));
   let hechos = 0, faltan = 0, a: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number; i: number } | null = null, rayos: ReturnType<typeof rayosEn> = () => {};
   /** Con las nubes a mitad de camino; `cola`: cómo terminó el paso anterior, que se apaga (los frentes y avisos cambian de golpe). */
   const medio = lienzo(w, h), cola = lienzo(w, h);
-  let hayCola = false;
+  let hayCola = false, colaEn: { de: [number, number]; x: number; y: number } | null = null;
+  const enPantalla = (q: [number, number]) => src.panels()[0]!.map.project(q);
   const pintarMovido = (de: { c: HTMLCanvasElement; r: HTMLCanvasElement; t: number }, hasta: number, k: number, total: number) => {
     const f = k / n, queda = 1 - (k + 1) / 5;
     g.globalAlpha = 1;
     g.drawImage(medio, 0, 0);
     if (hayCola && queda > 0) {
+      // Con la cámara andando, lo anterior se corre lo mismo que el mapa: si no, los nombres se verían dobles.
+      const p = colaEn && enPantalla(colaEn.de), z = rs[0]!.w / Math.max(1, src.panels()[0]!.map.getContainer().clientWidth);
       g.globalAlpha = queda;
-      g.drawImage(cola, 0, 0);
+      g.drawImage(cola, p ? (p.x - colaEn!.x) * z : 0, p ? (p.y - colaEn!.y) * z : 0);
       g.globalAlpha = 1;
     }
     rayos(g, de.t + (hasta - de.t) * f, true);
     g.drawImage(de.r, 0, 0);
+    F?.recuadro(g, de.t + (hasta - de.t) * f, ...esquina(w, h));
     marca(total);
   };
   const marca = (total: number) => {
@@ -426,6 +466,7 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
     }
     rayos(g, de.t + (b.t - de.t) * f, true);
     g.drawImage((f < 0.5 ? de : b).r, 0, 0);
+    F?.recuadro(g, de.t + (b.t - de.t) * f, ...esquina(w, h));
     marca(total);
   };
   let sigue: Promise<boolean> | null = null;
@@ -437,14 +478,19 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
         const ps = src.panels(), hasta = src.time(i);
         for (let k = 1; k < n; k++) {
           if (corte.cancelado) throw new Cancelado();
+          mirar(F, ps, a.t + (hasta - a.t) * (k / n));
           await src.entre(a.i, i, k / n);
           mapas(ps, rs, w, h, medio);
           pintarMovido(a, hasta, k, (j - 1 + k / n) / (idx.length - 1));
           await sal.cuadro(out, 1);
         }
         cola.getContext('2d')!.drawImage(medio, 0, 0);
-        movido = hayCola = true;
+        movido = true;
+        // Con varios paneles y la cámara andando no se puede correr cada uno por su lado: va directo.
+        hayCola = !F || ps.length === 1;
+        if (F) { const de = F.lugar(hasta), p = enPantalla(de); colaEn = { de, x: p.x, y: p.y }; }
       }
+      if (!sigue) mirar(F, src.panels(), src.time(i));
       const lista: boolean = await (sigue ?? src.go(i));
       sigue = null;
       // Una imagen que no terminó de bajar se saltea: mejor un cuadro menos que uno vacío.
@@ -455,10 +501,10 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
       }
       hechos++;
       const ps = src.panels(), t = src.time(i);
-      if (hechos === 1) rayos = rayosEn(R, ps, rs, t, src.time(idx.at(-1)!));
-      const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t) + (src.faltanAvisos(t) ? SIN_AVISOS : '')), t, i };
+      if (hechos === 1) rayos = rayosEn(R, ps, rs, t, src.time(idx.at(-1)!), F);
+      const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t) + src.notas(t)), t, i };
       // Sin nubes que correr se pasa con un fundido, y mientras tanto el mapa ya va poniendo la que sigue.
-      if (a && !movido && j + 1 < idx.length) sigue = src.go(idx[j + 1]!);
+      if (a && !movido && !F && j + 1 < idx.length) sigue = src.go(idx[j + 1]!);
       if (!a) {
         pintar(b, 0, 0);
         await sal.cuadro(out, Math.round(sal.fps * 0.4));

@@ -18,6 +18,8 @@ import { PEL_NOMBRE, type PeligroId } from '../../shared/peligros.ts';
 import type { CaptureInfo, CaptureSource } from './captura.ts';
 import { shareLink } from './enlace.ts';
 import { escenaImg, pintarEscenas } from './escena.ts';
+import { Sigue } from './seguir.ts';
+import type { Seguida } from '../../shared/seguir.ts';
 import { LongFlashLayer, longFlashText } from './largos-layer.ts';
 import { card, num, section, type Tile } from './lectura.ts';
 import { PTYPE_WORD, TIPOS, type TipoPintado } from '../../shared/tipo-precip.ts';
@@ -43,7 +45,8 @@ import { sinopticaLegendHtml, SinopticaLayer, type QueSinoptica } from './sinopt
 import { satTracks } from './seguimiento-sat.ts';
 import { SplitView, type SplitHost } from './split.ts';
 import { SatTopsLayer } from './topes-sat-layer.ts';
-import { SatStormsLayer } from './tormentas-sat-layer.ts';
+import { nombreDeTormenta, SatStormsLayer } from './tormentas-sat-layer.ts';
+import type { SatStorm } from '../../shared/tormentas-sat.ts';
 import { TrayectoriasLayer } from './trayectorias-layer.ts';
 
 const REFRESH_MS = 120_000;
@@ -133,6 +136,8 @@ export class CapasController {
   private satOt: SatTopsLayer | null = null;
   private largos: LongFlashLayer | null = null;
   private tsat: SatStormsLayer | null = null;
+  /** La tormenta que se está siguiendo sola. */
+  private sigue: Sigue | null = null;
   private cape: CapeLayer | null = null;
   private peligro: PeligroLayer | null = null;
   private sinop: SinopticaLayer | null = null;
@@ -188,6 +193,7 @@ export class CapasController {
     this.largos = new LongFlashLayer(this.map, llego);
     this.peligro = new PeligroLayer(this.map);
     this.tsat = new SatStormsLayer(this.map, llego);
+    this.tsat.onSeguir = (s, frame) => void this.seguirTormenta(s, frame);
     // Al ponerse a dibujar, el menú abierto taparía el mapa.
     document.addEventListener('nb-analizar', () => {
       this.tray = null;
@@ -203,11 +209,13 @@ export class CapasController {
       this.tray = null;
       this.renderQuick();
     });
-    this.map.on('movestart', () => {
+    this.map.on('movestart', (e) => {
+      if ((e as { sigue?: boolean }).sigue) return;
       clearTimeout(this.quietoTimer);
       if (!this.capturing) this.congelar(true);
     });
-    this.map.on('moveend', () => {
+    this.map.on('moveend', (e) => {
+      if ((e as { sigue?: boolean }).sigue) return;
       clearTimeout(this.quietoTimer);
       this.quietoTimer = window.setTimeout(() => {
         if (this.map.isMoving()) return;
@@ -227,7 +235,7 @@ export class CapasController {
   }
 
   private attach() {
-    for (const c of [this.sat, this.cape, this.lluvia, this.trayectorias, this.rayos, this.satOt, this.largos, this.peligro, this.tsat, this.sinop]) c?.attach(this.getBeforeId());
+    for (const c of [this.sat, this.cape, this.lluvia, this.trayectorias, this.rayos, this.satOt, this.largos, this.peligro, this.tsat, this.sinop, this.sigue]) c?.attach(this.getBeforeId());
   }
 
   /** Tras un cambio de estilo del mapa (tema claro/oscuro) las capas se pierden: se vuelven a poner. */
@@ -387,13 +395,13 @@ export class CapasController {
     this.cape?.show(o.capeSat && hay);
     const pel = hay ? o.peligro : null;
     // Con «Severo» el círculo de cada tormenta se pinta según el peligro; los triángulos de los topes sobran.
-    this.satOt?.show(o.tormentasSat && !pel && hay, t);
+    this.satOt?.show(o.tormentasSat && !pel && hay && !this.sigue, t);
     this.largos?.show(o.megarrayos && hay, t);
     this.tsat?.setPeligro(pel);
     this.tsat?.setDesfase(this.desfase);
     this.trayectorias?.setDesfase(this.desfase);
     this.split?.setDesfase(this.desfase);
-    this.tsat?.show((o.tormentasSat && hay) || Boolean(pel), t, hay);
+    this.tsat?.show((o.tormentasSat && hay) || Boolean(pel) || (hay && !!this.sigue), t, hay);
     this.peligro?.show(pel, this.tsat?.current() ?? null);
     this.rayos?.setActive(this.conRayos && hay);
     if (hay) this.rayos?.setMapTime(t === null ? t : t + this.desfase * 60_000);
@@ -468,6 +476,8 @@ export class CapasController {
 
   /** Toque en el mapa: un megarrayo o una tormenta abren su cartel y nada más; si no, se cierra el que hubiera. */
   tap(lng: number, lat: number, px: { x: number; y: number }): boolean {
+    // Siguiendo una, el resto del mapa no se toca: se sale con la cruz.
+    if (this.sigue) return this.tsat?.tap(px), true;
     if (this.opts.megarrayos && this.largos?.tap(lng, lat)) return true;
     const { satelite, tormentasSat, peligro } = this.opts;
     // Mirando un mapa por nivel, sin nubes ni tormentas a la vista, el toque pregunta por ese mapa.
@@ -480,6 +490,90 @@ export class CapasController {
     return false;
   }
 
+  // ---------- seguir una sola tormenta ----------
+  private async seguirTormenta(s: SatStorm, frame: string) {
+    this.soltarTormenta();
+    this.pause();
+    closePanel();
+    this.tray = null;
+    const min = this.opts.minutes, g: Sigue = (this.sigue = new Sigue(this.map, nombreDeTormenta(this.map, s), {
+      ir: (t) => this.stepTo(this.slots.reduce((a, c, i) => (Math.abs(c.time - t) < Math.abs(this.slots[a].time - t) ? i : a), 0)),
+      reproducir: () => (this.playing ? this.pause() : this.play()),
+      animar: () => (this.pause(), this.openSave(true)),
+      ficha: () => this.tsat?.abrirUnica(),
+      salir: () => {
+        this.soltarTormenta();
+        if (this.opts.minutes !== min) this.cambiar({ minutes: min });
+        else this.apply();
+      },
+    }));
+    this.sigueDe = { frame, lon: s.lon, lat: s.lat };
+    g.attach(this.getBeforeId());
+    this.render();
+    const e = await this.traerSeguida();
+    if (this.sigue !== g) return;
+    if (e !== null) return g.falla(e);
+    const ps = g.datos!.pasos, dura = (Date.now() - ps[0].t) / 60_000, esta = ps.findLast((p) => Math.abs(p.lon - s.lon) < 0.002 && Math.abs(p.lat - s.lat) < 0.002) ?? ps.at(-1)!;
+    // La barra llega hasta donde empezó.
+    const llega = RR_HISTORY.find((m) => m >= dura) ?? RR_HISTORY.at(-1)!;
+    if (llega > min) {
+      this.setOption('minutes', llega);
+      for (let t = 0; t < 80 && this.loading; t++) await new Promise((r) => setTimeout(r, 100));
+      if (this.sigue !== g) return;
+    }
+    this.tsat?.setSolo((x, t) => g.es(x, t));
+    this.index = this.slots.reduce((a, c, i) => (Math.abs(c.time - esta.t) < Math.abs(this.slots[a].time - esta.t) ? i : a), 0);
+    this.apply();
+    // En el medio de lo que queda libre entre la barra y la tarjeta.
+    const c = this.map.getContainer().getBoundingClientRect(), k = document.querySelector('.sg-card')!.getBoundingClientRect(), celu = document.documentElement.dataset.modo !== 'compu', y0 = this.bar.getBoundingClientRect().bottom, y1 = celu ? k.top : c.bottom;
+    this.foco = g.lugar(esta.t);
+    if (this.foco) this.map.easeTo({ center: this.foco, zoom: Math.min(8, Math.max(this.map.getZoom(), 6.6)), offset: [celu ? 0 : (k.right - c.left) / 2, (y0 + y1) / 2 - (c.top + c.bottom) / 2], duration: 700 });
+    if (!s.place) this.map.once('idle', () => g.llamar(nombreDeTormenta(this.map, s)));
+  }
+  /** De qué imagen y lugar se pidió, para volver a pedirla cuando llega otra. */
+  private sigueDe = { frame: '', lon: 0, lat: 0 };
+  private sigueHasta = 0;
+  /** null: llegó bien. */
+  private async traerSeguida(): Promise<string | null> {
+    const g = this.sigue, d = this.sigueDe;
+    this.sigueHasta = this.slots[this.pasados - 1]?.time ?? 0;
+    try {
+      const r = await fetch(`/api/satelite/seguir?id=${d.frame}&lon=${d.lon}&lat=${d.lat}`), j = (await r.json()) as Seguida & { error?: string };
+      if (!r.ok) return j.error ?? `el servidor respondió ${r.status}`;
+      if (this.sigue !== g) return null;
+      g!.poner(j);
+      return null;
+    } catch {
+      return 'no hay conexión';
+    }
+  }
+  private soltarTormenta() {
+    if (!this.sigue) return;
+    this.pause();
+    this.sigue.quitar();
+    this.sigue = null;
+    this.foco = null;
+    this.tsat?.setSolo(null);
+    closePanel();
+  }
+  /** Primer y último cuadro que se recorren: los de la vida de la tormenta, si se sigue una. */
+  private get tramo(): [number, number] {
+    const ps = this.sigue?.datos?.pasos, n = this.slots.length - 1;
+    if (!ps) return [0, n];
+    const m = 5 * 60_000, a = this.slots.findIndex((c) => c.time >= ps[0].t - m), b = this.slots.findLastIndex((c, i) => i < this.pasados && c.time <= ps.at(-1)!.t + m);
+    return a < 0 || b < a ? [n, n] : [a, b];
+  }
+  private foco: [number, number] | null = null;
+  /** El mapa acompaña a la tormenta: se corre lo mismo que ella, así cada uno la deja donde quiere. `anda`: en plena animación. */
+  private acompanar(t: number, anda: boolean) {
+    const p = this.capturing ? null : this.sigue?.lugar(t), a = this.foco;
+    if (!p) return;
+    this.foco = p;
+    if (!a || (a[0] === p[0] && a[1] === p[1] && anda)) return;
+    const c = this.map.getCenter();
+    this.map.jumpTo({ center: [c.lng + p[0] - a[0], c.lat + p[1] - a[1]] }, anda ? { sigue: true } : undefined);
+  }
+
   /** Llegó algo nuevo (rayos, nubes, tormentas) o se movió el mapa: leyenda, menú y lectura del punto. */
   private updated() {
     // Sin lluvia, la barra de tiempo se arma con las nubes.
@@ -488,6 +582,8 @@ export class CapasController {
       const ts = this.sat.times();
       if (ts.length && this.barraDe !== `${ts.length}|${ts[0]}`) return this.rebuild(this.cuadros);
     }
+    // La que se sigue ganó una imagen.
+    if (this.sigue?.datos && !this.capturing && (this.slots[this.pasados - 1]?.time ?? 0) > this.sigueHasta) void this.traerSeguida().then(() => { this.tsat?.setSolo(this.sigue && ((x, t) => this.sigue!.es(x, t))); this.apply(); });
     this.applyTracks();
     this.peligro?.show(this.futuro ? null : this.opts.peligro, this.tsat?.current() ?? null);
     if (this.split?.active) this.split.setTime(this.hora, this.horas, this.animated);
@@ -661,15 +757,16 @@ export class CapasController {
       };
     };
     // Lo que ya pasó y el pronóstico no se mezclan en un mismo video: va el lado que se está mirando.
-    const adelante = this.futuro, de = () => (adelante ? this.pasados : 0);
+    const adelante = this.futuro, de = () => (adelante ? this.pasados : this.tramo[0]);
     return {
-      count: () => (adelante ? this.slots.length : this.pasados) - de(),
-      index: () => this.index - de(),
+      count: () => (adelante ? this.slots.length : this.sigue ? this.tramo[1] + 1 : this.pasados) - de(),
+      index: () => Math.max(0, this.index - de()),
       time: (i) => this.slots[de() + i]!.time,
       adelantar: () => {
         this.sinop?.precargar(this.slots.map((c) => c.time));
         void this.tsat?.precargar(this.horas);
         if (this.conRayos) void this.rayos?.completar();
+        void this.largos?.precargar();
         void this.splitHooks?.avisos.listos();
       },
       begin: async (video) => {
@@ -677,7 +774,7 @@ export class CapasController {
         this.congelar(false);
         this.pause();
         for (let t = 0; t < 40 && this.loading; t++) await new Promise((r) => setTimeout(r, 150));
-        await Promise.all([this.sat?.lista(), this.split?.prepared(), this.tsat?.precargar(this.horas), this.sinop?.precargar(this.slots.map((c) => c.time)), this.conRayos && this.rayos?.completar(), this.splitHooks?.avisos.listos()]);
+        await Promise.all([this.sat?.lista(), this.split?.prepared(), this.tsat?.precargar(this.horas), this.sinop?.precargar(this.slots.map((c) => c.time)), this.conRayos && this.rayos?.completar(), this.largos?.precargar(), this.splitHooks?.avisos.listos()]);
         this.rayos?.ocultar(true);
         this.animando(video);
       },
@@ -689,22 +786,25 @@ export class CapasController {
         this.rayos?.ocultar(false);
         void this.refresh();
       },
-      complete: (i) => (adelante || ((!this.opts.lluvia || this.slots[i]!.f !== null) && (!this.opts.satelite || !this.sat || this.sat.current(this.slots[i]!.time) !== null))) && (this.split?.hasAll(this.slots[de() + i]!.time) ?? true),
+      complete: (i) => (adelante || ((!this.opts.lluvia || this.slots[de() + i]!.f !== null) && (!this.opts.satelite || !this.sat || this.sat.current(this.slots[de() + i]!.time) !== null))) && (this.split?.hasAll(this.slots[de() + i]!.time) ?? true),
       go: async (i) => {
         this.entre(0, 0, null);
         this.desfase = 0;
         this.stepTo(de() + i);
         return wait();
       },
-      previa: async (de, a) => {
+      previa: async (d, b) => {
+        const x = de(), i = d + x, a = b + x;
         // El pronóstico no se corre: son mapas de modelos.
         if (adelante) return false;
         for (let t = 0; t < 120 && !this.cargado(a, true); t++) await new Promise((r) => setTimeout(r, 100));
-        return this.entre(de, a, 0);
+        // Siguiendo una tormenta el mapa se corre aunque no haya nubes que correr.
+        return this.entre(i, a, 0) || !!this.sigue;
       },
-      entre: async (de, a, f) => {
-        this.entre(de, a, f);
-        const min = Math.round(f * 7) * ((this.slots[a].time - this.slots[de].time) / 420_000);
+      entre: async (d, b, f) => {
+        const x = de(), i = d + x, a = b + x;
+        this.entre(i, a, f);
+        const min = Math.round(f * 7) * ((this.slots[a].time - this.slots[i].time) / 420_000);
         if (min === this.desfase) return;
         this.desfasar(min);
         // Las figuras las prepara otro hilo: se esperan, o quedarían atrasadas respecto de la nube.
@@ -718,7 +818,14 @@ export class CapasController {
         const v = o.rayosMin * 60_000;
         return { ventana: o.rayosMin, tam: o.rayosTam, punto: o.rayosSimbolo === 'punto', each: (a, b, fn) => r.store.each(a, b, fn), falta: (t) => t - v / 2 > r.store.latest || r.store.missing(t - v, Math.min(t, r.store.latest)) > o.rayosMin / 2 };
       },
-      faltanAvisos: (t) => { const a = this.splitHooks?.avisos; return !!a && (a.ver('acp') || a.ver('alertas')) && a.falta(t); },
+      notas: (t) => {
+        const a = this.splitHooks?.avisos, megas = this.opts.megarrayos && !this.futuro;
+        return `${megas ? (this.largos?.falta(t) ? ' · Megarrayos: sin datos a esta hora' : ' · Megarrayos: 100 km o más') : ''}${a && (a.ver('acp') || a.ver('alertas')) && a.falta(t) ? ' · Avisos: pueden faltar a esta hora' : ''}`;
+      },
+      foco: () => {
+        const g = this.sigue;
+        return g?.datos && !this.futuro ? { lugar: (t) => g.lugar(t)!, recuadro: (c, t, x, y, s) => g.recuadro(c, t, x, y, s) } : null;
+      },
       horaRayos: () => this.hora ?? this.rayos?.store.latest ?? Date.now(),
       libre: () => {
         const c = this.map.getContainer(), R = c.getBoundingClientRect();
@@ -736,15 +843,16 @@ export class CapasController {
     };
   }
 
-  private openSave() {
+  private openSave(animacion = false) {
     void import('./guardar.ts').then((m) =>
       m.abrirGuardado({
         src: this.captureSource(),
         link: () => shareLink(this.map, this.principal ?? 'color'),
         periodo: () => {
-          const s = this.futuro ? this.slots.slice(this.pasados) : this.slots.slice(0, this.pasados);
+          const [a, b] = this.tramo, s = this.futuro ? this.slots.slice(this.pasados) : this.slots.slice(a, this.sigue ? b + 1 : this.pasados);
           return s.length > 1 ? `${hhmmDia(s[0].time)} a ${this.futuro ? hhmmDia(s.at(-1)!.time) : hhmm(s.at(-1)!.time)}` : '';
         },
+        tormenta: () => this.sigue?.nombre ?? null,
         minutos: () => this.opts.minutes,
         ponerMinutos: async (m) => {
           this.setOption('minutes', m as Opciones['minutes']);
@@ -752,10 +860,11 @@ export class CapasController {
         },
         capas: [
           { id: 'rayos', nombre: 'Rayos', puesta: () => this.conRayos, poner: (si) => this.cambiar(si ? { rayos: true } : { rayos: false, rayosDensidad: false }) },
+          { id: 'megarrayos', nombre: 'Megarrayos', puesta: () => this.opts.megarrayos, poner: (si) => this.cambiar({ megarrayos: si }) },
           ...(['acp', 'alertas'] as const).map((k) => ({ id: k, nombre: k === 'acp' ? 'Avisos ACP' : 'Alertas', puesta: () => this.splitHooks?.avisos.ver(k) ?? false, poner: (si: boolean) => this.splitHooks?.avisos.poner(k, si) })),
           { id: 'seguimiento', nombre: 'Seguimiento de tormentas', puesta: () => this.opts.nowcast, poner: (si) => this.cambiar({ nowcast: si, ...(si ? { tormentasSat: true } : {}) }) },
         ],
-      }),
+      }, animacion),
     );
   }
 
@@ -802,19 +911,22 @@ export class CapasController {
     if (n < 2) return;
     this.pause();
     this.animated = true;
-    this.index = Math.min(n - 1, Math.max(0, i));
+    const [a, b] = this.tramo;
+    this.index = Math.min(b, Math.max(a, i));
     this.apply();
+    this.acompanar(this.slots[this.index].time, false);
   }
 
   private play() {
-    if (this.slots.length < 2) return;
+    if (this.slots.length < 2 || this.tramo[0] === this.tramo[1]) return;
     this.congelar(false);
     this.playing = true;
     this.animando(true);
     this.animated = true;
     this.sinop?.precargar(this.slots.map((c) => c.time));
     void this.tsat?.precargar(this.horas);
-    if (this.index >= this.slots.length - 1) this.index = 0;
+    void this.largos?.precargar();
+    if (this.index >= this.tramo[1] || this.index < this.tramo[0]) this.index = this.tramo[0];
     this.apply();
     let antes = performance.now(), espera = 700, trabado = 0, cuarto = 0;
     /** Pasando de una imagen a la otra; si no, quieto en una. */
@@ -831,10 +943,10 @@ export class CapasController {
       if (document.documentElement.classList.contains('en-inicio')) return this.pause();
       // Con el dedo en el mapa la animación espera: mover y animar a la vez traba.
       if (this.map.isMoving()) return;
-      const n = this.slots.length;
+      const [ini, fin] = this.tramo, n = fin + 1;
       if (!paso) {
         if ((espera -= dt) > 0) return;
-        const last = this.index >= n - 1, next = last ? 0 : this.index + 1, de = this.slots[this.index], a = this.slots[next];
+        const last = this.index >= n - 1, next = last ? ini : this.index + 1, de = this.slots[this.index], a = this.slots[next];
         if (!de || !a) return this.pause();
         // No se pasa a un cuadro que todavía se está cargando (se vería a medias): se espera un poco, con tope.
         if (trabado < 3000 && !this.cargado(next, trabado < 1500 && !last)) {
@@ -854,6 +966,7 @@ export class CapasController {
       if (this.f < 1) {
         if (!paso.fluye) return;
         this.entre(paso.de, paso.a, this.f);
+        if (paso.a > paso.de) this.acompanar(this.slots[paso.de].time + (this.slots[paso.a].time - this.slots[paso.de].time) * this.f, true);
         // Lo que va encima acompaña, pero de a saltitos: rehacerlo en cada cuadro trabaría el celular.
         const q = liviano() || paso.a < paso.de ? 0 : Math.floor(this.f * 4) / 4;
         if (q !== cuarto) this.desfasar(((cuarto = q) * (this.slots[paso.a].time - this.slots[paso.de].time)) / 60_000);
@@ -866,8 +979,9 @@ export class CapasController {
       this.desfase = 0;
       this.entre(0, 0, null);
       this.showFrame();
+      this.acompanar(this.slots[this.index].time, true);
       // Pausa en el último cuadro (el más reciente) antes de volver a empezar.
-      espera = this.index >= this.slots.length - 1 ? 1100 : -sobra;
+      espera = this.index >= this.tramo[1] ? 1100 : -sobra;
     };
     this.cuadro = requestAnimationFrame(tick);
   }
@@ -878,6 +992,7 @@ export class CapasController {
   /** Minutos desde la imagen: los rayos caen en su minuto real; las tormentas siguen a la velocidad que se les midió. */
   private desfase = 0;
   private animando(si: boolean) {
+    this.largos?.setAnimando(si);
     this.tsat?.setAnimando(si);
     this.trayectorias?.setAnimando(si);
     this.split?.setAnimando(si);
@@ -887,6 +1002,8 @@ export class CapasController {
     this.tsat?.setDesfase(min);
     this.trayectorias?.setDesfase(min);
     this.split?.setDesfase(min);
+    if (this.hora !== null) this.largos?.show(this.opts.megarrayos && !this.futuro, this.hora + min * 60_000);
+    if (this.slots[this.index]) this.sigue?.ver(this.slots[this.index].time + min * 60_000, this.playing);
     if (this.hora !== null) this.rayos?.setMapTime(this.hora + min * 60_000);
   }
 
@@ -936,11 +1053,12 @@ export class CapasController {
     cancelAnimationFrame(this.cuadro);
     if (iba) {
       // Queda en la imagen real más cercana.
-      if (this.f >= 0.5 && this.index < this.slots.length - 1) this.index++;
+      if (this.f >= 0.5 && this.index < this.tramo[1]) this.index++;
       this.f = this.desfase = 0;
       this.animando(false);
       this.entre(0, 0, null);
       this.showFrame();
+      if (this.sigue) this.acompanar(this.slots[this.index].time, false);
     }
     this.render();
   }
@@ -1014,6 +1132,7 @@ export class CapasController {
 
   /** Vuelve el mapa a como se entra: una cosa sola y sin nada encima. La configuración queda. */
   private limpiar() {
+    this.soltarTormenta();
     const guardado = Object.fromEntries(GUARDADAS.map((k) => [k, this.opts[k]]));
     if (this.alertsShown) document.dispatchEvent(new CustomEvent('nb-alertas', { detail: false }));
     this.cambiar({ ...DEFAULT_OPTIONS, ...guardado });
@@ -1397,6 +1516,7 @@ export class CapasController {
     const nombre = o.campo && !pel ? CAMPOS[o.campo].nombre : this.conCarta && (this.futuro || (!pel && !o.lluvia && !o.capeSat)) ? (this.futuro ? 'Pronóstico' : 'Sinóptica') : pel ? PEL_NOMBRE[pel] : this.opts.capeSat ? 'Inestabilidad' : !this.vista ? 'Mapa' : this.acumulado ? `Lluvia · ${this.opts.acumHoras === 1 ? '1 hora' : `${this.opts.acumHoras} horas`}` : this.opts.lluvia ? 'Lluvia ahora' : NUBES[this.nubes].name;
     const nm = this.bar.querySelector('.rb-name')!;
     if (nm.textContent !== nombre) nm.textContent = nombre;
+    if (cur && this.sigue?.datos) this.sigue.ver(cur.time + this.desfase * 60_000, this.playing);
     this.renderQuick();
     // Durante la animación no se anuncia cada cuadro con el lector de pantalla.
     rtext.setAttribute('aria-live', this.playing ? 'off' : 'polite');

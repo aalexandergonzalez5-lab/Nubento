@@ -8,7 +8,7 @@ import { join } from 'node:path';
 const HORA = 3_600_000;
 /** 24 h y un margen: la barra de tiempo llega hasta las 24 h justas. */
 export const GUARDA_MS = 26 * HORA;
-const NUESTRO = /^(\d{11}-\d{13}\.(ir|calc)|\d{6}\.ray|\d{12}\.bin)(\.tmp)?$/;
+const NUESTRO = /^(\d{11}-\d{13}\.(ir|calc)|\d{6}\.(ray|meg)|\d{12}\.bin)(\.tmp)?$/;
 
 export async function limpiar(carpetas: string[], ahora = Date.now()): Promise<number> {
   let n = 0;
