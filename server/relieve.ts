@@ -1,4 +1,7 @@
 /** El recorte para las tormentas en 3D (shared/relieve.ts): la última hora y media de nubes, núcleos y rayos alrededor de un punto. */
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
+import { PERFIL, PERFIL_H, PERFIL_W, type Mapa3D } from '../shared/mapa3d.ts';
 import { RELIEVE_MIN, type RelieveResponse } from '../shared/relieve.ts';
 import { NUBES_GRID } from './providers/goes/abi.ts';
 import type { CampoNubes } from './providers/goes/nubes.ts';
@@ -10,7 +13,8 @@ const KM = 111.32, RAD = Math.PI / 180, MIN = 60_000;
 const CADA = 0.2;
 const GUARDA = 12;
 /** Tope de rayos que se mandan: con más se saltean parejo. */
-const RAYOS = 6000;
+const RAYOS = 6000, RAYOS_MAPA = 14_000;
+const comprimir = promisify(gzip);
 
 export interface RelieveDeps {
   imagenes: () => { id: string; t: number }[];
@@ -79,5 +83,67 @@ export class Relieve {
     const n = xs.length / 3, salto = Math.max(1, n / RAYOS), rayos: number[] = [];
     for (let k = 0; k < n; k += salto) rayos.push(...xs.slice(Math.floor(k) * 3, Math.floor(k) * 3 + 3));
     return { lon: r3(lon), lat: r3(lat), km, w: r3(G.w + (i0 + 0.5) * G.step + 1e-9), nn: r3(G.n - (j0 + 0.5) * G.step), step: G.step, W, H, perfil: { hTrop: perfil.hTrop, tTrop: perfil.tTrop, h20: perfil.h20 }, par: [0, 0], nubes, cuadros, desde, rayos };
+  }
+
+  // ---------- toda la zona, para volar por el mapa (shared/mapa3d.ts) ----------
+  /** Imágenes ya comprimidas: las mismas para todos. La que se pide entera es solo la última. */
+  private zips = new Map<string, Promise<Buffer | null>>();
+  private guardar(k: string, hacer: () => Promise<Buffer | null>): Promise<Buffer | null> {
+    let p = this.zips.get(k);
+    if (!p) {
+      p = hacer();
+      void p.then((b) => b ?? this.zips.delete(k), () => this.zips.delete(k));
+      this.zips.set(k, p);
+      while (this.zips.size > 16) this.zips.delete(this.zips.keys().next().value!);
+    }
+    return p;
+  }
+  private recientes() {
+    const fs = this.d.imagenes(), u = fs.at(-1);
+    return u ? fs.filter((f) => u.t - f.t <= RELIEVE_MIN * MIN + 30_000) : [];
+  }
+
+  /** Qué hay para bajar: horas, núcleos, rayos y el perfil de cada lugar. */
+  mapa(): Promise<Buffer | null> {
+    const fs = this.recientes(), nub = this.d.nubes();
+    if (!fs.length) return Promise.resolve(null);
+    return this.guardar(`m${fs.at(-1)!.id},${nub?.t ?? ''},${Math.floor(Date.now() / MIN)}`, async () => {
+      const G = SAT_GRID, perfil: number[] = [], r2 = (v: number) => Math.round(v * 100) / 100;
+      for (let j = 0; j < PERFIL_H; j++)
+        for (let i = 0; i < PERFIL_W; i++) {
+          const p = this.d.perfil(Math.min(G.e, G.w + i * PERFIL), G.n - j * PERFIL);
+          if (!p || !Object.values(p).every(Number.isFinite)) return null;
+          perfil.push(Math.round(p.hTrop), Math.round(p.tTrop * 10) / 10, Math.round(p.h20));
+        }
+      const cuadros: Mapa3D['cuadros'] = [];
+      for (const f of fs) {
+        await new Promise((r) => setImmediate(r));
+        cuadros.push({ id: f.id, t: f.t, n: ((await this.d.nucleos(f.id, f.t)) ?? []).map((n) => [r2(n.lon), r2(n.lat), Math.round(n.r ?? 14), Math.round(n.perMin * 10) / 10]) });
+      }
+      const desde = cuadros[0].t - 5 * MIN, xs: number[] = [];
+      for (let t = desde; t < cuadros.at(-1)!.t + 11 * MIN; t += MIN)
+        for (const x of this.d.rayos(t, t + MIN - 1) ?? []) if (x.lon > G.w && x.lon < G.e && x.lat > G.s && x.lat < G.n) xs.push(Math.round(x.lon * 100), Math.round(x.lat * 100), Math.round((x.t - desde) / 1000));
+      const n = xs.length / 3, salto = Math.max(1, n / RAYOS_MAPA), rayos: number[] = [];
+      for (let k = 0; k < n; k += salto) rayos.push(...xs.slice(Math.floor(k) * 3, Math.floor(k) * 3 + 3));
+      // Este va sin comprimir: el servidor comprime todo lo que es JSON.
+      return Buffer.from(JSON.stringify({ cuadros, perfil, nubes: nub?.t ?? null, desde, rayos } satisfies Mapa3D));
+    });
+  }
+  /** Una imagen infrarroja completa (paso 1) o a la mitad (paso 2: el promedio de cada cuatro). */
+  imagen(id: string, paso: 1 | 2): Promise<Buffer | null> {
+    if (!this.recientes().some((f) => f.id === id)) return Promise.resolve(null);
+    return this.guardar(`i${paso}${id}`, async () => {
+      const ir = this.d.ir(id), { W, H } = SAT_GRID;
+      if (!ir) return null;
+      if (paso === 1) return comprimir(ir);
+      const w = W >> 1, h = H >> 1, o = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const k = 2 * (y * W + x), a = ir[k], b = ir[k + 1], c = ir[k + W], d = ir[k + W + 1]; o[y * w + x] = a && b && c && d ? (a + b + c + d + 2) >> 2 : 0; }
+      return comprimir(o);
+    });
+  }
+  /** Altura y espesor medidos de la última imagen, uno atrás del otro. */
+  medidas(t: number): Promise<Buffer | null> {
+    const c = this.d.nubes();
+    return c?.t === t ? this.guardar(`n${t}`, () => comprimir(Buffer.concat([c.alto, c.tau]))) : Promise.resolve(null);
   }
 }

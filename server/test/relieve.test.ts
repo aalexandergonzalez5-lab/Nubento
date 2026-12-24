@@ -92,8 +92,8 @@ test('altura en el cielo, brújula y celular', () => {
 });
 
 test('cámara: lo que está adelante cae en el centro, y a la derecha lo de la derecha', () => {
-  const v: Vista = { ojo: [0, 0, 0.01], az: 90, alt: 0, fov: 60, ex: 1, curva: 0 }, M = matriz(v, 1);
-  const c = proyectar(M, v, [50, 0, 0.01])!, d = proyectar(M, v, [50, -10, 5])!;
+  const v: Vista = { ojo: [0, 0, 0.01], az: 90, alt: 0, fov: 60, ex: 1 }, M = matriz(v, 1);
+  const c = proyectar(M, v, [50, 0, 0.01], 0)!, d = proyectar(M, v, [50, -10, 5], 0)!;
   cerca(c[0], 0.5, 1e-6); cerca(c[1], 0.5, 1e-3); assert.ok(d[0] > 0.5 && d[1] < 0.5);
   assert.equal(proyectar(M, v, [-50, 0, 0]), null);
 });
