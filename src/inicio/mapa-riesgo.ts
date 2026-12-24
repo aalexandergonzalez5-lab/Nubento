@@ -17,7 +17,7 @@ import { esc } from '../ui/panel.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import { acertadas, casilla, dichoZona, leer, leerVivo, manchas, nombreZona, resumenZonas, zonasDe, type Datos, type Que } from './riesgo-cuentas.ts';
 import { COL, FondoRiesgo, foto, type Marca } from './riesgo-mapa.ts';
-import { PROB_TORMENTA, riesgosDe, tormentaDe, type RiesgoAhora } from './severo.ts';
+import { riesgosDe, tormentaDe, type RiesgoAhora } from './severo.ts';
 import { ZONAS, ZONAS_EN } from './zonas.ts';
 import { hora, nombreDia } from './texto.ts';
 
@@ -375,7 +375,7 @@ export class MapaRiesgo {
     const k = casilla(x.lon, x.lat), g = this.conVivo(d) && k >= 0 ? d!.v!.g : null;
     const vivo = g && g.tormenta[k] ? { granizo: { c: g.granizo[k] as Chance, tam: g.tam[k] as Tamano }, rafagas: { c: g.rafagas[k] as Chance }, supercelda: { c: g.supercelda[k] as Chance }, lluvia: g.lluvia[k] as Chance, r: { granizo: g.rgranizo[k], rafagas: g.rrafagas[k], supercelda: g.rsupercelda[k], lluvia: g.rlluvia[k] } as RiesgoAhora['r'] } : null;
     const pot = x.m.pot?.[f], ps = partesDe(ds), top = Math.max(0, ...ks.map((h) => ps[h]?.c ?? 0)), hs = top && ks.length > 1 ? ks.flatMap((h) => (ps[h]?.c === top ? [PARTES[h].toLowerCase()] : [])) : [];
-    const va = g?.tormenta[k] ?? 0, t = tormentaDe(ds, va > 1 ? { eta: x.cerca?.t?.eta ?? 0, firme: va > 2, baja: false } : null, peligrosEn(ds, pot, ks)), tor = `<li class="g${t.r} tor">${iconoSvg('tormenta')}<span><b>Tormenta</b>${t.texto}</span><em>${PROB_TORMENTA[t.c]}</em></li>`;
+    const va = g?.tormenta[k] ?? 0, t = tormentaDe(ds, va > 1 ? { eta: x.cerca?.t?.eta ?? 0, firme: va > 2, baja: false } : null, peligrosEn(ds, pot, ks)), tor = `<li class="g${t.r} tor">${iconoSvg('tormenta')}<span><b>Tormenta</b>${t.texto}</span><em>${t.pal}</em></li>`;
     return `<div class="mr-f"><button type="button" class="mr-x" data-rx aria-label="Cerrar">×</button><b>${esc(x.nombre || 'Mar o fuera de la zona')}</b><p>${cuando[0].toUpperCase()}${cuando.slice(1)}${hs.length && hs.length < ks.length ? `, con más chance de tormenta a la ${hs.join(' y la ')}` : ''}</p>${this.s.dia === 0 ? this.cercaHtml(x.cerca) : ''}<ul>${tor}${riesgosDe(ds, vivo, peligrosEn(ds, pot, ks))
       .map((r) => `<li class="g${r.r}">${iconoSvg(r.ico)}<span><b>${r.nombre}</b>${r.texto}</span><em>${r.pal}</em></li>`)
       .join('')}</ul>${x.nombre ? `<button type="button" class="ini-link" data-rm="${x.lon}|${x.lat}|${esc(x.nombre)}">Ver todo el tiempo de este lugar</button>` : ''}</div>`;
