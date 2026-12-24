@@ -5,6 +5,7 @@
  */
 import '@fontsource-variable/archivo/wdth.css';
 import './inicio.css';
+import { trazo } from '../ui/salida.ts';
 import type { Astro } from './astro.ts';
 import type { InicioResponse } from '../../shared/inicio.ts';
 import type { WarningsResponse } from '../../shared/warnings.ts';
@@ -62,6 +63,8 @@ export interface InicioCtx {
   ajustes(): void;
   comentar(): void;
   comunidad(): void;
+  /** El cielo en 3D: con la cámara o para girar. */
+  tresD(m: 'camara' | 'nubes', p: { lon: number; lat: number }): void;
 }
 
 const CADA_MS = 2 * 60_000;
@@ -478,7 +481,8 @@ export class Inicio {
     return `<h2>A tu alrededor</h2><p class="ini-sub">${resumen(d)}${d.tormentas ? `. Satélite de las ${hora(Date.parse(d.tormentas.hora))}` : ''}.</p>
       <button type="button" class="al-b" data-ir="tormentas" aria-label="Ver las tormentas en el mapa">${alrededorSvg(d, p)}</button>
       <p class="al-ley"><span><i class="t"></i>Nube de tormenta</span><span><i class="y"></i>Rayo</span>${ts.some((t) => t.mov && t.mov.kmh >= 10) ? '<span><i class="m"></i>Adónde va en 30 min</span>' : ''}<span><b>24°</b> Estaciones</span></p>
-      ${ts.length ? `<ul class="al-l">${ts.slice(0, 4).map((t) => { const x = dichoTormenta(t, now); return `<li><b>${x.que}</b><span>${x.como}</span></li>`; }).join('')}</ul>` : ''}`;
+      ${ts.length ? `<ul class="al-l">${ts.slice(0, 4).map((t) => { const x = dichoTormenta(t, now); return `<li><b>${x.que}</b><span>${x.como}</span></li>`; }).join('')}</ul>` : ''}
+      <div class="ini-3d"><button type="button" data-tresd="camara">${trazo('<path d="M4 8h3l1.5-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13.300" r="3.300"/>', 25)}<span><b>¿Qué nube es esa?</b><small>Apuntá con la cámara</small></span></button><button type="button" data-tresd="nubes">${trazo('<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M4 7.500l8 4.500 8-4.500M12 12v9"/>', 25)}<span><b>Nubes 3D</b><small>Girá y acercate a las tormentas</small></span></button></div>`;
   }
 
   /** Últimas 24 h de temperatura de la estación, con la noche sombreada. */
@@ -653,6 +657,8 @@ export class Inicio {
     if (t.closest('[data-s="sevdia"] [data-como]')) return this.verComo();
     const ir = t.closest<HTMLElement>('[data-ir]')?.dataset.ir as Destino | undefined;
     if (ir) return this.c.abrir(ir);
+    const tr = t.closest<HTMLElement>('[data-tresd]')?.dataset.tresd as 'camara' | 'nubes' | undefined, aca = this.c.otro() ?? this.c.user();
+    if (tr) return void (aca && this.c.tresD(tr, aca));
     const nubi = t.closest<HTMLElement>('[data-nubi]')?.dataset.nubi;
     if (nubi !== undefined) return void this.charlar(nubi || undefined);
     const sd = t.closest<HTMLElement>('[data-sd]')?.dataset.sd;

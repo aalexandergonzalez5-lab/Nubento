@@ -29,7 +29,8 @@ export class Seguidor {
     this.tormentas = tormentas;
   }
 
-  private async nucleos(id: string, t: number): Promise<Nucleo[] | null> {
+  /** Los núcleos de una imagen (null: no se guardaron). */
+  async nucleos(id: string, t: number): Promise<Nucleo[] | null> {
     const hit = this.fijas.get(id);
     if (hit) return hit;
     // Abrir cada una lleva unos milisegundos: entre una y otra se atiende a los demás.

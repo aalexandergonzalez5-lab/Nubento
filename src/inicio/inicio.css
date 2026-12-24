@@ -490,3 +490,9 @@ button.ini-ver { cursor: pointer; }
 .tp-c p { margin: 0 0 10px; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
 /* Equipos modestos (map/fluidez.ts): los adornos quietos, que el procesador quede para el mapa. */
 .liviano .nu *, .liviano .ci-molino { animation: none !important; }
+
+.ini-3d { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 16px; }
+.ini-3d button { display: flex; align-items: center; gap: 13px; min-height: 62px; padding: 10px 16px; border: 0; border-radius: 16px; background: var(--bg); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.ini-3d svg { flex: none; color: var(--accent); }
+.ini-3d b { display: block; font-size: 16px; }
+.ini-3d small { display: block; color: var(--muted); font-size: 13.5px; }
