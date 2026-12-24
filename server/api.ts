@@ -57,6 +57,8 @@ import { HistoriaRayos } from './providers/glm/historia.ts';
 import { HistoriaLargos } from './providers/glm/historia-largos.ts';
 import { Seguidor } from './seguir.ts';
 import { Relieve } from './relieve.ts';
+import { cieloDe } from './cielo.ts';
+import { velocidad } from '../shared/con-la-nube.ts';
 import { SatNubes } from './providers/goes/nubes.ts';
 import { RADIOS } from '../shared/relieve.ts';
 import { SAT_REGION } from '../shared/satelite.ts';
@@ -422,6 +424,9 @@ export function createApi(opts: ApiOptions): Api {
     const fresco = now - glm.latest() < 150_000 && glm.near(lon, lat).complete && !!img && now - Date.parse(img) < 20 * 60_000;
     if (!fresco) await espera(nuevo, Math.min(waitBudgetMs, 4000));
     const st = satStorms.get(null), nu = nucleosAhora(now);
+    // Pesan más y tardan: quedan para el próximo pedido.
+    void satNubes?.refresh(now);
+    const [a, b] = sat.guardadas().slice(-2), m = a && b && b.t - a.t <= MOV_MAX_MS ? movs.ver(a.t, b.t) : null, rr = rain.at(now);
     const hasta = glm.latest();
     const fl = hasta ? glm.flashesBetween(hasta - 30 * 60_000, hasta) : null;
     const ray = rayosDe(fl ?? [], lon, lat, hasta);
@@ -431,6 +436,7 @@ export function createApi(opts: ApiOptions): Api {
       generado: new Date(now).toISOString(),
       ...estacionesDe(oficiales, lon, lat, now),
       modelo: modelos?.superficie(lon, lat, now) ?? null,
+      cielo: cieloDe(satNubes?.actual(now) ?? null, nu?.ns ?? [], lon, lat, m && velocidad(m, b.t - a.t, lon, lat), rr ? rain.value(rr, lon, lat) : null, now),
       tormentas: st.time ? { hora: st.time, lista: tormentasDe(st.storms, lon, lat, (s) => lluviaEn(s.hull, s.cx, s.cy), nu?.ns) } : null,
       vivo: nu && vivoEn(nu.ns, lon, lat),
       rayos: hasta ? glm.near(lon, lat) : null,

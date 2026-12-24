@@ -13,7 +13,7 @@ import type { SourceStatus } from '../../shared/warnings.ts';
 import { LightningDisk, LightningStore, windowToAsk } from './rayos-store.ts';
 import type { Opciones } from './options.ts';
 import { hhmm } from './logic.ts';
-import { llevado, par, velocidad } from './con-la-nube.ts';
+import { llevado, par, velocidad } from '../../shared/con-la-nube.ts';
 import { movimientoEntre, pedirMovimiento } from './fluir.ts';
 
 const SRC = 'nb-rayos';

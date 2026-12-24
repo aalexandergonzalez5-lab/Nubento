@@ -1,6 +1,6 @@
 /**
  * Altura del tope y espesor óptico de las nubes: productos ABI-L2-ACHAF y ABI-L2-CODF de NOAA (1,5 y 6,6 MB cada 10 min). Se
- * bajan solo mientras alguien mira el cielo en 3D; queda la imagen más nueva. Se leen en el proceso aparte (abi-proc.ts).
+ * bajan solo mientras alguien usa la web; queda la imagen más nueva. Se leen en el proceso aparte (abi-proc.ts).
  */
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { errorText, fileTimes, listKeys, type GlmUpstream } from '../glm/index.ts';
@@ -26,7 +26,7 @@ export class SatNubes {
   private enCurso: Promise<void> | null = null;
   status: SourceStatus = {
     id: 'goes-nubes', label: 'NOAA GOES-19 · Altura y espesor de las nubes (ACHA y COD)', url: `${ABI_BUCKET}/index.html#ABI-L2-ACHAF/`,
-    ok: false, lastSuccess: null, lastAttempt: null, error: null, items: 0, note: 'Se baja solo mientras alguien mira el cielo en 3D',
+    ok: false, lastSuccess: null, lastAttempt: null, error: null, items: 0, note: 'Se baja solo mientras alguien usa la web',
   };
 
   constructor(up: GlmUpstream, read: { alto: AbiReader; espesor: AbiReader }) {

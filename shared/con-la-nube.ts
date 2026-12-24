@@ -3,8 +3,8 @@
  * la nube, que ya siguió. Con el movimiento medido entre las dos imágenes más cercanas a ese momento (server/movimiento.ts) se lo
  * lleva hasta la hora de la imagen que se mira. Es solo para el dibujo: distancias, conteos y avisos usan el lugar donde cayó.
  */
-import { MOV_H, MOV_PASO, MOV_U, MOV_W } from '../../shared/movimiento.ts';
-import { SAT_REGION } from '../../shared/satelite.ts';
+import { MOV_H, MOV_PASO, MOV_U, MOV_W } from './movimiento.ts';
+import { SAT_REGION } from './satelite.ts';
 
 const MIN = 60_000;
 /** Más atrás que esto ya no se sabe bien por dónde fue: se corre solo hasta acá. */
