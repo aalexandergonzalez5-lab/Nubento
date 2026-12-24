@@ -293,6 +293,7 @@ async function initMap() {
       lugar: () => state.probe ?? state.user,
       hora: (t) => {
         horaMapa = t;
+        analisis?.otraHora();
         ponerAvisosEnMapa();
       },
       avisos: {
@@ -787,7 +788,7 @@ const conDibujo = new Set<MlMap>();
 async function cargarAnalisis() {
   const { ModoAnalisis } = await import('./dibujo/modo.ts');
   if (!analisis) {
-    analisis = new ModoAnalisis(() => lapizBtn.sync());
+    analisis = new ModoAnalisis({ hora: () => capas?.horaVista ?? null, rayos: (f) => capas?.rayosEn(f) ?? null, yo: () => state.user }, () => lapizBtn.sync());
     for (const m of conDibujo) analisis.mapa(m);
     lapizBtn.sync();
   }
