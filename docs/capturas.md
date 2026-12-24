@@ -27,7 +27,7 @@ Lo que más tardaba era esperar cada imagen, no codificar el video. Por eso:
 - Antes de empezar se espera la lista de nubes de toda la barra (`SatLayer.lista`); una hora sin imagen de nubes se saltea.
 
 **Siguiendo una tormenta** la cámara va con ella (`foco` en `CaptureSource`), el video dura lo que ella, y arriba sale un recuadro con sus
-rayos y su tope a esa hora. Por defecto empieza mostrando toda la zona y se acerca con la hora quieta (`q.acercar`), sin alejarse tanto
+rayos y su tope a esa hora. Por defecto empieza mostrando toda la zona y se acerca con la hora quieta (`q.acercar`; en la ventana, «¿Con zoom al empezar?»), sin alejarse tanto
 como para que se vea dónde termina la imagen del satélite (`zoomMinimo`). Antes de grabar se recorre el camino una vez para que el mapa de fondo ya esté bajado.
 
 **Megarrayos**: el servidor guarda los de 100 km o más de las últimas 24 h (`server/providers/glm/historia-largos.ts`, se borran solos). En la
