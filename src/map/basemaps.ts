@@ -107,8 +107,8 @@ const REPLACED = [
 ];
 
 const COLORS: Record<Theme, { prov: string; country: string; depto: string; halo: string; text: string; city: string; town: string; state: string; dot: string }> = {
-  claro: { prov: '#5b667a', country: '#4b5563', depto: '#78839a', halo: 'rgba(255,255,255,0.9)', text: '#111827', city: '#1f2937', town: '#374151', state: '#6b7280', dot: '#111827' },
-  oscuro: { prov: '#a9b6cc', country: '#b6c2d4', depto: '#71809c', halo: 'rgba(2,6,23,0.9)', text: '#f8fafc', city: '#e2e8f0', town: '#cbd5e1', state: '#8796ad', dot: '#f8fafc' },
+  claro: { prov: '#1f2937', country: '#0b1220', depto: '#1e293b', halo: 'rgba(255,255,255,0.9)', text: '#111827', city: '#1f2937', town: '#374151', state: '#475569', dot: '#111827' },
+  oscuro: { prov: '#e2e8f0', country: '#ffffff', depto: '#f8fafc', halo: 'rgba(2,6,23,0.9)', text: '#f8fafc', city: '#e2e8f0', town: '#cbd5e1', state: '#e2e8f0', dot: '#f8fafc' },
 };
 
 const SRC = 'openmaptiles';
@@ -124,48 +124,42 @@ function enhance(style: StyleSpecification, theme: Theme, pueblos: Pueblos) {
   const land = ['!=', ['get', 'maritime'], 1];
   // El mapa de fondo trae los departamentos recién de cerca: de lejos van los nuestros (scripts/build-limites.mjs).
   style.sources[LIMITES] = { type: 'geojson', data: new URL('/limites.json', location.href).href, tolerance: 0.5, attribution: 'Municipios de Brasil: IBGE' };
-  const lejos = (id: string, p: string[], minzoom: number, maxzoom: number): LayerSpecification => ({
-    id, type: 'line', source: LIMITES, minzoom, maxzoom,
-    filter: ['match', ['get', 'p'], p, true, false] as never,
-    layout: { 'line-join': 'round' },
-    paint: {
-      'line-color': c.depto,
-      'line-width': ['interpolate', ['linear'], ['zoom'], 5, 0.6, 9, 1.1, 12, 1.5] as never,
-      'line-opacity': ['interpolate', ['linear'], ['zoom'], minzoom, 0, minzoom + 0.7, 0.85] as never,
-    },
-  });
+  // Línea oscura con borde claro (de noche, al revés): se distingue sobre cualquier color de nube, del gris al bordó.
+  const depto = (id: string, de: { source: string; 'source-layer'?: string }, filter: unknown, minzoom: number, maxzoom: number, k = 1): LayerSpecification[] => {
+    const ancho = (x: number) => ['interpolate', ['linear'], ['zoom'], 5, (0.75 + x) * k, 7, (1.2 + x) * k, 9, (1.5 + x) * k, 12, (1.9 + x) * k] as never;
+    // Los nuestros aparecen de a poco; los del mapa de fondo toman la posta de golpe para que no parpadee.
+    const ver = (o: number) => (minzoom === 9 ? o : ['interpolate', ['linear'], ['zoom'], minzoom, 0, minzoom + 0.2, o]) as never;
+    const base = { type: 'line' as const, ...de, minzoom, maxzoom, filter: filter as never, layout: { 'line-join': 'round' as const } };
+    return [
+      { ...base, id: `${id}-halo`, paint: { 'line-color': c.halo, 'line-width': ancho(2), 'line-opacity': ver(0.65) } } as LayerSpecification,
+      { ...base, id, paint: { 'line-color': c.depto, 'line-width': ancho(0), 'line-opacity': ver(1) } } as LayerSpecification,
+    ];
+  };
+  const pais = (...p: string[]) => ['match', ['get', 'p'], p, true, false];
   const lines: LayerSpecification[] = [
-    lejos('nb-depto-lejos', ['ar', 'cl'], 5, 9),
     // Los municipios de Brasil son mucho más chicos: de más lejos taparían el mapa.
-    lejos('nb-depto-br', ['br'], 6.5, 24),
-    {
-      // Departamentos/partidos: ayudan a ubicarse (y los avisos del SMN van por departamento).
-      id: 'nb-depto', type: 'line', source: SRC, 'source-layer': 'boundary', minzoom: 9,
-      filter: ['all', ['match', ['get', 'admin_level'], [5, 6], true, false], land] as never,
-      paint: {
-        'line-color': c.depto,
-        'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1.1, 12, 1.5] as never,
-        'line-opacity': 0.85,
-      },
-    },
+    ...depto('nb-depto-br', { source: LIMITES }, pais('br'), 6.5, 24),
+    ...depto('nb-depto-lejos', { source: LIMITES }, pais('ar', 'cl'), 5, 9),
+    // Departamentos/partidos: ayudan a ubicarse (y los avisos del SMN van por departamento).
+    ...depto('nb-depto', { source: SRC, 'source-layer': 'boundary' }, ['all', ['match', ['get', 'admin_level'], [5, 6], true, false], land], 9, 24),
     {
       // Halo debajo de la línea de provincia: se distingue también encima de la lluvia y de los avisos.
       id: 'nb-prov-halo', type: 'line', source: SRC, 'source-layer': 'boundary',
       filter: ['all', ['==', ['get', 'admin_level'], 4], land] as never,
       layout: { 'line-join': 'round' },
-      paint: { 'line-color': c.halo, 'line-opacity': 0.6, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 1.6, 7, 3, 12, 5] as never },
+      paint: { 'line-color': c.halo, 'line-opacity': 0.75, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 2.2, 7, 4.4, 12, 6.4] as never },
     },
     {
       id: 'nb-prov', type: 'line', source: SRC, 'source-layer': 'boundary',
       filter: ['all', ['==', ['get', 'admin_level'], 4], land] as never,
       layout: { 'line-join': 'round' },
-      paint: { 'line-color': c.prov, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.7, 7, 1.4, 12, 2.4] as never },
+      paint: { 'line-color': c.prov, 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 7, 2, 12, 3] as never },
     },
     {
       id: 'nb-country', type: 'line', source: SRC, 'source-layer': 'boundary',
       filter: ['all', ['==', ['get', 'admin_level'], 2], land, ['!=', ['get', 'disputed'], 1]] as never,
       layout: { 'line-join': 'round', 'line-cap': 'round' },
-      paint: { 'line-color': c.country, 'line-width': ['interpolate', ['linear'], ['zoom'], 2, 1, 6, 1.8, 12, 3.2] as never },
+      paint: { 'line-color': c.country, 'line-width': ['interpolate', ['linear'], ['zoom'], 2, 1.1, 6, 2.4, 12, 3.8] as never },
     },
   ];
   // Las líneas van justo después de los límites del mapa base: por encima de avisos y lluvia, debajo de los nombres.
@@ -194,7 +188,7 @@ function enhance(style: StyleSpecification, theme: Theme, pueblos: Pueblos) {
       id: 'nb-state', type: 'symbol', source: SRC, 'source-layer': 'place', minzoom: 4, maxzoom: 8,
       filter: ['all', point, ['==', ['get', 'class'], 'state']] as never,
       layout: { ...text(['interpolate', ['linear'], ['zoom'], 4, 10, 7, 13], 'Noto Sans Italic'), 'text-transform': 'uppercase', 'text-letter-spacing': 0.18 },
-      paint: { ...paint(c.state), 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.8, 7.5, 0.55] as never },
+      paint: { ...paint(c.state), 'text-opacity': ['interpolate', ['linear'], ['zoom'], 4, 0.9, 7.5, 0.75] as never },
     },
     // Parajes y pueblos chicos: los más tenues, solo si se pidieron.
     ...(pz.village < 99
