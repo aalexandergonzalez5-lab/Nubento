@@ -1052,7 +1052,7 @@ ajustesDlg.addEventListener('click', (e) => {
 });
 ajustesDlg.addEventListener('change', (e) => {
   const el = e.target as HTMLInputElement;
-  const k = el.dataset.aj as 'mapaResaltado' | 'animaciones' | 'refMin' | 'acpRelleno' | 'avisoSimbolos';
+  const k = el.dataset.aj as 'mapaResaltado' | 'refMin' | 'acpRelleno' | 'avisoSimbolos';
   if (el.type === 'checkbox' && k) setPref(k, el.checked);
 });
 document.addEventListener('keydown', (e) => {

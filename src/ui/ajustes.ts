@@ -1,5 +1,5 @@
 /**
- * Ajustes generales (no de las capas): cómo se arma la pantalla (celular o computadora), tema, animaciones y
+ * Ajustes generales (no de las capas): cómo se arma la pantalla (celular o computadora), tema y
  * resaltado del mapa. Se guardan solo en este navegador. Celular o computadora se detecta solo y se
  * cambia acá.
  */
@@ -12,7 +12,6 @@ export type Modo = 'celu' | 'compu';
 export interface Prefs {
   /** null: todavía no eligió (se decide por el ancho de la pantalla). */
   modo: Modo | null;
-  animaciones: boolean;
   /** Provincias, capitales y ciudades resaltadas en el mapa base. */
   mapaResaltado: boolean;
   /** Mapa de fondo ('auto': claro u oscuro según el tema). */
@@ -45,12 +44,11 @@ const KEY = 'nb.prefs';
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function loadPrefs(): Prefs {
-  const d: Prefs = { modo: null, animaciones: !reducedMotion(), mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: suggestedModo() === 'celu', mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'completa', estCorte: '', datosViejos: false, rioVer: 'estado', acpRelleno: false, avisoSimbolos: false };
+  const d: Prefs = { modo: null, mapaResaltado: true, mapaBase: 'auto', mapaPueblos: 'normal', refMin: suggestedModo() === 'celu', mostrarAcp: true, mostrarAlertas: false, mostrarRios: false, mostrarEstaciones: false, estVer: 'completa', estCorte: '', datosViejos: false, rioVer: 'estado', acpRelleno: false, avisoSimbolos: false };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     return {
       modo: v.modo === 'celu' || v.modo === 'compu' ? v.modo : null,
-      animaciones: typeof v.animaciones === 'boolean' ? v.animaciones : d.animaciones,
       mapaResaltado: typeof v.mapaResaltado === 'boolean' ? v.mapaResaltado : true,
       mapaBase: v.mapaBase === 'auto' || v.mapaBase in BASEMAPS ? v.mapaBase : 'auto',
       mapaPueblos: v.mapaPueblos === 'pocos' || v.mapaPueblos === 'muchos' ? v.mapaPueblos : 'normal',
@@ -81,7 +79,8 @@ export const suggestedModo = (): Modo => (matchMedia('(min-width: 800px) and (ho
 export function applyPrefs(p: Prefs) {
   const root = document.documentElement;
   root.dataset.modo = p.modo ?? suggestedModo();
-  root.classList.toggle('no-anim', !p.animaciones);
+  // Siempre con movimiento, salvo que el propio celular pida menos (accesibilidad).
+  root.classList.toggle('no-anim', reducedMotion());
   root.classList.toggle('ref-min', p.refMin);
 }
 
@@ -122,7 +121,6 @@ export function ajustesView(p: Prefs, theme: Theme): string {
       <h3 class="sec">Pantalla</h3>
       ${optCol('a-modo', 'Diseño', 'Celular: mapa completo y panel deslizable. Computadora: panel al costado.', seg('modo', [['celu', 'Celular'], ['compu', 'Computadora']], modo))}
       ${optCol('a-tema', 'Tema', '', seg('tema', [['claro', 'Claro'], ['oscuro', 'Oscuro']], theme))}
-      ${sw('animaciones', 'Animaciones', 'Logo animado, transiciones y el destello de los rayos nuevos. Apagalo si tu celular va lento o te molesta el movimiento.')}
       ${sw('refMin', 'Referencias chicas', 'Muestra solo la barra de colores de la lluvia; tocándola se despliega.')}
       <h3 class="sec">Mapa</h3>
       ${optCol('a-base', 'Fondo', baseHelp, `${fondos(p, theme)}<span class="muted small">Se ve: ${esc(BASEMAPS[resolveBase(theme, p.mapaBase)].name)}</span>`)}
