@@ -117,7 +117,7 @@ function rayosHtml(o: Opciones, ray: LightningStats | null): string {
   const dens = o.rayosDensidad ? `<span class="muted">por cuadro de ~10 km:</span>${DENS_CLASSES.map((c) => `<span><i style="background:${c.color}"></i>${c.label}</span>`).join('')}` : '';
   return `<div class="rl-ray"><span class="lg-k">Rayos · ${o.rayosMin} min${cuantos}</span>${cada}${dens}${infoBtn('l-ray', 'los rayos')}</div>${infoText(
     'l-ray',
-    `Rayos detectados por el satélite GOES-19 (NOAA), entre nubes y a tierra, con ubicación aproximada (±10 km). No distingue positivos de negativos.${o.rayos ? ' El color de cada rayo es la antigüedad.' : ''}${o.rayosDensidad ? ` Densidad: cuántos hubo en cada cuadro de 0,1° (~10 km de lado, como el píxel del sensor) en los últimos ${o.rayosMin} min. Tocá un cuadro para ver el número.` : ''} Más opciones en Más → Opciones → Rayos.`,
+    `Rayos detectados por el satélite GOES-19 (NOAA), entre nubes y a tierra, con ubicación aproximada (±10 km). No distingue positivos de negativos.${o.rayos ? ' El color de cada rayo es la antigüedad. Con las nubes en el mapa, los que cayeron antes de la imagen se dibujan donde va ahora su tormenta; las distancias y los avisos usan el lugar donde cayeron.' : ''}${o.rayosDensidad ? ` Densidad: cuántos hubo en cada cuadro de 0,1° (~10 km de lado, como el píxel del sensor) en los últimos ${o.rayosMin} min. Tocá un cuadro para ver el número.` : ''} Más opciones en Más → Opciones → Rayos.`,
   )}`;
 }
 

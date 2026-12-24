@@ -30,7 +30,7 @@ export interface RelieveResponse {
   H: number;
   /** Tropopausa (m y K) e isoterma de −20 °C (m), del modelo en el centro. */
   perfil: { hTrop: number; tTrop: number; h20: number };
-  /** Grados que se corre la nube por cada km de alto, por mirar el satélite de costado. */
+  /** Grados que se corre la nube por cada km de alto. El servidor ya las manda en su lugar (shared/paralaje.ts): 0. */
   par: [number, number];
   /** Del más viejo al más nuevo. */
   cuadros: RelieveCuadro[];

@@ -28,6 +28,14 @@ export function movimientoEntre(a: number, b: number): Int8Array | null | undefi
   return undefined;
 }
 
+/** Lo mismo, esperando la respuesta. */
+export async function pedirMovimiento(a: number, b: number): Promise<Int8Array | null> {
+  const m = movimientoEntre(a, b);
+  if (m !== undefined) return m;
+  await guardados.get(`${a}-${b}`);
+  return movimientoEntre(a, b) ?? null;
+}
+
 // ---------- dibujo ----------
 /** Lo que se usa por dentro de MapLibre: las teselas ya subidas a la placa de una fuente. */
 interface Tesela { tileID: { canonical: { x: number; y: number; z: number }; wrap: number }; texture?: { bind(f: number, w: number, m?: number): void; context: { activeTexture: { set(n: number): void }; bindTexture: { dirty: boolean } } } }

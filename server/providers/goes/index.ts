@@ -11,6 +11,7 @@
 import { DIA_MIN, enBarra, sirve } from '../../../shared/historia.ts';
 import type { HistoriaSat } from './historia.ts';
 import { SAT_BORDE, SAT_GRID, VIS_GRID, satTemp, visBright, type GridSpec, type SatFrame, type SatFramesResponse } from '../../../shared/satelite.ts';
+import { BARRIDO_MS, derechoCon } from '../../../shared/paralaje.ts';
 import { cosZenith } from '../../../shared/sol.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import { encodePngGray } from '../../png.ts';
@@ -117,6 +118,9 @@ export function cmiPrefix(ms: number, band: 'C01' | 'C09' | 'C13'): string {
 
 /** "…_s20263512300213_…" → "20263512300" (año, día, hora, minuto). */
 export const frameId = (key: string) => /_s(\d{11})/.exec(key)?.[1] ?? '';
+
+/** A qué hora se vio esta zona (el nombre del archivo dice cuándo empezó el disco completo). */
+export const horaDe = (key: string): number => fileTimes(key)!.start + BARRIDO_MS;
 
 /** Entre dos imágenes de la historia: sin apuro y sin ahogar al lector. */
 const PAUSA_MS = 1500;
@@ -235,7 +239,7 @@ export class GoesSat {
 
   private async loadIr(key: string) {
     if (this.data.has(frameId(key))) return;
-    const id = frameId(key), time = fileTimes(key)!.start;
+    const id = frameId(key), time = horaDe(key);
     await this.hist?.lista;
     const ir = this.hist?.ir(id) ?? (await this.readIr(`${ABI_BUCKET}/${key}`, time));
     this.data.set(id, { time, ir });
@@ -259,7 +263,7 @@ export class GoesSat {
     for (const hr of horas) {
       const keys = listKeys(await this.up.text(`${ABI_BUCKET}/?list-type=2&prefix=${cmiPrefix(hr * 3600_000, 'C13')}`)).filter((k) => fileTimes(k));
       for (const k of keys.sort().reverse()) {
-        const t = fileTimes(k)!.start, turno = Math.floor(t / 600_000), id = frameId(k);
+        const t = horaDe(k), turno = Math.floor(t / 600_000), id = frameId(k);
         if (!faltan.has(turno) || h.tiene(id)) continue;
         try {
           await h.guardar(id, t, this.data.get(id)?.ir ?? (await this.readIr(`${ABI_BUCKET}/${k}`, t)));
@@ -280,7 +284,7 @@ export class GoesSat {
     const g = VIS_GRID;
     const pts = [[g.n, g.w], [g.n, g.e], [g.s, g.w], [g.s, g.e], [(g.n + g.s) / 2, (g.w + g.e) / 2]];
     if (!pts.some(([la, lo]) => cosZenith(la, lo, f.time) > 0.05)) return;
-    f.vis = await this.readVis(`${ABI_BUCKET}/${key}`, f.time);
+    f.vis = derechoCon(await this.readVis(`${ABI_BUCKET}/${key}`, f.time), VIS_GRID, f.ir);
     // Las teselas de esta imagen hechas solo con infrarrojo ya no sirven.
     for (const k of [...this.tiles.keys()]) if (k.startsWith(`foto/${id}/`)) {
       this.tileBytes -= this.tiles.get(k)!.length;
@@ -291,7 +295,7 @@ export class GoesSat {
   private async loadWv(id: string) {
     const f = this.data.get(id), key = this.wvKeys.get(id);
     if (!f || f.wv || !key) return;
-    f.wv = await this.readWv(`${ABI_BUCKET}/${key}`, f.time);
+    f.wv = derechoCon(await this.readWv(`${ABI_BUCKET}/${key}`, f.time), SAT_GRID, f.ir);
   }
 
   /**

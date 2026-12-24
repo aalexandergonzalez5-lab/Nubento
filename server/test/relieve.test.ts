@@ -6,7 +6,6 @@ import { alto, altoVisto, enderezar, masAlto, punos, relieve } from '../../share
 import { SAT_GRID, satCode } from '../../shared/satelite.ts';
 import { matriz, proyectar, type Vista } from '../../src/tresd/gl.ts';
 import { NUBES_GRID } from '../providers/goes/abi.ts';
-import { paralaje } from '../providers/lluvia/calculo.ts';
 import { Relieve } from '../relieve.ts';
 
 const cerca = (a: number, b: number, e: number) => assert.ok(Math.abs(a - b) <= e, `${a} ≠ ${b}`);
@@ -19,10 +18,8 @@ const campo = (() => {
   for (let j = 0; j < g.H; j++) for (let i = 0; i < g.W; i++) { const x = g.w + (i + 0.5) * g.step, y = g.n - (j + 0.5) * g.step, o = j * g.W + i; if (Math.hypot(x - lonT, y + 34) < 0.35) { alto[o] = altCode(14_000); tau[o] = tauCode(60); } else if (x < -60.1 && x > -61.2 && Math.abs(y + 34) < 0.6) { alto[o] = altCode(1500); tau[o] = tauCode(30); } }
   return { t: T, alto, tau };
 })();
-/** Los núcleos llegan como se ven, corridos. */
-const PAR = paralaje(-60, -34);
 const hacer = (nubes: typeof campo | null = campo) => new Relieve({
-  imagenes: () => [80, 40, 0].map((m) => ({ id: `f${m}`, t: T - m * 60_000 })), ir: () => ir, nucleos: async () => [{ lon: lonT + PAR[0] * 12, lat: -34 + PAR[1] * 12, de: 1, minC: -68, perMin: 12, r: 15 }] as never, perfil: () => perfil, nubes: () => nubes,
+  imagenes: () => [80, 40, 0].map((m) => ({ id: `f${m}`, t: T - m * 60_000 })), ir: () => ir, nucleos: async () => [{ lon: lonT, lat: -34, de: 1, minC: -68, perMin: 12, r: 15 }] as never, perfil: () => perfil, nubes: () => nubes,
   rayos: (a) => [{ lon: lonT, lat: -34, t: a }, { lon: -50, lat: -20, t: a }],
 });
 const bytes = (s: string) => new Uint8Array(Buffer.from(s, 'base64'));
@@ -37,11 +34,11 @@ test('relieve: el recorte trae imágenes, núcleos y solo los rayos de la zona, 
   cerca(masAlto(max, r, 100, 0, 25), 15, 0.3);
   assert.equal(masAlto(max, r, -100, 0, 25), 0);
   assert.ok(datos.every(Number.isFinite));
-  // La nube de prueba se ve en lonT: su lugar verdadero está corrido lo que marca el satélite para 15 km de alto.
+  // Las imágenes ya llegan derechas (shared/paralaje.ts): acá no se corre nada.
   const d = enderezar(datos, r);
   let sx = 0, sy = 0, w = 0;
   for (let j = 0; j < r.H; j++) for (let i = 0; i < r.W; i++) { const k = (j * r.W + i) * 4; if (d[k] > 12 && d[k + 3] > 0.5) { sx += r.w + i * r.step; sy += r.nn - j * r.step; w++; } }
-  const [ax, ay] = [sx / w, sy / w], [bx, by] = [lonT - r.par[0] * 15, -34 - r.par[1] * 15];
+  const [ax, ay] = [sx / w, sy / w], [bx, by] = [lonT, -34];
   cerca(ax, bx, 0.03); cerca(ay, by, 0.03);
 });
 

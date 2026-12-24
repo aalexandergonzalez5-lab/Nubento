@@ -36,8 +36,6 @@ import { placeAt } from '../../geo/zonas.ts';
 export const STORM_MAX_K = 235;
 /** Tamaño mínimo para listar una tormenta (celdas de ~2,5 km): menos es ruido del borde de una nube. */
 const MIN_CELLS = 12;
-/** Argentina se barre ~7,5 min después del inicio de la imagen. */
-const SCAN_OFFSET_MS = 7.5 * 60_000;
 const MIN = 60_000;
 /** Los rayos se asignan a la tormenta si caen en su nube o a menos de ~7,5 km (3 celdas; error del GLM). */
 const FLASH_PAD = 3;
@@ -217,7 +215,7 @@ export class SatStorms {
     if (!fid) return { ...base, reason: 'todavía no hay imagen del satélite' };
     const fr = this.sat.irFrame(fid);
     if (!fr) return { ...base, frame: null, reason: 'todavía no hay imagen del satélite' };
-    const scan = fr.time + SCAN_OFFSET_MS;
+    const scan = fr.time;
     const lf = this.deps.longFlashes();
     const key = `${fid}|${Math.floor(Date.now() / MIN)}|${lf?.latest ?? ''}`;
     const hit = this.cache.get(key);

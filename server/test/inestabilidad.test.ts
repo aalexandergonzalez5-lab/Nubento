@@ -23,7 +23,7 @@ test('inestabilidad (DSI de NOAA): valor en un punto, sin dato con nubes y tesel
   const d = new SatDsi(up, async () => (reads++, new Uint8Array(f.buffer)));
   await d.refresh(Date.UTC(2026, 11, 18, 3, 45));
   assert.equal(d.info().id, '20263520330');
-  assert.deepEqual(d.value(-74, -30), { cape: 2500, li: -7, id: '20263520330', time: '2026-12-18T03:30:21.400Z' });
+  assert.deepEqual(d.value(-74, -30), { cape: 2500, li: -7, id: '20263520330', time: '2026-12-18T03:37:51.400Z' });
   assert.equal(d.value(-50, -30), null);
   // El mismo archivo no se vuelve a bajar.
   await d.refresh(Date.UTC(2026, 11, 18, 3, 47));

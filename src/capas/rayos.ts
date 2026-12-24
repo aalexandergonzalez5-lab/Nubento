@@ -13,6 +13,8 @@ import type { SourceStatus } from '../../shared/warnings.ts';
 import { LightningDisk, LightningStore, windowToAsk } from './rayos-store.ts';
 import type { Opciones } from './options.ts';
 import { hhmm } from './logic.ts';
+import { llevado, par, velocidad } from './con-la-nube.ts';
+import { movimientoEntre, pedirMovimiento } from './fluir.ts';
 
 const SRC = 'nb-rayos';
 const L_BOLT = 'nb-rayos-bolt';
@@ -236,6 +238,26 @@ export class Lightning {
     if (this.opts().rayosTiempo === 'mapa' && this.histRef === null) this.render();
   }
 
+  /** Horas de las imágenes de nubes que se están viendo, en orden (vacío: sin nubes en el mapa). Los rayos se ponen donde va su tormenta. */
+  private nubes: number[] = [];
+  setNubes(horas: number[]) {
+    if (horas.length === this.nubes.length && horas.at(-1) === this.nubes.at(-1) && horas[0] === this.nubes[0]) return;
+    this.nubes = horas;
+    if (this.active) this.render();
+  }
+  /** Cómo se movía la nube ahí a esa hora (grados por minuto). null: no se sabe, o todavía no llegó (se vuelve a dibujar solo). */
+  vel(lon: number, lat: number, t: number): [number, number] | null {
+    const p = par(this.nubes, t), m = p && movimientoEntre(p[0], p[1]);
+    if (m === undefined && !this.esperaMov) this.esperaMov = pedirMovimiento(p![0], p![1]).then(() => { this.esperaMov = null; if (this.active) this.render(); });
+    return p && m ? velocidad(m, p[1] - p[0], lon, lat) : null;
+  }
+  private esperaMov: Promise<void> | null = null;
+  /** Para un video: espera los movimientos de todo ese rato. */
+  async prepararVel(desde: number, hasta: number): Promise<void> {
+    const ps = this.nubes.slice(1).flatMap((b, i) => (b >= desde && this.nubes[i] <= hasta ? [[this.nubes[i], b] as const] : []));
+    await Promise.all(ps.map(([a, b]) => pedirMovimiento(a, b)));
+  }
+
   /** Pide ya lo que falte (cambió la ventana o la animación). */
   kick() {
     this.loop();
@@ -346,11 +368,11 @@ export class Lightning {
     let fresh = 0;
     if (this.store.latest) {
       // En vivo la edad sigue corriendo hasta ahora; en el historial se cuenta desde la hora elegida.
-      const ageFrom = live ? Math.max(ref, Date.now()) : ref;
+      const ageFrom = live ? Math.max(ref, Date.now()) : ref, foto = live ? Math.min(ref, this.nubes.at(-1) ?? 0) : ref;
       this.store.each(ref - this.opts().rayosMin * MIN, ref, (lon, lat, t) => {
         const m = Math.round(((ageFrom - t) / MIN) * 10) / 10;
         if (m < 1) fresh++;
-        features.push({ type: 'Feature', properties: { m }, geometry: { type: 'Point', coordinates: [lon, lat] } });
+        features.push({ type: 'Feature', properties: { m }, geometry: { type: 'Point', coordinates: this.nubes.length ? llevado(this.vel(lon, lat, t), lon, lat, t, foto) : [lon, lat] } });
       });
     }
     this.freshCount = live ? fresh : 0;

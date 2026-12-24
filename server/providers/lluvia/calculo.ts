@@ -8,36 +8,22 @@
  *  - el tope comparado con lo que lo rodea, para separar núcleo de yunque: Scofield y Kuligowski 2003 (Hydro-Estimator);
  *  - entrenar con el satélite, los rayos y MRMS: Hilburn y otros 2021; Yang y otros (NOAA).
  *
- * El satélite mira de costado: una nube alta se ve corrida hacia el lado contrario. Acá se corrige con la altura del tope, así la
- * lluvia queda en el lugar donde cae.
+ * Las imágenes ya vienen con cada nube en su lugar (shared/paralaje.ts): así la lluvia queda donde cae.
  */
 import { rrCode, RR_GRID as G } from '../../../shared/lluvia.ts';
 import { satTemp } from '../../../shared/satelite.ts';
 import { CAPAS, DESVIO, MEDIA, TABLA } from './pesos.ts';
 
-const N = G.W * G.H, W = G.W, H = G.H, RAD = Math.PI / 180, KM = 111.32;
+const N = G.W * G.H, W = G.W, H = G.H;
 /** Rayos que se miran hacia atrás. */
 export const VENTANA_MIN = 20;
 /** Cielo despejado o nubes bajas: ahí la red no llegó a ver lluvia que valga. */
 const CALIDO_K = 288;
-const LON0 = -75.2;
 /**
  * Con la misma nube y los mismos rayos, acá llueve menos que en EE. UU.: sin esto daba 2,7 a 3 veces lo que midieron ~106 pluviómetros
  * del INA en cada uno de tres días con tormentas (13, 19 y 22/12/2026). Se resta a la salida de la red, así baja la zona con lluvia y la intensidad.
  */
 const ACA = 0.8;
-
-/** Corrimiento en grados por cada km de altura del tope: hacia dónde se ve la nube respecto de donde está. */
-export function paralaje(lon: number, lat: number): [number, number] {
-  const la = lat * RAD, lo = (lon - LON0) * RAD, R = 6371, sat = 42_164;
-  const up = [Math.cos(la) * Math.cos(lo), Math.cos(la) * Math.sin(lo), Math.sin(la)], v = [sat - up[0] * R, -up[1] * R, -up[2] * R];
-  const n = Math.hypot(...v), cz = (v[0] * up[0] + v[1] * up[1] + v[2] * up[2]) / n;
-  const este = (-v[0] * Math.sin(lo) + v[1] * Math.cos(lo)) / n, norte = (-v[0] * Math.sin(la) * Math.cos(lo) - v[1] * Math.sin(la) * Math.sin(lo) + v[2] * Math.cos(la)) / n;
-  return [-este / cz / (KM * Math.cos(la)), -norte / cz / KM];
-}
-
-/** Altura aproximada de un tope (km) por su temperatura: 6,5 °C por km desde el suelo. */
-export const alturaDe = (k: number): number => Math.min(16, Math.max(0, (285 - k) / 6.5));
 
 /** Promedio en un cuadrado de `2r+1` celdas. */
 function caja(a: Float32Array, r: number): Float32Array {
@@ -104,30 +90,6 @@ function densidad(rayos: Float32Array, desde: number, hasta: number, km: number)
   return g;
 }
 
-let corr: { dx: Float32Array; dy: Float32Array } | null = null;
-/** De qué celda de la imagen sale cada celda del suelo. */
-function origen(t: Float32Array): Int32Array {
-  if (!corr) {
-    corr = { dx: new Float32Array(N), dy: new Float32Array(N) };
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-      const [a, b] = paralaje(G.w + (i + 0.5) * G.step, G.n - (j + 0.5) * G.step);
-      corr.dx[j * W + i] = a / G.step;
-      corr.dy[j * W + i] = -b / G.step;
-    }
-  }
-  const s = caja(t, 1), out = new Int32Array(N);
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-    const k = j * W + i;
-    let h = 0, q = k;
-    for (let n = 0; n < 4; n++) {
-      q = Math.min(H - 1, Math.max(0, Math.round(j + corr.dy[k] * h))) * W + Math.min(W - 1, Math.max(0, Math.round(i + corr.dx[k] * h)));
-      h = alturaDe(s[q]);
-    }
-    out[k] = q;
-  }
-  return out;
-}
-
 const aMm = (p: number): number => {
   const T = TABLA;
   if (p < T[0][0]) return 0;
@@ -154,14 +116,12 @@ export function preparar(ir: Uint8Array, antes: Uint8Array | null, rayos: Float3
   }
   const nube = [t, minimo(t, 6), caja(t, 6), caja(t, 18), minimo(t, 18)];
   const luz = [densidad(rayos, 0, 10, 6), densidad(rayos, 0, 10, 15), densidad(rayos, 0, 10, 40), densidad(rayos, 10, 20, 15)];
-  const de = origen(t);
   return (k, x) => {
-    const q = de[k];
-    if (!ir[k] || !ir[q]) return null;
-    if (t[q] > CALIDO_K && luz[0][k] < 0.01) return false;
-    for (let n = 0; n < 5; n++) x[n] = nube[n][q];
-    x[5] = Math.sqrt(Math.max(0, v3[q] + 60_000 - m3[q] * m3[q]));
-    x[6] = a2 ? m2[q] - a2[q] : 0;
+    if (!ir[k]) return null;
+    if (t[k] > CALIDO_K && luz[0][k] < 0.01) return false;
+    for (let n = 0; n < 5; n++) x[n] = nube[n][k];
+    x[5] = Math.sqrt(Math.max(0, v3[k] + 60_000 - m3[k] * m3[k]));
+    x[6] = a2 ? m2[k] - a2[k] : 0;
     for (let n = 0; n < 4; n++) x[7 + n] = luz[n][k];
     return true;
   };

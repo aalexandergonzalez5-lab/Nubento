@@ -404,6 +404,7 @@ export class CapasController {
     this.split?.setDesfase(this.desfase);
     this.tsat?.show((o.tormentasSat && hay) || Boolean(pel) || (hay && !!this.sigue), t, hay);
     this.peligro?.show(pel, this.tsat?.current() ?? null);
+    this.rayos?.setNubes(hay && (o.satelite || o.lluvia || o.tormentasSat || pel || this.sigue) ? this.horas : []);
     this.rayos?.setActive(this.conRayos && hay);
     if (hay) this.rayos?.setMapTime(t === null ? t : t + this.desfase * 60_000);
     this.splitHooks?.hora(t);
@@ -818,7 +819,7 @@ export class CapasController {
         const o = this.opts, r = this.rayos;
         if (this.futuro || !o.rayos || !r?.store.latest) return null;
         const v = o.rayosMin * 60_000;
-        return { ventana: o.rayosMin, tam: o.rayosTam, punto: o.rayosSimbolo === 'punto', each: (a, b, fn) => r.store.each(a, b, fn), falta: (t) => t - v / 2 > r.store.latest || r.store.missing(t - v, Math.min(t, r.store.latest)) > o.rayosMin / 2 };
+        return { ventana: o.rayosMin, tam: o.rayosTam, punto: o.rayosSimbolo === 'punto', each: (a, b, fn) => r.store.each(a, b, fn), vel: (lon, lat, t) => r.vel(lon, lat, t), preparar: (a, b) => r.prepararVel(a, b), falta: (t) => t - v / 2 > r.store.latest || r.store.missing(t - v, Math.min(t, r.store.latest)) > o.rayosMin / 2 };
       },
       notas: (t) => {
         const a = this.splitHooks?.avisos, megas = this.opts.megarrayos && !this.futuro;

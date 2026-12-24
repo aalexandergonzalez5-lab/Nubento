@@ -12,7 +12,7 @@ GOES-19 que el servidor ya tiene.
 - los rayos por minuto a ~6, 15 y 40 km, y los de 10 min antes. Es lo que más ayuda: con la misma nube, el acierto de lluvia fuerte
   pasó de 0,14 a 0,25 (CSI). [Yang y otros](https://par.nsf.gov/servlets/purl/10515765) encontraron lo mismo.
 
-Primero corrige el **corrimiento por mirar de costado**: una tormenta de 13 km de alto se ve unos 15 km al sudeste de donde está.
+Las imágenes ya llegan con cada nube en su lugar (rayos-y-nubes.md): una tormenta de 13 km de alto se ve unos 15 km al sudeste de donde está.
 
 **Cómo se entrenó**: una red chica (11 entradas, capas de 32 y 16) con 3 millones de puntos de 207 momentos de marzo a noviembre de
 2026 en EE. UU., comparando con la lluvia de sus radares (MRMS). Acá no hay un radar público con qué hacerlo.

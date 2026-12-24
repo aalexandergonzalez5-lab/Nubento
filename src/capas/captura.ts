@@ -8,6 +8,7 @@
 import { SAT_REGION } from '../../shared/satelite.ts';
 import { AGE_CLASSES, SIZE_SCALE } from './rayos.ts';
 import type { PintorMegas } from './megas-anim.ts';
+import { LLEVAR_MIN } from './con-la-nube.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import { colorDe, enEscala, posEscala, type Palette } from './paletas.ts';
 
@@ -33,6 +34,9 @@ export interface CaptureRayos {
   tam: keyof typeof SIZE_SCALE;
   punto: boolean;
   each(desde: number, hasta: number, fn: (lon: number, lat: number, t: number) => void): void;
+  /** Cómo se movía la nube ahí (grados por minuto): el rayo la acompaña. */
+  vel(lon: number, lat: number, t: number): [number, number] | null;
+  preparar(desde: number, hasta: number): Promise<void>;
   /** ¿Falta más de la mitad de esa ventana? */
   falta(t: number): boolean;
 }
@@ -310,7 +314,7 @@ async function recorrer(F: Foco, ps: CapturePanel[], ts: number[], corte: Corte)
 /** Dibujante de rayos: ubica todos una sola vez y después los pinta para cualquier hora. Si la cámara sigue una tormenta, se corren todos juntos con el mapa. */
 function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: number, hasta: number, F: Foco | null = null) {
   if (!R) return () => {};
-  const todos: { x: number; y: number; t: number; p: number }[] = [];
+  const todos: { x: number; y: number; dx: number; dy: number; t: number; p: number }[] = [];
   const vivos = ps.map((p, i) => { const b = p.map.getBounds(); return { p, r: rs[i]!, k: rs[i]!.w / Math.max(1, p.map.getContainer().clientWidth), w: b.getWest(), e: b.getEast(), s: b.getSouth(), n: b.getNorth(), i, c: p.map.getCenter(), q: p.map.project(p.map.getCenter()) }; });
   const f0 = F?.lugar(desde);
   R.each(desde - R.ventana * MIN, hasta, (lon, lat, t) => {
@@ -319,8 +323,8 @@ function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: 
     for (const v of vivos) {
       const mx = F ? (v.e - v.w) * 0.25 : 0, my = F ? (v.n - v.s) * 0.25 : 0;
       if (lon - x >= v.w - mx && lon - x <= v.e + mx && lat - y >= v.s - my && lat - y <= v.n + my) {
-        const q = v.p.map.project([lon, lat]);
-        todos.push({ x: v.r.x + q.x * v.k, y: v.r.y + q.y * v.k, t, p: v.i });
+        const q = v.p.map.project([lon, lat]), u = R.vel(lon, lat, t), s = u ? v.p.map.project([lon + u[0], lat + u[1]]) : q;
+        todos.push({ x: v.r.x + q.x * v.k, y: v.r.y + q.y * v.k, dx: (s.x - q.x) * v.k, dy: (s.y - q.y) * v.k, t, p: v.i });
       }
     }
   });
@@ -348,19 +352,19 @@ function rayosEn(R: CaptureRayos | null, ps: CapturePanel[], rs: Rect[], desde: 
       const l = sellos[AGE_CLASSES.findIndex((c) => m < c.max)]!;
       // El que está por salir se va apagando.
       g.globalAlpha = Math.min(1, (R.ventana - m) / 1.5);
-      const d = mov[q.p]!, r = rs[q.p]!, x = q.x + d.x, y = q.y + d.y;
+      const d = mov[q.p]!, r = rs[q.p]!, n = Math.min(LLEVAR_MIN, m), x = q.x + d.x + q.dx * n, y = q.y + d.y + q.dy * n;
       if (F && (x < r.x || x > r.x + r.w || y < r.y || y > r.y + r.h)) continue;
       g.drawImage(l, x - l.width / 2, y - l.height / 2);
       if (destello && m < 1.6) nuevos.push(q);
     }
     if (nuevos.length <= 250)
       for (const q of nuevos) {
-        const f = (t - q.t) / MIN / 1.6;
+        const n = (t - q.t) / MIN, f = n / 1.6;
         g.globalAlpha = 0.8 * (1 - f);
         g.lineWidth = 1.6 * tam;
         g.strokeStyle = '#fff';
         g.beginPath();
-        g.arc(q.x + mov[q.p]!.x, q.y + mov[q.p]!.y, (5 + 13 * f) * tam, 0, 7);
+        g.arc(q.x + mov[q.p]!.x + q.dx * n, q.y + mov[q.p]!.y + q.dy * n, (5 + 13 * f) * tam, 0, 7);
         g.stroke();
       }
     g.globalAlpha = 1;
@@ -422,6 +426,7 @@ export async function crear(src: CaptureSource, q: Pedido, avance: (f: number) =
         mirar(F, src.panels(), src.time(volver));
         if (!(await src.go(volver))) throw new Error(FALTAN);
         const ps = src.panels(), out = mapas(ps, rs, w, h), g = out.getContext('2d')!, t = src.horaRayos(), R = src.rayos();
+        await R?.preparar(t - 30 * MIN, t);
         rayosEn(R, ps, rs, t, t)(g, t, false);
         g.drawImage(rotulos(ps, rs, w, h, conRayos(R, t) + src.notas(src.time(volver))), 0, 0);
         F?.recuadro(g, src.time(volver), ...esquina(w, h));
@@ -545,6 +550,7 @@ async function grabar(src: CaptureSource, q: Pedido, rs: Rect[], w: number, h: n
       }
       hechos++;
       const ps = src.panels(), t = src.time(i);
+      if (hechos === 1) await R?.preparar(t, src.time(idx.at(-1)!));
       if (hechos === 1) rayos = rayosEn(R, ps, rs, t, src.time(idx.at(-1)!), F);
       const b = { c: mapas(ps, rs, w, h), r: rotulos(ps, rs, w, h, conRayos(R, t) + src.notas(t)), t, i };
       // Sin nubes que correr se pasa con un fundido, y mientras tanto el mapa ya va poniendo la que sigue.

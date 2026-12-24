@@ -6,6 +6,7 @@
  * (ajuste.ts): sin eso no se muestran. Al navegador le llegan teselas PNG donde el gris ES el código del valor (ver shared/lluvia.ts), y
  * las pinta con la paleta elegida.
  */
+import { BARRIDO_MS } from '../../../shared/paralaje.ts';
 import { mkdir, readdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -27,15 +28,16 @@ import { calcularEnHilo, type Calcular } from './hilo.ts';
 const STEP = RR_STEP_MIN * 60_000;
 const MIN_REFRESH_MS = 20_000;
 const POLL_MS = 45_000;
-/** Los rayos que se usan terminan un poco después de que el satélite barre la región (a los ~7,5 min de empezar la imagen). */
-const FIN_RAYOS_MS = 9.5 * 60_000;
+/** Los rayos que se usan terminan un poco después de que el satélite barre la región. */
+const FIN_RAYOS_MS = 2 * 60_000;
 const MAX_TILE_BYTES = 12 * 1024 * 1024;
 /** Un acumulado sin al menos esta parte de sus imágenes no se muestra: daría de menos sin avisar. */
 export const MIN_COVERAGE = 0.5;
 const deflateP = promisify(deflate);
 /** AAAAMMDDhhmm (UTC) de una imagen, al turno de 10 minutos. */
 export const idDe = (ms: number): string => new Date(Math.floor(ms / STEP) * STEP).toISOString().replace(/\D/g, '').slice(0, 12);
-export const idTime = (id: string): number => Date.UTC(+id.slice(0, 4), +id.slice(4, 6) - 1, +id.slice(6, 8), +id.slice(8, 10), +id.slice(10, 12));
+/** Cuándo se vio la región en ese turno. */
+export const idTime = (id: string): number => Date.UTC(+id.slice(0, 4), +id.slice(4, 6) - 1, +id.slice(6, 8), +id.slice(8, 10), +id.slice(10, 12)) + BARRIDO_MS;
 
 const MM = Float32Array.from({ length: 256 }, (_, c) => (c ? rrValue(c) : 0));
 const GRAY = Uint8Array.from({ length: 1024 }, (_, i) => (i % 4 === 3 ? 255 : i >> 2));
@@ -44,7 +46,7 @@ const pausa = () => new Promise<void>((r) => setImmediate(r));
 type Acc = { id: string; n: number; pluvios: number; campo: ReturnType<typeof campo>; at: number; grids: Record<number, { g: Uint8Array; coverage: number }> };
 
 export interface RainOptions {
-  /** Las imágenes de nubes que hay (identificador y hora de inicio), y una de ellas. */
+  /** Las imágenes de nubes que hay (identificador y hora en que se vio la zona), y una de ellas. */
   imagenes: () => { id: string; t: number }[];
   ir: (id: string) => Uint8Array | null;
   /** Rayos entre dos horas; null si faltan. */

@@ -246,7 +246,7 @@ export interface OtMark extends OvershootingTop {
 
 export interface OtResponse {
   generatedAt: string;
-  /** Imagen usada (id) y hora a la que se barrió el país (inicio + 7,5 min), ISO. */
+  /** Imagen usada (id) y hora a la que se barrió el país (shared/paralaje.ts), ISO. */
   frame: string | null;
   time: string | null;
   /** Corrida del GFS de la que sale la tropopausa. */

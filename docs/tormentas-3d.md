@@ -3,6 +3,7 @@
 Se abre desde Inicio («¿Qué nube es esa?» y «Nubes 3D»), con el botón **3D** del mapa y desde la ficha de una tormenta. El código (`src/tresd/`) se baja recién al abrirlo.
 
 - **Cámara**: con la brújula y el giróscopo, dice qué nube hay en esa dirección, su altura y a cuántos km está. La imagen no se guarda ni sale del celular. Si la brújula está corrida, se arrastra. El norte magnético se pasa al verdadero con el modelo IGRF (tabla en `shared/cielo-nubes.ts`: en el sur de Brasil son ~20°).
+  Los puntos cardinales se prenden y apagan con un botón. Si se entra desde una tormenta de Inicio, arriba dice para qué lado girar.
 - **Cielo**: lo mismo, dibujado, con el Sol, la Luna y los planetas.
 - **Nubes 3D**: 200 km a la redonda y la última hora y media. Un dedo gira, dos acercan y corren. La altura va al doble.
 
@@ -19,7 +20,7 @@ Se abre desde Inicio («¿Qué nube es esa?» y «Nubes 3D»), con el botón **3
 
 El satélite no ve lo que está tapado por otra nube ni un cúmulo más chico que su cuadrito. La imagen puede tener 10 a 20 minutos.
 
-El satélite mira de costado y las nubes altas se ven corridas (~1 km por km de alto). Nubes y núcleos se corrigen; los rayos ya vienen en su lugar.
+El satélite mira de costado y las nubes altas se ven corridas (~1 km por km de alto). El servidor las corrige antes de mandarlas; los rayos ya vienen en su lugar (rayos-y-nubes.md).
 
 ## Servidor
 

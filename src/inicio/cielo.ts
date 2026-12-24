@@ -62,6 +62,7 @@ export interface CieloOpts {
   astro: Astro | null;
   nubes: number;
   tormenta: boolean;
+  cardinales: boolean;
   /** Viento medido (km/h), para el molino; null si no hay dato. */
   viento: number | null;
 }
@@ -104,6 +105,8 @@ export function cieloSvg(o: CieloOpts): string {
     const cant = nn > 0.9 ? 6 : nn > 0.6 ? 4 : 2;
     s += `<g class="ci-nubes${o.tormenta ? ' ci-tor' : ''}" style="--l:${c.luz.toFixed(2)}">${Array.from({ length: cant }, (_, i) => nubeSvg(((i * 0.37 + 0.12) % 1) * w, 76 + ((i * 53) % Math.max(30, piso - 110)), (0.8 + ((i * 7) % 5) * 0.13) * (w > 700 ? 1.4 : 1), 0.62, i)).join('')}</g>`;
   }
+  // De este a oeste, sobre el horizonte.
+  if (o.cardinales) s += ([['O', -90], ['NO', -45], ['N', 0], ['NE', 45], ['E', 90]] as const).map(([t, az]) => `<text x="${(cx + R * Math.sin(az * RAD)).toFixed(1)}" y="${piso - 8}" class="ci-card${t.length > 1 ? ' c2' : ''}">${t}</text>`).join('');
   // Horizonte: pampa, una arboleda y el molino, que gira según el viento medido.
   const mx = w * 0.32;
   const giro = o.viento === null || o.viento < 2 ? 0 : Math.max(0.8, 60 / o.viento);
