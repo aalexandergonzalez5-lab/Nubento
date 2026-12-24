@@ -105,7 +105,7 @@ export class CamposLayer {
     this.onUpdate = onUpdate;
     this.lienzo.width = W;
     this.lienzo.height = H;
-    map.on('moveend', () => this.campo && this.flechas());
+    map.on('moveend', (e) => !(e as { sigue?: boolean }).sigue && this.campo && this.flechas());
   }
 
   attach(beforeId: string | undefined) {

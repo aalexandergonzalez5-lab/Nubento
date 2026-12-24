@@ -10,7 +10,9 @@ import { numero } from '../../shared/formato.ts';
 import { claimPanel, releasePanel } from './panel.ts';
 import type { Map as MlMap } from 'maplibre-gl';
 import type { LongFlashMark, LongFlashesResponse } from '../../shared/rayos.ts';
+import { ponerDatos } from '../map/datos.ts';
 import { hhmm } from './logic.ts';
+import { historia } from './cuadros-sat.ts';
 
 const SRC = 'nb-largos';
 const L_HALO = 'nb-largos-halo';
@@ -32,6 +34,9 @@ const SPEEDS = [
 const REFRESH_MS = 60_000;
 export const LARGO_COLORS = ['#ffffff', '#67e8f9', '#3b82f6'] as const;
 
+const OP_LINE = ['*', ['get', 'o'], ['case', ['==', ['get', 'mega'], 1], 1, 0.7]] as never;
+const OP_HALO = ['*', ['get', 'o'], ['case', ['==', ['get', 'mega'], 1], 0.55, 0.3]] as never;
+
 export class LongFlashLayer {
   private map: MlMap;
   private onUpdate: () => void;
@@ -39,8 +44,11 @@ export class LongFlashLayer {
   private time: number | null = null;
   data: LongFlashesResponse | null = null;
   error: string | null = null;
-  private loading = false;
+  private loading: Promise<void> | null = null;
   private last = 0;
+  /** Con cuánta historia se pidieron (min): la media hora de ahora o todo lo que abarca la barra. */
+  private pedidos = 0;
+  private animando = false;
   /** Repetición en curso (null: ninguna). */
   private play: { f: LongFlashMark; dur: number; t0: number; speed: number; raf: number; done: boolean } | null = null;
   private speed = 0.5;
@@ -126,8 +134,8 @@ export class LongFlashLayer {
     this.play = null;
     for (const id of PLAY_LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', 'none');
     if (restore) {
-      if (this.map.getLayer(L_LINE)) this.map.setPaintProperty(L_LINE, 'line-opacity', ['case', ['==', ['get', 'mega'], 1], 1, 0.7] as never);
-      if (this.map.getLayer(L_HALO)) this.map.setPaintProperty(L_HALO, 'line-opacity', ['case', ['==', ['get', 'mega'], 1], 0.55, 0.3] as never);
+      if (this.map.getLayer(L_LINE)) this.map.setPaintProperty(L_LINE, 'line-opacity', OP_LINE);
+      if (this.map.getLayer(L_HALO)) this.map.setPaintProperty(L_HALO, 'line-opacity', OP_HALO);
       this.box?.remove();
       this.box = null;
       releasePanel(this.closeMe);
@@ -176,7 +184,7 @@ export class LongFlashLayer {
     const mega = ['==', ['get', 'mega'], 1] as never;
     const w = (a: number, b: number) => ['interpolate', ['linear'], ['zoom'], 4, ['case', mega, a, a * 0.5], 9, ['case', mega, b, b * 0.5]] as never;
     this.map.addLayer(
-      { id: L_HALO, type: 'line', source: SRC, filter: line, layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#020617' : '#1e1b4b', 'line-width': w(4, 6), 'line-opacity': ['case', mega, 0.55, 0.3] as never } },
+      { id: L_HALO, type: 'line', source: SRC, filter: line, layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': dark ? '#020617' : '#1e1b4b', 'line-width': w(4, 6), 'line-opacity': OP_HALO } },
       beforeId,
     );
     this.map.addLayer(
@@ -189,7 +197,7 @@ export class LongFlashLayer {
         paint: {
           'line-color': ['interpolate', ['linear'], ['get', 'p'], 0, LARGO_COLORS[0], 0.5, LARGO_COLORS[1], 1, LARGO_COLORS[2]] as never,
           'line-width': w(1.6, 2.6),
-          'line-opacity': ['case', mega, 1, 0.7] as never,
+          'line-opacity': OP_LINE,
         },
       },
       beforeId,
@@ -242,29 +250,49 @@ export class LongFlashLayer {
     if (!on && this.play) this.stopPlay();
     this.visible = on;
     this.time = t;
-    if (on && (!was || Date.now() - this.last > REFRESH_MS)) void this.load();
+    if (on && (!was || Date.now() - this.last > REFRESH_MS || (t !== null && this.pedidos !== historia.min))) void this.load();
     this.sync();
+  }
+
+  /** Mientras se anima se ven los de los últimos 15 minutos: con media hora se juntan demasiados. */
+  setAnimando(on: boolean) {
+    this.animando = on;
+  }
+
+  /** Trae los de todo lo que abarca la barra de tiempo, antes de animar. */
+  async precargar() {
+    if (this.visible && this.pedidos !== historia.min) await this.load(true);
+  }
+
+  /** ¿A esa hora todavía no se guardaban? */
+  falta(t: number): boolean {
+    const d = this.data?.coveredFrom;
+    return !d || t < Date.parse(d);
   }
 
   /** Los rayos largos que corresponden a la hora que se mira. */
   shown(): LongFlashMark[] {
     if (!this.visible || !this.data) return [];
     const end = this.time ?? Infinity;
-    return this.data.flashes.filter((f) => Date.parse(f.t) <= end && Date.parse(f.t) > (this.time ?? -Infinity) - 30 * 60_000);
+    const desde = this.time === null ? Date.parse(this.data.latest ?? '') - 30 * 60_000 : this.time - (this.animando ? 15 : 30) * 60_000;
+    return this.data.flashes.filter((f) => Date.parse(f.t) <= end && Date.parse(f.t) > desde);
   }
 
-  private async load() {
-    if (this.loading) return;
-    this.loading = true;
+  private load(todo = false): Promise<void> {
+    const min = todo || this.time !== null || this.pedidos > 30 ? historia.min : 30;
+    if (this.loading && this.pedidos === min) return this.loading;
+    this.pedidos = min;
+    const p: Promise<void> = (this.loading ?? Promise.resolve()).then(() => this.bajar(min)).finally(() => { if (this.loading === p) this.loading = null; });
+    return (this.loading = p);
+  }
+  private async bajar(min: number) {
     this.last = Date.now();
     try {
-      const r = await fetch('/api/rayos/largos');
+      const r = await fetch(`/api/rayos/largos${min > 30 ? `?min=${min}` : ''}`);
       this.data = (await r.json()) as LongFlashesResponse;
       this.error = null;
     } catch (e) {
       this.error = (e as Error).message;
-    } finally {
-      this.loading = false;
     }
     this.sync();
     this.onUpdate();
@@ -277,12 +305,14 @@ export class LongFlashLayer {
     for (const f of [...this.shown()].reverse()) {
       const mega = f.km >= (this.data?.megaKm ?? 100) ? 1 : 0;
       const pts = f.pts ?? [];
+      // Animando, los de hace un rato se van apagando: se ve cuáles son nuevos.
+      const o = this.animando && this.time !== null ? Math.max(0.2, 1 - Math.max(0, this.time - Date.parse(f.t) - 3 * 60_000) / 720_000) : 1;
       const dur = Math.max(0.001, pts.reduce((m, p) => Math.max(m, p[2]), 0));
       for (const [i, j] of f.edges ?? []) {
         const a = pts[i], b = pts[j];
-        out.push({ type: 'Feature', properties: { mega, p: Math.max(a[2], b[2]) / dur }, geometry: { type: 'LineString', coordinates: [[a[0], a[1]], [b[0], b[1]]] } });
+        out.push({ type: 'Feature', properties: { mega, o, p: Math.max(a[2], b[2]) / dur }, geometry: { type: 'LineString', coordinates: [[a[0], a[1]], [b[0], b[1]]] } });
       }
-      if (!mega) continue;
+      if (!mega || o < 0.5) continue;
       for (const e of [f.a, f.b]) out.push({ type: 'Feature', properties: { k: 'end' }, geometry: { type: 'Point', coordinates: e } });
       out.push({ type: 'Feature', properties: { k: 'txt', label: `${Math.round(f.km)} km` }, geometry: { type: 'Point', coordinates: [f.lon, f.lat] } });
     }
@@ -290,9 +320,8 @@ export class LongFlashLayer {
   }
 
   private sync() {
-    const src = this.map.getSource(SRC) as { setData(d: unknown): void } | undefined;
-    if (!src) return;
-    src.setData(this.geojson());
+    if (!this.map.getSource(SRC)) return;
+    ponerDatos(this.map, SRC, this.geojson());
     for (const id of LAYERS) if (this.map.getLayer(id)) this.map.setLayoutProperty(id, 'visibility', this.visible ? 'visible' : 'none');
   }
 

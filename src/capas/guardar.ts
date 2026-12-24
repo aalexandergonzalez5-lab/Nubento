@@ -9,21 +9,25 @@ export interface Guardado {
   link(): string;
   /** «20:40 a 21:40», o '' si hay una sola imagen. */
   periodo(): string;
+  /** La tormenta que se está siguiendo: sale solo ella, en el medio. */
+  tormenta(): string | null;
   /** Hasta dónde llega la barra de tiempo (min), y cambiarlo (termina cuando llegó la lista). */
   minutos(): number;
   ponerMinutos(m: number): Promise<void>;
-  capas: { id: 'rayos' | 'acp' | 'alertas' | 'seguimiento'; nombre: string; puesta(): boolean; poner(si: boolean): void }[];
+  capas: { id: 'rayos' | 'megarrayos' | 'acp' | 'alertas' | 'seguimiento'; nombre: string; puesta(): boolean; poner(si: boolean): void }[];
 }
 
-const ICO_CAPA = { rayos: ICO.rayo, acp: ICO.zona, alertas: ICO.alerta, seguimiento: ICO.camino };
+const ICO_CAPA = { rayos: ICO.rayo, megarrayos: ICO.megarrayo, acp: ICO.zona, alertas: ICO.alerta, seguimiento: ICO.camino };
 /** Lo último que se eligió, mientras la página esté abierta. */
 const q: Pedido = { formato: 'v', animacion: false, gif: false, velocidad: 'normal' };
+const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const VEL: [Velocidad, string][] = [['lenta', 'Lenta'], ['normal', 'Normal'], ['rapida', 'Rápida']];
 
-export function abrirGuardado(G: Guardado) {
-  const v = ventana('Guardar o compartir'), corte: Corte = { cancelado: false };
+export function abrirGuardado(G: Guardado, animacion = false) {
+  const solo = G.tormenta(), v = ventana(solo ? esc(solo) : 'Guardar o compartir'), corte: Corte = { cancelado: false };
   const video = canMakeVideo();
   if (!video) q.gif = true;
+  if (animacion) q.animacion = true;
   const seg = (k: string, nombre: string, xs: [string, string][], on: string) => `<div class="seg" role="group" aria-label="${nombre}">${xs.map(([id, t]) => `<button type="button" data-${k}="${id}" aria-pressed="${id === on}">${t}</button>`).join('')}</div>`;
   const pintar = () => {
     const per = G.periodo();
@@ -33,7 +37,8 @@ export function abrirGuardado(G: Guardado) {
       <div class="cap-fs">${(Object.keys(FORMATOS) as Formato[]).map((f) => { const x = FORMATOS[f], k = 30 / Math.max(x.w, x.h); return `<button type="button" data-f="${f}" aria-pressed="${f === q.formato}"><span><i style="width:${Math.round(x.w * k)}px;height:${Math.round(x.h * k)}px"></i></span><b>${x.nombre}</b><small>${x.para}</small></button>`; }).join('')}</div>
       <h3>Qué se ve encima</h3>
       <div class="cap-cs">${G.capas.map((c) => `<button type="button" data-capa="${c.id}" aria-pressed="${c.puesta()}">${trazo(ICO_CAPA[c.id], 18)}${c.nombre}</button>`).join('')}</div>
-      ${q.animacion ? `<h3>Cuánto tiempo</h3>${seg('min', 'Cuánto tiempo', RR_HISTORY.map((m) => [String(m), `${m / 60} h`]), String(G.minutos()))}<h3>Velocidad</h3>${seg('v', 'Velocidad', VEL, q.velocidad)}${video ? `<h3>Archivo</h3>${seg('gif', 'Archivo', [['no', 'Video'], ['si', 'GIF']], q.gif ? 'si' : 'no')}` : ''}<p class="cap-nota">De ${per}.${G.minutos() > 360 ? ` Una imagen cada ${pasoDe(G.minutos())} minutos: tarda más en armarse.` : ''}${q.gif ? ' El GIF pesa más y se ve con menos detalle que el video.' : ''}</p>` : `<p class="cap-nota">Sale lo que estás viendo, con la hora, la escala y la fuente.${per ? '' : ' Todavía hay una sola imagen: no alcanza para animar.'}</p>`}
+      ${solo ? `<p class="cap-nota">${q.animacion ? 'La cámara va con ella desde que se la ve.' : 'Sale ella en el medio.'}</p>` : ''}
+      ${q.animacion ? `${solo ? '' : `<h3>Cuánto tiempo</h3>${seg('min', 'Cuánto tiempo', RR_HISTORY.map((m) => [String(m), `${m / 60} h`]), String(G.minutos()))}`}<h3>Velocidad</h3>${seg('v', 'Velocidad', VEL, q.velocidad)}${video ? `<h3>Archivo</h3>${seg('gif', 'Archivo', [['no', 'Video'], ['si', 'GIF']], q.gif ? 'si' : 'no')}` : ''}<p class="cap-nota">De ${per}.${G.minutos() > 360 ? ` Una imagen cada ${pasoDe(G.minutos())} minutos: tarda más en armarse.` : ''}${q.gif ? ' El GIF pesa más y se ve con menos detalle que el video.' : ''}</p>` : `<p class="cap-nota">Sale lo que estás viendo, con la hora, la escala y la fuente.${per ? '' : ' Todavía hay una sola imagen: no alcanza para animar.'}</p>`}
       <button type="button" class="cap-ok" data-c="crear">${q.animacion ? 'Crear animación' : 'Crear foto'}</button>
       <button type="button" class="cap-txt" data-c="link">${trazo(ICO.link, 18)}Copiar el link de esta vista</button>
       <p class="cap-msg" aria-live="polite"></p>`;

@@ -22,3 +22,9 @@ Lo que más tardaba era esperar cada imagen, no codificar el video. Por eso:
 - Al elegir «Animación» se empiezan a bajar tormentas, rayos y avisos (`adelantar`).
 - El GIF se comprime en varios workers (`gif.worker.ts`): cada cuadro es independiente y se pegan en orden.
 - Antes de empezar se espera la lista de nubes de toda la barra (`SatLayer.lista`); una hora sin imagen de nubes se saltea.
+
+**Siguiendo una tormenta** la cámara va con ella (`foco` en `CaptureSource`), el video dura lo que ella, y arriba sale un recuadro con sus
+rayos y su tope a esa hora. Antes de grabar se recorre el camino una vez para que el mapa de fondo ya esté bajado.
+
+**Megarrayos**: el servidor guarda los de 100 km o más de las últimas 24 h (`server/providers/glm/historia-largos.ts`, se borran solos). En la
+animación se ven los de los últimos 15 minutos y se van apagando. Si de una hora no hay datos, el pie lo dice.

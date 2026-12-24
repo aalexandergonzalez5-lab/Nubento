@@ -64,3 +64,11 @@ menos (a más tardar, 1,35 veces lo calculado más 20 min). Antes se decía «vi
   minutos» (72 %).
 - Se avisa hasta 60 min antes si viene, y hasta 40 si podría llegar. Si se debilita, no.
 - Se mide desde la parte con rayos, nunca desde el borde de la nube.
+
+## Seguir una sola tormenta
+
+«Seguir solo esta tormenta», en la ficha de un núcleo, muestra ese y ninguno más, con todo su recorrido y cómo fueron cambiando sus
+rayos y su tope. Los núcleos no conservan el número entre imágenes: `shared/seguir.ts` los reconoce por el lugar donde tenían que estar
+según su velocidad (tolerancia: el radio del núcleo, entre 14 y 32 km; criterio de Nubento). Un hueco de una imagen se saltea; más de 35
+minutos sin verla es que se apagó o se unió a otra. Si dos se juntan, se sigue la que quedó. El servidor recorre las imágenes de 24 h
+(`/api/satelite/seguir`) y manda solo el resumen. Para la cámara el recorrido se empareja; los valores son los de cada imagen.

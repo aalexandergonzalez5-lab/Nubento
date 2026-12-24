@@ -54,6 +54,8 @@ import { placeAt } from './geo/zonas.ts';
 import { GlmFeed, httpGlm, type GlmUpstream } from './providers/glm/index.ts';
 import { HistoriaAvisos } from './avisos-historia.ts';
 import { HistoriaRayos } from './providers/glm/historia.ts';
+import { HistoriaLargos } from './providers/glm/historia-largos.ts';
+import { Seguidor } from './seguir.ts';
 import { HistoriaSat } from './providers/goes/historia.ts';
 import { countNear, SatTops } from './providers/goes/topes.ts';
 import { abiProcess, GoesSat } from './providers/goes/index.ts';
@@ -177,7 +179,10 @@ export function createApi(opts: ApiOptions): Api {
   const gfs = new GfsIsotherms(opts.gfsUpstream);
   const histSat = opts.polling && opts.historia ? new HistoriaSat(join(opts.historia, 'nubes')) : null;
   sat.hist = histSat;
-  if (opts.polling && opts.historia) glm.hist = new HistoriaRayos(join(opts.historia, 'rayos'));
+  if (opts.polling && opts.historia) {
+    glm.hist = new HistoriaRayos(join(opts.historia, 'rayos'));
+    glm.histLargos = new HistoriaLargos(join(opts.historia, 'rayos'));
+  }
   // Lluvia estimada, con las nubes y los rayos de arriba. Sin proceso persistente alcanza con las últimas 3 h.
   const rain = opts.lluvia?.rain ?? new SatRain({
     imagenes: () => sat.guardadas(), ir: (id) => sat.irFrame(id)?.ir ?? null, rayos: (a, b) => glm.flashesBetween(a, b),
@@ -256,6 +261,10 @@ export function createApi(opts: ApiOptions): Api {
     if (!id || !histSat || !histSat.tiene(id) || Date.now() - histSat.hora(id)! < 45 * 60_000) return undefined;
     return histSat.calculo(id) ?? (sat.frames().frames.some((f) => f.id === id) ? undefined : null);
   };
+  const seguidor = new Seguidor(
+    () => (histSat ? histSat.imagenes() : sat.frames().frames.map((f): [string, number] => [f.id, Date.parse(f.time)])),
+    (id) => { const v = calculado(id); return v === undefined ? satStorms.get(id) : (v?.tormentas ?? null); },
+  );
   const SIN_HISTORIA = 'de esa hora no quedaron guardados los rayos';
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
@@ -842,6 +851,13 @@ export function createApi(opts: ApiOptions): Api {
       await wait(Promise.all([sat.refresh(), gfs.get(), glm.refresh(Date.now(), 30), satDsi.refresh(Date.now())]), Math.max(waitBudgetMs, 12_000));
       return json(satStorms.get(id && /^\d{11}$/.test(id) ? id : null), 200, { 'cache-control': 'public, max-age=60' });
     }
+    if (path === '/api/satelite/seguir') {
+      // Una sola tormenta, de imagen en imagen, desde que se la ve hasta ahora (o hasta que se apagó).
+      const id = url.searchParams.get('id') ?? '', lon = Number(url.searchParams.get('lon') || NaN), lat = Number(url.searchParams.get('lat') || NaN);
+      if (!/^\d{11}$/.test(id) || !Number.isFinite(lon) || !Number.isFinite(lat)) return json({ error: 'falta qué tormenta seguir' }, 400);
+      const s = await seguidor.de(id, lon, lat);
+      return s ? json(s, 200, { 'cache-control': 'public, max-age=60' }) : json({ error: 'en esa imagen no hay una tormenta ahí' }, 404);
+    }
     if (path === '/api/satelite/traza') {
       // Por dónde pasaron los topes que sobresalen en las últimas 2 h.
       const id = url.searchParams.get('id');
@@ -984,9 +1000,10 @@ export function createApi(opts: ApiOptions): Api {
         return json(glm.near(lon, lat), 200, { 'cache-control': 'public, max-age=20' });
       }
       if (path === '/api/rayos/largos') {
-        // Rayos largos y megarrayos (100 km o más) de la última media hora.
+        // Rayos largos y megarrayos (100 km o más) de la última media hora; con `min`, también los megarrayos de más atrás.
+        const min = Number(url.searchParams.get('min'));
         await Promise.race([glm.refresh(Date.now(), 30), new Promise((r) => setTimeout(r, waitBudgetMs))]);
-        return json(glm.longFlashes(30), 200, { 'cache-control': 'public, max-age=30' });
+        return json(glm.largosDe((RR_HISTORY as readonly number[]).includes(min) ? min : 30), 200, { 'cache-control': 'public, max-age=30' });
       }
       if (path.startsWith('/api/satelite/')) return satelite(url);
       if (path === '/api/health') return json({ ok: true, sources: [...feeds.map((f) => f.status), ...vecinos.map((v) => v.status), rain.status, glm.status, sat.status] }, 200, { 'cache-control': 'no-store' });

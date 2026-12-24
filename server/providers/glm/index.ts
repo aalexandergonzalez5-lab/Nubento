@@ -8,6 +8,7 @@
 import type { LightningResponse } from '../../../shared/rayos.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import type { HistoriaRayos } from './historia.ts';
+import type { HistoriaLargos } from './historia-largos.ts';
 import { parseGlm, type Flash, type GlmData, type Groups } from './parse.ts';
 import { longFlashes, MEGA_KM, type LongFlash } from './largos.ts';
 import { SAFE_KM, type LongFlashesResponse, type NearLightning } from '../../../shared/rayos.ts';
@@ -83,6 +84,8 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
   return out;
 }
 
+const slim = (x: LongFlash, path: boolean) => ({ t: new Date(x.t0).toISOString(), s: Math.round((x.t1 - x.t0) / 100) / 10, km: x.km, lon: x.lon, lat: x.lat, a: x.a, b: x.b, parts: x.parts, ...(path ? { pts: x.pts, edges: x.edges } : {}) });
+
 export class GlmFeed {
   private files = new Map<string, { start: number; end: number; flashes: Flash[]; groups?: Groups }>();
   private largos: { key: string; at: number; body: LongFlashesResponse } | null = null;
@@ -96,6 +99,7 @@ export class GlmFeed {
   private lastRefresh = 0;
   /** Las 24 h en disco (solo en el servidor que anda siempre). */
   hist: HistoriaRayos | null = null;
+  histLargos: HistoriaLargos | null = null;
   private inflight: Promise<void> | null = null;
   status: SourceStatus = {
     id: 'goes-glm',
@@ -186,6 +190,31 @@ export class GlmFeed {
       if (xs) await h.guardar(m, xs);
     }
     await h.podar();
+    const g = this.histLargos;
+    if (!g) return;
+    await g.lista;
+    // Un minuto se cierra cuando llegó también el siguiente: un rayo puede seguir en el archivo que viene.
+    const faltan = Array.from({ length: Math.max(0, fin - ini - 1) }, (_, i) => ini + 1 + i).filter((m) => !g.tiene(m) && this.deArchivos((m - 1) * 60_000, (m + 2) * 60_000 - 1));
+    if (faltan.length) {
+      const megas = this.megas();
+      for (const m of faltan) await g.guardar(m, megas.filter((x) => Math.floor(Date.parse(x.t) / 60_000) === m));
+    }
+    await g.podar();
+  }
+
+  /** Todos los megarrayos de los archivos que hay en memoria, con su forma. */
+  private megas() {
+    return longFlashes([...this.files].filter(([, f]) => f.groups).map(([key, f]) => ({ key, g: f.groups! })), MEGA_KM).map((x) => slim(x, true));
+  }
+
+  /** Los de la última media hora y, de más atrás, los megarrayos guardados (hasta `min` minutos). */
+  largosDe(min: number): LongFlashesResponse {
+    const b = this.longFlashes(30), h = this.histLargos;
+    if (!h || !b.latest || min <= 30) return b;
+    const latest = Date.parse(b.latest), corte = Math.max(latest - 30 * 60_000, Date.parse(b.coveredFrom!)), desde = Math.max(latest - min * 60_000, h.corrido(corte));
+    // Los más viejos salen de lo guardado aunque falte algún minuto en el medio; `coveredFrom` dice desde cuándo está todo.
+    const viejos = h.entre(latest - min * 60_000, corte);
+    return { ...b, windowMin: min, coveredFrom: new Date(desde).toISOString(), flashes: [...b.flashes, ...viejos].sort((x, y) => y.km - x.km) };
   }
 
   private deArchivos(from: number, to: number): Flash[] | null {
@@ -217,7 +246,6 @@ export class GlmFeed {
     const day = new Date(latest - 3 * 3600_000).toISOString().slice(0, 10);
     if (!this.best || this.best.day !== day) this.best = { day, since: Math.max(this.bornAt, Date.parse(`${day}T03:00:00Z`)), f: null };
     if (all[0] && (!this.best.f || all[0].km > this.best.f.km)) this.best.f = all[0];
-    const slim = (x: LongFlash, path: boolean) => ({ t: new Date(x.t0).toISOString(), s: Math.round((x.t1 - x.t0) / 100) / 10, km: x.km, lon: x.lon, lat: x.lat, a: x.a, b: x.b, parts: x.parts, ...(path ? { pts: x.pts, edges: x.edges } : {}) });
     const body: LongFlashesResponse = {
       generatedAt: new Date(now).toISOString(),
       latest: latest ? new Date(latest).toISOString() : null,
