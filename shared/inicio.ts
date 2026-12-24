@@ -141,6 +141,8 @@ export interface CieloSat {
   tapa: number;
   tipo: NubeId | null;
   partes: ParteCielo[];
+  /** Hacia dónde y a cuánto van las nubes, medido entre las dos últimas imágenes. null: casi quietas o no se sabe. */
+  mov: { kmh: number; hacia: number } | null;
   /** Lo que llegaría en una hora si las nubes siguen como van, y de dónde. null: casi no se mueven o no se sabe. */
   luego: { cubierto: number; tipo: NubeId | null; de: number } | null;
   /** Llueve ahí según la lluvia estimada. */

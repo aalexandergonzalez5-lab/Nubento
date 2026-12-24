@@ -52,10 +52,11 @@ export function cieloDe(c: CampoNubes | null, ns: { lon: number; lat: number; r?
     }
   let luego: CieloSat['luego'] = null;
   const kmh = v ? Math.hypot(v[0] * KM * Math.cos(lat * RAD), v[1] * KM) * 60 : 0;
+  const hacia = v ? Math.round((Math.atan2(v[0] * Math.cos(lat * RAD), v[1]) / RAD + 360) % 360) : 0;
   if (v && kmh >= 10 && kmh <= 160) {
     // Lo que ahora está a una hora de acá, por donde vienen.
     const p = resumir(celdas(c, ns, lon - v[0] * 60, lat - v[1] * 60, ENCIMA));
-    luego = { cubierto: p.cubierto, tipo: p.tipo, de: Math.round((Math.atan2(-v[0] * Math.cos(lat * RAD), -v[1]) / RAD + 360) % 360) };
+    luego = { cubierto: p.cubierto, tipo: p.tipo, de: (hacia + 180) % 360 };
   }
-  return { hora: new Date(c.t).toISOString(), cubierto: aca.cubierto, tapa: aca.tapa, tipo: aca.tipo, partes, luego, llueve: aca.cubierto > 0.5 && (mmh ?? 0) >= 0.5 };
+  return { hora: new Date(c.t).toISOString(), cubierto: aca.cubierto, tapa: aca.tapa, tipo: aca.tipo, partes, mov: kmh >= 5 && kmh <= 160 ? { kmh: Math.round(kmh), hacia } : null, luego, llueve: aca.cubierto > 0.5 && (mmh ?? 0) >= 0.5 };
 }

@@ -89,12 +89,37 @@ export interface CieloOpts {
   /** Hacia dónde se mira. */
   lado: 'N' | 'S';
   sat: CieloSat | null;
+  /** El viento de abajo, por si el satélite no pudo medir cómo se mueven las nubes. */
+  mov: { kmh: number; hacia: number } | null;
   tormentas: TormentaCerca[];
   /** Viento medido (km/h), para el molino; null si no hay dato. */
   viento: number | null;
 }
 
-export function cieloSvg(o: CieloOpts): string {
+/** El dibujo en capas, de atrás para adelante: así las nubes se mueven sin volver a dibujar nada (liviano para cualquier celular). */
+export interface CieloCapas {
+  fondo: string;
+  lejos: string;
+  /** El doble de ancho, y se repite: puede pasar sin fin. */
+  cerca: string;
+  lluvia: string;
+  frente: string;
+  /** Hacia dónde pasan las nubes de encima (px por segundo; positivo: a la derecha). 0: quietas. */
+  paso: number;
+  /** Segundos por vuelta del molino; 0: quieto. */
+  giro: number;
+}
+export const molinoSvg = () => `<svg class="ci-molino" viewBox="-16 -16 32 32" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<path transform="rotate(${i * 36})" d="M-1-3 -3-14h6L1-3z"/>`).join('')}</svg>`;
+
+/** Cuánto se corre en el dibujo lo que se mueve hacia un rumbo. Va acelerado, como una animación del satélite. */
+export function pasoDe(mov: { kmh: number; hacia: number } | null, lado: 'N' | 'S'): number {
+  if (!mov || mov.kmh < 3) return 0;
+  // Si vienen de frente casi no se correrían de costado: igual se ven pasar, más despacio.
+  const x = Math.sin(mov.hacia * RAD) * (lado === 'S' ? -1 : 1), k = Math.max(0.35, Math.abs(x));
+  return Math.round((x < 0 ? -1 : 1) * Math.max(3, Math.min(26, mov.kmh * k * 0.25)) * 10) / 10;
+}
+
+export function cieloCapas(o: CieloOpts): CieloCapas {
   const { w, h, astro: a } = o;
   const piso = h - 24, sur = o.lado === 'S';
   const cx = w / 2;
@@ -130,47 +155,51 @@ export function cieloSvg(o: CieloOpts): string {
       s += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)})" opacity="${(0.4 + 0.6 * tapado).toFixed(2)}"><circle r="62" fill="url(#ci-s)"/><circle r="15" fill="#ffc83d"/></g>`;
     }
   }
+  const fondo = s, luz = `<g style="--l:${c.luz.toFixed(2)}"`;
+  let lejos = '', cerca = '';
+  /** Una nube de encima, y sus repeticiones a cada lado. */
+  const pasa = (f: (x: number) => string, x: number) => f(x - w) + f(x) + f(x + w);
   if (o.sat) {
     // Las de lejos quedan cerca del horizonte y más chicas; las altas, más arriba.
     const partes = o.sat.partes.map((p) => ({ p, x: lado(p.az) })).filter((q) => q.x !== null && q.p.tipo !== 'cb').sort((m, n) => n.p.km - m.p.km);
-    s += `<g style="--l:${c.luz.toFixed(2)}">`;
     for (const { p, x } of partes) {
-      const cerca = p.km < 40, y = piso - 12 - Ry * Math.sin(Math.min(70, (Math.atan2(p.alto, p.km) / RAD) * 1.7) * RAD), z = (cerca ? 0.8 : 0.5) * (w < 600 ? 0.85 : 1.25), id = p.tipo as Exclude<NubeId, 'cb'>;
-      s += nubeDe(id, x!, y, z, 0.55 + 0.4 * p.cubierto);
-      if (p.cubierto > 0.65) s += nubeDe(id, x! + (x! < cx ? 1 : -1) * R * 0.24, y + 7, z * 0.85, 0.5 + 0.3 * p.cubierto);
+      const y = piso - 12 - Ry * Math.sin(Math.min(70, (Math.atan2(p.alto, p.km) / RAD) * 1.7) * RAD), z = (p.km < 40 ? 0.8 : 0.5) * (w < 600 ? 0.85 : 1.25), id = p.tipo as Exclude<NubeId, 'cb'>;
+      lejos += nubeDe(id, x!, y, z, 0.55 + 0.4 * p.cubierto);
+      if (p.cubierto > 0.65) lejos += nubeDe(id, x! + (x! < cx ? 1 : -1) * R * 0.24, y + 7, z * 0.85, 0.5 + 0.3 * p.cubierto);
     }
     // Lo que se tiene encima, arriba de todo.
     const id = o.sat.tipo === 'cb' ? 'ns' : (o.sat.tipo ?? 'cu');
     if (o.cubierto > 0.12) {
       const n = Math.max(1, Math.round(o.cubierto * Math.max(4, w / 170)));
-      for (let i = 0; i < n; i++) s += nubeDe(id, ((i * 0.37 + 0.3) % 1) * w, 40 + ((i * 53) % Math.max(30, piso * 0.36)), w < 600 ? 1 : 1.35, 0.85);
+      for (let i = 0; i < n; i++) cerca += pasa((x) => nubeDe(id, x, 40 + ((i * 53) % Math.max(30, piso * 0.36)), w < 600 ? 1 : 1.35, 0.85), ((i * 0.37 + 0.3) % 1) * w);
     }
-    s += '</g>';
+    lejos = `${luz}>${lejos}</g>`;
+    cerca = `${luz}>${cerca}</g>`;
   } else {
     const nn = o.tormenta ? 1 : o.nubes;
     if (nn > 0.1) {
       const cant = nn > 0.9 ? 6 : nn > 0.6 ? 4 : 2;
-      s += `<g class="ci-nubes${o.tormenta ? ' ci-tor' : ''}" style="--l:${c.luz.toFixed(2)}">${Array.from({ length: cant }, (_, i) => nubeSvg(((i * 0.37 + 0.12) % 1) * w, 76 + ((i * 53) % Math.max(30, piso - 110)), (0.8 + ((i * 7) % 5) * 0.13) * (w > 700 ? 1.4 : 1), 0.62, i)).join('')}</g>`;
+      cerca = `${luz} class="ci-nubes${o.tormenta ? ' ci-tor' : ''}">${Array.from({ length: cant }, (_, i) => pasa((x) => nubeSvg(x, 76 + ((i * 53) % Math.max(30, piso - 110)), (0.8 + ((i * 7) % 5) * 0.13) * (w > 700 ? 1.4 : 1), 0.62, i), ((i * 0.37 + 0.12) % 1) * w)).join('')}</g>`;
     }
   }
+  s = '';
   // Las tormentas a la vista: más grandes cuanto más cerca.
   const ts = o.tormentas.flatMap((t) => { const x = lado(t.hacia); return t.km > 0 && x !== null ? [{ t, x: Math.max(44, Math.min(w - 44, x)), alto: Math.max(34, Math.min(92, piso - (w < 700 ? 148 : 70), 100 - 13 * Math.log2(Math.max(10, t.km) / 10))) }] : []; }), dichas: number[] = [];
   for (const { t, x, alto } of ts.slice(0, 5).sort((m, n) => n.t.km - m.t.km)) {
-    s += `<g transform="translate(${x.toFixed(0)} ${piso})" style="--l:${Math.max(0.12, c.luz * (o.tormenta ? 0.72 : 1)).toFixed(2)}" class="to" data-ir="tormentas">${torre(alto, t.rayosMin > 0)}</g>`;
+    s += `<g transform="translate(${x.toFixed(0)} ${piso})" style="--l:${Math.max(0.12, c.luz * (o.tormenta ? 0.72 : 1)).toFixed(2)};--r:${Math.max(2.5, Math.min(9, 60 / Math.max(1, t.rayosMin))).toFixed(1)}s;--e:-${(x % 7).toFixed(1)}s" class="to${t.rayosMin > 0 ? ' rayo' : ''}" data-ir="tormentas">${torre(alto, t.rayosMin > 0)}</g>`;
   }
   for (const { t, x, alto } of ts.slice(0, 5)) {
     if (dichas.some((d) => Math.abs(d - x) < 62)) continue;
     dichas.push(x);
     s += `<text x="${x.toFixed(0)}" y="${(piso - alto - 5).toFixed(0)}" class="to-t">${Math.round(t.km)} km${t.eta !== null && !t.baja && t.firme !== false ? ' · viene' : ''}</text>`;
   }
-  if (o.sat?.llueve) s += `<g class="ci-llu">${Array.from({ length: Math.round(w / 14) }, (_, i) => `<path d="M${((i * 61.8) % w).toFixed(0)} ${20 + ((i * 47) % Math.max(20, piso - 50))}l-4 15"/>`).join('')}</g>`;
-  // Horizonte: pampa, una arboleda y el molino, que gira según el viento medido.
+  // El doble de alta: cae y se repite.
+  const lluvia = o.sat?.llueve ? `<g class="ci-llu">${Array.from({ length: Math.round(w / 12) }, (_, i) => { const x = ((i * 61.8) % w).toFixed(0), y = (i * 47) % h; return `<path d="M${x} ${y - h}l-4 15M${x} ${y}l-4 15M${x} ${y + h}l-4 15"/>`; }).join('')}</g>` : '';
+  // Horizonte: pampa, una arboleda y la torre del molino. Las aspas van aparte y giran según el viento medido.
   const mx = w * 0.32;
-  const giro = o.viento === null || o.viento < 2 ? 0 : Math.max(0.8, 60 / o.viento);
   s += `<path class="ci-piso" d="M0 ${piso}Q${w * 0.25} ${piso - 5} ${w * 0.5} ${piso - 1}T${w} ${piso - 3}V${h}H0z"/>
-    <g class="ci-sil"><path d="M${w * 0.64} ${piso}c-3-9 3-13 8-12 1-9 12-11 17-4 7-4 14 1 13 7 6 0 9 5 7 9z"/><path d="M${mx - 9} ${piso + 1}L${mx - 1.3} ${piso - 42}h2.6L${mx + 9} ${piso + 1}h-2l-2.4-13h-9.2l-2.4 13z"/></g>
-    <g transform="translate(${mx} ${piso - 45})"><g class="ci-molino${giro ? '' : ' quieto'}" style="--v:${giro.toFixed(1)}s">${Array.from({ length: 10 }, (_, i) => `<path transform="rotate(${i * 36})" d="M-1-3 -3-14h6L1-3z"/>`).join('')}</g></g>`;
+    <g class="ci-sil"><path d="M${w * 0.64} ${piso}c-3-9 3-13 8-12 1-9 12-11 17-4 7-4 14 1 13 7 6 0 9 5 7 9z"/><path d="M${mx - 9} ${piso + 1}L${mx - 1.3} ${piso - 42}h2.6L${mx + 9} ${piso + 1}h-2l-2.4-13h-9.2l-2.4 13z"/></g>`;
   // Para qué lado es cada cosa, en el suelo.
   s += (sur ? [['E', 90], ['SE', 135], ['S', 180], ['SO', 225], ['O', 270]] as const : [['O', 270], ['NO', 315], ['N', 0], ['NE', 45], ['E', 90]] as const).map(([t, az]) => `<text x="${lado(az)!.toFixed(1)}" y="${piso + 18}" class="ci-card${t.length > 1 ? ' c2' : ''}">${t}</text>`).join('');
-  return s;
+  return { fondo, lejos, cerca, lluvia, frente: s, paso: pasoDe(o.sat?.mov ?? o.mov, o.lado), giro: o.viento === null || o.viento < 2 ? 0 : Math.max(0.8, 60 / o.viento) };
 }

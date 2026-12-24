@@ -26,7 +26,7 @@ import { comoHtml } from './como.ts';
 import { fuentesHtml } from './fuentes-mapas.ts';
 import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraHtml } from './severo.ts';
 import type { MapaRiesgo } from './mapa-riesgo.ts';
-import { cieloSvg, lunaSvg } from './cielo.ts';
+import { cieloCapas, molinoSvg, lunaSvg } from './cielo.ts';
 import { ahoraDatos, cercanasHtml, cieloAhora, estacionHtml, porModeloHtml, proximasHtml, SIN_ESTACION } from './numeros.ts';
 import { alrededorSvg, dichoTormenta, paraMirar, resumen } from './alrededor.ts';
 import { cambioLuz, contraAyer, duracion, fecha, hora, n0, n1, nombreDia, rayoCerca, veredicto, type Veredicto } from './texto.ts';
@@ -121,7 +121,7 @@ export class Inicio {
     this.host = host;
     this.c = c;
     host.innerHTML = `
-      <div class="ini-cielo"><svg class="ci" role="img"></svg>
+      <div class="ini-cielo"><svg class="ci" data-c="fondo" role="img"></svg><div class="ci-mov" aria-hidden="true"><svg class="ci ci-lejos" data-c="lejos"></svg><svg class="ci ci-lejos b" data-c="lejos"></svg><svg class="ci ci-cerca" data-c="cerca"></svg><svg class="ci ci-cae" data-c="lluvia"></svg></div><svg class="ci" data-c="frente" aria-hidden="true"></svg>${molinoSvg()}
         <header class="ini-top"><span class="ini-marca" aria-hidden="true">${markSvg('ini-mark')}</span>
           <button type="button" class="ini-lugar" data-i="buscar"></button>
           <button type="button" class="ini-b" data-i="campana" aria-label="Avisos al celu">${ICO.campana}<i></i></button>
@@ -168,6 +168,9 @@ export class Inicio {
         const svg = (e.target as Element).closest<SVGSVGElement>('.di-svg');
         if (svg) this.leer(svg, e.clientX);
       });
+    // Lo que no se ve no se anima: así no gasta batería ni traba el celular.
+    const ojo = new IntersectionObserver((xs) => { for (const x of xs) x.target.classList.toggle('fuera', !x.isIntersecting); }, { root: host });
+    for (const x of host.querySelectorAll('.ini-cielo, [data-s=nubi]')) ojo.observe(x);
     new ResizeObserver(() => this.visible && this.pintarCielo()).observe(host.querySelector('.ini-cielo')!);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && this.visible) this.actualizar();
@@ -387,7 +390,6 @@ export class Inicio {
     const q = this.lugar ?? CAPITAL;
     const d = this.dato;
     const alt = this.astro?.sol.alt ?? Math.asin(cosZenith(q.lat, q.lon, Date.now())) * (180 / Math.PI);
-    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     // Si hay una tormenta para mirar, se mira hacia ella; si no, al norte, por donde pasa el Sol.
     const tm = paraMirar(d?.tormentas?.lista ?? []), lado = this.lado ?? (tm && tm.km > 0 && Math.cos((tm.hacia * Math.PI) / 180) < -0.05 ? 'S' : 'N');
     const vuelta = box.querySelector<HTMLElement>('[data-i=vuelta]')!;
@@ -395,10 +397,24 @@ export class Inicio {
     vuelta.title = `Mirar al ${lado === 'N' ? 'sur' : 'norte'}`;
     vuelta.setAttribute('aria-label', vuelta.title);
     const cub = d ? (cieloAhora(d, Date.now())?.cubierto ?? 0) : 0;
-    const html = cieloSvg({ w, h, lado, sat: d?.cielo ?? null, tormentas: d?.tormentas?.lista ?? [], alt, astro: this.astro, nubes: d?.cielo ? d.cielo.tapa : cub, cubierto: cub, tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? d?.modelo?.viento ?? null });
-    if (svg.dataset.k === html) return;
-    svg.dataset.k = html;
-    svg.innerHTML = html;
+    const vi = d?.estacion?.viento != null && d.estacion.dir !== null ? d.estacion : d?.modelo;
+    const cs = cieloCapas({ mov: vi?.viento && vi.dir !== null ? { kmh: vi.viento, hacia: (vi.dir + 180) % 360 } : null, w, h, lado, sat: d?.cielo ?? null, tormentas: d?.tormentas?.lista ?? [], alt, astro: this.astro, nubes: d?.cielo ? d.cielo.tapa : cub, cubierto: cub, tormenta: !!d?.rayos?.within, viento: d?.estacion?.viento ?? d?.modelo?.viento ?? null });
+    // Cada capa se vuelve a dibujar solo si cambió: lo que se está moviendo no salta.
+    for (const e of box.querySelectorAll<SVGSVGElement & { visto?: string }>('[data-c]')) {
+      const c = e.dataset.c as 'fondo' | 'lejos' | 'cerca' | 'lluvia' | 'frente', k = `${w},${h},${cs[c]}`;
+      if (e.visto === k) continue;
+      e.visto = k;
+      e.setAttribute('viewBox', `0 0 ${c === 'cerca' ? 2 * w : w} ${c === 'lluvia' ? 2 * h : h}`);
+      e.innerHTML = cs[c];
+    }
+    const mv = box.querySelector<HTMLElement>('.ci-mov')!, px = Math.abs(cs.paso);
+    const mo = box.querySelector<SVGSVGElement>('.ci-molino')!;
+    mo.classList.toggle('quieto', !cs.giro);
+    mo.style.setProperty('--v', `${cs.giro.toFixed(1)}s`);
+    mv.classList.toggle('va', px > 0);
+    mv.style.setProperty('--t', px ? `${(w / px).toFixed(1)}s` : '0s');
+    mv.style.setProperty('--d', `${(cs.paso * 2.5).toFixed(0)}px`);
+    mv.style.setProperty('--s', cs.paso < 0 ? 'normal' : 'reverse');
     const s = this.astro?.sol, l = this.astro?.luna;
     svg.setAttribute('aria-label', `El cielo mirando al ${lado === 'N' ? 'norte' : 'sur'}${s && l ? `: Sol ${s.alt > 0 ? `a ${Math.round(s.alt)}° de altura` : 'debajo del horizonte'}, Luna ${l.alt > 0 ? `a ${Math.round(l.alt)}°` : 'debajo del horizonte'}` : ''}`);
   }
