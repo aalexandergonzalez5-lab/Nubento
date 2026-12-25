@@ -169,3 +169,9 @@ franja de los Comechingones. O sea: en las tres emisiones vistas (16/12 09:18, 1
 Patagonia trajo el contenido de la llanura, y ninguna trajo el este de San Luis. El respaldo con la emisión anterior
 solo sirve si alguna emisión viene bien; el historial de PRIV lo va a mostrar. La de 20:59 no se habría detectado como
 copia (no había otro grupo igual): se ve en el historial porque "Tormenta Patagonia" lista provincias de la llanura.
+
+## Página «Fuentes y permisos»
+`public/fuentes/index.html` (`/fuentes/`): todas las fuentes, para qué se usan, su licencia y cómo pedir que algo se corrija o se saque.
+Si se suma una fuente hay que agregarla ahí (lo controla `server/test/fuentes-pagina.test.ts`). Si cambian los paquetes: `npm run licencias`.
+Sin licencia escrita encontrada al 25/12/2026: INA, INUMET, DMH, INMET, SGB, DMC, Marina de Brasil e IBGE. Conviene pedirles permiso por
+escrito antes de cobrar por esos datos.

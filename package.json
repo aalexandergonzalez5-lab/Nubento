@@ -4,6 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
+    "licencias": "node scripts/build-licencias.mjs",
     "test": "node --test 'server/test/*.test.ts' 'src/**/*.test.ts'",
     "dev": "vite",
     "api": "node --watch server/index.ts",
