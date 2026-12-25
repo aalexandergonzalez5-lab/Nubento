@@ -94,10 +94,10 @@ export class FondoRiesgo {
   private lista = false;
   private alEstar: (() => void)[] = [];
 
-  constructor(caja: HTMLElement, vista: [number, number, number, number], fundido: number, fijo?: { pixelRatio: number }) {
+  constructor(caja: HTMLElement, vista: [number, number, number, number], fundido: number, fijo?: { pixelRatio: number }, limite = LIMITES) {
     ml.setWorkerUrl(workerUrl);
     this.map = new ml.Map({
-      container: caja, style: estilo(fundido), bounds: vista, maxBounds: fijo ? undefined : LIMITES, minZoom: 2, maxZoom: 8.5,
+      container: caja, style: estilo(fundido), bounds: vista, maxBounds: fijo ? undefined : limite, minZoom: 2, maxZoom: 8.5,
       dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: false, interactive: !fijo,
       // Más de 2 no se nota y le cuesta al celu.
       pixelRatio: fijo?.pixelRatio ?? Math.min(devicePixelRatio || 1, 2), fadeDuration: fijo ? 0 : 120,
@@ -145,6 +145,32 @@ export class FondoRiesgo {
     this.cuando(() => {
       this.map.getSource<GeoJSONSource>('corredor')!.setData(x?.zona ?? VACIO);
       this.map.getSource<GeoJSONSource>('reales')!.setData(x?.reales ?? VACIO);
+    });
+  }
+  /** Un dibujo ya en Mercator entre [oeste, sur, este, norte]: recortado en la costa, o encima del mar. */
+  mancha(cv: HTMLCanvasElement | null, [o, s, e, n]: [number, number, number, number], sobreAgua: boolean) {
+    this.cuando(() => {
+      const m = this.map, src = m.getSource<ml.ImageSource>('mancha');
+      if (!cv) { if (src) m.setLayoutProperty('mancha', 'visibility', 'none'); return; }
+      const url = cv.toDataURL();
+      if (src) src.updateImage({ url });
+      else {
+        m.addSource('mancha', { type: 'image', url, coordinates: [[o, n], [e, n], [e, s], [o, s]] });
+        m.addLayer({ id: 'mancha', type: 'raster', source: 'mancha', paint: { 'raster-opacity': 0.86, 'raster-fade-duration': 0 } }, 'agua');
+      }
+      m.moveLayer('mancha', sobreAgua ? 'depto-br-s' : 'agua');
+      m.setLayoutProperty('mancha', 'visibility', 'visible');
+    });
+  }
+  /** Focos de calor: [longitud, latitud, cuántos, potencia]. */
+  focos(xs: [number, number, number, number][] | null) {
+    this.cuando(() => {
+      const m = this.map, data: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: (xs ?? []).map(([x, y, n]) => ({ type: 'Feature', properties: { n }, geometry: { type: 'Point', coordinates: [x, y] } })) }, src = m.getSource<GeoJSONSource>('focos');
+      if (src) return void src.setData(data);
+      if (!xs) return;
+      m.addSource('focos', { type: 'geojson', data });
+      const r = (z: number) => ['interpolate', ['linear'], ['get', 'n'], 1, 1.6 * z, 10, 3 * z, 60, 5 * z];
+      m.addLayer({ id: 'focos', type: 'circle', source: 'focos', paint: { 'circle-color': ['interpolate', ['linear'], ['get', 'n'], 1, '#ffb347', 10, '#ff7a1a', 40, '#ff2d1a'], 'circle-stroke-color': '#3a0a00', 'circle-stroke-width': 0.6, 'circle-radius': zoom(3, r(1), 8, r(2.6)) } }, 'vos');
     });
   }
   /** Los tornados que ya pasaron, abajo del dedo. */

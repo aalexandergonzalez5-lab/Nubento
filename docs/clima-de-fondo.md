@@ -16,3 +16,20 @@ Pestaña **Climatología** del inicio (`src/inicio/oscilaciones.ts`, textos y di
 - **Criterios de Nubento**: AAO entre −0,5 y 0,5 es «cerca de cero»; el lugar de la MJO en el mapa es aproximado; el cinturón de vientos es un dibujo.
 - «Las señales» de El Niño: el corte de medio grado del agua de arriba es el de la NOAA; los demás son nuestros.
 - Costas: Natural Earth (`scripts/costas-clima.mjs`).
+
+## Mapas del satélite y la lluvia
+
+Botón **Satélite y lluvia** (`src/inicio/mapas-clima.ts`, textos y colores en `mapas-clima-texto.ts`). `GET /api/clima/mapas`, armado de fondo cada 3 h por `server/providers/mapas-clima.ts`; cada capa se vuelve a bajar solo si cambió su fecha. La ubicación no sale del teléfono: los valores de la zona se leen de la grilla.
+
+| Mapa | De dónde | Contra qué |
+|---|---|---|
+| Lluvia, 30/90/365 días | NOAA CPC, `Global_Precip_Monitoring` (GeoTIFF, estaciones, 0,5°) | Lo normal según la NOAA |
+| Suelo (hasta 1 m) | NASA SMAP L4, por GIBS | La misma fecha de los 10 años anteriores |
+| Plantas (NDVI) | VIIRS de NOAA-20, 16 días, por GIBS | La misma fecha desde 2018 |
+| Mar y hielo | MUR25, por GIBS | Mar: lo normal de la propia fuente (corta en ±3°). Hielo: los 10 años anteriores |
+| Fuegos | VIIRS de NOAA-20 y NOAA-21 (FIRMS), dos días, por GIBS | — |
+
+- GIBS sirve dibujos: cada color se pasa a su valor con la tabla oficial de la capa. Si más del 5 % de los píxeles no está en la tabla, no se muestra.
+- **Agua en el campo** es un índice de Nubento: 60 % cuánto se aparta el suelo de lo normal (en desvíos, con piso de 0,02 m³/m³) y 40 % la lluvia de 90 días (solo donde lo normal es 40 mm o más). Cortes en ±0,5 y ±1,2. No es un índice oficial de sequía.
+- El hielo se da en % contra otros años de la misma fuente y no en km²: la superficie que da MUR25 no coincide con la que publica el NSIDC.
+- El mismo mar y el mismo hielo se pintan adentro de los dibujos de El Niño y de la Antártica.

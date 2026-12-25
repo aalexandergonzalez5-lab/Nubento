@@ -1,21 +1,26 @@
 /** Pestaña «Climatología», arriba: El Niño, la oscilación antártica y la de Madden-Julian, y el botón del corredor de tornados. */
 import { fuerzaMjo, type ClimaResponse } from '../../shared/clima.ts';
 import { leerNino } from '../rios/nino.ts';
+import type { MapasClima } from '../../shared/mapas-clima.ts';
+import { PACIFICO, POLO, abre } from '../../shared/mapas-clima.ts';
+import { MAR, diceHielo, pintar } from './mapas-clima-texto.ts';
 import { leer, type GrafClima } from './grafico-clima.ts';
 import { aaoTema, diaDe, ensoTema, escalaRueda, grafCalor, grafDias, grafFuerza, grafIos, grafMeses, grafSemanas, mjoTema, nubeEn, resumen, type Tema } from './oscilaciones-texto.ts';
 
-const TEMAS: [Tema, string][] = [['enso', 'El Niño'], ['aao', 'Antártica'], ['mjo', 'Madden-Julian'], ['tornados', 'Tornados']];
+const TEMAS: [Tema, string][] = [['mapas', 'Satélite y lluvia'], ['enso', 'El Niño'], ['aao', 'Antártica'], ['mjo', 'Madden-Julian'], ['tornados', 'Tornados']];
 
 export class Oscilaciones {
   private host: HTMLElement;
-  private alCambiar: (tornados: boolean) => void;
-  private tema: Tema = 'enso';
+  private alCambiar: (t: Tema) => void;
+  tema: Tema = 'mapas';
+  private mar: { img: string; dia: string } | null = null;
+  private hielo: { img: string; dia: string; dice: string; graf: GrafClima } | null = null;
   private d: ClimaResponse | null = null;
   private at = 0;
   private busy = false;
   private error = false;
 
-  constructor(host: HTMLElement, alCambiar: (tornados: boolean) => void) {
+  constructor(host: HTMLElement, alCambiar: (t: Tema) => void) {
     this.host = host;
     this.alCambiar = alCambiar;
     host.innerHTML = '<div class="oc-bt" role="group" aria-label="Qué mirar"></div><div class="oc-cu" aria-live="polite"></div>';
@@ -25,7 +30,7 @@ export class Oscilaciones {
       if (!t || t === this.tema) return;
       this.tema = t;
       this.pintar();
-      this.alCambiar(t === 'tornados');
+      this.alCambiar(t);
     });
     const lee = (e: PointerEvent) => {
       const s = (e.target as Element).closest<SVGSVGElement>('svg[data-oc], svg[data-nino-graf]');
@@ -41,6 +46,7 @@ export class Oscilaciones {
     const d = this.d!;
     if (id === 'sem') return d.enso && grafSemanas(d.enso);
     if (id === 'cal' || id === 'ios') return d.pacifico && (id === 'cal' ? grafCalor(d.pacifico) : grafIos(d.pacifico));
+    if (id === 'hie') return this.hielo?.graf ?? null;
     if (id === 'fue') return d.mjo && grafFuerza(d.mjo);
     return d.aao && (id === 'dia' ? grafDias(d.aao) : grafMeses(d.aao));
   }
@@ -73,6 +79,21 @@ export class Oscilaciones {
     };
     this.anima = requestAnimationFrame(paso);
   }
+  /** El mar y el hielo del satélite, para pintarlos adentro de los dibujos de El Niño y de la Antártica. */
+  satelite(d: MapasClima) {
+    const img = (w: number, h: number, px: Uint8ClampedArray<ArrayBuffer>) => { const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d')!.putImageData(new ImageData(px, w, h), 0, 0); return c.toDataURL(); };
+    if (d.mar) this.mar = { dia: d.mar.dia, img: img(768, 256, pintar(abre(d.mar.pacifico), PACIFICO, MAR, 768, 256, (i, j) => [PACIFICO.oeste + (i + 0.5) / 4, PACIFICO.norte - (j + 0.5) / 4])) };
+    if (d.hielo) {
+      const x = abre(d.hielo.b), b = d.hielo.anos;
+      // Como POLAR: el radio son los grados desde el polo.
+      const en = (i: number, j: number): [number, number] | null => { const a = (i + 0.5) / 4 - 40, c = (j + 0.5) / 4 - 40, r = Math.hypot(a, c), lo = (Math.atan2(a, -c) * 180) / Math.PI; return r > 40 ? null : [lo, r - 90]; };
+      this.hielo = {
+        dia: d.hielo.dia, dice: diceHielo(d.hielo), img: img(320, 320, pintar(x, POLO, { cortes: [15, 50, 85], colores: ['#cfe3f2', '#dcecf8', '#eef6fc', '#ffffff'], ley: [] }, 320, 320, en)),
+        graf: { id: 'hie', alt: 'Hielo del mar antártico en esta fecha, año por año, contra el promedio', x: b.map(([y, v]) => [y, v]), barras: true, alReves: true, marcas: b.flatMap(([y], k) => ((b.length - 1 - k) % 2 ? [] : [[k, y] as [number, string]])), tope: 10, tx: (v) => `${Math.abs(v).toFixed(0)} % ${v < 0 ? 'menos' : 'más'} que el promedio` },
+      };
+    }
+    if (this.tema === 'enso' || this.tema === 'aao') this.pintar();
+  }
   ver() {
     if (this.busy || Date.now() - this.at < 30 * 60_000) return;
     this.busy = true;
@@ -89,6 +110,6 @@ export class Oscilaciones {
   private pintar() {
     const r = resumen(this.error && !this.d ? { enso: null, pacifico: null, chances: null, aao: null, mjo: null } : this.d), now = Date.now(), d = this.d;
     this.host.querySelector('.oc-bt')!.innerHTML = TEMAS.map(([t, n]) => `<button type="button" data-ot="${t}" aria-pressed="${t === this.tema}"><b>${n}</b><span>${r[t]}</span></button>`).join('');
-    this.host.querySelector('.oc-cu')!.innerHTML = this.tema === 'tornados' ? '' : !d ? `<p class="ini-sub">${this.error ? 'No se pudieron cargar los datos. Salí y volvé a entrar para probar de nuevo.' : 'Cargando…'}</p>` : this.tema === 'enso' ? ensoTema(d) : this.tema === 'aao' ? aaoTema(d.aao, now) : mjoTema(d.mjo, now, d.enso?.que === 'El Niño');
+    this.host.querySelector('.oc-cu')!.innerHTML = this.tema === 'tornados' || this.tema === 'mapas' ? '' : !d ? `<p class="ini-sub">${this.error ? 'No se pudieron cargar los datos. Salí y volvé a entrar para probar de nuevo.' : 'Cargando…'}</p>` : this.tema === 'enso' ? ensoTema(d, this.mar) : this.tema === 'aao' ? aaoTema(d.aao, now, this.hielo) : mjoTema(d.mjo, now, d.enso?.que === 'El Niño');
   }
 }

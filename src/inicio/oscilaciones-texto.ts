@@ -5,7 +5,7 @@ import { ensoHtml, FUERZA } from '../rios/nino.ts';
 import { PLANO, POLAR } from './costas.ts';
 import { dibujo, num, type GrafClima } from './grafico-clima.ts';
 
-export type Tema = 'enso' | 'aao' | 'mjo' | 'tornados';
+export type Tema = 'mapas' | 'enso' | 'aao' | 'mjo' | 'tornados';
 const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 export const diaDe = (d: string) => `${Number(d.slice(8))} de ${MES[Number(d.slice(5, 7)) - 1]}`;
 const m3 = (d: string) => MES[Number(d.slice(5, 7)) - 1].slice(0, 3);
@@ -19,6 +19,7 @@ export function resumen(c: ClimaResponse | null): Record<Tema, string> {
   return {
     enso: !c ? '…' : !c.enso ? 'Sin datos' : !c.enso.que ? 'Neutral' : k < 0 ? c.enso.que : `${c.enso.que === 'La Niña' ? 'Niña' : 'Niño'} ${FUERZA[k][1].toLowerCase()}`,
     aao: !c ? '…' : a ? signoAao(a.v) : 'Sin datos',
+    mapas: 'Lluvia, campo, mar y fuegos',
     mjo: !c ? '…' : m ? (fuerzaMjo(m.hoy) < 1 ? 'Débil' : LUGAR[faseMjo(m.hoy) - 1].corto) : 'Sin datos',
     tornados: 'El corredor',
   };
@@ -28,9 +29,10 @@ export function resumen(c: ClimaResponse | null): Record<Tema, string> {
 /** Las cuatro zonas del Pacífico: [oeste, este, sur, norte] en grados este. La 3.4 se encima con la 3 y la 4: se dibuja lo que queda libre. */
 const ZONAS: [string, number, number, number, number][] = [['1+2', 270, 280, -10, 0], ['3', 240, 270, -5, 5], ['3.4', 190, 240, -5, 5], ['4', 160, 190, -5, 5]];
 const calor = (v: number) => (Math.abs(v) < 0.5 ? '#9aa3ad' : v > 0 ? (v >= 4 ? '#b91c1c' : v >= 2 ? '#ea580c' : '#f59e0b') : v <= -2 ? '#1d4ed8' : '#3b82f6');
-function pacifico(e: Enso): string {
-  return `<svg viewBox="118 -30 192 62" class="oc-map" role="img" aria-label="Agua del Pacífico contra lo normal: ${ZONAS.map(([n], i) => `zona ${n}, ${num(e.zonas[i])} grados`).join('; ')}"><path d="${PLANO}" class="oc-t"/><path d="${PLANO}" class="oc-t" transform="translate(360 0)"/><path d="M118 0H310" class="oc-ec"/>
-    ${ZONAS.map(([n, w, o, s, t], i) => { const x = i ? (w + o) / 2 : 262, y = i ? -10 : 19; return `<rect x="${w}" y="${-t}" width="${o - w}" height="${t - s}" fill="${calor(e.zonas[i])}" class="oc-z"/>${i ? '' : '<path d="M275 11L266 14" class="oc-g"/>'}<text x="${x}" y="${y}" text-anchor="middle" class="oc-v">${num(e.zonas[i])}°</text>${i === 2 ? '<text x="215" y="2" text-anchor="middle" class="oc-en">3.4</text>' : ''}`; }).join('')}
+/** `mar`: el dibujo con la temperatura real del satélite, para poner de fondo. */
+function pacifico(e: Enso, mar: string | null): string {
+  return `<svg viewBox="118 -30 192 62" class="oc-map" role="img" aria-label="Agua del Pacífico contra lo normal: ${ZONAS.map(([n], i) => `zona ${n}, ${num(e.zonas[i])} grados`).join('; ')}">${mar ? `<image href="${mar}" x="118" y="-32" width="192" height="64" preserveAspectRatio="none"/>` : ''}<path d="${PLANO}" class="oc-t"/><path d="${PLANO}" class="oc-t" transform="translate(360 0)"/><path d="M118 0H310" class="oc-ec"/>
+    ${ZONAS.map(([n, w, o, s, t], i) => { const x = i ? (w + o) / 2 : 262, y = i ? -10 : 19; return `<rect x="${w}" y="${-t}" width="${o - w}" height="${t - s}" fill="${mar ? 'none' : calor(e.zonas[i])}" class="oc-z${mar ? ' oc-zm' : ''}"/>${i ? '' : '<path d="M275 11L266 14" class="oc-g"/>'}<text x="${x}" y="${y}" text-anchor="middle" class="oc-v">${num(e.zonas[i])}°</text>${i === 2 ? '<text x="215" y="2" text-anchor="middle" class="oc-en">3.4</text>' : ''}`; }).join('')}
     <text x="133" y="27" text-anchor="middle" class="oc-n">Australia</text><text x="307" y="27" text-anchor="end" class="oc-n">Sudamérica</text></svg>`;
 }
 type Parte = [n: number, fondo: string, letra: string, que: string];
@@ -60,11 +62,11 @@ export function senales(c: ClimaResponse): { t: string; v: -1 | 0 | 1; dice: str
   return out;
 }
 const senalesHtml = (x: ReturnType<typeof senales>) => `<ul class="oc-se">${x.map((q) => `<li class="${q.v > 0 ? 'c' : q.v < 0 ? 'f' : ''}"><i>${q.v > 0 ? 'Niño' : q.v < 0 ? 'Niña' : 'Neutral'}</i><span><b>${q.t}</b>${q.dice}</span></li>`).join('')}</ul>`;
-export function ensoTema(c: ClimaResponse): string {
+export function ensoTema(c: ClimaResponse, mar: { img: string; dia: string } | null = null): string {
   if (!c.enso) return '<p class="ini-sub">Ahora no se pudo leer el informe de la NOAA. Probá más tarde.</p>';
   const n = c.enso.que === 'La Niña';
   return `<h2>El Niño y La Niña</h2><p class="ini-sub">El agua del Pacífico, a la altura del ecuador, se calienta (Niño) o se enfría (Niña) durante meses y mueve las lluvias de medio mundo.</p>
-  ${pacifico(c.enso)}<p class="ini-sub oc-pie">Cuántos grados se aparta el agua de lo normal en cada zona, en la última semana. La del medio (3.4) es la que se usa para decir si hay Niño.</p>
+  ${pacifico(c.enso, mar?.img ?? null)}<p class="ini-sub oc-pie">${mar ? `Los colores son la temperatura del mar contra lo normal, medida por satélite el ${diaDe(mar.dia)}: rojo, más caliente; azul, más fría. ` : ''}Los números dicen cuántos grados se aparta cada zona, en la última semana. La del medio (3.4) es la que se usa para decir si hay Niño.</p>
   <h3>Las señales, una por una</h3><p class="ini-sub">Cuando todas apuntan al mismo lado, la señal es clara.</p>${senalesHtml(senales(c))}
   <h3>Cómo está</h3>${ensoHtml(c.enso)}
   <h3>Semana a semana</h3>${dibujo(grafSemanas(c.enso))}
@@ -81,10 +83,10 @@ export function ensoTema(c: ClimaResponse): string {
 export const ultimoAao = (a: Antartica) => (a.dias.length ? { d: a.dias.at(-1)![0], v: a.dias.at(-1)![1], dia: true } : a.meses.length ? { d: a.meses.at(-1)![0], v: a.meses.at(-1)![1], dia: false } : null);
 /** Cerca de cero (menos de medio punto) no se dice ni una cosa ni la otra: criterio de Nubento. */
 export const signoAao = (v: number) => (Math.abs(v) < 0.5 ? 'Cerca de cero' : v > 0 ? 'Positiva' : 'Negativa');
-function polo(v: number): string {
+function polo(v: number, hielo: string | null): string {
   // El cinturón es un dibujo: con positivo se cierra sobre la Antártida; con negativo se abre hacia nosotros.
   const r = 38 - Math.max(-2, Math.min(2, v)) * 5.5, fl = [20, 80, 140, 200, 260, 320];
-  return `<svg viewBox="-66 -66 132 132" class="oc-polo" role="img" aria-label="Mirando desde el Polo Sur: el cinturón de vientos está ${v >= 0.5 ? 'cerrado sobre la Antártida' : v <= -0.5 ? 'abierto hacia el norte, más cerca de nosotros' : 'más o menos en su lugar'}"><circle r="65" class="oc-mar"/><g clip-path="url(#oc-c)"><path d="${POLAR}" class="oc-t"/></g><clipPath id="oc-c"><circle r="65"/></clipPath>
+  return `<svg viewBox="-66 -66 132 132" class="oc-polo" role="img" aria-label="Mirando desde el Polo Sur: el cinturón de vientos está ${v >= 0.5 ? 'cerrado sobre la Antártida' : v <= -0.5 ? 'abierto hacia el norte, más cerca de nosotros' : 'más o menos en su lugar'}"><circle r="65" class="oc-mar"/><g clip-path="url(#oc-c)">${hielo ? `<image href="${hielo}" x="-40" y="-40" width="80" height="80"/>` : ''}<path d="${POLAR}" class="oc-t"/></g><clipPath id="oc-c"><circle r="65"/></clipPath>
     <circle r="38" class="oc-norm"/><circle r="${r.toFixed(1)}" class="oc-cin"/>${fl.map((a) => { const q = (a * Math.PI) / 180, x = r * Math.sin(q), y = -r * Math.cos(q); return `<path d="M-3.4 -3L2.6 0L-3.4 3" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${a})" class="oc-fl"/>`; }).join('')}
     <text y="2.5" text-anchor="middle" class="oc-n">Antártida</text></svg>`;
 }
@@ -115,16 +117,17 @@ export function efectoAao(v: number, est: number): string {
   if (est === 0) return p ? 'En verano, así la Patagonia suele estar más cálida, y su mitad norte más seca.' : 'En verano, así la Patagonia suele estar más fresca, y su mitad norte más húmeda.';
   return p ? 'Así la Patagonia suele estar más cálida que lo normal. En el resto, en esta época el efecto es menos claro.' : 'Así la Patagonia suele estar más fría que lo normal. En el resto, en esta época el efecto es menos claro.';
 }
-export function aaoTema(a: Antartica | null, now: number): string {
+export function aaoTema(a: Antartica | null, now: number, hielo: { img: string; dia: string; dice: string; graf: GrafClima } | null = null): string {
   const u = a && ultimoAao(a);
   if (!a || !u) return '<p class="ini-sub">Ahora no se pudo leer el índice de la NOAA. Probá más tarde.</p>';
   const s = signoAao(u.v);
   return `<h2>Oscilación antártica</h2><p class="ini-sub">Alrededor de la Antártida gira un cinturón de vientos muy fuertes. A veces se cierra sobre el polo y a veces se abre hacia nosotros.</p>
-  <section class="nn-c oc-dos">${polo(u.v)}<div><p class="nn-e">${s}</p><p class="nn-n"><b>${num(u.v)}</b></p><p class="muted small">${u.dia ? `${diaDe(u.d)}` : `promedio de ${mesDe(u.d)}`}</p><p>${s === 'Positiva' ? 'El cinturón está cerrado: los frentes fríos pasan más al sur.' : s === 'Negativa' ? 'El cinturón está abierto: los frentes fríos llegan más fácil al norte.' : 'El cinturón está más o menos en su lugar de siempre.'}</p></div>${regla(u.v)}${u.dia && a.puesto !== null ? `<p class="muted small oc-an">${rareza(a.puesto)}</p>` : ''}</section>
-  <p class="ini-sub oc-pie">La línea de rayas es su lugar normal. Es un dibujo para entenderlo, no una medición.</p>
+  <section class="nn-c oc-dos">${polo(u.v, hielo?.img ?? null)}<div><p class="nn-e">${s}</p><p class="nn-n"><b>${num(u.v)}</b></p><p class="muted small">${u.dia ? `${diaDe(u.d)}` : `promedio de ${mesDe(u.d)}`}</p><p>${s === 'Positiva' ? 'El cinturón está cerrado: los frentes fríos pasan más al sur.' : s === 'Negativa' ? 'El cinturón está abierto: los frentes fríos llegan más fácil al norte.' : 'El cinturón está más o menos en su lugar de siempre.'}</p></div>${regla(u.v)}${u.dia && a.puesto !== null ? `<p class="muted small oc-an">${rareza(a.puesto)}</p>` : ''}</section>
+  <p class="ini-sub oc-pie">La línea de rayas es su lugar normal. Los vientos son un dibujo para entenderlo, no una medición.${hielo ? ` Lo blanco es el hielo del mar que vio el satélite el ${diaDe(hielo.dia)}.` : ''}</p>
   <h3>Qué significa ahora</h3><p class="oc-q">${efectoAao(u.v, estacion(now))}</p>
   ${a.dias.length ? `<h3>Día por día</h3>${dibujo(grafDias(a))}${a.prono.length ? `<p class="ini-sub">Con rayas violetas, el pronóstico; la zona clara es todo lo que ve posible. Cuanto más ancha, menos seguro.</p><h3>Qué viene</h3><p class="oc-q">${rumbo(a)}</p><p class="ini-sub">El modelo se corre ${a.prono[0].n} veces con pequeños cambios. Esto es cuántas de esas veces da para cada lado:</p>${versiones(a)}` : ''}` : ''}
   <h3>Mes por mes</h3>${dibujo(grafMeses(a))}
+  ${hielo ? `<h3>El hielo del mar</h3><p class="oc-q">${hielo.dice}</p>${dibujo(hielo.graf)}` : ''}
   <h3>En criollo</h3>
   <ul class="oc-l"><li${s === 'Positiva' ? ' class="on"' : ''}><b>Positiva</b>vientos cerrados sobre el polo. Los frentes se quedan más al sur.</li><li${s === 'Negativa' ? ' class="on"' : ''}><b>Negativa</b>vientos abiertos hacia el norte. Los frentes y el aire frío suben más.</li></ul>
   <p class="ini-sub">Cambia en días o semanas, así que sirve para la tendencia, no para un día puntual.</p>

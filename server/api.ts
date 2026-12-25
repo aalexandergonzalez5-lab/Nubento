@@ -45,6 +45,7 @@ import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/i
 import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
 import { Rios } from './providers/rios/index.ts';
 import { Clima, bajarClima } from './providers/clima.ts';
+import { MapasDelClima, bajarMapa } from './providers/mapas-clima.ts';
 import { Sondeos, type BajarSondeos } from './providers/sondeos/index.ts';
 import { anterior, contestarSondeo, datosSondeo, esDelSondeo, sondeoCerca } from '../src/sondeos/nubi.ts';
 import { Orilla } from './providers/rios/orilla.ts';
@@ -355,6 +356,8 @@ export function createApi(opts: ApiOptions): Api {
   rios?.start();
   const clima = rios && new Clima(bajarClima, () => rios.nino.pacifico(), archivoDatos('clima/mjo.json'));
   if (clima) clima.start();
+  const mapasClima = clima && new MapasDelClima(bajarMapa, archivoDatos('clima/mapas.json'));
+  if (mapasClima) mapasClima.start();
   const sondeos = opts.sondeos && opts.polling ? new Sondeos(opts.sondeos.bajar, opts.sondeos.archivo) : null;
   void sondeos?.start();
   const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.dir ?? null, (lon, lat, t) => opts.modelos?.superficie(lon, lat, t)?.temp ?? null) : null;
@@ -1074,6 +1077,10 @@ export function createApi(opts: ApiOptions): Api {
       }
       if (path === '/api/estaciones' || path.startsWith('/api/estaciones/')) return estacionesRoute(req, url);
       if (path === '/api/sondeos' || path.startsWith('/api/sondeos/')) return sondeosRoute(url);
+      if (path === '/api/clima/mapas') {
+        const v = await mapasClima?.response();
+        return v ? json(v, 200, { 'cache-control': 'public, max-age=1800' }) : json({ error: mapasClima ? 'Se están armando los mapas' : 'No está disponible en este servidor' }, mapasClima ? 503 : 404, { 'cache-control': 'no-store' });
+      }
       if (path === '/api/clima') return clima ? json(await clima.response(), 200, { 'cache-control': 'public, max-age=600' }) : json({ error: 'No está disponible en este servidor' }, 404);
       if (path === '/api/rios' || path.startsWith('/api/rios/')) return riosRoute(req, url);
       if (path === '/api/rayos') return rayos(url);
