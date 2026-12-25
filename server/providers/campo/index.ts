@@ -223,6 +223,11 @@ export class Campo {
     const humo = [...fs].filter((f) => f[2] >= 3 || f[3] >= 40).sort((a, b) => b[2] * b[3] - a[2] * a[3]).slice(0, 90).flatMap((f) => humoDe(c!, f, now) ?? []);
     return { ...m, fwi: m.fwi.filter((d) => d.dia >= hoy).slice(0, 7), humo };
   }
+  /** Hacia dónde llevaría el viento el humo de un fuego, cada 3 h. */
+  humoDesde(lon: number, lat: number, now = Date.now()): [number, number][] | null {
+    const c = this.corridas.get('ecmwf') ?? this.corridas.get('gfs');
+    return (c && humoDe(c, [lon, lat, 1, 1], now)?.x) ?? null;
+  }
   async punto(lon: number, lat: number): Promise<PuntoCampo | null> {
     const i = cellOf(lon, lat), e = this.e;
     if (i < 0 || !e || !this.corridas.size) { this.apura(Date.now()); return null; }

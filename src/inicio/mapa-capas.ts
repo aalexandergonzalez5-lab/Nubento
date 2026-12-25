@@ -17,7 +17,8 @@ export interface Capa {
   /** Qué se pinta. `id` cambia si cambia el dibujo. */
   pinta?: { id: string; x: Int16Array; g: Grilla; e: Escala };
   focos?: Foco[];
-  humo?: Humo[];
+  humo?: Pick<Humo, 'x'>[];
+  seguidos?: { lon: number; lat: number; c: string; r: number }[];
   ley?: string;
 }
 /** Igual para cualquier escala de colores por tramos. */
@@ -27,7 +28,7 @@ const boton = (z: number, n: string, d: string) => `<button type="button" data-k
 export class MapaCapas {
   private host: HTMLElement;
   private capas: (sub: string) => Capa[];
-  private alTocar: (l: Lugar) => void;
+  private alTocar: (l: Lugar, kmDedo: number, capa: string) => void;
   private id = '';
   private sub = '';
   private fondo: FondoRiesgo | null = null;
@@ -37,7 +38,7 @@ export class MapaCapas {
   private listas = new Map<string, HTMLCanvasElement>();
 
   /** `capas` recibe el botón elegido de la segunda fila. */
-  constructor(host: HTMLElement, capas: (sub: string) => Capa[], alTocar: (l: Lugar) => void, este = TOPE[2]) {
+  constructor(host: HTMLElement, capas: (sub: string) => Capa[], alTocar: (l: Lugar, kmDedo: number, capa: string) => void, este = TOPE[2]) {
     this.este = este;
     this.host = host;
     this.capas = capas;
@@ -72,7 +73,16 @@ export class MapaCapas {
     q('que').textContent = c.que;
     q('ley').innerHTML = c.ley ?? (c.pinta ? leyenda(c.pinta.e) : '');
     q('fte').textContent = c.fte;
+    this.actual = c.id;
     this.mapa(c);
+  }
+  /** Qué capa se está viendo. */
+  actual = '';
+  /** Lleva el mapa a un lugar; sin lugar, a toda la región. */
+  ir(l: Lugar | null, z = 7.5) {
+    const m = this.fondo?.map;
+    if (l) m?.easeTo({ center: [l.lon, l.lat], zoom: z, duration: 700 });
+    else m?.fitBounds([VISTA[0], VISTA[1], Math.min(VISTA[2], this.este), VISTA[3]], { duration: 700 });
   }
   private mapa(c: Capa) {
     if (this.sinMapa) return;
@@ -85,10 +95,12 @@ export class MapaCapas {
         el.innerHTML = '<p>Este navegador no puede mostrar el mapa. Los datos de tu zona están escritos.</p>';
         return;
       }
-      this.fondo.map.on('click', (e) => this.alTocar({ lat: e.lngLat.lat, lon: e.lngLat.lng }));
+      // Lo que tapa la yema del dedo (24 px), en km a este zoom.
+      this.fondo.map.on('click', (e) => this.alTocar({ lat: e.lngLat.lat, lon: e.lngLat.lng }, (24 * 78271.5 * Math.cos((e.lngLat.lat * Math.PI) / 180)) / 2 ** this.fondo!.map.getZoom() / 1000, this.actual));
     }
     const g = c.pinta?.g ?? REGION;
     this.fondo.focos(c.focos ?? null);
+    this.fondo.seguidos(c.seguidos ?? null);
     this.fondo.humo(c.humo ?? null);
     this.fondo.mancha(c.pinta ? this.lienzo(c.pinta) : null, [g.oeste, g.norte - g.nj * g.paso, g.oeste + g.ni * g.paso, g.norte], false);
   }

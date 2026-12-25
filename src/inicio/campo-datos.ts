@@ -1,5 +1,6 @@
 /** Pide lo de /api/campo una sola vez para Incendios y para Agro, y dibuja lo que comparten: la tabla de horas. */
 import type { MapasCampo, PuntoCampo } from '../../shared/campo.ts';
+import type { IncendiosResponse } from '../../shared/incendios.ts';
 import type { MapasClima } from '../../shared/mapas-clima.ts';
 import { nombreDia, type Celda } from './campo-texto.ts';
 import type { Lugar } from './mapa-capas.ts';
@@ -25,6 +26,12 @@ export const pideMapas = () => pedir<MapasCampo>('/api/campo/mapas');
 export const pideClima = () => pedir<MapasClima>('/api/clima/mapas');
 export const pidePunto = (l: Lugar) => pedir<PuntoCampo>(`/api/campo/punto?lat=${l.lat.toFixed(2)}&lon=${l.lon.toFixed(2)}`);
 export const pideJson = <T>(url: string) => pedir<T>(url);
+let ult: Pedido | null = null;
+/** El seguimiento cambia cada 10 minutos: se guarda dos. */
+export function pideIncendios(): Promise<IncendiosResponse> {
+  if (!ult || Date.now() - ult.at > 2 * 60_000) { hechos.delete('/api/incendios'); ult = { at: Date.now(), v: pedir<IncendiosResponse>('/api/incendios') }; ult.v.catch(() => (ult = null)); }
+  return ult.v as Promise<IncendiosResponse>;
+}
 export const porQue = (e: unknown) => (e instanceof Armando ? 'Se está armando por primera vez con los últimos cuatro meses. Tarda unos minutos.' : 'No se pudieron cargar los datos. Salí y volvé a entrar para probar de nuevo.');
 
 const HS = [0, 3, 6, 9, 12, 15, 18, 21];

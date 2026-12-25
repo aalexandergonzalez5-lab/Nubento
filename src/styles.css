@@ -1829,3 +1829,18 @@ h3.sec { font-size: 11px; text-transform: uppercase; letter-spacing: 0.6px; colo
 .ca-c { margin: 14px 0; font-size: 14px; line-height: 1.45; }
 .ca-c summary { min-height: 40px; font-weight: 650; cursor: pointer; }
 @media (min-width: 900px) { .cl .mr-caja { max-width: 660px; } .cl .mr-map { height: 760px; } }
+
+/* Seguimiento de incendios */
+.se-l { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px; margin: 10px 0; padding: 0; list-style: none; }
+.se-l button { display: grid; gap: 5px; width: 100%; height: 100%; align-content: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-2); color: var(--fg); font: inherit; text-align: left; cursor: pointer; }
+.se-l b { font-size: 16px; line-height: 1.25; }
+.se-l em { font-style: normal; font-size: 13.5px; line-height: 1.35; color: var(--muted); }
+.se-e { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+.se-e i { width: 11px; height: 11px; flex: none; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / .35); }
+.se-y { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0; }
+.se-y .se-e { font-size: 13px; font-weight: 500; }
+.se-f b { font-size: 20px; }
+.se-g { display: block; width: 100%; max-width: 560px; margin: 8px 0; color: var(--fg); }
+.se-g text { font-size: 12px; fill: currentColor; }
+.se-z { margin-top: 26px; }
+[data-f='seg'] { margin-top: 14px; }
