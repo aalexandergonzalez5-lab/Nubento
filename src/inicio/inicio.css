@@ -224,7 +224,12 @@ button.ini-ver { cursor: pointer; }
 .ini-pie .ini-sg { width: 100%; max-width: 440px; }
 .ini-pie p { margin-top: 14px; font-size: 12.5px; line-height: 1.5; color: var(--muted); max-width: 60em; }
 .ini-pie .ini-autor { font-size: 14px; color: var(--fg); }
-.ini-autor a, .ini-fp { display: inline-block; padding: 6px 0; color: var(--accent); }
+.ini-fp { position: relative; display: block; max-width: 440px; margin-bottom: 12px; padding: 14px 40px 14px 16px; border: 1.5px solid var(--accent); border-radius: 12px; color: var(--fg); text-decoration: none; }
+.ini-fp b, .ini-fp span { display: block; }
+.ini-fp b { font-size: 17px; color: var(--accent); }
+.ini-fp span { margin-top: 2px; font-size: 14px; line-height: 1.4; }
+.ini-fp::after { content: ''; position: absolute; right: 18px; top: 50%; width: 9px; height: 9px; margin-top: -5px; border: solid var(--accent); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.ini-autor a { display: inline-block; padding: 6px 0; color: var(--accent); }
 
 /* Tiempo severo. --p: color de la probabilidad (muy baja, baja, media, alta). */
 .p0 { --p: #8fa1bb; --pt: var(--muted); } .p1 { --p: #f0c419; --pt: #7d5c00; } .p2 { --p: #f28322; --pt: #a84700; } .p3 { --p: #cf2136; --pt: #b9152b; }

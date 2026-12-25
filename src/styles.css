@@ -626,6 +626,7 @@ img[data-esc]:not([src]) { visibility: hidden; }
 .pm-g .pm { width: auto; }
 .pal-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .chipbtn { border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 999px; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+.fu-link { display: block; margin: 12px 0; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 12px; color: var(--accent); font-size: 15px; font-weight: 650; text-align: center; text-decoration: none; }
 a.chipbtn { display: inline-flex; align-items: center; text-decoration: none; }
 .chipbtn:hover { border-color: var(--accent); }
 .chipbtn.danger { color: var(--rojo); }
