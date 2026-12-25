@@ -5,6 +5,7 @@
 import { Oscilaciones } from './oscilaciones.ts';
 import type { MapasClima } from '../../shared/mapas-clima.ts';
 import { MapasSatelite, type Lugar } from './mapas-clima.ts';
+import { AntesYAhora } from './historia.ts';
 import type { Tema } from './oscilaciones-texto.ts';
 import { FondoRiesgo } from './riesgo-mapa.ts';
 import { cuandoHtml, fichaReal, REALES, ZONA } from './corredor-texto.ts';
@@ -19,6 +20,8 @@ export class Climatologia {
 
   private sat: MapasSatelite;
   private satCaja = document.createElement('div');
+  private his: AntesYAhora;
+  private hisCaja = document.createElement('div');
   private at = 0;
   private busy = false;
 
@@ -27,7 +30,8 @@ export class Climatologia {
     const osc = document.createElement('div'), tor = document.createElement('div');
     this.tor = tor;
     tor.hidden = true;
-    host.replaceChildren(osc, this.satCaja, tor);
+    host.replaceChildren(osc, this.hisCaja, this.satCaja, tor);
+    this.his = new AntesYAhora(this.hisCaja, lugar);
     this.sat = new MapasSatelite(this.satCaja, lugar);
     this.osc = new Oscilaciones(osc, (t) => this.tema(t));
     tor.innerHTML = `<h2>Corredor de tornados</h2><p class="ini-sub">Los que ya pasaron, entre 1992 y 2020. <b>Es historia, no un pronóstico.</b></p>
@@ -45,6 +49,9 @@ export class Climatologia {
   private tema(t: Tema) {
     this.tor.hidden = t !== 'tornados';
     this.satCaja.hidden = t !== 'mapas';
+    this.hisCaja.hidden = t !== 'historia';
+    if (t === 'historia') this.his.ver();
+    else this.his.soltar();
     if (t === 'mapas') this.sat.ver();
     else this.sat.soltar();
     if (t === 'tornados') this.mapa();

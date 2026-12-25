@@ -70,7 +70,7 @@ test('textos: débil no significa nada para acá, y lo que no está estudiado se
   assert.match(efectoAao(-1, 3), /llover más/);
   assert.match(efectoAao(1, 3), /llover menos/);
   assert.deepEqual([signoAao(0.3), signoAao(1), signoAao(-1)], ['Cerca de cero', 'Positiva', 'Negativa']);
-  assert.deepEqual(Object.values(resumen({ enso: null, pacifico: null, chances: null, aao: null, mjo: null })), ['Sin datos', 'Sin datos', 'Lluvia, campo, mar y fuegos', 'Sin datos', 'El corredor']);
+  assert.deepEqual(Object.values(resumen({ enso: null, pacifico: null, chances: null, aao: null, mjo: null })), ['Sin datos', 'Sin datos', 'Tu zona desde 1950', 'Lluvia, campo, mar y fuegos', 'Sin datos', 'El corredor']);
   const a = { meses: [['2026-11', 1]] as [string, number][], dias: [['2026-12-24', -1.2]] as [string, number][], prono: [{ dia: '2026-12-25', medio: -1, min: -1.5, max: 0, pos: 0, neg: 28, n: 31 }], puesto: 12 };
   assert.match(aaoTema(a, NOW), /24 de diciembre/);
   assert.match(leer(grafDias(a), 1).html, /25 de diciembre, pronóstico: <b>−1,0<\/b> \(entre −1,5 y 0,0\)/);

@@ -46,6 +46,9 @@ import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
 import { Rios } from './providers/rios/index.ts';
 import { Clima, bajarClima } from './providers/clima.ts';
 import { MapasDelClima, bajarMapa } from './providers/mapas-clima.ts';
+import { HistoriaClima, bajarParte } from './providers/historia-clima.ts';
+import { Campo, trabajoAparte } from './providers/campo/index.ts';
+import { httpNet } from './providers/modelos/fuentes.ts';
 import { Sondeos, type BajarSondeos } from './providers/sondeos/index.ts';
 import { anterior, contestarSondeo, datosSondeo, esDelSondeo, sondeoCerca } from '../src/sondeos/nubi.ts';
 import { Orilla } from './providers/rios/orilla.ts';
@@ -358,6 +361,10 @@ export function createApi(opts: ApiOptions): Api {
   if (clima) clima.start();
   const mapasClima = clima && new MapasDelClima(bajarMapa, archivoDatos('clima/mapas.json'));
   if (mapasClima) mapasClima.start();
+  const historiaClima = clima && new HistoriaClima(bajarParte, archivoDatos('clima/historia.bin'), () => rios.nino.roni());
+  historiaClima?.start();
+  const campo = mapasClima && new Campo(httpNet(), archivoDatos('campo/estado.bin'), trabajoAparte, () => mapasClima.response(), () => historiaClima?.lluviaAnual() ?? null);
+  campo?.start();
   const sondeos = opts.sondeos && opts.polling ? new Sondeos(opts.sondeos.bajar, opts.sondeos.archivo) : null;
   void sondeos?.start();
   const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.dir ?? null, (lon, lat, t) => opts.modelos?.superficie(lon, lat, t)?.temp ?? null) : null;
@@ -1080,6 +1087,13 @@ export function createApi(opts: ApiOptions): Api {
       if (path === '/api/clima/mapas') {
         const v = await mapasClima?.response();
         return v ? json(v, 200, { 'cache-control': 'public, max-age=1800' }) : json({ error: mapasClima ? 'Se están armando los mapas' : 'No está disponible en este servidor' }, mapasClima ? 503 : 404, { 'cache-control': 'no-store' });
+      }
+      if (path === '/api/clima/historia' || path === '/api/clima/enso-mapa' || path === '/api/campo/mapas' || path === '/api/campo/punto') {
+        if (!historiaClima || !campo) return json({ error: 'No está disponible en este servidor' }, 404, { 'cache-control': 'no-store' });
+        const lon = Math.round(Number(url.searchParams.get('lon')) * 100) / 100, lat = Math.round(Number(url.searchParams.get('lat')) * 100) / 100, punto = path.endsWith('historia') || path.endsWith('punto');
+        if (punto && !(lon >= -80 && lon <= -34 && lat >= -58 && lat <= -14)) return json({ error: 'Fuera de la zona' }, 400);
+        const v = path === '/api/clima/historia' ? await historiaClima.punto(lon, lat) : path === '/api/clima/enso-mapa' ? await historiaClima.enso() : path === '/api/campo/mapas' ? await campo.mapa() : await campo.punto(lon, lat);
+        return v ? json(v, 200, { 'cache-control': 'public, max-age=1800' }) : json({ error: 'Se está armando' }, 503, { 'cache-control': 'no-store' });
       }
       if (path === '/api/clima') return clima ? json(await clima.response(), 200, { 'cache-control': 'public, max-age=600' }) : json({ error: 'No está disponible en este servidor' }, 404);
       if (path === '/api/rios' || path.startsWith('/api/rios/')) return riosRoute(req, url);

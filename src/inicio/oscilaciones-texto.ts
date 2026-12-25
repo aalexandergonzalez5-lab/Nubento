@@ -5,7 +5,7 @@ import { ensoHtml, FUERZA } from '../rios/nino.ts';
 import { PLANO, POLAR } from './costas.ts';
 import { dibujo, num, type GrafClima } from './grafico-clima.ts';
 
-export type Tema = 'mapas' | 'enso' | 'aao' | 'mjo' | 'tornados';
+export type Tema = 'historia' | 'mapas' | 'enso' | 'aao' | 'mjo' | 'tornados';
 const MES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 export const diaDe = (d: string) => `${Number(d.slice(8))} de ${MES[Number(d.slice(5, 7)) - 1]}`;
 const m3 = (d: string) => MES[Number(d.slice(5, 7)) - 1].slice(0, 3);
@@ -19,6 +19,7 @@ export function resumen(c: ClimaResponse | null): Record<Tema, string> {
   return {
     enso: !c ? '…' : !c.enso ? 'Sin datos' : !c.enso.que ? 'Neutral' : k < 0 ? c.enso.que : `${c.enso.que === 'La Niña' ? 'Niña' : 'Niño'} ${FUERZA[k][1].toLowerCase()}`,
     aao: !c ? '…' : a ? signoAao(a.v) : 'Sin datos',
+    historia: 'Tu zona desde 1950',
     mapas: 'Lluvia, campo, mar y fuegos',
     mjo: !c ? '…' : m ? (fuerzaMjo(m.hoy) < 1 ? 'Débil' : LUGAR[faseMjo(m.hoy) - 1].corto) : 'Sin datos',
     tornados: 'El corredor',

@@ -89,10 +89,10 @@ const ICO = {
   campana: ico('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4zM10 20.6a2.2 2.2 0 0 0 4 0"/>'),
   ajustes: ico('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/>'),
 };
-type Vista = 'ahora' | 'severo' | 'dias' | 'tops' | 'cielo' | 'clima';
+type Vista = 'ahora' | 'severo' | 'dias' | 'fuego' | 'agro' | 'tops' | 'cielo' | 'clima';
 /** Las que no necesitan un lugar elegido. */
-const SIN_LUGAR: Vista[] = ['tops', 'cielo', 'clima'];
-const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['severo', 'Severo'], ['dias', 'Días'], ['tops', 'Tops'], ['cielo', 'Sol y Luna'], ['clima', 'Climatología']];
+const SIN_LUGAR: Vista[] = ['fuego', 'agro', 'tops', 'cielo', 'clima'];
+const VISTAS: [Vista, string][] = [['ahora', 'Ahora'], ['severo', 'Severo'], ['dias', 'Días'], ['fuego', 'Incendios y sequía'], ['agro', 'Agro'], ['tops', 'Tops'], ['cielo', 'Sol y Luna'], ['clima', 'Climatología']];
 const LEVEL_CORTO = ['', 'Tormentas posibles', 'Pueden ser fuertes', 'Pueden ser severas'];
 const DOCK: [Destino, string][] = [['satelite', 'Satélite'], ['lluvia', 'Seguimiento'], ['rayos', 'Rayos'], ['alertas', 'Alertas'], ['sinoptica', 'Frentes'], ['rios', 'Ríos'], ['estaciones', 'Estaciones'], ['sondeos', 'Sondeos']];
 
@@ -142,6 +142,8 @@ export class Inicio {
         <div class="ini-cols" data-vista="ahora" role="tabpanel"><div><section data-s="tres"></section><section data-s="proximas" class="ini-sec"></section><section data-s="medido" class="ini-sec"></section><section data-s="dia" class="ini-sec"></section></div><div><section data-s="alrededor" class="ini-sec"></section><section data-s="cercanas" class="ini-sec"></section></div></div>
         <div class="ini-cols sv-orden" data-vista="severo" role="tabpanel"><div><section data-s="sevdia" class="ini-sec"></section><section data-s="sevfuentes" class="ini-sec">${fuentesHtml()}</section><section data-s="sevque" class="ini-sec"></section></div><div><section data-s="sevmapa" class="ini-sec"></section><section data-s="sevahora" class="ini-sec"></section><section data-s="sevcomo" class="ini-sec">${comoHtml()}</section></div></div>
         <div class="ini-cols" data-vista="dias" role="tabpanel"><section data-s="dias" class="ini-sec"></section><section data-s="modelos" class="ini-sec"></section></div>
+        <section class="ini-sec cl" data-vista="fuego" data-s="fuego" role="tabpanel"></section>
+        <section class="ini-sec cl" data-vista="agro" data-s="agro" role="tabpanel"></section>
         <section class="ini-sec tp" data-vista="tops" data-s="tops" role="tabpanel"></section>
         <div class="ini-cols" data-vista="cielo" role="tabpanel"><div><section data-s="sol" class="ini-sec"></section><section data-s="noche" class="ini-sec"></section></div><section data-s="luna" class="ini-sec"></section></div>
         <section class="ini-sec cl" data-vista="clima" data-s="clima" role="tabpanel"></section>
@@ -342,6 +344,19 @@ export class Inicio {
     if (v === 'severo') this.verRiesgo();
     if (v === 'tops') this.verTops();
     if (v === 'clima') this.verClima();
+    if (v === 'agro') this.verAgro();
+    if (v === 'fuego') this.verFuego();
+    else void this.fuego?.then((f) => f.soltar());
+  }
+  private fuego: Promise<import('./incendios.ts').Incendios> | null = null;
+  private verFuego() {
+    this.fuego ??= import('./incendios.ts').then((m) => new m.Incendios(this.host.querySelector<HTMLElement>('[data-s="fuego"]')!, () => this.lugar));
+    void this.fuego.then((f) => this.vista === 'fuego' && f.ver()).catch(() => (this.fuego = null));
+  }
+  private agro: Promise<import('./agro.ts').Agro> | null = null;
+  private verAgro() {
+    this.agro ??= import('./agro.ts').then((m) => new m.Agro(this.host.querySelector<HTMLElement>('[data-s="agro"]')!, () => this.lugar));
+    void this.agro.then((a) => this.vista === 'agro' && a.ver()).catch(() => (this.agro = null));
   }
   private clima: Promise<import('./corredor.ts').Climatologia> | null = null;
   private verClima() {

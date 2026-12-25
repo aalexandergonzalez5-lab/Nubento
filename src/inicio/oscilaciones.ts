@@ -7,12 +7,12 @@ import { MAR, diceHielo, pintar } from './mapas-clima-texto.ts';
 import { leer, type GrafClima } from './grafico-clima.ts';
 import { aaoTema, diaDe, ensoTema, escalaRueda, grafCalor, grafDias, grafFuerza, grafIos, grafMeses, grafSemanas, mjoTema, nubeEn, resumen, type Tema } from './oscilaciones-texto.ts';
 
-const TEMAS: [Tema, string][] = [['mapas', 'Satélite y lluvia'], ['enso', 'El Niño'], ['aao', 'Antártica'], ['mjo', 'Madden-Julian'], ['tornados', 'Tornados']];
+const TEMAS: [Tema, string][] = [['historia', 'Antes y ahora'], ['mapas', 'Satélite y lluvia'], ['enso', 'El Niño'], ['aao', 'Antártica'], ['mjo', 'Madden-Julian'], ['tornados', 'Tornados']];
 
 export class Oscilaciones {
   private host: HTMLElement;
   private alCambiar: (t: Tema) => void;
-  tema: Tema = 'mapas';
+  tema: Tema = 'historia';
   private mar: { img: string; dia: string } | null = null;
   private hielo: { img: string; dia: string; dice: string; graf: GrafClima } | null = null;
   private d: ClimaResponse | null = null;
@@ -110,6 +110,6 @@ export class Oscilaciones {
   private pintar() {
     const r = resumen(this.error && !this.d ? { enso: null, pacifico: null, chances: null, aao: null, mjo: null } : this.d), now = Date.now(), d = this.d;
     this.host.querySelector('.oc-bt')!.innerHTML = TEMAS.map(([t, n]) => `<button type="button" data-ot="${t}" aria-pressed="${t === this.tema}"><b>${n}</b><span>${r[t]}</span></button>`).join('');
-    this.host.querySelector('.oc-cu')!.innerHTML = this.tema === 'tornados' || this.tema === 'mapas' ? '' : !d ? `<p class="ini-sub">${this.error ? 'No se pudieron cargar los datos. Salí y volvé a entrar para probar de nuevo.' : 'Cargando…'}</p>` : this.tema === 'enso' ? ensoTema(d, this.mar) : this.tema === 'aao' ? aaoTema(d.aao, now, this.hielo) : mjoTema(d.mjo, now, d.enso?.que === 'El Niño');
+    this.host.querySelector('.oc-cu')!.innerHTML = this.tema === 'tornados' || this.tema === 'mapas' || this.tema === 'historia' ? '' : !d ? `<p class="ini-sub">${this.error ? 'No se pudieron cargar los datos. Salí y volvé a entrar para probar de nuevo.' : 'Cargando…'}</p>` : this.tema === 'enso' ? ensoTema(d, this.mar) : this.tema === 'aao' ? aaoTema(d.aao, now, this.hielo) : mjoTema(d.mjo, now, d.enso?.que === 'El Niño');
   }
 }

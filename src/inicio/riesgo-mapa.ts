@@ -173,6 +173,16 @@ export class FondoRiesgo {
       m.addLayer({ id: 'focos', type: 'circle', source: 'focos', paint: { 'circle-color': ['interpolate', ['linear'], ['get', 'n'], 1, '#ffb347', 10, '#ff7a1a', 40, '#ff2d1a'], 'circle-stroke-color': '#3a0a00', 'circle-stroke-width': 0.6, 'circle-radius': zoom(3, r(1), 8, r(2.6)) } }, 'vos');
     });
   }
+  /** Hacia dónde lleva el viento el humo de cada foco. */
+  humo(xs: { x: [number, number][] }[] | null) {
+    this.cuando(() => {
+      const m = this.map, src = m.getSource<GeoJSONSource>('humo'), data: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: (xs ?? []).map(({ x }) => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: x } })) };
+      if (src) return void src.setData(data);
+      if (!xs) return;
+      m.addSource('humo', { type: 'geojson', data, lineMetrics: true });
+      m.addLayer({ id: 'humo', type: 'line', source: 'humo', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-width': zoom(3, 5, 8, 18), 'line-blur': 2, 'line-gradient': ['interpolate', ['linear'], ['line-progress'], 0, 'rgba(235,238,245,.85)', 1, 'rgba(235,238,245,.12)'] } }, m.getLayer('focos') ? 'focos' : 'vos');
+    });
+  }
   /** Los tornados que ya pasaron, abajo del dedo. */
   realesEn(p: { x: number; y: number }): number[] {
     const r = 9;
