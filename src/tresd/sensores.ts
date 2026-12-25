@@ -1,69 +1,91 @@
-/** Hacia dónde apunta el celular: brújula y giróscopo, corregidos al norte verdadero y suavizados para que no tiemble. */
-import { aCamara, declinacion, ejesCelu, type V3 } from '../../shared/cielo-nubes.ts';
+/** Los sensores del celular: pide el permiso, escucha lo que haya y se lo pasa a la brújula (brujula.ts). */
+import { declinacion, ejesCelu, type V3 } from '../../shared/cielo-nubes.ts';
+import { Brujula, ejesQ, type Estado } from './brujula.ts';
 
-type Ev = DeviceOrientationEvent & { webkitCompassHeading?: number };
+type Ev = DeviceOrientationEvent & { webkitCompassHeading?: number; webkitCompassAccuracy?: number };
 type Pide = { requestPermission?: () => Promise<string> };
+type Generico = EventTarget & { quaternion?: number[]; start(): void; stop(): void };
+const ABS = 'deviceorientationabsolute' as 'deviceorientation';
+const pantalla = () => (screen.orientation?.angle ?? (window as { orientation?: number }).orientation ?? 0) as number;
 
 export class Sensores {
-  /** null: todavía no llegó nada. */
+  /** null: no llega nada. */
   mira: { az: number; alt: number; giro: number } | null = null;
-  /** Lo que la persona corrigió arrastrando (grados). */
-  ajuste = 0;
-  /** El celular no dice dónde está el norte: hay que acomodarlo a mano. */
-  sinNorte = false;
   /** Ya se avisó que anda (lo usa la pantalla). */
   avisado = false;
-  private f: V3 | null = null;
-  private u: V3 = [0, 0, 1];
-  private decl: number;
-  private iosDif: number | null = null;
-  private absoluto = false;
+  private b: Brujula;
   private avisar: () => void;
+  private extra: Generico | null = null;
+  private vivo = true;
 
   constructor(lon: number, lat: number, avisar: () => void) {
-    this.decl = declinacion(lon, lat);
+    this.b = new Brujula(declinacion(lon, lat));
     this.avisar = avisar;
   }
+  get estado(): Estado { return this.b.estado(performance.now()); }
+  get ajuste() { return this.b.ajuste; }
+  set ajuste(g: number) { this.b.ajuste = ((g % 360) + 360) % 360; }
 
   /**
-   * Empieza a escuchar y sigue hasta apagar(): la primera lectura puede tardar (mientras está abierto un cartel de permiso, el
-   * celular no manda nada). false: el iPhone necesita que se toque un botón para dar permiso.
+   * Hay que llamarla en el mismo toque de la persona: iPhone y los Chrome nuevos solo preguntan ahí, y hasta que se acepta no mandan nada.
+   * false: falta el permiso.
    */
   async prender(): Promise<boolean> {
-    const p = (window as { DeviceOrientationEvent?: Pide }).DeviceOrientationEvent;
-    if (!p) return true;
-    addEventListener('deviceorientationabsolute' as 'deviceorientation', this.leer);
-    addEventListener('deviceorientation', this.leer);
-    return p.requestPermission ? p.requestPermission().then((r) => r === 'granted', () => false) : true;
+    const w = window as { DeviceOrientationEvent?: Pide; DeviceMotionEvent?: Pide }, ps = [w.DeviceOrientationEvent, w.DeviceMotionEvent].map((p) => p?.requestPermission?.().catch(() => 'no'));
+    this.escuchar();
+    const rs = await Promise.all(ps);
+    if (!this.vivo) return true;
+    // Algunos navegadores no prenden los sensores si se empezó a escuchar antes del permiso.
+    this.callar();
+    this.escuchar();
+    setTimeout(() => this.otro(), 1500);
+    return rs[0] === undefined || rs[0] === 'granted';
   }
-
+  private escuchar() {
+    addEventListener(ABS, this.leer);
+    addEventListener('deviceorientation', this.leer);
+    addEventListener('devicemotion', this.mueve);
+  }
+  private callar() {
+    removeEventListener(ABS, this.leer);
+    removeEventListener('deviceorientation', this.leer);
+    removeEventListener('devicemotion', this.mueve);
+  }
+  /** Si por el camino de siempre no llegó el norte, se prueba el otro que tiene Android. */
+  private otro() {
+    const S = (window as { AbsoluteOrientationSensor?: new (o: object) => Generico }).AbsoluteOrientationSensor;
+    if (!S || !this.vivo || this.extra || this.estado === 'bien') return;
+    try {
+      const s = (this.extra = new S({ frequency: 30, referenceFrame: 'device' }));
+      s.addEventListener('reading', () => { if (s.quaternion) this.b.absoluto(ejesQ(s.quaternion, pantalla()), performance.now()), this.listo(); });
+      s.addEventListener('error', () => undefined);
+      s.start();
+    } catch {
+      this.extra = null;
+    }
+  }
+  private listo() {
+    this.mira = this.b.mira(performance.now());
+    if (this.mira) this.avisar();
+  }
   private leer = (e: Ev) => {
     if (e.alpha === null || e.beta === null || e.gamma === null) return;
-    const abs = e.type === 'deviceorientationabsolute' || e.absolute, ios = e.webkitCompassHeading;
-    // Llegan los dos eventos: si hay uno con norte, el otro no sirve.
-    if (abs) { if (!this.absoluto) this.f = null; this.absoluto = true; }
-    else if (this.absoluto) return;
-    let a = e.alpha;
-    if (ios !== undefined && ios >= 0) {
-      // En iPhone el ángulo arranca en cualquier lado y la brújula viene aparte: dice hacia dónde apunta el borde de arriba.
-      const y = ejesCelu(a, e.beta, e.gamma).arriba;
-      if (Math.hypot(y[0], y[1]) > 0.5) this.iosDif = (Math.atan2(y[0], y[1]) * 180) / Math.PI - ios;
-      else this.iosDif ??= 360 - a - ios;
-      a += this.iosDif;
-    } else this.sinNorte = !abs;
-    const g = (screen.orientation?.angle ?? (window as { orientation?: number }).orientation ?? 0) as number, { adelante, arriba } = ejesCelu(a, e.beta, e.gamma, g);
-    // Quieto se suaviza mucho; al girar rápido, sigue la mano.
-    const dif = this.f ? Math.hypot(...adelante.map((x, k) => x - this.f![k])) : 9, k = Math.min(1, 0.08 + dif * 2.5), lerp = (p: V3, q: V3) => { const v = p.map((x, i) => x + (q[i] - x) * k), l = Math.hypot(...v) || 1; return v.map((x) => x / l) as V3; };
-    this.f = this.f ? lerp(this.f, adelante) : adelante;
-    this.u = dif > 5 ? arriba : lerp(this.u, arriba);
-    const c = aCamara(this.f, this.u);
-    this.mira = { ...c, az: (c.az + this.decl + this.ajuste + 720) % 360 };
-    this.avisar();
+    const a = { alpha: e.alpha, beta: e.beta, gamma: e.gamma }, t = performance.now();
+    // Firefox manda el norte en el evento común.
+    if (e.type !== 'deviceorientation' || e.absolute) this.b.absoluto(ejesCelu(a.alpha, a.beta, a.gamma, pantalla()), t);
+    else this.b.relativo(a, pantalla(), t, e.webkitCompassHeading, e.webkitCompassAccuracy);
+    this.listo();
   };
-
+  private mueve = (e: DeviceMotionEvent) => {
+    const g = e.accelerationIncludingGravity;
+    if (g?.x == null || g.y == null || g.z == null) return;
+    this.b.gravedad([g.x, g.y, g.z] as V3, pantalla(), performance.now());
+    if (this.estado === 'inclinacion') this.listo();
+  };
   apagar() {
-    removeEventListener('deviceorientationabsolute' as 'deviceorientation', this.leer);
-    removeEventListener('deviceorientation', this.leer);
-    this.mira = this.f = null;
+    this.vivo = false;
+    this.callar();
+    this.extra?.stop();
+    this.mira = null;
   }
 }

@@ -20,6 +20,7 @@ import { markSvg } from '../ui/marca.ts';
 import { ICO, trazo } from '../ui/salida.ts';
 import { Dibujo, desdeOjo, matriz, proyectar, type Caja, type Escena, type Lamina, type V3, type Vista } from './gl.ts';
 import { Destellos, PULSO, alcance, type Rayo } from './destellos.ts';
+import { guia, marcar, vista } from './guia.ts';
 import { Region } from './region.ts';
 import { Sensores } from './sensores.ts';
 import { Suelo } from './suelo.ts';
@@ -113,7 +114,6 @@ class TresD {
   /** Palanca (−1 a 1: derecha y adelante) y botones de altura (−1 baja, 1 sube). */
   private palanca = [0, 0];
   private sube = 0;
-  private usado = false;
   private abajo = false;
   private puestos: (Puesto | null)[] = [null, null, null];
   private sacando = false;
@@ -160,9 +160,9 @@ class TresD {
     this.el.setAttribute('aria-label', 'El cielo en 3D');
     this.el.tabIndex = -1;
     this.el.innerHTML = `<video class="td-v" muted playsinline hidden></video><canvas class="td-c"></canvas><div class="td-ls"></div><div class="td-megas"></div><i class="td-mira" hidden></i>
-      <div class="td-top"><button type="button" class="td-b" data-t="x" aria-label="Cerrar">✕</button><div class="td-med"><div class="td-rumbo" aria-live="off"></div><button type="button" class="td-cinta" data-t="norte" aria-label="Brújula"><div>${Array.from({ length: 25 }, (_, k) => `<b${k % 8 === 4 ? ' class="td-n"' : ''} style="left:${(k * 45 - 180) * GRADO_PX}px">${['S', 'SO', 'O', 'NO', 'N', 'NE', 'E', 'SE'][k % 8]}</b>`).join('')}</div></button></div><button type="button" class="td-b" data-t="foto" aria-label="Guardar una foto">${trazo(ICO.bajar, 21)}</button></div>
+      <div class="td-top"><button type="button" class="td-b" data-t="x" aria-label="Cerrar">✕</button><div class="td-med"><div class="td-rumbo" aria-live="off"></div><button type="button" class="td-cinta" data-t="norte" aria-label="Brújula"><div>${Array.from({ length: 25 }, (_, k) => `<b${k % 8 === 4 ? ' class="td-n"' : ''} style="left:${(k * 45 - 180) * GRADO_PX}px">${['S', 'SO', 'O', 'NO', 'N', 'NE', 'E', 'SE'][k % 8]}</b>`).join('')}</div></button></div><div class="td-der"><button type="button" class="td-b" data-t="foto" aria-label="Guardar una foto">${trazo(ICO.bajar, 21)}</button><button type="button" class="td-b" data-t="guia" aria-label="Cómo se usa">?</button></div></div>
       <div class="td-aviso" role="status" hidden></div>
-      <div class="td-intro" hidden></div>
+      <div class="td-intro" hidden></div><div class="td-guia" hidden></div>
       <div class="td-palanca" hidden><i></i></div>
       <div class="td-alza" hidden><button type="button" data-z="1" aria-label="Subir">${trazo('<path d="M12 19V5M6 11l6-6 6 6"/>', 22)}</button><button type="button" data-z="-1" aria-label="Bajar">${trazo('<path d="M12 5v14M6 13l6 6 6-6"/>', 22)}</button></div>
       <div class="td-ab"><div class="td-ctl"></div><div class="td-ficha"></div><p class="td-fte"></p>
@@ -262,7 +262,7 @@ class TresD {
     this.modo = m;
     this.elegido = null;
     this.el.dataset.modo = m;
-    this.q('.td-intro').hidden = true;
+    this.q('.td-intro').hidden = this.q('.td-guia').hidden = true;
     for (const b of this.el.querySelectorAll<HTMLElement>('[data-m]')) b.setAttribute('aria-selected', String(b.dataset.m === m));
     if (m !== 'camara') this.apagarCamara();
     if (m === 'nubes') this.apagarSensor();
@@ -280,7 +280,9 @@ class TresD {
     this.pedir();
     void this.elSol();
     // La cámara y los puntos cardinales no esperan al satélite.
-    if (m === 'camara' && !this.stream) void this.camara();
+    // Los permisos se piden con el toque de «Empezar»: antes de eso el celular no pregunta.
+    if (!vista(m)) this.mostrarGuia(true);
+    else if (m === 'camara' && !this.stream) void this.camara();
     try {
       if (vuela) await this.volar(n);
       else {
@@ -384,6 +386,25 @@ class TresD {
     return this.d ? aKm(this.d.r, this.a.lon, this.a.lat) : [0, 0];
   }
 
+  private mostrarGuia(primera = false) {
+    const g = this.q('.td-guia');
+    g.innerHTML = guia(this.modo, primera && this.modo === 'camara');
+    g.hidden = false;
+    g.querySelector('button')!.focus();
+  }
+  private cerrarGuia() {
+    this.q('.td-guia').hidden = true;
+    marcar(this.modo);
+    if (this.modo === 'camara' && !this.stream) void this.camara();
+  }
+  /** Falta el permiso de los sensores: un botón grande, porque solo se puede pedir con un toque. `otra`: ya se probó y no quiso. */
+  private pedirSensores(otra: boolean) {
+    const i = this.q('.td-intro');
+    if (!i.hidden || !this.q('.td-guia').hidden) return;
+    i.hidden = false;
+    i.innerHTML = otra ? `<h2>Los sensores están bloqueados</h2><p>Tocá el ícono que está al lado de la dirección de la web, entrá a «Permisos», permití los sensores de movimiento y probá de nuevo.</p><button type="button" class="td-si" data-t="sensores">Probar de nuevo</button><button type="button" class="td-no" data-t="sin">Seguir sin brújula</button>`
+      : `<h2>Falta la brújula</h2><p>Para saber hacia dónde apuntás, el celular necesita tu permiso.</p><button type="button" class="td-si" data-t="sensores">Activar la brújula</button><button type="button" class="td-no" data-t="sin">Seguir sin brújula</button>`;
+  }
   /** Solo si la cámara no se pudo prender: por qué, y qué hacer. */
   private intro(por: string) {
     const i = this.q('.td-intro');
@@ -422,30 +443,47 @@ class TresD {
     this.controles();
     this.pedir();
   }
-  /** Prende la brújula y la deja escuchando. Avisa solo si después de un rato mirando la pantalla no llegó nada. */
-  private async orientar() {
-    let s = this.sensor;
-    if (!s) {
-      const x = (s = this.sensor = new Sensores(this.a.lon, this.a.lat, () => { if (!x.avisado) this.brujulaLista(x); this.pedir(); }));
-    }
+  /** Prende la brújula. Tiene que llamarse en el mismo toque. Si no llega nada, dice qué falta. `otra`: la persona ya tocó «Activar». */
+  private async orientar(otra = false) {
+    this.sensor?.apagar();
+    const s: Sensores = (this.sensor = new Sensores(this.a.lon, this.a.lat, () => { if (!s.avisado) this.brujulaLista(s); this.pedir(); }));
     const si = await s.prender();
-    if (this.sensor !== s) return;
-    if (!si) setTimeout(() => { if (this.sensor === s && !s.mira) this.aviso('Tocá acá para activar la brújula del celular.', 'brujula'); }, 1200);
-    let quedan = 6;
+    let quedan = si ? 6 : 2;
     const v = setInterval(() => {
       if (this.sensor !== s || s.mira || !this.el.isConnected) return clearInterval(v);
       // Con un cartel de permiso abierto el celular no manda nada: ese tiempo no cuenta.
       if (!document.hasFocus() || document.hidden || --quedan > 0) return;
       clearInterval(v);
-      if (si) this.aviso('Este equipo no tiene brújula: arrastrá con el dedo para que los carteles queden sobre las nubes.');
-    }, 1000);
+      if (!si) this.pedirSensores(otra);
+      else this.aviso('Este equipo no tiene brújula: arrastrá con el dedo para mirar.');
+    }, 700);
   }
   private brujulaLista(s: Sensores) {
     s.avisado = true;
     this.aviso(null);
+    if (this.q('.td-intro [data-t=sensores]')) this.q('.td-intro').hidden = true;
     // El norte puede tardar un momento más que el movimiento.
-    setTimeout(() => { if (this.sensor === s && s.sinNorte) this.aviso('No llega el norte de la brújula: arrastrá hasta que coincida con lo que ves.'); else this.cuidado(); }, 2500);
+    setTimeout(() => {
+      if (this.sensor !== s) return;
+      if (s.estado === 'sinNorte') this.aviso('Tu celular no dice dónde está el norte: tocá «Calibrar» o arrastrá hasta que coincida.');
+      else if (s.estado === 'inclinacion') this.aviso('Tu celular no tiene brújula: arrastrá con el dedo para girar.');
+      else this.cuidado();
+    }, 2500);
     this.controles();
+  }
+  /** Con algo que se sabe dónde está, la brújula queda justa. */
+  private calibrar() {
+    const a = this.astro, n = a && a.sol.alt > 3 ? 'en el Sol, sin mirarlo directo' : a && a.luna.alt > 5 ? 'en la Luna' : '';
+    if (n && this.sensor?.mira) this.aviso(`Poné el círculo del medio justo ${n}, y tocá acá.`, 'centrar');
+    else { this.aviso('Mové el celular haciendo un ocho en el aire. Si sigue corrido, arrastrá con el dedo hasta que coincida.'); setTimeout(() => this.aviso(null), 8000); }
+  }
+  private centrar() {
+    const a = this.astro, s = this.sensor;
+    this.aviso(null);
+    if (!a || !s?.mira) return;
+    s.ajuste += (a.sol.alt > 3 ? a.sol.az : a.luna.az) - s.mira.az;
+    this.aviso('Listo, quedó calibrada.');
+    setTimeout(() => this.aviso(null), 2500);
   }
   private apagarCamara() {
     this.stream?.getTracks().forEach((t) => t.stop());
@@ -462,6 +500,8 @@ class TresD {
     const y = this.a.yo, d = this.d;
     if (!y || !d || this.modo === 'nubes') return;
     const [x0, y0] = aKm(d.r, y.lon, y.lat), fin = (d.r.cuadros.at(-1)!.t - d.r.desde) / 1000 - 300;
+    // No tapa algo que hay que tocar.
+    if (this.q('.td-aviso').dataset.t && !this.q('.td-aviso').hidden) return;
     if (d.rayos.some((q) => q.t > fin && Math.hypot(q.x - x0, q.y - y0) < SAFE_KM)) this.aviso(`Hay rayos a menos de ${SAFE_KM} km: miralo desde adentro.`);
   }
 
@@ -562,13 +602,12 @@ class TresD {
     if (vuela) {
       const t = this.reg!.cuadros[Math.round(this.i)].t, y = this.a.yo;
       if (e) h = uno(e.tipo, { ...e, d: y ? Math.hypot(...desdeOjo([y.lon, y.lat, 0], e.x, e.y)) : 0 }, `A las ${hhmm(t)}`, e.tipo !== 'cb' ? 'No' : e.rayos && e.rayos >= 0.5 ? `${Math.round(e.rayos)}/min` : 'Pocos').replace(y ? '\0' : /<div><dt>Distancia.*?<\/div>/, '').replace('</dl>', `${e.tipo === 'cb' ? llueve(e) : ''}</dl>`).replace(VER, enSuelo(this.o.z) ? '<button type="button" class="td-ver" data-t="aire">Desde el aire</button>' : this.deCasa(e) ? '<button type="button" class="td-ver" data-t="casa">Desde tu lugar</button>' : '<button type="button" class="td-ver" data-t="abajo">Ir hasta ahí</button>');
-      else if (!this.usado) h = `<p class="td-pie">${matchMedia('(pointer: coarse)').matches ? 'Con un dedo mirás para todos lados y con dos te movés y te acercás. La palanca vuela hacia donde mirás.' : 'Arrastrá para mirar para todos lados, usá la rueda para acercarte y el botón derecho para moverte. La palanca vuela hacia donde mirás.'}</p>`;
     } else if (!d!.cielo) h = '<p class="td-pie">Todavía no llegó la altura de las nubes: se ven solo las altas, sin el nombre.</p>';
     else if (e) h = uno(e.tipo, e, `Al ${rumbo(e.az)}, ${punos(altoVisto((e.techo + e.piso) / 2, e.d))}${e.tapada ? '. Atrás de otra nube' : ''}`, tapa(e.tau));
     else {
-      const xs = enDireccion(d!.cielo, this.v.az, this.v.alt, [...this.casa(), this.v.ojo[2]]), q = xs[0], otra = xs.find((x) => x.tipo !== q?.tipo), n = !xs.length && this.v.alt > 70 ? arriba(d!.cielo) : null, z = q ?? n;
+      const en = (a: number, b: number) => enDireccion(d!.cielo!, this.v.az + a, this.v.alt + b, [...this.casa(), this.v.ojo[2]]), xs = [[0, 0], [0, 4], [0, -4], [5, 0], [-5, 0]].map(([a, b]) => en(a, b)).find((x) => x.length) ?? [], q = xs[0], otra = xs.find((x) => x.tipo !== q?.tipo), n = !xs.length && this.v.alt > 70 ? arriba(d!.cielo) : null, z = q ?? n;
       h = z ? uno(z.tipo, z, 'Estás apuntando a', tapa(z.tau)) + (otra ? `<p class="td-atras">Atrás: ${NUBE[otra.tipo].nombre.toLowerCase()}, ${km(otra.d)}</p>` : '')
-        : `<div class="td-que"><i class="libre"></i><div><small>Estás apuntando a</small><h2>${this.v.alt < -1 ? 'El suelo' : 'Cielo despejado'}</h2><p>${this.v.alt < -1 ? 'Subí la mirada para encontrar nubes.' : 'El satélite no ve nubes para ese lado. Las muy chiquitas se le escapan.'}</p></div></div>`;
+        : `<div class="td-que"><i class="libre"></i><div><small>Estás apuntando a</small><h2>${this.v.alt < -1 ? 'El suelo' : 'Cielo despejado'}</h2><p>${this.v.alt < -1 ? 'Subí la mirada para encontrar nubes.' : this.cercana() || 'El satélite no ve nubes para ese lado. Las muy chiquitas se le escapan.'}</p></div></div>`;
     }
     if (h !== this.ultima) f.innerHTML = this.ultima = h;
   }
@@ -583,6 +622,13 @@ class TresD {
     if (y && Math.hypot(...desdeOjo([o.lon, o.lat, 0], y.lon, y.lat)) < 8) return 'en tu lugar';
     const c = CIUDADES.reduce((a, b) => (d(b) < d(a) ? b : a)), k = d(c);
     return k < 12 ? `en ${c[0]}` : k < 250 ? `a ${Math.round(k / 5) * 5} km de ${c[0]}` : 'desde el suelo';
+  }
+  /** Apuntando al cielo limpio: para dónde está la nube más cercana a la mirada. */
+  private cercana(): string {
+    const g = (a: number) => ((a - this.v.az + 540) % 360) - 180, c = this.carteles.filter((x) => x.toque && x.toque.alt > 1).map((x) => x.toque!).sort((a, b) => Math.hypot(g(a.az), a.alt - this.v.alt) - Math.hypot(g(b.az), b.alt - this.v.alt))[0];
+    if (!c) return '';
+    const d = g(c.az), v = c.alt - this.v.alt;
+    return `La más cercana: ${NUBE[c.tipo].nombre.toLowerCase()}, ${Math.abs(d) < 12 ? (v > 0 ? 'más arriba' : 'más abajo') : Math.abs(d) > 140 ? 'atrás tuyo' : d > 0 ? 'a la derecha' : 'a la izquierda'}.`;
   }
   /** Para qué lado girar hasta la tormenta por la que se entró. */
   private guia(): string {
@@ -606,7 +652,7 @@ class TresD {
       const g = this.reg, n = g ? g.cuadros.length : 0;
       if (g) h = `${b('play', this.cargando || (this.anda ? '❚❚' : g.tieneHistoria ? '▶' : '▶ 90 min'), false, this.anda ? 'Pausar' : 'Ver la última hora y media')}${n > 1 ? `<input type="range" data-t="barra" min="0" max="${n - 1}" step="0.05" value="${this.i}" aria-label="Hora"/>` : ''}${b('todo', 'Mapa', false, 'Ver todo el mapa')}${n > 1 ? '' : b(enSuelo(this.o.z) ? 'subir' : 'bajar', enSuelo(this.o.z) ? 'Subir' : 'Al suelo')}${b('dentro', 'Núcleos', !!this.dentro)}${this.dentro ? '' : b('color', 'Colores', !!this.color)}${this.dentro ? `<div class="td-esc" role="img" aria-label="Lluvia estimada, de débil a muy fuerte"><small>Débil</small><i style="background:linear-gradient(90deg,${GRAD_LLUVIA})"></i><small>Muy fuerte</small></div>` : ''}`;
     }
-    else h = b('card', 'Puntos cardinales', this.cardinales) + (this.modo === 'cielo' && matchMedia('(pointer: coarse)').matches ? b('brujula', 'Seguir el celular', !!this.sensor) : '');
+    else h = b('card', 'Puntos cardinales', this.cardinales) + (this.modo === 'camara' ? b('calibrar', 'Calibrar') : '') + (this.modo === 'cielo' && matchMedia('(pointer: coarse)').matches ? b('brujula', 'Seguir el celular', !!this.sensor) : '');
     c.innerHTML = h;
     const hora = this.modo === 'nubes' ? this.reg?.m.nubes ?? this.reg?.cuadros.at(-1)!.t : d && (d.r.nubes?.t ?? d.r.cuadros.at(-1)!.t);
     this.q('.td-fte').innerHTML = hora && this.modo === 'nubes' ? `GOES-19 (NOAA), ${hhmm(hora)}. Tope medido; lo de abajo y la lluvia, estimado. <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>` : hora ? `Satélite GOES-19 de la NOAA, ${hhmm(hora)}. Altura medida; lo de abajo del tope y la lluvia, estimado.${this.modo === 'camara' ? '' : ' Suelo: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>.'}` : '';
@@ -620,7 +666,7 @@ class TresD {
       const c = this.carteles[Number(k)];
       if (!c.toque) return;
       this.elegido = this.elegido === c ? null : c;
-      this.usado = true;
+
       if (this.modo === 'nubes' && this.elegido && this.o.z > 90) this.ir_a(encima(mirando(c.p[0], c.p[1], this.o.az, LEJOS, ALTO, c.toque.techo / 2), 6));
       return this.pedir();
     }
@@ -637,7 +683,7 @@ class TresD {
       case 'todo': this.elegido = null; this.ir_a(todo(innerWidth / innerHeight), 1900); break;
       case 'norte': if (this.modo === 'nubes') this.ir_a({ ...this.o, az: 0 }, 500); break;
       // Si tu lugar anda por ahí, se baja en tu lugar; si no, donde se está mirando.
-      case 'bajar': { const c = { ...this.o }, y = this.a.yo; correr(c, alCentro(this.o), 0); if (y && Math.hypot(...desdeOjo([c.lon, c.lat, 0], y.lon, y.lat)) < 250) Object.assign(c, { lon: y.lon, lat: y.lat }); this.usado = true; this.ir_a({ ...c, z: SUELO_KM, alt: 6 }, 2400); break; }
+      case 'bajar': { const c = { ...this.o }, y = this.a.yo; correr(c, alCentro(this.o), 0); if (y && Math.hypot(...desdeOjo([c.lon, c.lat, 0], y.lon, y.lat)) < 250) Object.assign(c, { lon: y.lon, lat: y.lat }); this.ir_a({ ...c, z: SUELO_KM, alt: 6 }, 2400); break; }
       case 'casa': { const e = this.elegido?.toque, y = this.a.yo; if (e && y) { const [dx, dy] = desdeOjo([y.lon, y.lat, 0], e.x, e.y); this.ir_a({ lon: y.lon, lat: y.lat, z: SUELO_KM, az: (Math.atan2(dx, dy) / RAD + 360) % 360, alt: Math.max(4, Math.min(35, altoVisto(e.techo * 0.45, Math.hypot(dx, dy)))) }, 2400); } break; }
       case 'subir': this.ir_a(mirando(this.o.lon, this.o.lat, this.o.az, 150, 130), 1900); break;
       // Lejos del centro para que entre entera, y mirando a la mitad de su altura.
@@ -646,6 +692,12 @@ class TresD {
       case 'color': this.color = this.color ? 0 : 1; break;
       case 'card': this.cardinales = !this.cardinales; this.armar(); break;
       case 'brujula': return this.brujula();
+      case 'calibrar': return this.calibrar();
+      case 'centrar': return this.centrar();
+      case 'sensores': this.q('.td-intro').hidden = true; return void this.orientar(true);
+      case 'sin': this.q('.td-intro').hidden = true; this.aviso('Sin brújula: arrastrá con el dedo para mirar.'); setTimeout(() => this.aviso(null), 5000); return;
+      case 'guia': return this.mostrarGuia();
+      case 'guia-x': return this.cerrarGuia();
       default: return;
     }
     this.controles();
@@ -674,7 +726,7 @@ class TresD {
   private gestos() {
     const ps = new Map<number, [number, number]>(), z = this.el;
     let lejos = 0, ult = 0;
-    const libre = (e: PointerEvent) => !(e.target as HTMLElement).closest('.td-ab, .td-top, .td-intro, .td-palanca, .td-alza');
+    const libre = (e: PointerEvent) => !(e.target as HTMLElement).closest('.td-ab, .td-top, .td-intro, .td-guia, .td-palanca, .td-alza');
     z.addEventListener('pointerdown', (e) => { if (libre(e)) { ps.set(e.pointerId, [e.clientX, e.clientY]); lejos = 0; ult = e.timeStamp; this.envion = [0, 0]; } });
     addEventListener('pointermove', this.mueve = (e) => {
       const a = ps.get(e.pointerId);
@@ -718,7 +770,7 @@ class TresD {
   /** La persona tomó el mando: se corta el viaje y se va la ayuda. */
   private tocado() {
     this.viaje = null;
-    this.usado = true;
+
     this.movido = performance.now();
   }
   private zoom(k: number) {
@@ -734,7 +786,7 @@ class TresD {
       this.soltado = false;
       if (como === 'mirar') this.libre = true;
       (como === 'mirar' ? girar : arrastrar)(this.o, dx, dy, innerHeight);
-    } else if (this.sensor?.mira) this.sensor.ajuste = lim(this.sensor.ajuste - dx * g, -180, 180);
+    } else if (this.sensor?.mira) this.sensor.ajuste -= dx * g;
     else {
       this.v.az = (this.v.az - dx * g + 360) % 360;
       this.v.alt = lim(this.v.alt + dy * g, -8, 89);

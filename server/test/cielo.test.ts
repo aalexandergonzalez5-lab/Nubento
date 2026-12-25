@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { altCode, tauCode } from '../../shared/nubes.ts';
+import { ejesCelu } from '../../shared/cielo-nubes.ts';
+import { Brujula, ejesQ, giroEntre } from '../../src/tresd/brujula.ts';
 import { cieloAhora } from '../../src/inicio/numeros.ts';
 import { cieloCapas, pasoDe } from '../../src/inicio/cielo.ts';
 import type { InicioResponse } from '../../shared/inicio.ts';
@@ -65,4 +67,51 @@ test('cielo: las nubes del dibujo van para donde van las de verdad', () => {
   assert.ok(pasoDe({ kmh: 120, hacia: 90 }, 'N') > pasoDe({ kmh: 30, hacia: 90 }, 'N'));
   assert.equal(pasoDe(null, 'N'), 0);
   assert.equal(pasoDe({ kmh: 1, hacia: 90 }, 'N'), 0);
+});
+
+test('brújula: el giróscopo queda apuntando al norte aunque la brújula tiemble', () => {
+  const b = new Brujula(0), dif = (a: number, c: number) => Math.abs(((a - c + 540) % 360) - 180);
+  assert.equal(b.mira(0), null);
+  // Mirando al este y 20 grados para arriba; el giróscopo arrancó corrido 77 grados.
+  const alpha = 270, beta = 110;
+  let t = 0, antes = 0, salto = 0;
+  for (let k = 0; k < 200; k++) {
+    t += 20;
+    b.absoluto(ejesCelu(alpha + 8 * Math.sin(k * 2.3), beta, 0), t);
+    b.relativo({ alpha: (alpha + 77) % 360, beta, gamma: 0 }, 0, t);
+    const m = b.mira(t)!;
+    if (k > 100) salto = Math.max(salto, dif(m.az, antes));
+    antes = m.az;
+  }
+  const m = b.mira(t)!;
+  assert.equal(b.estado(t), 'bien');
+  assert.ok(dif(m.az, 90) < 3 && Math.abs(m.alt - 20) < 0.5 && salto < 0.4, `${m.az} ${m.alt} ${salto}`);
+  // Si los sensores dejan de mandar, no se inventa.
+  assert.equal(b.mira(t + 5000), null);
+});
+
+test('brújula: iPhone, celular sin norte, solo acelerómetro y calibrar', () => {
+  const dif = (a: number, c: number) => Math.abs(((a - c + 540) % 360) - 180), i = new Brujula(0);
+  // Se levanta el iPhone de la mano al cielo, mirando al sur: el ángulo propio arranca en 33.
+  for (let k = 0; k <= 60; k++) i.relativo({ alpha: (180 + 33) % 360, beta: 30 + k * 1.5, gamma: 0 }, 0, k * 16, 180, 10);
+  assert.ok(dif(i.mira(960)!.az, 180) < 1.5, String(i.mira(960)!.az));
+  const r = new Brujula(-10);
+  r.relativo({ alpha: 0, beta: 90, gamma: 0 }, 0, 10);
+  assert.equal(r.estado(10), 'sinNorte');
+  r.ajuste = 45;
+  assert.ok(dif(r.mira(10)!.az, 45) < 0.01);
+  const g = new Brujula(0);
+  g.gravedad([0, 9.8 * Math.cos(0.35), -9.8 * Math.sin(0.35)], 0, 10);
+  assert.equal(g.estado(10), 'inclinacion');
+  assert.ok(Math.abs(g.mira(10)!.alt - 20.05) < 0.1 && Math.abs(g.mira(10)!.giro) < 0.01);
+});
+
+test('brújula: el sensor nuevo de Android y los ángulos de siempre dicen lo mismo', () => {
+  const R = Math.PI / 180, por = (p: number[], q: number[]) => [p[3] * q[0] + p[0] * q[3] + p[1] * q[2] - p[2] * q[1], p[3] * q[1] - p[0] * q[2] + p[1] * q[3] + p[2] * q[0], p[3] * q[2] + p[0] * q[1] - p[1] * q[0] + p[2] * q[3], p[3] * q[3] - p[0] * q[0] - p[1] * q[1] - p[2] * q[2]];
+  const eje = (k: number, g: number) => { const v = [0, 0, 0, Math.cos((g * R) / 2)]; v[k] = Math.sin((g * R) / 2); return v; };
+  for (const [a, b, g, s] of [[30, 80, 10, 0], [200, 120, -25, 90], [310, 40, 60, 270]]) {
+    const x = ejesQ(por(por(eje(2, a), eje(0, b)), eje(1, g)), s), y = ejesCelu(a, b, g, s);
+    for (const k of ['adelante', 'arriba'] as const) for (let n = 0; n < 3; n++) assert.ok(Math.abs(x[k][n] - y[k][n]) < 1e-9);
+    assert.ok(Math.abs(giroEntre(x, ejesCelu(a - 40, b, g, s)) - 40) < 1e-6);
+  }
 });
