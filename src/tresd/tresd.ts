@@ -333,7 +333,7 @@ class TresD {
   }
   /** Fotos del suelo: toda la zona una vez, y las de cerca cada vez que el ojo se va de lo que cubren. */
   private pisos() {
-    if (this.sacando || !this.dib ) return;
+    if (this.sacando || !this.dib) return;
     const vuela = this.modo === 'nubes', o: Ojo = vuela ? this.o : { lon: this.a.lon, lat: this.a.lat, z: SUELO_KM, az: 0, alt: 0 }, h = vuela ? Math.min(alCentro(o), o.z * 2.5 + 3) : 0, c = { ...o };
     const quiero: (Puesto | null)[] = [{ lon: -61.5, lat: -38, ancho: 6100 }, null, null];
     for (const [k, veces, min, max] of [[1, 9, 170, 4500], [2, 2.3, 15, 3200]]) {
@@ -354,7 +354,7 @@ class TresD {
     void this.suelo.foto(q.lon, q.lat, q.ancho, (img, caja) => {
       this.dib?.piso(k, img, caja);
       this.puestos[k] = q;
-    }).then(() => { this.sacando = false; this.pedir(); this.pisos(); }, () => { this.sacando = false; });
+    }, k === 2 && q.ancho < 24 ? (img) => this.dib?.tipos(img) : undefined).then(() => { this.sacando = false; this.pedir(); this.pisos(); }, () => { this.sacando = false; });
   }
   private async historia(): Promise<boolean> {
     const r = this.reg!;
@@ -624,7 +624,7 @@ class TresD {
     else h = b('card', 'Puntos cardinales', this.cardinales) + (matchMedia('(pointer: coarse)').matches ? b('brujula', 'Seguir el celular', !!this.sensor) : '') + (this.sensor ? b('calibrar', 'Calibrar') : '');
     c.innerHTML = h;
     const hora = this.modo === 'nubes' ? this.reg?.m.nubes ?? this.reg?.cuadros.at(-1)!.t : d && (d.r.nubes?.t ?? d.r.cuadros.at(-1)!.t);
-    this.q('.td-fte').innerHTML = hora && this.modo === 'nubes' ? `GOES-19 (NOAA), ${hhmm(hora)}. Tope medido; lo de abajo y la lluvia, estimado. <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>` : hora ? `Satélite GOES-19 de la NOAA, ${hhmm(hora)}. Altura medida; lo de abajo del tope y la lluvia, estimado. Suelo: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>.` : '';
+    this.q('.td-fte').innerHTML = hora && this.modo === 'nubes' ? `GOES-19 (NOAA), ${hhmm(hora)}. Tope medido; lo de abajo y la lluvia, estimado. Casas y árboles, dibujo. <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>` : hora ? `Satélite GOES-19 de la NOAA, ${hhmm(hora)}. Altura medida; lo de abajo del tope y la lluvia, estimado. Casas y árboles, dibujo. Suelo: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>.` : '';
   }
 
   // ---------- toques ----------

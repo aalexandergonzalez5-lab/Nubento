@@ -5,6 +5,7 @@
  * (x este, y norte, z arriba), con la curva de la Tierra: así vale igual parado en el suelo que desde el espacio.
  */
 import { copos } from './copos.ts';
+import { ancla, PAISAJE_KM, paisajeF, PASAR_F } from './paisaje.ts';
 import { TECHO } from '../../shared/mapa3d.ts';
 import { RR_HI, RR_LO } from '../../shared/lluvia.ts';
 import { TIERRA_KM } from '../../shared/relieve.ts';
@@ -227,7 +228,7 @@ type Prog = { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null> };
 export class Dibujo {
   readonly canvas: HTMLCanvasElement;
   private g: WebGL2RenderingContext;
-  private progs: Record<'fondo' | 'nube' | 'unir' | 'canal' | 'gota', Prog>;
+  private progs: Record<'fondo' | 'nube' | 'unir' | 'canal' | 'gota' | 'pasar', Prog> & { paisaje?: Prog };
   private quad: WebGLBuffer;
   private bRayos: WebGLBuffer;
   private tex: WebGLTexture[] = [];
@@ -241,6 +242,12 @@ export class Dibujo {
   private copo: WebGLTexture;
   /** Lienzos de las nubes: el rápido, para moverse, y el fino, para cuando la vista queda quieta. */
   private lienzos: { t: WebGLTexture; f: WebGLFramebuffer; w: number; h: number }[];
+  /** El suelo de cerca, con sus dos lienzos. El programa se arma recién al bajar. */
+  private tierra: { t: WebGLTexture; f: WebGLFramebuffer; w: number; h: number }[];
+  private armar: (f: string) => Prog;
+  /** Barrio, monte y agua (rojo, verde y azul) del piso más cercano: el que se ve y el que se está cargando. */
+  private tipo: WebGLTexture[];
+  private hayTipo = [false, false];
   /** Lo último que se dibujó y en cuál: si nada cambió, las nubes no se vuelven a calcular. */
   private hecho = { clave: '', fino: 0 };
   private version = 0;
@@ -277,7 +284,8 @@ export class Dibujo {
       if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(`no compila: ${g.getProgramInfoLog(p)} ${g.getAttachedShaders(p)?.map((x) => g.getShaderInfoLog(x)).join(' ')}`);
       return { p, u: new Map() };
     };
-    this.progs = { fondo: prog(PANTALLA_V, FONDO_F), nube: prog(PANTALLA_V, NUBE_F), unir: prog(PANTALLA_V, UNIR_F), canal: prog(CANAL_V, CANAL_F), gota: prog(PANTALLA_V, GOTA_F) };
+    this.armar = (f) => prog(PANTALLA_V, f);
+    this.progs = { fondo: prog(PANTALLA_V, FONDO_F), nube: prog(PANTALLA_V, NUBE_F), unir: prog(PANTALLA_V, UNIR_F), canal: prog(CANAL_V, CANAL_F), gota: prog(PANTALLA_V, GOTA_F), pasar: prog(PANTALLA_V, PASAR_F) };
     this.quad = g.createBuffer()!;
     this.bRayos = g.createBuffer()!;
     g.bindBuffer(g.ARRAY_BUFFER, this.quad);
@@ -285,6 +293,7 @@ export class Dibujo {
     this.paleta = this.textura();
     const vacia = () => { const t = this.textura(); g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, 1, 1, 0, g.RGBA, g.UNSIGNED_BYTE, new Uint8Array(4)); return t; };
     this.suelos = Array.from({ length: PISOS }, vacia);
+    this.tipo = [vacia(), vacia()];
     this.flecha = vacia();
     this.seco = vacia();
     this.paletaR = this.textura();
@@ -297,7 +306,9 @@ export class Dibujo {
     ruido(16, copos(16));
     const w = new Worker(new URL('./copos.worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = ({ data }: MessageEvent<Uint8Array>) => { w.terminate(); if (!g.isContextLost()) { g.activeTexture(g.TEXTURE0); ruido(64, data); this.version++; this.listo(); } };
-    this.lienzos = [0, 1].map(() => ({ t: this.textura(), f: g.createFramebuffer()!, w: 0, h: 0 }));
+    const lienzos = () => [0, 1].map(() => ({ t: this.textura(), f: g.createFramebuffer()!, w: 0, h: 0 }));
+    this.lienzos = lienzos();
+    this.tierra = lienzos();
   }
 
   private textura(): WebGLTexture {
@@ -337,10 +348,21 @@ export class Dibujo {
     g.texImage2D(g.TEXTURE_2D, 0, g.RG16F, W, H, 0, g.RG, g.FLOAT, d ?? new Float32Array(2));
   }
 
+  /** Qué hay en cada lugar, para el piso más cercano. Se empieza a usar cuando llega su foto. */
+  tipos(img: TexImageSource) {
+    const g = this.g;
+    g.bindTexture(g.TEXTURE_2D, this.tipo[1]);
+    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, true);
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img);
+    g.pixelStorei(g.UNPACK_FLIP_Y_WEBGL, false);
+    this.hayTipo[1] = true;
+  }
   /** Foto del mapa para el piso `k` y qué parte del mundo cubre. null: sin foto. */
   piso(k: number, img: TexImageSource | null, c?: Caja) {
     const g = this.g, y = (d: number) => Math.log(Math.tan(Math.PI / 4 + (d * Math.PI) / 360));
     this.hay[k] = img ? 1 : 0;
+    this.version++;
+    if (k === PISOS - 1) { this.tipo.reverse(); this.hayTipo = [this.hayTipo[1] && !!img, false]; }
     if (!img || !c) return;
     this.pi.set([c.w, 1 / (c.e - c.w), 1 / (y(c.n) - y(c.s)), y(c.s)], k * 4);
     g.bindTexture(g.TEXTURE_2D, this.suelos[k]);
@@ -406,6 +428,33 @@ export class Dibujo {
       n('cerca', this.nitidez); n('lejos', this.lejos); n('bordeUv', this.borde);
       todo();
     }
+    const cerca = this.hayTipo[0] && v.ojo[2] < PAISAJE_KM, pies = this.tierra[this.hecho.fino];
+    if (cerca && (nuevo || !pies.w)) {
+      this.progs.paisaje ??= this.armar(paisajeF(LUGAR, CURVA));
+      const k = fino ? Math.min(1, Math.sqrt(Math.min(1_500_000, this.puntos * 16) / (w * h))) : Math.min(1, Math.sqrt((this.puntos * 3.5) / (w * h))), cw = Math.round(w * k), ch = Math.round(h * k);
+      if (cw !== pies.w || ch !== pies.h) {
+        g.activeTexture(g.TEXTURE0);
+        g.bindTexture(g.TEXTURE_2D, pies.t);
+        g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, cw, ch, 0, g.RGBA, g.UNSIGNED_BYTE, null);
+        g.bindFramebuffer(g.FRAMEBUFFER, pies.f);
+        g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, pies.t, 0);
+        pies.w = cw; pies.h = ch;
+      }
+      g.bindFramebuffer(g.FRAMEBUFFER, pies.f);
+      g.viewport(0, 0, cw, ch);
+      g.disable(g.BLEND);
+      g.clearColor(0, 0, 0, 0);
+      g.clear(g.COLOR_BUFFER_BIT);
+      usar(this.progs.paisaje);
+      mirada();
+      if (this.tex.length) tx('A', 0, this.tex[i - a > 0.5 ? b : a]);
+      this.suelos.forEach((t, k) => tx(`T${k}`, 1 + k, t));
+      tx('TT', 4, this.tipo[0]);
+      g.uniform4fv(lu('pi'), this.pi); g.uniform1fv(lu('hay'), this.hay);
+      n('anc', ...ancla(v.ojo[0], v.ojo[1])); n('ocaso', e.ocaso); n('pasosT', (fino ? 68 : 48) * (this.puntos < 40_000 ? 0.75 : 1));
+      todo();
+    }
+    const pasar = (solo: number) => { if (!cerca) return; usar(this.progs.pasar); mirada(); tx('C', 0, pies.t); n('solo', solo); todo(); };
     g.bindFramebuffer(g.FRAMEBUFFER, null);
     g.viewport(0, 0, w, h);
     g.enable(g.BLEND);
@@ -420,6 +469,7 @@ export class Dibujo {
     this.suelos.forEach((t, k) => tx(`T${k}`, 1 + k, t));
     g.uniform4fv(lu('pi'), this.pi); g.uniform1fv(lu('hay'), this.hay);
     todo();
+    pasar(0);
     if (!this.tex.length) return false;
     usar(this.progs.unir);
     tx('C', 0, C.t);
@@ -432,6 +482,8 @@ export class Dibujo {
     g.uniform1i(lu('nl'), lz.length / 4);
     if (lz.length) g.uniform4fv(lu('lz'), lz);
     todo();
+    // Las nubes del horizonte quedan atrás de las casas y los árboles.
+    pasar(1);
     if (e.canales.length) {
       usar(this.progs.canal);
       n('oz', v.ojo[2]); n('ex', v.ex); n('pant', w, h);
