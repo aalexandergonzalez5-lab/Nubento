@@ -99,6 +99,7 @@ export function createAsistente(cfg: IaConfig | null, opts: { fetch?: typeof fet
   let dia = -1, usadas = 0, enCurso = 0, pausa = 0;
   const ips = new Map<string, number[]>();
   const hechas = new Map<string, { at: number; r: IaRespuesta }>();
+  const uso = () => (cfg ? { usadas: Math.floor(now() / DIA) === dia ? usadas : 0, tope: cfg.tope } : null);
 
   async function llamar(pregunta: string, datos: string): Promise<Response> {
     const base = {
@@ -114,6 +115,8 @@ export function createAsistente(cfg: IaConfig | null, opts: { fetch?: typeof fet
 
   return {
     activo: () => cfg !== null,
+    /** Preguntas a la IA de hoy y el tope; null: apagada. */
+    uso,
     async preguntar(cruda: unknown, lugar: string, ip: string, datos: () => Promise<string>): Promise<{ status: number; body: IaRespuesta | { error: string } }> {
       const no = (status: number, error: string) => ({ status, body: { error } });
       if (!cfg) return no(404, 'Las preguntas libres están apagadas en este servidor.');

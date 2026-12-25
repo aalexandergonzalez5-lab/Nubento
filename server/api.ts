@@ -85,7 +85,7 @@ import { GfsIsotherms, nivelesAt, ptypeAt, type GfsUpstream } from './providers/
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
 import { createEstadisticas } from './estadisticas.ts';
 import { createEditor, storeFromEnv, type EditorStore } from './editor.ts';
-import { statfs } from 'node:fs/promises';
+import type { Medidor } from './medidor.ts';
 import { PAGAS, type FuentePriv, type Nivel, type ResumenPriv } from '../shared/accesos.ts';
 import { createComentarios } from './comentarios.ts';
 import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asistente.ts';
@@ -127,6 +127,8 @@ export interface ApiOptions {
   comentarios?: TF;
   /** Dónde se guardan las cantidades de visitas. */
   estadisticas?: TF;
+  /** Mide la máquina (server/medidor.ts). Sin esto, PRIV no muestra el servidor. */
+  medidor?: Medidor;
   /** Preguntas libres a Nubi; por defecto, variables de entorno. null: apagadas. */
   ia?: { cfg: IaConfig; fetch?: typeof fetch } | null;
   /** Con qué se busca en Wikipedia; sin esto, la búsqueda está apagada. */
@@ -321,12 +323,11 @@ export function createApi(opts: ApiOptions): Api {
   const desde = new Date().toISOString();
   async function resumenPriv(req: Request): Promise<ResumenPriv> {
     const lista = await comentarios.listar();
-    const com = comunidad ? ((await (await comunidad.priv(new Request(req.url))).json()) as { prendida: boolean; denuncias: unknown[]; cuentas: number }) : null;
-    const disco = await statfs(import.meta.dirname).catch(() => null);
+    const com = comunidad ? ((await (await comunidad.priv(new Request(req.url))).json()) as { prendida: boolean; denuncias: unknown[]; cuentas: number; correos: { usados: number; tope: number } }) : null;
     const f = (grupo: string) => (s: { label: string; ok: boolean; lastSuccess: string | null; error: string | null; items: number }): FuentePriv => ({ nombre: s.label, grupo, ok: s.ok, ultima: s.lastSuccess, error: s.error, items: s.items });
     return {
       nivel: nivelDe(req), pagas: Object.values(PAGAS), desde,
-      memoriaMb: Math.round(process.memoryUsage().rss / 1e6), discoLibreGb: disco && Math.round((disco.bavail * disco.bsize) / 1e8) / 10,
+      servidor: (await opts.medidor?.ver().catch(() => null)) ?? null, cupos: { ia: nubi.uso(), correos: com?.prendida ? com.correos : null }, avisosMandados: push?.mandadas ?? 0,
       avisos: push?.count ?? null,
       comentarios: { total: lista.length, ultimo: lista[0]?.t ?? null },
       comunidad: { prendida: com?.prendida ?? false, denuncias: com?.denuncias.length ?? 0, cuentas: com?.cuentas ?? 0 },

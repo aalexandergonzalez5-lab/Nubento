@@ -18,6 +18,7 @@ import { fixtureFetcher } from './test/fixture-fetcher.ts';
 import { riosFetcher } from './providers/rios/index.ts';
 import { bajarHttp } from './providers/estaciones/comun.ts';
 import { createApi } from './api.ts';
+import { createMedidor } from './medidor.ts';
 import { archivoDatos, discoFile, textFileFromEnv } from './github-file.ts';
 import { ModelStore } from './providers/modelos/index.ts';
 import { Sinoptica } from './providers/sinoptica/index.ts';
@@ -37,7 +38,8 @@ const fixtures = process.env.NUBENTO_FIXTURES;
 const fetcher: Fetcher = fixtures ? fixtureFetcher(fixtures, httpFetcher) : httpFetcher;
 
 // Respaldo de grupos del SMN publicados con error: en el disco del servidor (en Render, en GitHub).
-const api = createApi({ fetcher, vecinos: fixtures ? null : httpFetcher, rios: fixtures ? null : riosFetcher,
+const medidor = createMedidor({ file: archivoDatos('servidor/dias.json'), datos: process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos') });
+const api = createApi({ fetcher, medidor, vecinos: fixtures ? null : httpFetcher, rios: fixtures ? null : riosFetcher,
   estaciones: fixtures ? null : { bajar: bajarHttp,
     // Historial de las estaciones (no va a git).
     dir: process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones') },
@@ -238,7 +240,9 @@ async function sendStatic(req: IncomingMessage, res: ServerResponse) {
 }
 
 createServer((req, res) => {
-  const path = (req.url ?? '/').split('?')[0];
+  const path = (req.url ?? '/').split('?')[0], t0 = performance.now();
+  // Lo que queda abierto en vivo no se mide: tarda lo que la persona se queda.
+  res.on('finish', () => !String(res.getHeader('content-type')).startsWith('text/event-stream') && medidor.anotar(performance.now() - t0, res.statusCode));
   if (path.startsWith('/api/')) {
     sendApi(req, res).catch((e) => {
       if (!res.headersSent) res.writeHead(500, { 'content-type': 'application/json' });

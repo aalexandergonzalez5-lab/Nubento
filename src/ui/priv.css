@@ -82,3 +82,14 @@
 .pv-lis li::after, .pv-lis i { content: ''; position: absolute; left: 0; bottom: 5px; height: 4px; border-radius: 2px; }
 .pv-lis li::after { right: 0; background: var(--bg-2); }
 .pv-lis i { z-index: 1; background: var(--accent); }
+.pv-prim { margin-top: 0; }
+.pv-caja h3 { margin: 12px 0 10px; font-size: 14.5px; }
+.pv-med { padding: 9px 0; }
+.pv-med > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
+.pv-med > i { display: block; height: 8px; margin: 6px 0; border-radius: 4px; background: var(--bg-2); overflow: hidden; }
+.pv-med > i > i { display: block; height: 100%; border-radius: 4px; background: var(--ok); }
+.pv-med.atento > i > i { background: var(--naranja); }
+.pv-med.lleno > i > i { background: var(--rojo); }
+.pv-med p { margin: 0; font-size: 13.5px; color: var(--muted); }
+.pv-med + .chipbtn { margin-top: 8px; }
+.pv-dl + p { margin-top: 10px; }
