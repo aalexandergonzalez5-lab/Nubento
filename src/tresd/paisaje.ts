@@ -18,7 +18,7 @@ ${lugar}
 float az(vec2 p){return fract(sin(dot(mod(p,997.),vec2(12.9898,78.233)))*43758.5453);}
 float ru(vec2 p){vec2 i=floor(p),q=p-i;q=q*q*(3.-2.*q);return mix(mix(az(i),az(i+vec2(1.,0.)),q.x),mix(az(i+vec2(0.,1.)),az(i+1.),q.x),q.y);}
 vec2 uvDe(vec4 c,vec2 g){return vec2((g.x-c.x)*c.y,(log(tan(.785398+g.y*.0087266))-c.w)*c.z);}
-vec3 foto(vec2 g){vec3 c=hay[0]>.5?textureLod(T0,uvDe(pi[0],g),0.).rgb:vec3(.12,.17,.11);vec2 v=uvDe(pi[1],g);c=mix(c,textureLod(T1,v,1.).rgb,hay[1]*filo(v,.09));v=uvDe(pi[2],g);return mix(c,textureLod(T2,v,2.5).rgb,hay[2]*filo(v,.09));}
+vec3 foto(vec2 g){vec3 c=hay[0]>.5?textureLod(T0,uvDe(pi[0],g),0.).rgb:vec3(.15,.17,.11);vec2 v=uvDe(pi[1],g);c=mix(c,textureLod(T1,v,1.).rgb,hay[1]*filo(v,.09));v=uvDe(pi[2],g);return mix(c,textureLod(T2,v,2.5).rgb,hay[2]*filo(v,.09));}
 // Barrio, monte y agua (0 a 1). Más allá del mapa, por el color de la foto.
 vec3 tipo(vec2 g,vec3 c){vec2 v=uvDe(pi[2],g);vec3 l=vec3(0.,smoothstep(.015,.05,c.g-max(c.r,c.b))*.5,step(c.r*1.2,c.b)*step(c.g*.97,c.b));return mix(l,textureLod(TT,v,0.).rgb,filo(v,.03));}
 // Tierra pelada: la foto da más rojo que verde, o es muy clara y sin verde (salares, arena).

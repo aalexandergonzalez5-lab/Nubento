@@ -5,6 +5,7 @@
  * (x este, y norte, z arriba), con la curva de la Tierra: así vale igual parado en el suelo que desde el espacio.
  */
 import { copos } from './copos.ts';
+import { ABAJO, PANO_F } from './fondos.ts';
 import { ancla, PAISAJE_KM, paisajeF, PASAR_F } from './paisaje.ts';
 import { TECHO } from '../../shared/mapa3d.ts';
 import { RR_HI, RR_LO } from '../../shared/lluvia.ts';
@@ -70,17 +71,19 @@ const LLUVIA = `uniform sampler2D RA,RB,palR;uniform float cero,dentro;
 float mmDe(float c){return c<1.5?0.:${RR_LO}*exp((c-2.)*${(Math.log(RR_HI / RR_LO) / 253).toFixed(6)});}
 vec3 colorLl(float mm){float c=2.+log(max(mm,${RR_LO})/${RR_LO})/${(Math.log(RR_HI / RR_LO) / 253).toFixed(6)};return texture(palR,vec2((c+.5)/256.,.5)).rgb;}`;
 const FONDO_F = `#version 300 es
-precision highp float;precision highp int;in vec2 u;uniform sampler2D A,T0,T1,T2;uniform vec3 arriba,abajo,f,r,s,sol;uniform float oz,dia,cerca,ex,fr,piso;uniform vec4 pi[3];uniform float hay[3];out vec4 o;
+precision highp float;precision highp int;in vec2 u;uniform sampler2D A,T0,T1,T2;uniform vec3 arriba,abajo,f,r,s,sol;uniform float oz,dia,cerca,ex,fr,piso;uniform vec4 pi[3];uniform float hay[3],noc[3];out vec4 o;
 ${LUGAR}
 ${LLUVIA}
 float az(vec2 p){return fract(sin(dot(mod(p,997.),vec2(12.9898,78.233)))*43758.5453);}
 float ru(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*(3.-2.*f);return mix(mix(az(i),az(i+vec2(1.,0.)),f.x),mix(az(i+vec2(0.,1.)),az(i+1.),f.x),f.y);}
-vec3 capa(sampler2D T,vec4 c,float h,vec2 g,float y,vec3 col){vec2 v=vec2((g.x-c.x)*c.y,(y-c.w)*c.z);vec3 t=texture(T,v).rgb;return h<.01?col:mix(col,t,h*filo(v,.09));}
+vec3 capa(sampler2D T,vec4 c,float h,float no,vec2 g,float y,vec3 col){vec2 v=vec2((g.x-c.x)*c.y,(y-c.w)*c.z);vec3 t=texture(T,v).rgb;
+// Las luces de las ciudades no se apagan con el Sol.
+t*=mix(1.,1.7/mix(.22,1.,dia),no);return h<.01?col:mix(col,t,h*filo(v,.09));}
 void main(){
 vec3 d=normalize(f+r*(u.x*2.-1.)+s*(u.y*2.-1.));float k=dot(d.xy,d.xy)/${CURVA},D=d.z*d.z-4.*k*oz,t=d.z<0.&&D>0.?2.*oz/(-d.z+sqrt(D)):-1.;
 // Derivadas parejas: sin esto queda una raya en el horizonte.
 vec2 p=d.xy*max(t,0.);vec2 g=grados(p);float y=log(tan(.785398+clamp(g.y,-85.,85.)*.0087266));
-vec3 c=vec3(.045,.085,.13);c=capa(T0,pi[0],hay[0],g,y,c);c=capa(T1,pi[1],hay[1],g,y,c);c=capa(T2,pi[2],hay[2],g,y,c);
+vec3 c=vec3(.045,.085,.13);c=capa(T0,pi[0],hay[0],noc[0],g,y,c);c=capa(T1,pi[1],hay[1],noc[1],g,y,c);c=capa(T2,pi[2],hay[2],noc[2],g,y,c);
 float esp=smoothstep(12.,260.,oz);
 if(t>=0.){vec2 v=enCaja(grados(p+sol.xy/max(sol.z,.35)*5.));float so=texture(A,v).w*filo(v,.02);
 c*=1.3*mix(.22,1.,dia)*(1.-.55*smoothstep(.05,.9,so));
@@ -228,7 +231,7 @@ type Prog = { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null> };
 export class Dibujo {
   readonly canvas: HTMLCanvasElement;
   private g: WebGL2RenderingContext;
-  private progs: Record<'fondo' | 'nube' | 'unir' | 'canal' | 'gota' | 'pasar', Prog> & { paisaje?: Prog };
+  private progs: Record<'fondo' | 'nube' | 'unir' | 'canal' | 'gota' | 'pasar', Prog> & { paisaje?: Prog; pano?: Prog };
   private quad: WebGLBuffer;
   private bRayos: WebGLBuffer;
   private tex: WebGLTexture[] = [];
@@ -248,12 +251,18 @@ export class Dibujo {
   /** Barrio, monte y agua (rojo, verde y azul) del piso más cercano: el que se ve y el que se está cargando. */
   private tipo: WebGLTexture[];
   private hayTipo = [false, false];
+  /** El paisaje fijo del modo Cielo. */
+  private pano: { t: WebGLTexture; arriba: number; norte: number } | null = null;
+  /** Se está en el modo Cielo: va el paisaje fijo y no el dibujado. */
+  fijo = false;
   /** Lo último que se dibujó y en cuál: si nada cambió, las nubes no se vuelven a calcular. */
   private hecho = { clave: '', fino: 0 };
   private version = 0;
   /** De cada piso: oeste, 1/ancho, 1/alto y sur (en Mercator), y cuánto se ve (0 a 1). */
   private pi = new Float32Array(PISOS * 4);
   private hay = new Float32Array(PISOS);
+  /** 1: es la foto de noche, con las luces. */
+  private noc = new Float32Array(PISOS);
   private caja: Caja = { w: 0, s: 0, e: 1, n: 1 };
   private borde = 0.02;
   /** Puntos del lienzo de nubes y pasos por punto: bajan solos si el equipo no llega. */
@@ -358,9 +367,10 @@ export class Dibujo {
     this.hayTipo[1] = true;
   }
   /** Foto del mapa para el piso `k` y qué parte del mundo cubre. null: sin foto. */
-  piso(k: number, img: TexImageSource | null, c?: Caja) {
+  piso(k: number, img: TexImageSource | null, c?: Caja, noche = false) {
     const g = this.g, y = (d: number) => Math.log(Math.tan(Math.PI / 4 + (d * Math.PI) / 360));
     this.hay[k] = img ? 1 : 0;
+    this.noc[k] = noche ? 1 : 0;
     this.version++;
     if (k === PISOS - 1) { this.tipo.reverse(); this.hayTipo = [this.hayTipo[1] && !!img, false]; }
     if (!img || !c) return;
@@ -385,6 +395,21 @@ export class Dibujo {
     const g = this.g;
     g.bindTexture(g.TEXTURE_2D, this.paleta);
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, rgba.length / 4, 1, 0, g.RGBA, g.UNSIGNED_BYTE, rgba);
+  }
+
+  fondo(img: ImageBitmap, arriba: number, norte: number) {
+    const g = this.g, t = this.pano?.t ?? g.createTexture()!, m = g.getParameter(g.MAX_TEXTURE_SIZE) as number;
+    if (img.width > m) throw new Error('foto muy grande');
+    g.activeTexture(g.TEXTURE0);
+    g.bindTexture(g.TEXTURE_2D, t);
+    // La foto ya viene multiplicada por su transparencia.
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, g.RGBA, g.UNSIGNED_BYTE, img);
+    g.generateMipmap(g.TEXTURE_2D);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_S, g.REPEAT);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
+    g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
+    this.pano = { t, arriba, norte };
   }
 
   /** `fino`: la vista está quieta, así que vale la pena una pasada con más detalle. Devuelve si calculó las nubes. */
@@ -428,7 +453,7 @@ export class Dibujo {
       n('cerca', this.nitidez); n('lejos', this.lejos); n('bordeUv', this.borde);
       todo();
     }
-    const cerca = this.hayTipo[0] && v.ojo[2] < PAISAJE_KM, pies = this.tierra[this.hecho.fino];
+    const pano = this.fijo ? this.pano : null, cerca = !pano && this.hayTipo[0] && v.ojo[2] < PAISAJE_KM, pies = this.tierra[this.hecho.fino];
     if (cerca && (nuevo || !pies.w)) {
       this.progs.paisaje ??= this.armar(paisajeF(LUGAR, CURVA));
       const k = fino ? Math.min(1, Math.sqrt(Math.min(1_500_000, this.puntos * 16) / (w * h))) : Math.min(1, Math.sqrt((this.puntos * 3.5) / (w * h))), cw = Math.round(w * k), ch = Math.round(h * k);
@@ -450,7 +475,8 @@ export class Dibujo {
       if (this.tex.length) tx('A', 0, this.tex[i - a > 0.5 ? b : a]);
       this.suelos.forEach((t, k) => tx(`T${k}`, 1 + k, t));
       tx('TT', 4, this.tipo[0]);
-      g.uniform4fv(lu('pi'), this.pi); g.uniform1fv(lu('hay'), this.hay);
+      // El azul oscuro de las fotos de noche no es agua: ahí no se usan.
+      g.uniform4fv(lu('pi'), this.pi); g.uniform1fv(lu('hay'), this.hay.map((x, k) => x * (1 - this.noc[k])));
       n('anc', ...ancla(v.ojo[0], v.ojo[1])); n('ocaso', e.ocaso); n('pasosT', (fino ? 68 : 48) * (this.puntos < 40_000 ? 0.75 : 1));
       todo();
     }
@@ -467,10 +493,21 @@ export class Dibujo {
     n('piso', Math.min(1, Math.max(e.dentro, (v.ojo[2] - 1.5) / 6, 0)));
     if (this.tex.length) tx('A', 0, this.tex[i - a > 0.5 ? b : a]);
     this.suelos.forEach((t, k) => tx(`T${k}`, 1 + k, t));
-    g.uniform4fv(lu('pi'), this.pi); g.uniform1fv(lu('hay'), this.hay);
+    g.uniform4fv(lu('pi'), this.pi); g.uniform1fv(lu('hay'), this.hay); g.uniform1fv(lu('noc'), this.noc);
     todo();
+    const paisajeFijo = () => {
+      if (!pano) return;
+      this.progs.pano ??= this.armar(PANO_F);
+      usar(this.progs.pano);
+      mirada();
+      // Un rayo cerca alumbra el campo.
+      let ray = 0;
+      for (let k = 0; k + 3 < e.luces.length; k += 4) { const p = e.luces[k + 3] > 0.01 ? desdeOjo(v.ojo, e.luces[k], e.luces[k + 1]) : null; if (p) ray += e.luces[k + 3] / (1 + (p[0] * p[0] + p[1] * p[1]) / 900); }
+      tx('P', 0, pano.t); n('pa', pano.arriba, ABAJO); n('norte', pano.norte); n('ocaso', e.ocaso); n('rayo', Math.min(0.55, ray * 0.4));
+      todo();
+    };
     pasar(0);
-    if (!this.tex.length) return false;
+    if (!this.tex.length) { paisajeFijo(); return false; }
     usar(this.progs.unir);
     tx('C', 0, C.t);
     n('px', 1 / C.w, 1 / C.h); n('asp', w / h);
@@ -484,6 +521,7 @@ export class Dibujo {
     todo();
     // Las nubes del horizonte quedan atrás de las casas y los árboles.
     pasar(1);
+    paisajeFijo();
     if (e.canales.length) {
       usar(this.progs.canal);
       n('oz', v.ojo[2]); n('ex', v.ex); n('pant', w, h);

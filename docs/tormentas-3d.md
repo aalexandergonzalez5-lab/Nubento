@@ -63,7 +63,7 @@ Las nubes se dibujan en un lienzo chico que se agranda. Si el equipo no llega, b
 
 - **Rayo común**: un trazo simple por los lugares donde el GLM vio luz. El GLM no distingue los que caen a tierra, así que ninguno se dibuja cayendo.
 - **Megarrayo** (100 km o más): su recorrido de verdad, en el orden en que se fue prendiendo, en cámara lenta, de blanco a azul, con su largo y su hora. Donde el satélite no vio luz por más de 20 km va un hilo fino. La altura y las ramitas son dibujo.
-- **En vivo** se repiten los últimos 5 minutos de rayos, y de a uno los megarrayos de la última media hora. **En la animación** cada uno sale a su hora.
+- **En vivo** se repiten los últimos 5 minutos de rayos **a velocidad real** (`horaViva`): si una tormenta hace 2 por minuto, se ven 2 por minuto. Cada 25 s sale además un megarrayo de la última media hora, con su hora. **En la animación** cada uno sale a su hora, pero el tiempo va acelerado.
 - La nube se prende por zonas de ~40 km, hasta 12 a la vez y no más de dos veces por segundo.
 
 ## Qué se ve desde el suelo
@@ -71,3 +71,10 @@ Las nubes se dibujan en un lienzo chico que se agranda. Si el equipo no llega, b
 `src/tresd/vista.ts`. Parado abajo no se ve todo el mapa: tapan la curva de la Tierra (con la refracción normal del aire, 7/6 del radio), las nubes y la lluvia que hay en el medio, y la bruma. Las nubes se pierden entre 165 y 300 km. Vale para nubes, rayos, resplandores y carteles, y se va de a poco al subir (de 2 a 14 km de alto). Cuánto tapan la nube, la lluvia y la bruma es criterio de Nubento, no medido.
 
 Con una nube elegida, el botón dice «Desde tu lugar» si se alcanza a ver desde ahí, y si no «Ir hasta ahí». Arriba dice dónde se está parado.
+
+## Paisaje, día y noche
+
+- **Cielo**: el suelo es una foto de 360° fija (`src/tresd/fondos.ts`), con el cielo recortado para que se vean nuestras nubes. Son tres (campo, sierras y árido); arranca la más parecida a la zona y el botón «Paisaje» la cambia. Es un fondo, no el lugar de quien mira, y la pantalla lo dice. En celulares va la versión de 4096 puntos (~650 KB) y en computadoras la de 6144. Si no se puede bajar, queda el suelo dibujado.
+- Fotos de Poly Haven, [CC0](https://polyhaven.com/license) (uso libre, también comercial): «Approaching Storm» y «Goegap» (Greg Zaal) y «Golden Gate Hills» (Dimitrios Savva y Jarod Guest). Se eligieron sin edificios, marcas ni personas en primer plano.
+- **Nubes 3D**: cerca del suelo sigue el paisaje dibujado, porque ahí uno se mueve. De noche, de lejos, el mapa pasa a las luces de las ciudades: Black Marble 2016 de la NASA, por GIBS.
+- **Día o noche**: según el Sol de ese lugar y esa hora. El botón de la luna o el sol lo cambia a mano; al volver a coincidir con la hora, la sigue solo.

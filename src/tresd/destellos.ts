@@ -12,6 +12,11 @@ const KM = 111.32, RAD = Math.PI / 180;
 /** Cada cuánto pueden nacer rayos (s): así ningún lugar se prende más de dos veces por segundo. */
 export const PULSO = 0.5;
 export const MAX_LUCES = 12;
+/** En vivo se repiten los últimos cinco minutos a velocidad real: si la tormenta hace 2 rayos por minuto, se ven 2 por minuto. */
+export const RATO = 300;
+export const horaViva = (fin: number, s: number) => fin - RATO + (s % RATO);
+/** Cada cuánto sale en vivo un megarrayo de la última media hora, con su hora (s). */
+export const CADA_MEGA = 25;
 const RAYO = 0.46, LUZ = 0.62, QUIETO = 0.5, APAGA = 0.7;
 
 /** Un rayo: lon, lat, hora (s) y, si se sabe, los lugares por donde pasó (lon, lat, lon, lat…). */
