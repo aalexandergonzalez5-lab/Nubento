@@ -18,6 +18,8 @@ export interface Enso {
   indice: { v: number; trimestre: string } | null;
   /** Agua del Pacífico central contra lo normal (°C), cada semana: [día, valor]. El último año. */
   semanas: [string, number][];
+  /** Lo mismo en la última semana, en las cuatro zonas que se miden: [Niño 1+2 (Perú y Ecuador), 3, 3.4, 4 (hacia Oceanía)]. */
+  zonas: number[];
   /** Este y los tres más fuertes que se comparan. */
   anios: AnioNino[];
 }

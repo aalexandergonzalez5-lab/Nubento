@@ -44,6 +44,7 @@ import type { Sinoptica } from './providers/sinoptica/index.ts';
 import { SMN_FEEDS, SmnFeed, httpFetcher, type Fetcher } from './providers/smn/index.ts';
 import { VECINOS, VecinoFeed } from './providers/vecinos/index.ts';
 import { Rios } from './providers/rios/index.ts';
+import { Clima, bajarClima } from './providers/clima.ts';
 import { Sondeos, type BajarSondeos } from './providers/sondeos/index.ts';
 import { anterior, contestarSondeo, datosSondeo, esDelSondeo, sondeoCerca } from '../src/sondeos/nubi.ts';
 import { Orilla } from './providers/rios/orilla.ts';
@@ -352,6 +353,8 @@ export function createApi(opts: ApiOptions): Api {
   const orilla = new Orilla();
   const rios = opts.rios && opts.polling ? new Rios(opts.rios) : null;
   rios?.start();
+  const clima = rios && new Clima(bajarClima, () => rios.nino.pacifico(), archivoDatos('clima/mjo.json'));
+  if (clima) clima.start();
   const sondeos = opts.sondeos && opts.polling ? new Sondeos(opts.sondeos.bajar, opts.sondeos.archivo) : null;
   void sondeos?.start();
   const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.dir ?? null, (lon, lat, t) => opts.modelos?.superficie(lon, lat, t)?.temp ?? null) : null;
@@ -1071,6 +1074,7 @@ export function createApi(opts: ApiOptions): Api {
       }
       if (path === '/api/estaciones' || path.startsWith('/api/estaciones/')) return estacionesRoute(req, url);
       if (path === '/api/sondeos' || path.startsWith('/api/sondeos/')) return sondeosRoute(url);
+      if (path === '/api/clima') return clima ? json(await clima.response(), 200, { 'cache-control': 'public, max-age=600' }) : json({ error: 'No está disponible en este servidor' }, 404);
       if (path === '/api/rios' || path.startsWith('/api/rios/')) return riosRoute(req, url);
       if (path === '/api/rayos') return rayos(url);
       if (path === '/api/rayos/hora') return rayosHora(url);

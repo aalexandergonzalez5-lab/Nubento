@@ -21,12 +21,14 @@ const FUERTES = [1982, 1997, 2015];
 export const leerRoni = (tx: string): [number, number, number][] =>
   [...tx.matchAll(/^\s*([A-Z]{3})\s+(\d{4})\s+(-?\d+(?:\.\d+)?)\s*$/gm)].flatMap((m) => { const k = TRIM.indexOf(m[1]); return k < 0 ? [] : [[Number(m[2]), k, Number(m[3])] as [number, number, number]]; });
 
-/** Semanas: día y anomalía de la región Niño 3.4 (la tercera). El signo viene pegado: «30.2 3.6», «26.5-0.2». */
-export const leerSemanas = (tx: string): [string, number][] =>
+/** Semanas: día y anomalía de las cuatro zonas (Niño 1+2, 3, 3.4 y 4). El signo viene pegado: «30.2 3.6», «26.5-0.2». */
+export const leerZonas = (tx: string): [string, number[]][] =>
   [...tx.matchAll(/^\s*(\d\d)([A-Z]{3})(\d{4})((?:\s+\d+\.\d\s*-?\d+\.\d){4})\s*$/gm)].flatMap((m) => {
-    const v = [...m[4].matchAll(/(\d+\.\d)\s*(-?\d+\.\d)/g)][2], k = MESES.indexOf(m[2]);
-    return k < 0 || !v ? [] : [[`${m[3]}-${String(k + 1).padStart(2, '0')}-${m[1]}`, Number(v[2])] as [string, number]];
+    const k = MESES.indexOf(m[2]);
+    return k < 0 ? [] : [[`${m[3]}-${String(k + 1).padStart(2, '0')}-${m[1]}`, [...m[4].matchAll(/(\d+\.\d)\s*(-?\d+\.\d)/g)].map((v) => Number(v[2]))] as [string, number[]]];
   });
+/** Solo la zona 3.4, la que se usa para decir si hay Niño. */
+export const leerSemanas = (tx: string): [string, number][] => leerZonas(tx).map(([d, v]) => [d, v[2]]);
 
 const ENT: Record<string, string> = { ntilde: 'ñ', Ntilde: 'Ñ', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', uuml: 'ü', nbsp: ' ', deg: '°', amp: '&' };
 /** Las estaciones del año, dichas para acá: la primavera del hemisferio norte es nuestro otoño. */
@@ -45,7 +47,7 @@ export function armarEnso(roni: string, semanas: string, informe: string, now: n
   if (!i || r.length < 100 || s.length < 60) return null;
   const de = new Map(r.map(([y, m, v]) => [`${y}-${m}`, v])), y0 = Number(inicioTemporada(now).slice(0, 4)), u = r.at(-1)!;
   const anios = [...new Set([...FUERTES, y0])].map((y): AnioNino => ({ n: temporada(`${y}-07-01`), x: Array.from({ length: 12 }, (_, k) => de.get(`${k < 6 ? y : y + 1}-${(k + 6) % 12}`) ?? null) }));
-  return { ...i, indice: { v: u[2], trimestre: `${TRIM_ES[u[1]]} de ${u[0]}` }, semanas: s.slice(-53), anios };
+  return { ...i, indice: { v: u[2], trimestre: `${TRIM_ES[u[1]]} de ${u[0]}` }, semanas: s.slice(-53), zonas: leerZonas(semanas).at(-1)![1], anios };
 }
 
 /** Alturas sueltas → la crecida de la temporada, de a 3 días. */
@@ -75,11 +77,18 @@ export class Nino {
     this.diario = diario;
   }
 
+  private pideEnso: Promise<void> | null = null;
+  /** Solo el Pacífico, sin esperar a los ríos (también lo usa la pestaña Climatología). */
+  async pacifico(now = Date.now()): Promise<Enso | null> {
+    if (now >= this.enso.hasta)
+      this.pideEnso ??= Promise.all(DATOS.map((u) => this.fetcher(u))).then(([a, b, c]) => armarEnso(a, b, c, now), () => null).then((v) => { this.enso = { hasta: now + (v ? 12 * HOUR : 10 * 60_000), v: v ?? this.enso.v }; }).finally(() => { this.pideEnso = null; });
+    if (!this.enso.v) await this.pideEnso;
+    return this.enso.v;
+  }
+
   private async junta(now: number) {
     const inicio = inicioTemporada(now), desde = Date.parse(`${inicio}T00:00:00-03:00`);
-    const jobs: Promise<void>[] = [];
-    if (now >= this.enso.hasta)
-      jobs.push(Promise.all(DATOS.map((u) => this.fetcher(u))).then(([a, b, c]) => armarEnso(a, b, c, now), () => null).then((v) => { this.enso = { hasta: now + (v ? 12 * HOUR : 10 * 60_000), v: v ?? this.enso.v }; }));
+    const jobs: Promise<unknown>[] = [this.pacifico(now)];
     // De a dos: el INA es un servicio público y estas consultas son largas.
     const faltan = Object.keys(HIST).filter((id) => now >= (this.hoy.get(id)?.hasta ?? 0));
     const uno = async () => { for (let id = faltan.shift(); id; id = faltan.shift()) { const v = await this.diario(id, desde, now).then((o) => armarCrecida(o, inicio), () => null), a = this.hoy.get(id)?.v ?? null; this.hoy.set(id, { hasta: now + (v ? 6 * HOUR : 10 * 60_000), v: v ?? (a?.n === temporada(inicio) ? a : null) }); } };
