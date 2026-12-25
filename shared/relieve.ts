@@ -39,6 +39,8 @@ export interface RelieveResponse {
   /** Rayos: centésimas de grado desde el centro (este, norte) y segundos desde `desde`. */
   desde: number;
   rayos: number[];
+  /** Lluvia estimada en las mismas celdas: código (rrCode) y cuánto tiene de nieve, en base64. Solo para el cielo. */
+  lluvia?: { mm: string; nieve: string } | null;
 }
 
 export const KM = 111.32;

@@ -189,6 +189,11 @@ export class SatRain {
     if (this.tipoAbierto.size > 6) this.tipoAbierto.delete(this.tipoAbierto.keys().next().value!);
     return g;
   }
+  /** Todo el mapa de una hora, sin copiar, y qué cae en cada celda. null: esa imagen no está. */
+  mapa(t: number, justo = false): { g: Uint8Array; tipo: Uint8Array | null } | null {
+    const id = justo ? idDe(t) : this.at(t), g = id ? this.grid(id) : null;
+    return g && { g, tipo: this.tipoGrid(id!) };
+  }
   /** Qué cae ahí según esa imagen; null: no llueve o no se sabe. */
   tipo(id: string | null, lon: number, lat: number): (typeof TIPOS)[number] | null {
     const k = this.cell(lon, lat);

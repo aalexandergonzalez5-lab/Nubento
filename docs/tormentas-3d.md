@@ -16,8 +16,16 @@ Se abre desde Inicio («¿Qué nube es esa?» y «Nubes 3D»), con el botón **3
 | Altura del tope, en las imágenes anteriores | Temperatura del canal 13 con el perfil del modelo a esa hora: cuanto más frío, más alto. Las nubes bajas no aparecen, porque se confunden con el suelo |
 | Cuánta luz tapa | Medido: espesor óptico (`ABI-L2-CODF`, ~4 km). De noche no pasa de 16 |
 | Tipo | Los nueve tipos del ISCCP (Rossow y Schiffer 1999) por altura y espesor. Con rayos cerca, cumulonimbus o yunque (criterio de Nubento) |
-| Rayos | Medidos por el GLM. En el cielo se repiten los últimos 5 minutos, acelerados |
-| Piso de la nube, copos y sombras | Dibujo: desde arriba el satélite solo ve el techo |
+| Rayos: dónde y cuándo | Medidos por el GLM, con los lugares por donde se vio pasar cada uno (cuadros de ~8 km). Se repiten los 5 minutos anteriores a la imagen, 12 veces más rápido |
+| Rayos: forma, ramas y altura | Dibujo (`src/tresd/rayos.ts`), a la altura de los −20 °C del modelo. **El GLM no distingue los que tocan el suelo** de los que van por la nube: ninguno se dibuja cayendo |
+| Lluvia: dónde y cuánta | Estimada por Nubento con las nubes y los rayos (docs de la lluvia), no medida. Es la misma del mapa |
+| Lluvia: altura y cortinas | Dibujo: pareja del suelo a los 0 °C y achicándose hasta el tope. Un satélite no ve la lluvia por dentro |
+| Nieve | El tipo estimado con el modelo: cortinas más blancas y copos |
+| Piso de la nube, bultos y sombras | Dibujo: desde arriba el satélite solo ve el techo |
+
+**Núcleos** vuelve casi transparente la nube y muestra la lluvia estimada con los colores del mapa: donde más llueve, más lleno. En el suelo, la lluvia queda pintada desde el aire; parado abajo se ven las cortinas y, si llueve ahí, las gotas.
+
+Los rayos se prenden como mucho dos veces por segundo y se apagan de a poco, sin parpadeo. Con «reducir movimiento» del celular no hay rayos ni gotas.
 
 El satélite no ve lo que está tapado por otra nube ni un cúmulo más chico que su cuadrito. La imagen puede tener 10 a 20 minutos.
 
@@ -32,9 +40,11 @@ Para volar por toda la zona (`shared/mapa3d.ts`):
 - `/api/satelite/mapa3d`: horas, núcleos, rayos y perfil del modelo cada 2° (~60 KB).
 - `/mapa3d/ir?id=&paso=1|2`: una imagen entera (~1 MB) o a la mitad (~280 KB). Al abrir se baja solo la última; la hora y media, a la mitad y recién al tocar ▶.
 - `/mapa3d/nubes?t=`: altura y espesor medidos (~340 KB).
+- `/mapa3d/lluvia?id=`: lluvia estimada de esa imagen a la mitad del detalle, el valor más alto de cada cuatro celdas (~10 KB). 404 si no se calculó.
+- `/mapa3d/rayos?t=`: los rayos de los 5 minutos anteriores a esa imagen, con su recorrido.
 
 El navegador arma las nubes en otro hilo (`region.worker.ts`). Entre una imagen y la otra se corren con el movimiento medido (`shared/movimiento.ts`). El suelo son tres fotos del mapa, de lo lejano a lo cercano, que se renuevan al moverse (`suelo.ts`).
 
 ## Celulares modestos
 
-Las nubes se dibujan en un lienzo chico que se agranda. Si el equipo no llega, baja solo la definición y después los pasos. En los equipos modestos la imagen de ahora va a la mitad y la historia salta de a dos.
+Las nubes se dibujan en un lienzo chico que se agranda. Si el equipo no llega, baja solo la definición y después los pasos y el detalle fino. En los equipos modestos la imagen de ahora va a la mitad y la historia salta de a dos.

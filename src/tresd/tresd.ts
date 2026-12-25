@@ -4,7 +4,8 @@
  */
 import { armarCielo, arriba, enDireccion, relieveMedido, vecinas, type Cielo, type Toque } from '../../shared/cielo-nubes.ts';
 import { rumbo } from '../../shared/estaciones.ts';
-import { TECHO } from '../../shared/mapa3d.ts';
+import { rainWord, rrValue } from '../../shared/lluvia.ts';
+import { PERFIL, PERFIL_H, PERFIL_W, TECHO, type Rayos3D } from '../../shared/mapa3d.ts';
 import { MOV_H, MOV_W } from '../../shared/movimiento.ts';
 import { NUBE, type NubeId } from '../../shared/nubes.ts';
 import { SAFE_KM } from '../../shared/rayos.ts';
@@ -12,11 +13,13 @@ import { aKm, altoVisto, enderezar, punos, relieve, type RelieveResponse } from 
 import { SAT_REGION, irEnhanced, satCode } from '../../shared/satelite.ts';
 import type { Astro } from '../inicio/astro.ts';
 import { colores } from '../inicio/cielo.ts';
+import { NUBENTO_PALETTES, colorAt } from '../capas/paletas.ts';
 import { densidad, liviano } from '../map/fluidez.ts';
 import { deliver } from '../ui/entregar.ts';
 import { markSvg } from '../ui/marca.ts';
 import { ICO, trazo } from '../ui/salida.ts';
 import { Dibujo, desdeOjo, matriz, proyectar, type Caja, type Escena, type Lamina, type V3, type Vista } from './gl.ts';
+import { canal, type Tramo } from './rayos.ts';
 import { Region } from './region.ts';
 import { Sensores } from './sensores.ts';
 import { Suelo } from './suelo.ts';
@@ -74,6 +77,17 @@ export function abrirTresD(a: Abrir) {
   abierta = new TresD(a);
 }
 
+/** Los colores de la lluvia del mapa, uno por código. */
+const PAL = NUBENTO_PALETTES.find((p) => p.id === 'nb-lluvia')!;
+const PALETA_LLUVIA = Uint8Array.from(Array.from({ length: 256 }, (_, c) => colorAt(PAL.stops, Math.max(0.1, rrValue(Math.max(2, c))) * PAL.scale) ?? [198, 233, 245, 255]).flat());
+const GRAD_LLUVIA = [2, 6, 12, 25, 50, 100].map((v) => `rgb(${colorAt(PAL.stops, v * PAL.scale)!.slice(0, 3).map(Math.round).join(' ')})`).join(',');
+/** Los 0 °C, con la altura de los −20 °C y 6,5 °C por km. */
+const cero = (h20: number) => Math.max(0.3, h20 / 1000 - 3.1);
+
+const VER = '<!--ver-->';
+/** Los paneles tapan la parte de abajo: se mira un poco más bajo para que lo elegido quede en lo que se ve. */
+const encima = (o: Ojo, g: number): Ojo => ({ ...o, alt: o.alt - (innerHeight > innerWidth ? g : g / 2) });
+
 /** Píxeles por grado en la cinta de la brújula. */
 const GRADO_PX = 1.7;
 
@@ -118,6 +132,12 @@ class TresD {
   private lentos = 0;
   private escala = 1;
   private luz = { t: 0, l: [] as number[] };
+  /** Rayos con su recorrido, por imagen, y los que se están dibujando ahora. */
+  private formas = new Map<number, Rayos3D | null>();
+  private canales: { lon: number; lat: number; tramos: Tramo[] }[] = [];
+  /** «Núcleos»: 0 apagado, 1 prendido; `ve` va de uno al otro de a poco. */
+  private dentro = 0;
+  private ve = 0;
   private turno = 0;
   private quieto = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('no-anim');
   private volver = document.activeElement as HTMLElement | null;
@@ -153,6 +173,8 @@ class TresD {
       this.dib = new Dibujo(this.q('canvas'));
       if (liviano()) Object.assign(this.dib, { puntos: 60_000, pasos: 44 });
       this.dib.colores(Uint8Array.from({ length: 256 * 4 }, (_, k) => { const c = irEnhanced(-110 + ((k >> 2) / 255) * 140); return k % 4 === 3 ? 255 : c[3] ? c[k % 4] : [205, 214, 226][k % 4]; }));
+      this.dib.coloresLluvia(PALETA_LLUVIA);
+      this.dib.listo = () => this.pedir();
     } catch (e) {
       console.warn(e);
       this.aviso('Este celular no puede dibujar en 3D. La cámara igual anda.');
@@ -196,7 +218,16 @@ class TresD {
     }
     const kx = 111.32 * Math.cos(r.lat * RAD), rayos = Array.from({ length: r.rayos.length / 3 }, (_, k) => ({ x: (r.rayos[k * 3] / 100) * kx, y: (r.rayos[k * 3 + 1] / 100) * 111.32, t: r.rayos[k * 3 + 2] }));
     const w = r.w - r.step / 2, n = r.nn + r.step / 2;
-    return { r, caja: { w, n, e: w + r.W * r.step, s: n - r.H * r.step }, lamina: { W: r.W, H: r.H, d: empacar(enderezar(datos, r)) }, max: x.max, cielo: c, rayos: rayos.sort((a, b) => a.t - b.t) };
+    const mm = r.lluvia && bytes(r.lluvia.mm), ni = r.lluvia && bytes(r.lluvia.nieve), ll = mm && ni ? { W: r.W, H: r.H, d: Uint8Array.from({ length: mm.length * 2 }, (_, k) => (k % 2 ? ni : mm)[k >> 1]) } : null;
+    void this.traerFormas(r.cuadros.at(-1)!.t);
+    return { r, caja: { w, n, e: w + r.W * r.step, s: n - r.H * r.step }, lamina: { W: r.W, H: r.H, d: empacar(enderezar(datos, r)), ll }, max: x.max, cielo: c, rayos: rayos.sort((a, b) => a.t - b.t) };
+  }
+  private async traerFormas(t: number) {
+    if (this.quieto || this.formas.has(t)) return;
+    this.formas.set(t, null);
+    const x = (await fetch(`/api/satelite/mapa3d/rayos?t=${t}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as Rayos3D | null;
+    if (x) this.formas.set(t, x);
+    else this.formas.delete(t);
   }
   private region(): Promise<Region> {
     return (this.abriendo ??= (async () => {
@@ -209,6 +240,7 @@ class TresD {
         throw e;
       }
       if (!this.el.isConnected) r.cerrar();
+      void this.traerFormas(r.cuadros.at(-1)!.t);
       return (this.reg = r);
     })());
   }
@@ -500,12 +532,14 @@ class TresD {
     const d = this.d, f = this.q('.td-ficha'), vuela = this.modo === 'nubes';
     if (vuela ? !this.reg : !d) return;
     let h = '';
-    const uno = (id: NubeId, t: { techo: number; d: number; tau: number }, titulo: string, donde: string) => `<div class="td-que"><i style="background:${COLOR[id]}"></i><div><small>${titulo}</small><h2>${NUBE[id].nombre}</h2><p>${NUBE[id].como}</p></div></div><dl><div><dt>Tope</dt><dd>${kmAlto(t.techo)}</dd></div><div><dt>Distancia</dt><dd>${t.d < 1 ? 'Arriba' : `${coma(t.d < 20 ? Math.round(t.d) : Math.round(t.d / 5) * 5)} km`}</dd></div><div><dt>${this.modo === 'nubes' ? 'Rayos' : 'Luz que tapa'}</dt><dd>${donde}</dd></div></dl>`;
+    const uno = (id: NubeId, t: { techo: number; d: number; tau: number }, titulo: string, donde: string) => `<div class="td-que"><i style="background:${COLOR[id]}"></i><div><small>${titulo}</small><h2>${NUBE[id].nombre}</h2>${this.modo === 'nubes' ? '' : `<p>${NUBE[id].como}</p>`}</div>${this.modo === 'nubes' ? VER : ''}</div><dl><div><dt>Tope</dt><dd>${kmAlto(t.techo)}</dd></div><div><dt>Distancia</dt><dd>${t.d < 1 ? 'Arriba' : `${coma(t.d < 20 ? Math.round(t.d) : Math.round(t.d / 5) * 5)} km`}</dd></div><div><dt>${this.modo === 'nubes' ? 'Rayos' : 'Luz que tapa'}</dt><dd>${donde}</dd></div></dl>`;
+    // La lluvia más fuerte cerca del núcleo, en palabras: es una estimación.
+    const llueve = (e: { x: number; y: number }) => { const c = this.reg!.lluviaEn(this.reg!.cuadros[Math.round(this.i)], e.x, e.y, 18), w = c[0] ? rainWord(rrValue(c[0])).replace(/^lluvia /, '') : ''; return !w || w.startsWith('sin') ? '' : `<div><dt>${c[1] > 160 ? 'Nieve (est.)' : 'Lluvia (est.)'}</dt><dd>${w[0].toUpperCase()}${w.slice(1)}</dd></div>`; };
     const tapa = (t: number) => (t < 1.5 ? 'Casi nada' : t < 5 ? 'Algo' : t < 20 ? 'Bastante' : 'Mucha');
     const e = this.elegido?.toque;
     if (vuela) {
       const t = this.reg!.cuadros[Math.round(this.i)].t, y = this.a.yo;
-      if (e) h = uno(e.tipo, { ...e, d: y ? Math.hypot(...desdeOjo([y.lon, y.lat, 0], e.x, e.y)) : 0 }, `A las ${hhmm(t)}`, e.tipo !== 'cb' ? 'No' : e.rayos && e.rayos >= 0.5 ? `${Math.round(e.rayos)}/min` : 'Pocos').replace(y ? '\0' : /<div><dt>Distancia.*?<\/div>/, '') + `<div class="td-ver"><button type="button" data-t="${enSuelo(this.o.z) ? 'aire' : 'abajo'}">${enSuelo(this.o.z) ? 'Verla desde el aire' : 'Verla desde el suelo'}</button></div>`;
+      if (e) h = uno(e.tipo, { ...e, d: y ? Math.hypot(...desdeOjo([y.lon, y.lat, 0], e.x, e.y)) : 0 }, `A las ${hhmm(t)}`, e.tipo !== 'cb' ? 'No' : e.rayos && e.rayos >= 0.5 ? `${Math.round(e.rayos)}/min` : 'Pocos').replace(y ? '\0' : /<div><dt>Distancia.*?<\/div>/, '').replace('</dl>', `${e.tipo === 'cb' ? llueve(e) : ''}</dl>`).replace(VER, `<button type="button" class="td-ver" data-t="${enSuelo(this.o.z) ? 'aire' : 'abajo'}">${enSuelo(this.o.z) ? 'Desde el aire' : 'Desde el suelo'}</button>`);
       else if (!this.usado) h = `<p class="td-pie">${matchMedia('(pointer: coarse)').matches ? 'Arrastrá para moverte y juntá los dedos para alejarte.' : 'Arrastrá para moverte y usá la rueda para acercarte; con el botón derecho girás.'} Al acercarte del todo llegás al suelo.</p>`;
     } else if (!d!.cielo) h = '<p class="td-pie">Todavía no llegó la altura de las nubes: se ven solo las altas, sin el nombre.</p>';
     else if (e) h = uno(e.tipo, e, `Al ${rumbo(e.az)}, ${punos(altoVisto((e.techo + e.piso) / 2, e.d))}${e.tapada ? '. Atrás de otra nube' : ''}`, tapa(e.tau));
@@ -536,12 +570,12 @@ class TresD {
     let h = '';
     if (this.modo === 'nubes') {
       const g = this.reg, n = g ? g.cuadros.length : 0;
-      if (g) h = `${b('play', this.cargando || (this.anda ? '❚❚' : g.tieneHistoria ? '▶' : '▶ 90 min'), false, this.anda ? 'Pausar' : 'Ver la última hora y media')}${n > 1 ? `<input type="range" data-t="barra" min="0" max="${n - 1}" step="0.05" value="${this.i}" aria-label="Hora"/>` : ''}${b('todo', 'Todo el mapa')}${n > 1 ? '' : b(enSuelo(this.o.z) ? 'subir' : 'bajar', enSuelo(this.o.z) ? 'Subir' : 'Al suelo')}${b('color', 'Colores', !!this.color)}`;
+      if (g) h = `${b('play', this.cargando || (this.anda ? '❚❚' : g.tieneHistoria ? '▶' : '▶ 90 min'), false, this.anda ? 'Pausar' : 'Ver la última hora y media')}${n > 1 ? `<input type="range" data-t="barra" min="0" max="${n - 1}" step="0.05" value="${this.i}" aria-label="Hora"/>` : ''}${b('todo', 'Mapa', false, 'Ver todo el mapa')}${n > 1 ? '' : b(enSuelo(this.o.z) ? 'subir' : 'bajar', enSuelo(this.o.z) ? 'Subir' : 'Al suelo')}${b('dentro', 'Núcleos', !!this.dentro)}${this.dentro ? '' : b('color', 'Colores', !!this.color)}${this.dentro ? `<div class="td-esc" role="img" aria-label="Lluvia estimada, de débil a muy fuerte"><small>Débil</small><i style="background:linear-gradient(90deg,${GRAD_LLUVIA})"></i><small>Muy fuerte</small></div>` : ''}`;
     }
     else h = b('card', 'Puntos cardinales', this.cardinales) + (this.modo === 'cielo' && matchMedia('(pointer: coarse)').matches ? b('brujula', 'Seguir el celular', !!this.sensor) : '');
     c.innerHTML = h;
     const hora = this.modo === 'nubes' ? this.reg?.m.nubes ?? this.reg?.cuadros.at(-1)!.t : d && (d.r.nubes?.t ?? d.r.cuadros.at(-1)!.t);
-    this.q('.td-fte').innerHTML = hora && this.modo === 'nubes' ? `GOES-19 (NOAA), ${hhmm(hora)}. Tope medido; lo de abajo, estimado. <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>` : hora ? `Satélite GOES-19 de la NOAA, ${hhmm(hora)}. Altura medida; lo de abajo del tope es estimado.${this.modo === 'camara' ? '' : ' Suelo: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>.'}` : '';
+    this.q('.td-fte').innerHTML = hora && this.modo === 'nubes' ? `GOES-19 (NOAA), ${hhmm(hora)}. Tope medido; lo de abajo y la lluvia, estimado. <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>` : hora ? `Satélite GOES-19 de la NOAA, ${hhmm(hora)}. Altura medida; lo de abajo del tope y la lluvia, estimado.${this.modo === 'camara' ? '' : ' Suelo: <a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>.'}` : '';
   }
 
   // ---------- toques ----------
@@ -553,7 +587,7 @@ class TresD {
       if (!c.toque) return;
       this.elegido = this.elegido === c ? null : c;
       this.usado = true;
-      if (this.modo === 'nubes' && this.elegido && this.o.z > 90) this.ir_a(mirando(c.p[0], c.p[1], this.o.az, 120, 60, c.toque.techo / 2));
+      if (this.modo === 'nubes' && this.elegido && this.o.z > 90) this.ir_a(encima(mirando(c.p[0], c.p[1], this.o.az, 120, 60, c.toque.techo / 2), 9));
       return this.pedir();
     }
     switch (t.closest<HTMLElement>('[data-t]')?.dataset.t) {
@@ -571,7 +605,8 @@ class TresD {
       case 'bajar': { const c = { ...this.o }; correr(c, alCentro(this.o), 0); this.usado = true; this.ir_a({ ...c, z: SUELO_KM, alt: 6 }, 2400); break; }
       case 'subir': this.ir_a(mirando(this.o.lon, this.o.lat, this.o.az, 150, 130), 1900); break;
       // Lejos del centro para que entre entera, y mirando a la mitad de su altura.
-      case 'abajo': case 'aire': { const e = this.elegido?.toque; if (e) this.ir_a(enSuelo(this.o.z) ? mirando(e.x, e.y, this.o.az, 120, 60, e.techo / 2) : mirando(e.x, e.y, this.o.az, Math.max(12, e.techo * 3.6), SUELO_KM, e.techo * 0.45), 2400); break; }
+      case 'abajo': case 'aire': { const e = this.elegido?.toque; if (e) this.ir_a(enSuelo(this.o.z) ? encima(mirando(e.x, e.y, this.o.az, 120, 60, e.techo / 2), 9) : encima(mirando(e.x, e.y, this.o.az, Math.max(12, e.techo * 3.6), SUELO_KM, e.techo * 0.45), 5), 2400); break; }
+      case 'dentro': this.dentro = this.dentro ? 0 : 1; if (this.quieto) this.ve = this.dentro; break;
       case 'color': this.color = this.color ? 0 : 1; break;
       case 'card': this.cardinales = !this.cardinales; this.armar(); break;
       case 'brujula': return this.brujula();
@@ -723,7 +758,9 @@ class TresD {
     } else if (this.sensor?.mira) Object.assign(v, this.sensor.mira);
     if (this.modo === 'camara') v.fov = this.campoCamara();
     // En vivo: los rayos de los últimos minutos, mirando la imagen de ahora.
-    const w = innerWidth, h = innerHeight, live = !this.quieto && this.modo !== 'camara' && (vuela ? !!this.reg && !this.anda && this.i > this.reg.cuadros.length - 1.05 : !!this.d?.rayos.length), activo = !!this.viaje || this.anda || mando;
+    const w = innerWidth, h = innerHeight, live = !this.quieto && this.modo !== 'camara' && (vuela ? !!this.reg && !this.anda && this.i > this.reg.cuadros.length - 1.05 : !!this.d?.rayos.length), activo = !!this.viaje || this.anda || mando || (vuela && Math.abs(this.ve - this.dentro) > 0.005);
+    this.ve += (this.dentro - this.ve) * Math.min(1, dt * 5);
+    if (Math.abs(this.ve - this.dentro) < 0.005) this.ve = this.dentro;
     if (this.dib && !this.q('canvas').hidden) {
       const ini = performance.now();
       this.dib.dibujar(v, this.escena(t, live));
@@ -738,7 +775,7 @@ class TresD {
     this.antes = t;
     if (activo) this.pedir();
     // Los rayos en vivo no necesitan más de 15 cuadros por segundo: cuida la batería.
-    else if (live) { clearTimeout(this.espera); this.espera = window.setTimeout(() => this.pedir(), 66); }
+    else if (live) { clearTimeout(this.espera); this.espera = window.setTimeout(() => this.pedir(), this.lluviaAca()[0] > 0.3 ? 36 : 66); }
     else this.antes = 0;
   };
   /** Si el equipo no llega, primero baja la definición y después el detalle de las nubes. */
@@ -755,6 +792,46 @@ class TresD {
     const v = this.el.querySelector('video')!, a = v.videoWidth || 1080, b = v.videoHeight || 1920, e = Math.max(innerWidth / a, innerHeight / b);
     // La cámara principal de un celular abarca ~64° en su lado largo (aproximado: cambia un poco con el modelo).
     return (2 * Math.atan((Math.tan(32 * RAD) / (Math.max(a, b) / 2)) * (innerHeight / e / 2))) / RAD;
+  }
+  /** Lluvia estimada donde está parado el ojo: mm/h y cuánto tiene de nieve. */
+  private lluviaAca(): [number, number] {
+    const o = this.v.ojo, vuela = this.modo === 'nubes';
+    let c: [number, number] = [0, 0];
+    if (vuela) { if (this.reg && o[2] < 3) c = this.reg.lluviaEn(this.reg.cuadros[Math.round(this.i)], o[0], o[1]); }
+    else if (this.d?.lamina.ll) { const { caja: q, lamina: { ll } } = this.d, i = Math.floor(((o[0] - q.w) / (q.e - q.w)) * ll!.W), j = Math.floor(((q.n - o[1]) / (q.n - q.s)) * ll!.H), k = (j * ll!.W + i) * 2; c = [ll!.d[k] ?? 0, ll!.d[k + 1] ?? 0]; }
+    return [rrValue(c[0]) || 0, c[1] / 255];
+  }
+  /** Altura de los −20 °C (m) en un lugar: por ahí anda la carga. */
+  private h20(lon: number, lat: number): number {
+    if (this.modo !== 'nubes') return this.d?.r.perfil.h20 ?? 7500;
+    const i = lim(Math.round((lon - SAT_REGION.w) / PERFIL), 0, PERFIL_W - 1), j = lim(Math.round((SAT_REGION.n - lat) / PERFIL), 0, PERFIL_H - 1);
+    return this.reg?.m.perfil[(j * PERFIL_W + i) * 3 + 2] || 7500;
+  }
+  /** Hasta dónde llega la nube en un lugar (km). */
+  private tope(lon: number, lat: number): number {
+    const vuela = this.modo === 'nubes', c = vuela ? CAJA : this.d?.caja, l = vuela ? this.reg?.cuadros.at(-1) : this.d?.lamina;
+    if (!c || !l) return 0;
+    const i = Math.floor(((lon - c.w) / (c.e - c.w)) * l.W), j = Math.floor(((c.n - lat) / (c.n - c.s)) * l.H), k = (j * l.W + i) * 4;
+    return i < 0 || j < 0 || i >= l.W || j >= l.H || l.d[k + 3] < 30 ? 0 : (l.d[k] * TECHO) / 255;
+  }
+  /** Los rayos que se dibujan enteros este medio segundo: los más cercanos de lo que se mira. `desde`, `hasta`: segundos dentro de los cinco minutos. */
+  private elegir(desde: number, hasta: number) {
+    const f = this.formas.get(this.modo === 'nubes' ? this.reg?.cuadros.at(-1)!.t ?? 0 : this.d?.r.cuadros.at(-1)!.t ?? 0), v = this.v;
+    this.canales = [];
+    if (!f) return;
+    const xs: { r: number[]; d: number }[] = [], s = Math.sin(v.az * RAD), c = Math.cos(v.az * RAD);
+    for (const r of f.rayos) {
+      if (r[0] < desde * 10 || r[0] >= hasta * 10) continue;
+      const [x, y] = desdeOjo(v.ojo, r[1] / 100, r[2] / 100), d = Math.hypot(x, y);
+      // Los que quedan a un costado o atrás no se ven.
+      if (d < 420 && x * s + y * c > d * 0.75) xs.push({ r, d: d - r.length * 3 });
+    }
+    for (const { r } of xs.sort((a, b) => a.d - b.d).slice(0, 3)) {
+      const lon = r[1] / 100, lat = r[2] / 100, p: [number, number][] = [];
+      for (let k = 1; k + 1 < r.length; k += 2) { const [x, y] = desdeOjo([lon, lat, 0], r[k] / 100, r[k + 1] / 100); p.push([x, y]); }
+      const h = this.h20(lon, lat) / 1000, tope = Math.max(this.tope(lon, lat), h + 1.5);
+      this.canales.push({ lon, lat, tramos: canal(p, Math.min(h, tope - 1.5), tope, r[0] * 7919 + r[1]) });
+    }
   }
   private escena(t: number, live: boolean): Escena {
     const vuela = this.modo === 'nubes', d = this.d, g = this.reg, s = this.astro?.sol ?? { alt: 40, az: 330 }, a = Math.max(s.alt, 4) * RAD, z = s.az * RAD, o = this.v.ojo, tapado = this.modo === 'cielo' && !!d?.cielo && (arriba(d.cielo)?.tau ?? 0) > 8, c = colores(s.alt, tapado ? 0.8 : 0.15, false);
@@ -780,12 +857,24 @@ class TresD {
       luces.t = t;
       // Las más cercanas al ojo: desde lejos no se nota una nube prendida.
       const ks = Array.from({ length: xs.length / 4 }, (_, k) => k).sort((a, b) => Math.hypot(xs[a * 4], xs[a * 4 + 1]) - Math.hypot(xs[b * 4], xs[b * 4 + 1])).slice(0, 6);
-      luces.l = ks.flatMap((k) => { const [x, y] = xs.slice(k * 4, k * 4 + 2); return [o[0] + x / (111.32 * Math.cos(o[1] * RAD)), o[1] + y / 111.32, xs[k * 4 + 2], xs[k * 4 + 3]]; });
+      this.elegir(gira - 5.8 < 0 ? 0 : gira - 5.8, gira);
+      // La nube se prende a lo largo del rayo; si no llegó su recorrido, donde estuvo.
+      const ps = this.canales.flatMap((c) => { const n = Math.min(this.canales.length > 1 ? 2 : 5, c.tramos.length); return Array.from({ length: n }, (_, k) => { const q = c.tramos[Math.floor(((k + 0.5) / n) * c.tramos.length)].a; return [c.lon + q[0] / (111.32 * Math.cos(c.lat * RAD)), c.lat + q[1] / 111.32, q[2], 1.2]; }); });
+      luces.l = ps.length ? ps.flat() : ks.flatMap((k) => { const [x, y] = xs.slice(k * 4, k * 4 + 2); return [o[0] + x / (111.32 * Math.cos(o[1] * RAD)), o[1] + y / 111.32, xs[k * 4 + 2], xs[k * 4 + 3]]; });
     }
     const k = live ? Math.sin(Math.PI * Math.min(1, (t - luces.t) / 480)) : 0, L = live ? luces.l.flatMap((_, n) => (n % 4 ? [] : [(luces.l[n] - o[0]) * 111.32 * Math.cos(o[1] * RAD), (luces.l[n + 1] - o[1]) * 111.32, luces.l[n + 2], luces.l[n + 3] * k * 0.1])) : xs.slice(-24).map((v, n) => (n % 4 === 3 ? v * 0.08 : v));
+    const edad = live ? (t - luces.t) / 480 : 1, brillo = edad < 1 ? (1 - edad) ** 0.8 : 0, cs: number[] = [];
+    // El rayo avanza por su recorrido y se va apagando: sin parpadeos.
+    if (brillo > 0.02) for (const c of this.canales) {
+      const [x, y] = desdeOjo(o, c.lon, c.lat);
+      for (const { a, b, g: g2, k: k2 } of c.tramos) if (k2 <= edad * 6) cs.push(a[0] + x, a[1] + y, a[2], b[0] + x, b[1] + y, b[2], brillo * (0.45 + 0.55 * g2), g2);
+    }
+    // De cerca se ve el rayo dibujado: el punto de luz queda suave.
+    if (this.canales.length) for (let n = 0; n < xs.length; n += 4) xs[n + 3] *= lim(Math.hypot(xs[n], xs[n + 1]) / 260, 0.12, 1);
     return {
+      canales: Float32Array.from(cs), dentro: vuela ? this.ve : 0, cero: cero(this.h20(o[0], o[1])), t: this.quieto ? 0 : t / 1000, moja: this.quieto ? [0, 0] : this.lluviaAca(),
       i: this.i, corre: vuela && g?.mov ? 1 : 0, pasos: vuela ? this.i : 0, sol: [Math.sin(z) * Math.cos(a), Math.cos(z) * Math.cos(a), Math.sin(a)], dia: lim((s.alt + 6) / 14, vuela ? 0.55 : 0.06, 1), ocaso: lim(1 - Math.abs(s.alt - 2) / 9, 0, 1), // Parado abajo se ven como nubes: el color por temperatura es del lado de arriba.
-      color: vuela ? this.color * lim(Math.log((o[2] + 0.5) / 4) / 5.2, 0, 0.85) : 0,
+      color: vuela ? this.color * (1 - this.ve) * lim(Math.log((o[2] + 0.5) / 4) / 5.2, 0, 0.85) : 0,
       arriba: rgb(c.arriba), abajo: rgb(c.abajo), luces: L, rayos: Float32Array.from(xs), tam: vuela ? lim(0.35 + 160 / (o[2] + 160), 0.35, 1) : 1,
     };
   }
