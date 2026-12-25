@@ -16,8 +16,8 @@ export const ESTIRA = 3.2;
 export const estirar = (z: number) => 1 + (ESTIRA - 1) * suave(1, 45, z);
 /** Desde acá para abajo un dedo mira para todos lados; más arriba, arrastra el mapa. */
 export const CERCA_KM = 500;
-/** Cuánto gira la mirada: una pasada del dedo por la pantalla da casi media vuelta. */
-const GIRO = 190;
+/** Cuántos grados gira la mirada con una pasada del dedo de punta a punta de la pantalla. */
+const GIRO = 80;
 export const enSuelo = (z: number) => z < 1.2;
 
 export function limitar(o: Ojo): Ojo {
@@ -74,7 +74,7 @@ export function volar(o: Ojo, adelante: number, derecha: number) {
   limitar(o);
 }
 /** Km por segundo con la palanca a fondo: cuanto más alto, más rápido. */
-export const velocidad = (z: number) => 1.5 + z * 0.75;
+export const velocidad = (z: number) => 1 + z * 0.5;
 
 /** Desde dónde se ve bien un lugar: `d` km antes, a `z` km de alto, mirándolo (a `h` km de alto). */
 export function mirando(lon: number, lat: number, az: number, d: number, z: number, h = 0): Ojo {

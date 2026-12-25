@@ -56,7 +56,7 @@ export function canal(p: [number, number][], h: number, tope: number, semilla: n
 /** Un megarrayo, en km desde su centro. `lugar`: altura de la carga y tope de la nube en cada punto. */
 export function mega(f: LongFlashMark, lugar: (lon: number, lat: number) => { h: number; tope: number }): Tramo[] {
   const pts = f.pts ?? [], out: Tramo[] = [], r = azar(Math.round(Date.parse(f.t) / 100) % 1e6), dur = Math.max(0.001, ...pts.map((p) => p[2])), tronco = canalDe(f), kx = KM * Math.cos(f.lat * RAD);
-  const q = pts.map(([lon, lat]): { p: P3; tope: number } => { const { h, tope } = lugar(lon, lat); return { p: [(lon - f.lon) * kx, (lat - f.lat) * KM, Math.max(2, Math.min(tope - 0.6, h + (r() - 0.4) * 1.6))], tope }; });
+  const q = pts.map(([lon, lat]): { p: P3; tope: number } => { const { h, tope } = lugar(lon, lat); return { p: [(lon - f.lon) * kx, (lat - f.lat) * KM, Math.max(2, Math.min(tope - 0.6, Math.max(h, tope * 0.6) + (r() - 0.4) * 1.6))], tope }; });
   for (const [x, y] of f.edges ?? []) {
     const [i, j] = pts[x][2] <= pts[y][2] ? [x, y] : [y, x], k0 = pts[i][2] / dur, k1 = Math.max(k0 + 0.04, pts[j][2] / dur), es = tronco.has(x * 1000 + y);
     // Donde el satélite no vio luz va un hilo fino y derecho: ahí el camino se supone.

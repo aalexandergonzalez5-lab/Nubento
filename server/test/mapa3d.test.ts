@@ -5,6 +5,7 @@ import { NUB, NUB_H, NUB_W, PERFIL_H, PERFIL_W, TECHO, levantar, type Mapa3D } f
 import { altCode, tauCode } from '../../shared/nubes.ts';
 import { SAT_GRID as G, satCode } from '../../shared/satelite.ts';
 import { desdeOjo, matriz, proyectar, type Vista } from '../../src/tresd/gl.ts';
+import { llega, lejosDe, type Aire } from '../../src/tresd/vista.ts';
 import { ARRIBA_KM, CERCA_KM, CIUDADES, ESTIRA, SUELO_KM, acercar, arrastrar, correr, elevar, enSuelo, estirar, girar, limitar, mirando, todo, viaje, volar, type Ojo } from '../../src/tresd/vuelo.ts';
 import { NUBES_GRID } from '../providers/goes/abi.ts';
 import { Relieve } from '../relieve.ts';
@@ -114,8 +115,9 @@ test('volar: la altura va a escala real en el suelo y se estira en el aire', () 
 
 test('volar: la mirada gira libre y nadie la acomoda, y la palanca va para donde se mira', () => {
   const o = ojo({ z: 80, alt: -20 });
-  girar(o, 0, 400, 800);
-  assert.ok(o.alt > 60);
+  girar(o, 0, 800, 800);
+  // Sensible, pero sin volverse loca: menos de 100 grados con toda la pantalla.
+  assert.ok(o.alt > 40 && o.alt < 80);
   const a = o.alt;
   acercar(o, 0.5, true); elevar(o, 0.5, true);
   assert.equal(o.alt, a);
@@ -126,4 +128,19 @@ test('volar: la mirada gira libre y nadie la acomoda, y la palanca va para donde
   o.alt = -89; volar(o, 9999, 0);
   assert.equal(o.z, SUELO_KM);
   assert.ok(CERCA_KM > 330);
+});
+
+test('desde el suelo: tapan la Tierra, las nubes del medio y la bruma; desde el aire no', () => {
+  const v = (z: number, ex = 1): Vista => ({ ojo: [-58.4, -34.6, z], az: 0, alt: 5, fov: 50, ex }), claro: Aire = () => null, nublado: Aire = () => ({ techo: 9, piso: 1.5, w: 1, mm: 0 }), llueve: Aire = () => ({ techo: 9, piso: 3, w: 0.1, mm: 40 });
+  // Una tormenta de Corrientes (~790 km) no se ve desde Buenos Aires; una a 60 km, sí.
+  assert.equal(llega(v(SUELO_KM), claro, -58.8, -27.5, 17), 0);
+  const cerca = llega(v(SUELO_KM), claro, -58.4, -34.06, 12);
+  assert.ok(cerca > 0.6, String(cerca));
+  assert.ok(llega(v(SUELO_KM), claro, -58.4, -32.8, 12) < cerca);
+  assert.ok(llega(v(SUELO_KM), nublado, -58.4, -34.06, 12) < 0.01);
+  assert.ok(llega(v(SUELO_KM), llueve, -58.4, -34.06, 2) < cerca * 0.9);
+  // Un rayo bajo, atrás del horizonte: antes se dibujaba encima del suelo.
+  assert.equal(llega(v(SUELO_KM), claro, -58.4, -32.3, 3), 0);
+  assert.equal(llega(v(74, ESTIRA), nublado, -58.4, -34.06, 12), 1);
+  assert.ok(lejosDe(SUELO_KM) < 310 && lejosDe(74) > 5000 && lejosDe(ARRIBA_KM) === 12_000);
 });

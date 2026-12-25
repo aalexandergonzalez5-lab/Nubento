@@ -126,7 +126,7 @@ float gru=v.x-v.y,conv=smoothstep(5.5,10.5,gru)*smoothstep(.3,.8,v.w);v.x+=conv*
 if(p.z>v.x+.3)VACIO
 float baja=.5+.18*gru;
 if(!ins&&v.w>=.04&&p.z>=v.y-baja){ins=true;nv=0.;e=ea;ta=t2;continue;}
-float dk=dt/mix(1.,ex,.6);
+float dk=dt/mix(1.,ex,.6)*(1.-smoothstep(lejos*.55,lejos,t));
 // Lluvia: por debajo de la nube cae hasta el suelo; con «Por dentro», también se ve la de la nube.
 if(cu0>.5&&(p.z<v.y+.5||dentro>.01)){
 vec2 qr=q-m*fr,ll=(fr>.001?mix(texture(RA,qr).rg,texture(RB,q+m*(1.-fr)).rg,fr):texture(RA,qr).rg)*filo(q,bordeUv)*255.;float mm=mmDe(ll.x);
@@ -376,7 +376,7 @@ export class Dibujo {
     const agua = (n0: number, conNubes: boolean) => { tx('RA', n0, conNubes ? this.agua[a] : this.seco); tx('RB', n0 + 1, conNubes ? this.agua[b] : this.seco); tx('palR', n0 + 2, this.paletaR); n('cero', e.cero); n('dentro', e.dentro); };
     g.disable(g.DEPTH_TEST);
     cinta(this.quad, 2);
-    const clave = [this.version, w, h, ...v.ojo, v.az, v.alt, v.fov, v.ex, v.giro ?? 0, e.i, e.corre, e.pasos, e.color, e.dentro, e.dia, e.ocaso, e.cero, ...e.sol, ...e.abajo, this.puntos, this.pasos].join();
+    const clave = [this.version, w, h, ...v.ojo, v.az, v.alt, v.fov, v.ex, v.giro ?? 0, this.lejos, e.i, e.corre, e.pasos, e.color, e.dentro, e.dia, e.ocaso, e.cero, ...e.sol, ...e.abajo, this.puntos, this.pasos].join();
     const nuevo = clave !== this.hecho.clave || (fino && !this.hecho.fino);
     if (nuevo) this.hecho = { clave, fino: fino ? 1 : 0 };
     const C = this.lienzos[this.hecho.fino], pasos = fino ? Math.min(110, Math.round(this.pasos * 1.8)) : this.pasos;

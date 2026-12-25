@@ -64,3 +64,9 @@ Las nubes se dibujan en un lienzo chico que se agranda. Si el equipo no llega, b
 - **Megarrayo** (100 km o más): su recorrido de verdad, en el orden en que se fue prendiendo, en cámara lenta, de blanco a azul, con su largo y su hora. Donde el satélite no vio luz por más de 20 km va un hilo fino. La altura y las ramitas son dibujo.
 - **En vivo** se repiten los últimos 5 minutos de rayos, y de a uno los megarrayos de la última media hora. **En la animación** cada uno sale a su hora.
 - La nube se prende por zonas de ~40 km, hasta 12 a la vez y no más de dos veces por segundo.
+
+## Qué se ve desde el suelo
+
+`src/tresd/vista.ts`. Parado abajo no se ve todo el mapa: tapan la curva de la Tierra (con la refracción normal del aire, 7/6 del radio), las nubes y la lluvia que hay en el medio, y la bruma. Las nubes se pierden entre 165 y 300 km. Vale para nubes, rayos, resplandores y carteles, y se va de a poco al subir (de 2 a 14 km de alto). Cuánto tapan la nube, la lluvia y la bruma es criterio de Nubento, no medido.
+
+Con una nube elegida, el botón dice «Desde tu lugar» si se alcanza a ver desde ahí, y si no «Ir hasta ahí». Arriba dice dónde se está parado.
