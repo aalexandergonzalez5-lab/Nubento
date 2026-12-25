@@ -77,6 +77,15 @@ export class Nino {
     this.diario = diario;
   }
 
+  private serie: { hasta: number; v: [number, number, number][] | null } = { hasta: 0, v: null };
+  /** El índice de todos los trimestres desde 1950. */
+  async roni(now = Date.now()): Promise<[number, number, number][] | null> {
+    if (now >= this.serie.hasta) {
+      const v = await this.fetcher(DATOS[0]).then(leerRoni, () => null);
+      this.serie = { hasta: now + (v?.length ? 24 * HOUR : HOUR / 6), v: v?.length ? v : this.serie.v };
+    }
+    return this.serie.v;
+  }
   private pideEnso: Promise<void> | null = null;
   /** Solo el Pacífico, sin esperar a los ríos (también lo usa la pestaña Climatología). */
   async pacifico(now = Date.now()): Promise<Enso | null> {

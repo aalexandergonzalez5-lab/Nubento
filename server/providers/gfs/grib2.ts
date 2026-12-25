@@ -136,7 +136,9 @@ export function decodeGrib2(buf: Uint8Array, limit?: number | ((g: Omit<GribFiel
     return { ...grid, values };
   }
   if (tmpl !== 2 && tmpl !== 3) throw new Error(`empaquetado ${tmpl} no soportado`);
-  if (buf[s5 + 22] !== 0) throw new Error('valores faltantes no soportados');
+  // Faltantes: 1, un solo código (todos los bits en uno); 2, también el anterior. Quedan en NaN y no entran en las diferencias.
+  const falta = buf[s5 + 22];
+  if (falta > 2) throw new Error('valores faltantes no soportados');
   const ng = u32(buf, s5 + 31);
   const widthRef = buf[s5 + 35];
   const widthBits = buf[s5 + 36];
@@ -166,21 +168,30 @@ export function decodeGrib2(buf: Uint8Array, limit?: number | ((g: Omit<GribFiel
   for (let g = 0; g < ng; g++) lens[g] = lenRef + (lenBits ? bits.read(lenBits) : 0) * lenInc;
   lens[ng - 1] = lastLen;
   bits.align();
-  const raw = new Float64Array(npts);
-  let i = 0;
+  const raw = new Float64Array(npts), donde = falta ? new Int32Array(npts) : null;
+  let i = 0, hay = 0;
   for (let g = 0; g < ng && i < npts; g++) {
-    for (let k = 0; k < lens[g] && i < npts; k++) raw[i++] = refs[g] + (widths[g] ? bits.read(widths[g]) : 0);
+    if (!donde) for (let k = 0; k < lens[g] && i < npts; k++) raw[i++] = refs[g] + (widths[g] ? bits.read(widths[g]) : 0);
+    else {
+      const w = widths[g], tope = 2 ** (w || nbits) - falta;
+      for (let k = 0; k < lens[g] && i < npts; k++, i++) {
+        const x = w ? bits.read(w) : refs[g];
+        if (x < tope) { raw[hay] = w ? refs[g] + x : x; donde[hay++] = i; }
+      }
+    }
   }
   if (bits.byte > s7 + s7len + 1) throw new Error('datos GRIB2 cortados');
   if (i !== npts) throw new Error('cantidad de puntos GRIB2 inesperada');
+  const nr = donde ? hay : npts;
   if (order === 1) {
     raw[0] = firsts[0];
-    for (let k = 1; k < npts; k++) raw[k] += minsd + raw[k - 1];
+    for (let k = 1; k < nr; k++) raw[k] += minsd + raw[k - 1];
   } else if (order === 2) {
     raw[0] = firsts[0];
     raw[1] = firsts[1];
-    for (let k = 2; k < npts; k++) raw[k] += minsd + 2 * raw[k - 1] - raw[k - 2];
+    for (let k = 2; k < nr; k++) raw[k] += minsd + 2 * raw[k - 1] - raw[k - 2];
   }
-  for (let k = 0; k < npts; k++) out(k, raw[k]);
+  if (donde) values.fill(NaN);
+  for (let k = 0; k < nr; k++) out(donde ? donde[k] : k, raw[k]);
   return { ...grid, values };
 }

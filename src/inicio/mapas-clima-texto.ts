@@ -4,7 +4,7 @@ import { diaDe } from './oscilaciones-texto.ts';
 
 export type CapaMapa = 'campo' | 'lluvia' | 'suelo' | 'plantas' | 'mar' | 'fuegos';
 /** Colores de un corte al siguiente: hay uno más que cortes. */
-interface Escala { cortes: number[]; colores: string[]; ley: string[] }
+export interface Escala { cortes: number[]; colores: string[]; ley: string[] }
 const SECO = ['#b4531a', '#e0a258', '#9aa5bd', '#4fb3a5', '#0b7a86'];
 export const MAR: Escala = { cortes: [-20, -10, -5, 5, 10, 20, 30.5], colores: ['#1d4ed8', '#5b93e8', '#a9c8f5', '#e6eaf0', '#fbd38d', '#f59042', '#d9402b', '#8f1239'], ley: ['−2° o menos', '', '', 'Normal', '', '', '', '+3° o más'] };
 export const CAPAS: Record<CapaMapa, { n: string; que: string; escala: Escala | null; sobreAgua?: boolean; fte: string }> = {
