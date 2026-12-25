@@ -2,6 +2,7 @@
  * El chat de Nubi: globos, botones con la pregunta que sigue y un menú de temas. Se abre desde el inicio y desde el mapa.
  * La charla vive solo en esta pantalla: no se guarda en el celu ni en el servidor.
  */
+import { uso } from '../estadisticas.ts';
 import './chat.css';
 import { PREGUNTA_MAX, type Contexto, type SondeoDe } from '../../shared/nubi.ts';
 import { esc } from '../ui/panel.ts';
@@ -101,6 +102,7 @@ export class Chat {
   abrir(pregunta?: string, sondeo?: SondeoDe & { lat: number; lon: number }) {
     if (sondeo) this.sondeo = sondeo;
     if (!this.abierto) {
+      uso('nubi');
       this.abierto = true;
       this.volver = document.activeElement as HTMLElement | null;
       this.el.hidden = false;

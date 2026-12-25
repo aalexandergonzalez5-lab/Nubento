@@ -23,6 +23,7 @@ import type { Chat } from '../asistente/chat.ts';
 import { iconoSvg, type Icono } from '../warnings/iconos.ts';
 import type { PeligroId } from '../../shared/peligros.ts';
 import { comoHtml } from './como.ts';
+import { uso } from '../estadisticas.ts';
 import { fuentesHtml } from './fuentes-mapas.ts';
 import { consejosHtml, diaSevero, fechasDe, ingredientesHtml, severasHtml, tiraHtml } from './severo.ts';
 import type { MapaRiesgo } from './mapa-riesgo.ts';
@@ -374,6 +375,7 @@ export class Inicio {
     h.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
   private verTab(v: Vista) {
+    uso(v);
     this.vista = v;
     this.verVista();
     const t = this.host.querySelector<HTMLElement>('.ini-tabs')!;

@@ -28,6 +28,7 @@ import { ajustesView, applyPrefs, fondoView, loadPrefs, savePrefs, type Prefs } 
 import { LS_BIENVENIDA, showAviso, showBienvenida } from './ui/bienvenida.ts';
 import { showTour, tourInicio } from './ui/tour.ts';
 import { showEscritorio } from './ui/escritorio.ts';
+import { contarVisitas, uso } from './estadisticas.ts';
 import { showComentarios } from './ui/comentarios.ts';
 import { markSvg } from './ui/marca.ts';
 import { RiosDatos } from './rios/datos.ts';
@@ -795,6 +796,7 @@ async function cargarAnalisis() {
   return analisis;
 }
 async function analizar() {
+  uso('analisis');
   cerrarEstacion();
   abrirVer(false);
   (await cargarAnalisis()).abrir();
@@ -1063,10 +1065,10 @@ document.addEventListener('keydown', (e) => {
 // ---------- PRIV: acceso privado (se descarga solo si alguien lo abre) ----------
 let warningsPoll: { refresh: () => void } | null = null;
 async function abrirEditor() {
-  if (inicio?.visible) irAlMapa();
   const m = await import('./ui/editor.ts');
   await m.openEditor({
     map: () => map,
+    alMapa: (listo) => irAlMapa(listo),
     setClickHook: (fn) => (clickHook = fn),
     refresh: () => warningsPoll?.refresh(),
     horariosOficiales: () => {
@@ -1086,7 +1088,7 @@ async function abrirEditor() {
     },
   });
 }
-// Entrada directa: nubento.onrender.com/#priv
+// Entrada directa: nubento.online/#priv
 if (location.hash === '#priv' || location.hash === '#editor') void abrirEditor();
 
 // ---------- UI ----------
@@ -1312,6 +1314,7 @@ panelBody.addEventListener('click', (e) => {
   const tb = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
   if (tb) {
     state.tab = tb.dataset.tab as PanelTab;
+    usoTab();
     panelBody.scrollTop = 0;
     render();
     return;
@@ -1421,6 +1424,7 @@ timesNav.addEventListener('click', (e) => {
   const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-tab]');
   if (!b) return;
   state.tab = b.dataset.tab as PanelTab;
+  usoTab();
   state.selectedKey = null;
   if (state.tab === 'acp') {
     state.time = null;
@@ -1531,12 +1535,14 @@ function cargarMapa() {
 }
 
 /** Sale de la pantalla de inicio al mapa; con `hacer`, lo que corresponda al botón tocado. */
+const usoTab = () => { if (state.tab && state.tab !== 'inicio') uso(state.tab === 'acp' ? 'alertas' : state.tab); };
 function irAlMapa(hacer?: () => void) {
   if (inicio?.visible) {
     inicio.mostrar(false);
     // El botón «atrás» del celu vuelve al inicio en vez de cerrar la web.
     history.pushState({ nb: 'mapa' }, '');
   }
+  uso('mapa');
   cargarMapa();
   map?.resize();
   render();
@@ -1564,6 +1570,7 @@ addEventListener('popstate', (e) => {
 $('ir-inicio').addEventListener('click', irAlInicio);
 
 function abrirDestino(d: Destino, en?: { lon: number; lat: number }) {
+  uso(d === 'acp' ? 'alertas' : d === 'tormentas' ? 'lluvia' : d);
   if (d === 'alertas' || d === 'acp' || d === 'rios' || d === 'sondeos') state.tab = d;
   else state.tab = null;
   if (d === 'acp') {
@@ -1627,6 +1634,7 @@ inicio = new Inicio($('inicio'), {
 });
 /** El cielo en 3D: se baja recién al abrirlo. */
 async function abrir3D(a: Omit<import('./tresd/tresd.ts').Abrir, 'yo'>) {
+  uso('tresd');
   try {
     (await import('./tresd/tresd.ts')).abrirTresD({ ...a, yo: state.user });
   } catch (e) {
@@ -1658,9 +1666,11 @@ if (location.hash === '#mapa') history.replaceState(null, '', location.pathname 
 if (directo) irAlMapa();
 else {
   if ((history.state as { nb?: string } | null)?.nb === 'mapa') history.replaceState(null, '');
+  uso('ahora');
   inicio.mostrar(true);
   setTimeout(precargarMapa, 3000);
 }
+contarVisitas();
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if ((e.data as { nb?: string } | null)?.nb === 'mapa') irAlMapa();
   else if ((e.data as { nb?: string } | null)?.nb === 'inicio' && !inicio?.visible) irAlInicio();

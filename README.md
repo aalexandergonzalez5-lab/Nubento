@@ -30,6 +30,11 @@ si se pasa de un límite Render suspende el servicio hasta el mes siguiente en v
 
 ## PRIV (acceso privado) y alertas a mano
 
+PRIV es una intranet: una pantalla aparte, con su menú, en `/#priv`. Tiene resumen (servidor, novedades), estadísticas de visitas
+(solo cantidades por día, sin datos de nadie: `shared/estadisticas.ts`), estado de cada fuente de
+datos, accesos, alertas a mano, historial del SMN, comentarios y comunidad. Con la sesión abierta se tienen todos los accesos,
+también los de funciones pagas cuando existan: `shared/accesos.ts` (hoy no hay ninguna).
+
 El mapa oficial del SMN a veces muestra zonas que no publica en sus datos abiertos (ver docs/fuentes-smn.md). El
 editor de PRIV sirve para copiarlas a mano: Ajustes → **PRIV** (o entrar a `/#priv`) → «Alertas a mano». PRIV es la
 parte privada de Nubento: ahí van a ir otras herramientas (reportes, etc.). Lo cargado se ve para

@@ -83,7 +83,10 @@ import { isRain, RR_HISTORY } from '../shared/lluvia.ts';
 import { bulboHumedo, ptypeOf, TW_FRIO } from '../shared/tipo-precip.ts';
 import { GfsIsotherms, nivelesAt, ptypeAt, type GfsUpstream } from './providers/gfs/index.ts';
 import { LIGHTNING_WINDOWS } from '../shared/rayos.ts';
+import { createEstadisticas } from './estadisticas.ts';
 import { createEditor, storeFromEnv, type EditorStore } from './editor.ts';
+import { statfs } from 'node:fs/promises';
+import { PAGAS, type FuentePriv, type Nivel, type ResumenPriv } from '../shared/accesos.ts';
 import { createComentarios } from './comentarios.ts';
 import { createAsistente, datosPara, iaDelEntorno, type IaConfig } from './asistente.ts';
 import { cosZenith } from '../shared/sol.ts';
@@ -122,6 +125,8 @@ export interface ApiOptions {
   editor?: { clave?: string; store?: EditorStore };
   /** Dónde se guardan los comentarios (por defecto, comentarios/lista.json en datos-priv o en data/). */
   comentarios?: TF;
+  /** Dónde se guardan las cantidades de visitas. */
+  estadisticas?: TF;
   /** Preguntas libres a Nubi; por defecto, variables de entorno. null: apagadas. */
   ia?: { cfg: IaConfig; fetch?: typeof fetch } | null;
   /** Con qué se busca en Wikipedia; sin esto, la búsqueda está apagada. */
@@ -282,6 +287,7 @@ export function createApi(opts: ApiOptions): Api {
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
 
   let snap: { json: string; etag: string } | null = null;
+  const estadisticas = createEstadisticas({ file: opts.estadisticas ?? archivoDatos('estadisticas/dias.json') });
   const comentarios = createComentarios({
     file: opts.comentarios ?? archivoDatos('comentarios/lista.txt', true),
     secret: process.env.NUBENTO_PUSH_SECRETO || process.env.NUBENTO_PRIV_CLAVE || process.env.NUBENTO_GH_TOKEN || 'nubento-local',
@@ -296,6 +302,8 @@ export function createApi(opts: ApiOptions): Api {
     store: opts.editor?.store ?? storeFromEnv(),
     extra: async (req, path) => {
       if (path === '/api/priv/comunidad') return comunidad ? comunidad.priv(req) : json({ prendida: false, cuentas: 0, conectados: 0, limitadas: [], denuncias: [] }, 200);
+      if (path === '/api/priv/resumen' && req.method === 'GET') return json(await resumenPriv(req), 200, { 'cache-control': 'no-store' });
+      if (path === '/api/priv/estadisticas' && req.method === 'GET') return json(await estadisticas.ver(), 200, { 'cache-control': 'no-store' });
       if (path !== '/api/priv/comentarios') return null;
       if (req.method === 'GET') return json({ comentarios: await comentarios.listar() }, 200, { 'cache-control': 'no-store' });
       if (req.method === 'DELETE') return json({ ok: await comentarios.borrar(new URL(req.url).searchParams.get('id') ?? '') }, 200, { 'cache-control': 'no-store' });
@@ -307,6 +315,28 @@ export function createApi(opts: ApiOptions): Api {
     },
     historial: () => respaldo?.historial ?? [],
   });
+
+  /** Con la sesión de PRIV, acceso total. Las rutas de una función paga tienen que preguntar acá. */
+  const nivelDe = (req: Request): Nivel => (editor.conSesion(req) ? 'total' : 'todos');
+  const desde = new Date().toISOString();
+  async function resumenPriv(req: Request): Promise<ResumenPriv> {
+    const lista = await comentarios.listar();
+    const com = comunidad ? ((await (await comunidad.priv(new Request(req.url))).json()) as { prendida: boolean; denuncias: unknown[]; cuentas: number }) : null;
+    const disco = await statfs(import.meta.dirname).catch(() => null);
+    const f = (grupo: string) => (s: { label: string; ok: boolean; lastSuccess: string | null; error: string | null; items: number }): FuentePriv => ({ nombre: s.label, grupo, ok: s.ok, ultima: s.lastSuccess, error: s.error, items: s.items });
+    return {
+      nivel: nivelDe(req), pagas: Object.values(PAGAS), desde,
+      memoriaMb: Math.round(process.memoryUsage().rss / 1e6), discoLibreGb: disco && Math.round((disco.bavail * disco.bsize) / 1e8) / 10,
+      avisos: push?.count ?? null,
+      comentarios: { total: lista.length, ultimo: lista[0]?.t ?? null },
+      comunidad: { prendida: com?.prendida ?? false, denuncias: com?.denuncias.length ?? 0, cuentas: com?.cuentas ?? 0 },
+      fuentes: [
+        ...feeds.map((x) => f('Avisos de Argentina')(x.status)), ...vecinos.map((x) => f('Avisos de países vecinos')(x.status)),
+        ...[sat.status, rain.status, glm.status].map(f('Satélite')),
+        ...Object.values(estaciones?.fuentes ?? {}).map(f('Estaciones')), ...Object.values(rios?.fuentes ?? {}).map(f('Ríos')),
+      ],
+    };
+  }
 
   /** Lo último publicado (para las notificaciones). */
   let lastFeatures: WarningFeature[] = [];
@@ -972,6 +1002,10 @@ export function createApi(opts: ApiOptions): Api {
       const path = url.pathname;
       if (path.startsWith('/api/priv/')) return editor.handle(req);
       if (path.startsWith('/api/comunidad/')) return comunidad ? comunidad.handle(req) : json({ prendida: false, yo: null }, 200, { 'cache-control': 'no-store' });
+      if (path === '/api/visita' && req.method === 'POST') {
+        const ip = req.headers.get('cf-connecting-ip') ?? req.headers.get('x-forwarded-for')?.split(',')[0].trim() ?? 'x';
+        return new Response(null, { status: (await estadisticas.visita(await req.json().catch(() => null), ip)) ? 204 : 400 });
+      }
       if (path === '/api/comentarios' && req.method === 'POST') {
         const body = await req.json().catch(() => null);
         // La IP solo se usa en memoria para el freno; no se guarda.
