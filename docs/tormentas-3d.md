@@ -15,6 +15,7 @@ Se abre desde Inicio («Tu cielo» y «Nubes 3D»), con el botón **3D** del map
 | Altura del tope, ahora | Medida: producto ACHA de GOES-19 (`ABI-L2-ACHAF`, ~10 km), más detalle con la temperatura del canal 13 en las nubes gruesas |
 | Altura del tope, en las imágenes anteriores | Temperatura del canal 13 con el perfil del modelo a esa hora: cuanto más frío, más alto. Las nubes bajas no aparecen, porque se confunden con el suelo |
 | Cuánta luz tapa | Medido: espesor óptico (`ABI-L2-CODF`, ~4 km). De noche no pasa de 16 |
+| Suelo de cerca (menos de 2,5 km de alto) | El color sale de la foto satelital; dónde hay barrio, monte y agua, de OpenStreetMap (OpenFreeMap). Cada casa, árbol, calle y el pasto son dibujo (`src/tresd/paisaje.ts`), y también las ventanas prendidas de noche |
 | Tipo | Los nueve tipos del ISCCP (Rossow y Schiffer 1999) por altura y espesor. Con rayos cerca, cumulonimbus o yunque (criterio de Nubento) |
 | Rayos: dónde y cuándo | Medidos por el GLM, con los lugares por donde se vio pasar cada uno (cuadros de ~8 km). Se repiten los 5 minutos anteriores a la imagen, 12 veces más rápido |
 | Rayos: forma, ramas y altura | Dibujo (`src/tresd/rayos.ts`), a la altura de los −20 °C del modelo. **El GLM no distingue los que tocan el suelo** de los que van por la nube: ninguno se dibuja cayendo |

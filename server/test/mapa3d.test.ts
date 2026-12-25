@@ -1,3 +1,4 @@
+import { ancla, VUELTA } from '../../src/tresd/paisaje.ts';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
@@ -143,4 +144,11 @@ test('desde el suelo: tapan la Tierra, las nubes del medio y la bruma; desde el 
   assert.equal(llega(v(SUELO_KM), claro, -58.4, -32.3, 3), 0);
   assert.equal(llega(v(74, ESTIRA), nublado, -58.4, -34.06, 12), 1);
   assert.ok(lejosDe(SUELO_KM) < 310 && lejosDe(74) > 5000 && lejosDe(ARRIBA_KM) === 12_000);
+});
+
+test('suelo de cerca: las casas quedan quietas al volar', () => {
+  // El mismo punto del mapa, visto desde dos lugares a 1 km, tiene que caer en el mismo casillero.
+  const de = (lon: number, lat: number, q: [number, number]) => { const [x, y, e] = ancla(lon, lat), kx = (q[0] - lon) * 111.32 * Math.cos((lat * Math.PI) / 180), ky = (q[1] - lat) * 111.32; return [x + kx * e, y + ky]; };
+  const q: [number, number] = [-58.45, -34.6], a = de(-58.455, -34.605, q), b = de(-58.445, -34.596, q);
+  for (const k of [0, 1]) { const d = Math.abs(a[k] - b[k]) % VUELTA; assert.ok(Math.min(d, VUELTA - d) < 1e-6, `${a} ${b}`); }
 });

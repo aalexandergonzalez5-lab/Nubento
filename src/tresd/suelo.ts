@@ -1,5 +1,5 @@
 /** El piso del 3D: fotos del mapa (satélite sin nubes de EOX, con los límites) sacadas con un mapa escondido, una por vez. */
-import type { Map as MlMap } from 'maplibre-gl';
+import type { LayerSpecification, Map as MlMap } from 'maplibre-gl';
 import type { Caja } from './gl.ts';
 
 export class Suelo {
@@ -20,18 +20,30 @@ export class Suelo {
     if (this.fin) throw new Error('cerrado');
     // Los nombres y los puntos de las ciudades van aparte, derechos: pintados en el piso se leerían de costado o al revés.
     style.layers = style.layers.filter((l) => l.type !== 'symbol' && l.type !== 'circle');
+    // Qué hay en cada lugar, en colores puros: barrio rojo, monte verde, agua azul. Se prenden solo para esa foto.
+    const que = (id: string, capa: string, color: string, clases?: string[]) => ({ id: `td-${id}`, type: 'fill', source: 'openmaptiles', 'source-layer': capa, layout: { visibility: 'none' }, paint: { 'fill-color': color, 'fill-antialias': false }, ...(clases ? { filter: ['match', ['get', 'class'], clases, true, false] } : {}) }) as LayerSpecification;
+    style.layers.push({ id: 'td-nada', type: 'background', layout: { visibility: 'none' }, paint: { 'background-color': '#000' } }, que('barrio', 'landuse', '#f00', ['residential', 'suburb', 'quarter', 'neighbourhood', 'commercial', 'retail', 'industrial']), que('monte', 'landcover', '#0f0', ['wood', 'forest']), que('agua', 'water', '#00f'));
     this.caja.style.cssText = `position:fixed;left:-9999px;top:0;width:${this.px}px;height:${this.px}px`;
     document.body.append(this.caja);
     return (this.m = new ml.Map({ container: this.caja, style, center: [-60, -36], zoom: 3, interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: 1, renderWorldCopies: false, maxTileCacheSize: 40, canvasContextAttributes: { preserveDrawingBuffer: true } }));
   }
 
   /** Un cuadrado de `ancho` km centrado en el lugar. Se usa enseguida: la próxima foto pisa a esta. */
-  foto(lon: number, lat: number, ancho: number, usar: (img: HTMLCanvasElement, c: Caja) => void, espera = 9000): Promise<void> {
+  foto(lon: number, lat: number, ancho: number, usar: (img: HTMLCanvasElement, c: Caja) => void, tipos?: (img: HTMLCanvasElement) => void, espera = 9000): Promise<void> {
     const p = this.cola.catch(() => undefined).then(async () => {
       const m = await this.mapa();
       m.jumpTo({ center: [lon, lat], zoom: Math.log2((40_075.016686 * Math.cos((lat * Math.PI) / 180) * this.px) / (512 * ancho)) });
       // Con mala conexión se usa lo que haya llegado: el piso es de adorno.
-      await new Promise<void>((ok) => { const t = setTimeout(ok, espera); m.once('idle', () => { clearTimeout(t); ok(); }); m.triggerRepaint(); });
+      const lista = () => new Promise<void>((ok) => { const t = setTimeout(ok, espera); m.once('idle', () => { clearTimeout(t); ok(); }); m.triggerRepaint(); });
+      if (tipos) {
+        const ver = (v: 'visible' | 'none') => ['nada', 'barrio', 'monte', 'agua'].forEach((k) => m.setLayoutProperty(`td-${k}`, 'visibility', v));
+        ver('visible');
+        await lista();
+        if (this.fin) return;
+        tipos(m.getCanvas());
+        ver('none');
+      }
+      await lista();
       if (this.fin) return;
       const b = m.getBounds();
       usar(m.getCanvas(), { w: b.getWest(), s: b.getSouth(), e: b.getEast(), n: b.getNorth() });
