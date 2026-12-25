@@ -82,7 +82,7 @@ export function tiraHtml(r: ModelsPointResponse, f: string, v: Vivo | null = nul
   const ds = diasDe(r, f), en = restoDe(r, f, ds, now);
   if (!ds.length) return '';
   const t = tormentaDe(ds, v, en);
-  return `<button type="button" class="sv-tira" data-v="severo"><b>${en ? 'Severo, lo que queda de hoy' : 'Tiempo severo hoy'} <i>Ver el mapa</i></b><p class="g${t.r} tor">${iconoSvg('tormenta')}Probabilidad de tormenta<strong>${t.pal}</strong></p><span>${riesgosDe(ds, v, en)
+  return `<button type="button" class="sv-tira" data-v="severo"><b>${en ? 'Severo, lo que queda de hoy' : 'Tiempo severo hoy'} <i>Ver el mapa</i></b><p class="g${t.r} tor">${iconoSvg('tormenta')}<span>Probabilidad de tormenta<strong>${t.pal}</strong></span>${medidor(t.r)}</p><span>${riesgosDe(ds, v, en)
     .map((x) => `<span class="sv-c g${x.r}">${iconoSvg(x.ico)}${x.corto}<strong>${x.pal}</strong>${medidor(x.r)}</span>`)
     .join('')}</span></button>`;
 }
