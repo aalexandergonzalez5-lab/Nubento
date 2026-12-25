@@ -116,3 +116,10 @@ button.td-l { pointer-events: auto; cursor: pointer; }
   .td[data-modo='cielo'] .td-ficha:has(dl) .td-que { padding-bottom: 0; }
   .td[data-modo='cielo'] .td-ficha dl { padding: 2px 16px 10px 40px; }
 }
+
+.td-pais { flex: 1 0 100%; display: flex; gap: 7px; margin: 0 -12px; padding: 2px 12px; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; overscroll-behavior-x: contain; }
+.td-pais button { flex: none; padding: 3px 3px 5px; border: 0; border-radius: 12px; background: rgb(8 16 38 / .82); color: #fff; font: inherit; font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; }
+.td-pais button[aria-pressed='true'] { background: #fff; color: #0a1430; }
+.td-pais :is(img, i) { display: block; width: 80px; height: 52px; border-radius: 9px; background: #4a78b0; object-fit: cover; }
+.td-pais span { display: block; margin-top: 3px; line-height: 1.25; }
+@media (pointer: fine) { .td-pais { flex-wrap: wrap; } }
