@@ -8,6 +8,7 @@ import { esc } from './panel.ts';
 export interface Lugar {
   nombre: string;
   provincia: string;
+  departamento?: string;
   lat: number;
   lon: number;
 }
@@ -49,7 +50,7 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
 
   const found = () =>
     `<ul class="wres" role="listbox">${results
-      .map((l, i) => `<li><button type="button" data-w="pick" data-i="${i}">${esc(l.nombre)}<span>${esc(l.provincia)}</span></button></li>`)
+      .map((l, i) => `<li><button type="button" data-w="pick" data-i="${i}">${esc(l.nombre)}<span>${esc(l.departamento && l.departamento !== l.nombre && !l.provincia.startsWith(l.departamento) ? `${l.departamento}, ${l.provincia}` : l.provincia)}</span></button></li>`)
       .join('')}</ul>${msg ? `<p class="wmsg">${esc(msg)}</p>` : ''}`;
 
   const view = () => {
@@ -66,7 +67,7 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
       <h2>${ver ? 'Ver otro lugar' : solo ? 'Cambiar ubicación' : '¿Dónde estás?'}</h2>
       <p class="wsub">${
         ver
-          ? 'Buscá cualquier localidad para ver su lluvia, alertas y potencial de tormentas. Tu ubicación y tus avisos no cambian.'
+          ? 'Buscá cualquier localidad de Argentina, Chile, Uruguay, Paraguay o el sur de Brasil para ver su lluvia, alertas y potencial de tormentas. Tu ubicación y tus avisos no cambian.'
           : solo
             ? 'Elegí tu localidad o usá la ubicación del celu. Para un lugar exacto, tocá el mapa y «Usar como mi ubicación».'
             : 'Para mostrarte lo de tu zona y saber qué avisarte.'
@@ -77,9 +78,9 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
           : `<button type="button" class="wbtn" data-w="gps" ${busy ? 'disabled' : ''}>${PIN}${busy ? 'Buscando…' : 'Usar mi ubicación'}</button>
       <div class="wor"><span>o escribí tu localidad</span></div>`
       }
-      <input class="wq" type="search" placeholder="Ej.: Rosario, Tandil, Villa Carlos Paz" value="${esc(q)}" autocomplete="off" aria-label="${ver ? 'Localidad' : 'Tu localidad'}">
+      <input class="wq" type="search" placeholder="Ej.: Rosario, Montevideo, Temuco" value="${esc(q)}" autocomplete="off" aria-label="${ver ? 'Localidad' : 'Tu localidad'}">
       <div class="wsr">${found()}</div>
-      <p class="wsmall">${ver ? 'También podés tocar cualquier punto del mapa.' : 'Tu ubicación se usa redondeada a ~1 km y solo en el servidor de Nubento.'} Lo que escribís se busca en el servidor de Nubento.</p>
+      <p class="wsmall">${ver ? 'También podés tocar cualquier punto del mapa.' : 'Tu ubicación se usa redondeada a ~1 km y solo en el servidor de Nubento.'} Lo que escribís se busca en el servidor de Nubento. Localidades: INDEC y GeoNames.</p>
       <button type="button" class="wlink" data-w="skip">${solo ? 'Cancelar' : 'Ahora no'}</button>
       ${dots()}`;
     const canPush = ctx.push === 'si';
@@ -134,7 +135,7 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
       return paintFound();
     }
     try {
-      const r = await fetch(`/api/buscar?q=${encodeURIComponent(q.trim())}`);
+      const r = await fetch(`/api/buscar?v=2&q=${encodeURIComponent(q.trim())}`);
       results = ((await r.json()) as { lugares: Lugar[] }).lugares ?? [];
       msg = results.length ? '' : 'No encontramos esa localidad. Probá con otro nombre.';
     } catch {

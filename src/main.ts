@@ -130,7 +130,7 @@ async function resolvePlace(p: { lon: number; lat: number }) {
     const r = await fetch(`/api/lugar?lat=${p.lat.toFixed(2)}&lon=${p.lon.toFixed(2)}`);
     const j = await r.json();
     const l = j.lugar as { nombre: string; provincia: string } | null;
-    state.places.set(k, l ? (l.provincia === 'Ciudad Autónoma de Buenos Aires' ? l.nombre : `${l.nombre}, ${l.provincia}`) : 'Mar o país vecino');
+    state.places.set(k, l ? (l.provincia === 'Ciudad Autónoma de Buenos Aires' ? l.nombre : `${l.nombre}, ${l.provincia}`) : 'Mar o zona sin localidades');
     render();
   } catch {
     state.places.delete(k);

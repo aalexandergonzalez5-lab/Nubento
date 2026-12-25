@@ -107,7 +107,9 @@ honesta, se muestra en cuántos modelos aparece cada señal.
 
 ## Buscador de localidades (bienvenida)
 
-Localidades censales del INDEC por la API Georef (CC BY 4.0),
+Chile, Uruguay, Paraguay y el sur de Brasil (Paraná, Santa Catarina y Rio Grande do Sul): unas 31.000 localidades de
+[GeoNames](https://www.geonames.org/) (CC BY 4.0), `scripts/build-vecinas.mjs`. Son localidades, no calles.
+Argentina: localidades censales del INDEC por la API Georef (CC BY 4.0),
 <https://infra.datos.gob.ar/catalog/modernizacion/dataset/7/distribution/7.27/download/localidades-censales.json>,
 guardadas en `server/data/localidades.json` (nombre, provincia, departamento, coordenadas). La búsqueda se hace en
 nuestro servidor (`/api/buscar`): lo que se escribe no va a ningún otro servicio.

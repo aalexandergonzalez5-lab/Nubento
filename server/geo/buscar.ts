@@ -1,9 +1,13 @@
 /**
  * Buscar una localidad por nombre (para elegir tu lugar sin compartir la ubicación). Se busca acá, en el servidor
  * de Nubento: lo que se escribe no va a ningún otro servicio.
- * Datos: localidades censales del INDEC publicadas por Georef (datos.gob.ar, CC BY 4.0), con su centroide.
+ * Datos: Argentina, localidades censales del INDEC publicadas por Georef (datos.gob.ar, CC BY 4.0), con su centroide. Chile, Uruguay,
+ * Paraguay y el sur de Brasil: GeoNames (CC BY 4.0), hecho con scripts/build-vecinas.mjs.
  */
 import data from '../data/localidades.json' with { type: 'json' };
+import vecinas from '../data/vecinas.json' with { type: 'json' };
+
+export const FUENTE_LUGARES = 'Argentina: localidades censales del INDEC vía Georef (datos.gob.ar), CC BY 4.0. Países vecinos: GeoNames (geonames.org), CC BY 4.0';
 
 export interface Lugar {
   nombre: string;
@@ -28,8 +32,29 @@ const LIST = (data.localidades as [string, string, string, number, number][]).ma
   wfull: ` ${norm(`${nombre} ${departamento} ${provincia}`)}`,
 }));
 
+const PAIS: Record<string, string> = { CL: 'Chile', UY: 'Uruguay', PY: 'Paraguay', BR: 'Brasil' };
+/** De los países vecinos. `v`: tamaño, de 0 (paraje) a 3 (100.000 habitantes o más). */
+const VECINAS = (vecinas.grupos as unknown as [string, string, string, [string, number, number, number][]][]).flatMap(([pais, region, departamento, xs]) => {
+  const cola = ` ${norm(`${departamento} ${region} ${PAIS[pais]}`)}`;
+  return xs.map(([nombre, lat, lon, v]) => {
+    const n = norm(nombre);
+    return { l: { nombre, provincia: n === norm(region) ? PAIS[pais]! : `${region}, ${PAIS[pais]}`, departamento, lat, lon } as Lugar, n, wfull: ` ${n}${cola}`, v };
+  });
+});
+/** La localidad vecina más cercana a un punto, a 20 km o menos (una ciudad a menos de 8 km gana a un paraje de al lado). */
+export function vecinaDe(lon: number, lat: number): Lugar | null {
+  const k = Math.cos((lat * Math.PI) / 180) * 111.32;
+  let mejor: Lugar | null = null, d = 20;
+  for (const { l, v } of VECINAS) {
+    if (Math.abs(l.lat - lat) > 0.2) continue;
+    const km = Math.hypot((l.lat - lat) * 110.57, (l.lon - lon) * k), x = v >= 2 && km <= 8 ? km / 8 : km;
+    if (km <= 20 && x < d) (d = x), (mejor = l);
+  }
+  return mejor;
+}
+
 /** Nombres comunes que no están en la lista tal cual. */
-const ALIAS: Record<string, string> = { caba: 'ciudad autonoma de buenos aires', 'capital federal': 'ciudad autonoma de buenos aires' };
+const ALIAS: Record<string, string> = { 'santiago de chile': 'santiago', 'puerto alegre': 'porto alegre', caba: 'ciudad autonoma de buenos aires', 'capital federal': 'ciudad autonoma de buenos aires' };
 /** Solo para ordenar: las ciudades grandes primero (Mar del Plata antes que Mar del Sur). */
 export const GRANDES = [
   'Ciudad Autónoma de Buenos Aires', 'Córdoba', 'Rosario', 'Mendoza', 'San Miguel de Tucumán', 'La Plata', 'Mar del Plata', 'Salta', 'Santa Fe',
@@ -52,13 +77,13 @@ export function cercaDe(lon: number, lat: number, km: number): (Lugar & { cabece
 export const ciudadesGrandes = (): Lugar[] => GRANDES.map((n) => buscar(n, 1)[0]).filter(Boolean);
 
 /** Hasta `max` localidades que coinciden con lo escrito (primero las que empiezan igual). */
-export function buscar(q: string, max = 8): Lugar[] {
+export function buscar(q: string, max = 12): Lugar[] {
   const nq = norm(q);
   const words = (ALIAS[nq] ?? nq).split(' ').filter(Boolean);
   if (!words.length || words.join('').length < 2) return [];
   const first = words[0], all = words.join(' ');
   const scored: { l: Lugar; s: number }[] = [];
-  for (const x of LIST) {
+  for (const x of [...LIST, ...VECINAS]) {
     // Todas las palabras tienen que estar al principio de alguna palabra (del nombre, el departamento o la provincia):
     // «mar del» no trae Catamarca.
     if (!words.every((w) => x.wfull.includes(' ' + w))) continue;
@@ -68,8 +93,12 @@ export function buscar(q: string, max = 8): Lugar[] {
     else if (x.n.startsWith(first)) s += 40;
     else if (x.n.includes(first)) s += 20;
     // Las cabeceras (mismo nombre que su departamento) suelen ser las ciudades que se buscan.
-    if (norm(x.l.departamento) === x.n) s += 10;
-    if (BIG.has(x.n)) s += 30;
+    // De los vecinos, por cuánta gente vive. A igual nombre y tamaño, primero la de Argentina.
+    if ('v' in x) s += Number(x.v) * 10 - 12;
+    else {
+      if (norm(x.l.departamento) === x.n) s += 10;
+      if (BIG.has(x.n)) s += 30;
+    }
     s -= x.n.length / 100;
     scored.push({ l: x.l, s });
   }
