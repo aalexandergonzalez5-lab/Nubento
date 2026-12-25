@@ -98,14 +98,15 @@ c=mix(c,mix(vec3(.012,.018,.045),abajo*1.05,exp(-max(h,0.)*.75)),esp);}
 o=vec4(c,1.);}`;
 const NUBE_F = `#version 300 es
 precision highp float;precision highp sampler3D;in vec2 u;uniform sampler2D A,B,V,pal;uniform sampler3D N;
-uniform vec3 f,r,s,sol,arriba,abajo;uniform float fr,ex,oz,color,dia,ocaso,pasos,andado,corre,lejos,cerca,cae,cu0;uniform int nl;uniform vec4 luces[6];out vec4 o;
+uniform vec3 f,r,s,sol,arriba,abajo;uniform float fr,ex,oz,color,dia,ocaso,pasos,andado,corre,lejos,cerca,cu0;out vec4 o;
+#define VACIO {nv+=1.;if(nv>2.)ins=false;continue;}
 ${LUGAR}
 ${LLUVIA}
 vec4 S(vec2 q,vec2 m){vec4 v=texture(A,q-m*fr);if(fr>.001)v=mix(v,texture(B,q+m*(1.-fr)),fr);v.w*=filo(q,bordeUv);v.xy*=${TECHO.toFixed(1)};return v;}
 void main(){
 vec3 d=normalize(f+r*(u.x*2.-1.)+s*(u.y*2.-1.));
-// Tramo del rayo dentro de la capa de nubes (hasta 19 km), con la curva de la Tierra.
-float H=19.*ex,k=dot(d.xy,d.xy)/${CURVA},DH=d.z*d.z-4.*k*(oz-H),D0=d.z*d.z-4.*k*oz,t0=0.,t1;
+// Tramo del rayo dentro de la capa de nubes (hasta 20 km), con la curva de la Tierra.
+float H=20.*ex,k=dot(d.xy,d.xy)/${CURVA},DH=d.z*d.z-4.*k*(oz-H),D0=d.z*d.z-4.*k*oz,t0=0.,t1;
 if(oz>H){if(d.z>=0.||DH<=0.)discard;t0=2.*(oz-H)/(-d.z+sqrt(DH));}
 if(d.z<0.&&D0>0.)t1=2.*oz/(-d.z+sqrt(D0));else t1=d.z<0.?(-d.z+sqrt(DH))/(2.*k):2.*(H-oz)/(d.z+sqrt(DH));
 t1=min(t1,lejos);if(t1<=t0)discard;
@@ -114,13 +115,21 @@ vec3 luzSol=mix(vec3(1.,.97,.9),vec3(1.,.62,.36),ocaso)*mix(.12,1.,dia),alto=mix
 vec2 sh=sol.xy/max(length(sol.xy),.001);float su=sol.z/max(length(sol.xy),.05);
 // A contraluz el borde de la nube brilla.
 float co=dot(d,sol),plata=pow(max(co,0.),12.)*1.1+pow(max(co,0.),3.)*.25;
-vec3 col=vec3(0.);float T=1.,ta=t0;
-for(float n=0.;n<pasos;n++){
-float tb=t0+L*(exp(g*(n+1.)/pasos)-1.)/G,dt=tb-ta,t=ta+dt*az;ta=tb;
-vec3 p=d*t;p.z=(p.z+oz+k*t*t)/ex;if(p.z<0.||p.z>19.)continue;
-vec2 gr2=grados(p.xy),q=enCaja(gr2);if(q.x<0.||q.y<0.||q.x>1.||q.y>1.)continue;
+vec3 col=vec3(0.);float T=1.,ta=t0,e0=1./(pasos*.6),e=0.,nv=0.;bool ins=false;
+// Pasos largos por el aire y cortos dentro de la nube: al tocarla se vuelve atrás y se repite más fino. Aun todo fino, alcanza para llegar al final.
+for(float n=0.;n<pasos*1.6;n++){
+if(e>=1.)break;
+float ea=e,t2=ta;e+=ins?e0*.4:e0;
+float tb=t0+L*(exp(g*min(e,1.))-1.)/G,dt=tb-ta,t=ta+dt*az;ta=tb;
+vec3 p=d*t;p.z=(p.z+oz+k*t*t)/ex;if(p.z<0.||p.z>20.)VACIO
+vec2 gr2=grados(p.xy),q=enCaja(gr2);if(q.x<0.||q.y<0.||q.x>1.||q.y>1.)VACIO
 vec2 mg=corre+andado>0.?texture(V,q).xy:vec2(0.),m=corre*vec2(mg.x*caja.z,-mg.y*caja.w);
-vec4 v=S(q,m);if(p.z>v.x+.3)continue;
+vec4 v=S(q,m);
+// La torre de la tormenta es gruesa: hierve en bultos grandes que asoman. El yunque y las capas son finos y más lisos.
+float gru=v.x-v.y,conv=smoothstep(5.5,10.5,gru)*smoothstep(.3,.8,v.w);v.x+=conv*1.1;
+if(p.z>v.x+.3)VACIO
+float baja=.5+.18*gru;
+if(!ins&&v.w>=.04&&p.z>=v.y-baja){ins=true;nv=0.;e=ea;ta=t2;continue;}
 float dk=dt/mix(1.,ex,.6);
 // Lluvia: por debajo de la nube cae hasta el suelo; con «Por dentro», también se ve la de la nube.
 if(cu0>.5&&(p.z<v.y+.5||dentro>.01)){
@@ -129,11 +138,10 @@ if(mm>.25){
 // De los 0 °C para arriba se achica hasta el tope de la nube.
 float f=p.z<cero?1.:pow(max(0.,1.-(p.z-cero)/max(.8,v.x-.4-cero)),1.25),ma=mm*f;
 // Hilos: el mismo ruido, muy estirado para abajo e inclinado por el viento.
-vec2 hx=(gr2+vec2(60.,35.))*vec2(92.,${KM})+vec2(.32,.12)*p.z;float lh=1.-smoothstep(50.,200.,t),hi=lh<.01?1.:mix(1.,texture(N,vec3(hx*.11,p.z*.035+cae*.05)).r*.9+(t<70.&&pasos>40.?texture(N,vec3(hx*.31,p.z*.05+cae*.11)).r:.5)*.9,lh),ni=ll.y/255.;
+vec2 hx=(gr2+vec2(60.,35.))*vec2(92.,${KM})+vec2(.32,.12)*p.z;float lh=1.-smoothstep(50.,200.,t),hi=lh<.01?1.:mix(1.,texture(N,vec3(hx*.11,p.z*.035)).r*.9+(t<70.&&pasos>40.?texture(N,vec3(hx*.31,p.z*.05)).r:.5)*.9,lh),ni=ll.y/255.;
 float ab=1.-smoothstep(v.y-.3,v.y+.5,p.z),hc=smoothstep(.55,1.3,hi),sr=.06*pow(ma,.63)*(.15+1.7*hc)*smoothstep(.25,1.2,ma);
 // Donde cae más fuerte la cortina se ve más oscura; la nieve, más clara.
 vec3 cr=mix(bajo,alto,.62-.45*smoothstep(3.,45.,ma)+.3*ni)*(.7+.35*hc)+luzSol*(.06*(1.-smoothstep(3.,45.,ma))+.14*ni+plata*.22);
-for(int i=0;i<nl;i++){if(luces[i].w>.01){vec3 e=vec3(p.xy-luces[i].xy,(p.z-luces[i].z)*.8);cr+=vec3(.6,.7,1.)*luces[i].w*.5*exp(-dot(e,e)/200.);}}
 float ar=(1.-exp(-sr*dk))*ab*(1.-dentro);
 // Los núcleos, con los colores de la lluvia del mapa: cuanto más llueve, menos transparente.
 float an=(1.-exp(-(.012+.16*smoothstep(8.,45.,ma)+.35*smoothstep(35.,110.,ma))*smoothstep(1.5,5.,ma)*dk*1.5))*dentro;
@@ -142,16 +150,16 @@ if(ar>.002){cr=mix(cr,abajo,(1.-exp(-t/(cerca+oz*14.)))*.75);col+=T*ar*cr;T*=1.-
 if(an>.002){col+=T*an*cn;T*=1.-an;}
 if(T<.02){T=0.;break;}
 }}
-if(v.w<.04||p.z<v.y-1.2)continue;
+if(v.w<.04||p.z<v.y-baja)VACIO
 vec2 kq=vec2(caja.z/(${KM}*max(.15,cos(gr2.y*.0174532925))),-caja.w/${KM});
-vec3 w=vec3((gr2-mg*andado+vec2(60.,35.))*vec2(92.,${KM}),p.z*1.7);float gr=min(1.,(v.x-v.y)/6.),nit=1.-smoothstep(500.,2200.,t);
-float n1=texture(N,w*.0135).r,n2=texture(N,w*.047+.3).r,ne=mix(.5,n1*.62+n2*.38,nit),fi=mix(.25,1.6,gr)*(1.-ne);
+vec3 w=vec3((gr2-mg*andado+vec2(60.,35.))*vec2(92.,${KM}),p.z*max(1.7,ex*.85));float gr=min(1.,gru/6.),nit=1.-smoothstep(500.,2200.,t);
+float n1=texture(N,w*.0135).r,n2=texture(N,w*.047+.3).r,ne=mix(.5,n1*.62+n2*.38,nit),fi=mix(mix(.25,.8,gr),3.2,conv)*(1.-ne);
 // Lo que ya quedó fuera de la nube no necesita más detalle.
 if(v.x-fi-p.z<-.55)continue;
 // De cerca se agrega un detalle más fino: si no, al lado de la nube se ve lisa.
 float pr=1.-smoothstep(20.,pasos>40.?85.:45.,t);if(pr>.01){float n3=texture(N,w*.15+.6).r-.5;ne+=n3*.34*pr;fi-=n3*.8*pr*mix(.5,1.,gr);}
 float pm=1.-smoothstep(4.,18.,t);if(pm>.01&&pasos>40.){float n4=texture(N,w*.52+.1).r-.5;ne+=n4*.2*pm;fi-=n4*.3*pm;}
-float den=smoothstep(0.,mix(.35,1.1,gr),v.x-fi-p.z)*smoothstep(-.3,.6,p.z-v.y-(ne-.5)*.8)*smoothstep(.75-v.w*1.25,1.05-v.w*.8,ne);
+float den=smoothstep(0.,mix(.35,1.1,gr),v.x-fi-p.z)*smoothstep(-.3,.6,p.z-v.y-(ne-.5)*(.7+.3*gru))*smoothstep(.75-v.w*1.25,1.05-v.w*.8,ne);
 den*=1.-.955*dentro;if(den<.01)continue;
 float sig=mix(.10,1.5,v.w*v.w);
 // Sombra: cuánta nube hay entre este punto y el Sol, mirada en dos lugares.
@@ -162,16 +170,18 @@ float ns=mix(.5,texture(N,(w+vec3(sol.xy*4.,sol.z*5.))*.0135).r*.6+texture(N,(w+
 lu*=mix(1.,.62+.62*ne,nit*gr);
 vec3 cc=luzSol*lu*(.55+plata*exp(-som*.5)*(1.-.6*v.w*smoothstep(0.,2.5,hondo)))+mix(bajo,alto,.12+.88*exp(-hondo*.2*v.w))*(.3+.5*ne);
 // De código a °C: (código − 1) × 0,7 + 160 K.
-if(color>.01){float gc=(v.z*255.-1.)*.7-113.15;vec3 ti=texture(pal,vec2(clamp((gc+110.)/140.,0.,1.),.5)).rgb;cc=mix(cc,ti*(.45+.65*lu),color);}
-for(int i=0;i<nl;i++){if(luces[i].w>.01){vec3 e=vec3(p.xy-luces[i].xy,(p.z-luces[i].z)*1.6);cc+=vec3(.72,.8,1.)*luces[i].w*exp(-dot(e,e)/260.);}}
+if(color>.01){float gc=(v.z*255.-1.)*.7-113.15;vec3 ti=texture(pal,vec2(clamp((gc+110.)/140.,0.,1.),.5)).rgb;cc=mix(cc,ti*(.22+1.0*lu),color);}
 cc=mix(cc,abajo,(1.-exp(-t/(cerca+oz*14.)))*.75);
 float al=1.-exp(-den*sig*dk);col+=T*al*cc;T*=1.-al;if(T<.02){T=0.;break;}
 }
 o=vec4(col,1.-T);}`;
-/** Agranda el lienzo de nubes y alisa el grano de los pasos. */
+/** Agranda el lienzo de nubes, alisa el grano de los pasos y prende la nube con los rayos (`lz`: lugar en la pantalla, radio y fuerza). */
 const UNIR_F = `#version 300 es
-precision highp float;in vec2 u;uniform sampler2D C;uniform vec2 px;out vec4 o;
-void main(){o=texture(C,u)*.28;for(int k=0;k<4;k++){vec2 e=vec2(k<2?1.:-1.,k%2==0?1.:-1.);o+=texture(C,u+e*px*.8)*.11+texture(C,u+vec2(e.x*float(k%2),e.y*float(1-k%2))*px*1.35)*.07;}}`;
+precision highp float;in vec2 u;uniform sampler2D C;uniform vec2 px;uniform vec4 lz[6];uniform int nl;uniform float asp;out vec4 o;
+void main(){o=texture(C,u)*.28;for(int k=0;k<4;k++){vec2 e=vec2(k<2?1.:-1.,k%2==0?1.:-1.);o+=texture(C,u+e*px*.8)*.11+texture(C,u+vec2(e.x*float(k%2),e.y*float(1-k%2))*px*1.35)*.07;}
+float s=0.;for(int i=0;i<nl;i++){vec2 d=(u-lz[i].xy)*vec2(asp,1.)/lz[i].z;s+=lz[i].w*exp(-dot(d,d));}
+// La luz sale de adentro: respeta los bultos y las sombras de la nube.
+if(s>.002){s=.36*(1.-exp(-s*1.3));float l=dot(o.rgb,vec3(.3,.5,.2))/max(o.a,.05);o.rgb+=vec3(.72,.8,1.)*s*o.a*(.12+.95*l);}}`;
 const RAYO_V = `#version 300 es
 precision highp float;layout(location=0) in vec4 a;uniform mat4 M;uniform float px,ex,oz;out float b;void main(){b=a.w;gl_Position=M*vec4(a.xy,a.z*ex-oz-dot(a.xy,a.xy)/${CURVA},1.);gl_PointSize=px*(.6+.9*a.w);}`;
 const RAYO_F = `#version 300 es
@@ -234,14 +244,18 @@ export class Dibujo {
   private flecha: WebGLTexture;
   private paleta: WebGLTexture;
   private copo: WebGLTexture;
-  private chico: { t: WebGLTexture; f: WebGLFramebuffer; w: number; h: number };
+  /** Lienzos de las nubes: el rápido, para moverse, y el fino, para cuando la vista queda quieta. */
+  private lienzos: { t: WebGLTexture; f: WebGLFramebuffer; w: number; h: number }[];
+  /** Lo último que se dibujó y en cuál: si nada cambió, las nubes no se vuelven a calcular. */
+  private hecho = { clave: '', fino: 0 };
+  private version = 0;
   /** De cada piso: oeste, 1/ancho, 1/alto y sur (en Mercator), y cuánto se ve (0 a 1). */
   private pi = new Float32Array(PISOS * 4);
   private hay = new Float32Array(PISOS);
   private caja: Caja = { w: 0, s: 0, e: 1, n: 1 };
   private borde = 0.02;
   /** Puntos del lienzo de nubes y pasos por punto: bajan solos si el equipo no llega. */
-  puntos = 110_000;
+  puntos = 90_000;
   pasos = 56;
   /** Hasta dónde se buscan nubes (km) y a cuántos km la bruma empieza a taparlas. */
   lejos = 3500;
@@ -287,8 +301,8 @@ export class Dibujo {
     const ruido = (n: number, d: Uint8Array) => { g.bindTexture(g.TEXTURE_3D, this.copo); g.pixelStorei(g.UNPACK_ALIGNMENT, 1); g.texImage3D(g.TEXTURE_3D, 0, g.R8, n, n, n, 0, g.RED, g.UNSIGNED_BYTE, d); };
     ruido(16, copos(16));
     const w = new Worker(new URL('./copos.worker.ts', import.meta.url), { type: 'module' });
-    w.onmessage = ({ data }: MessageEvent<Uint8Array>) => { w.terminate(); if (!g.isContextLost()) { g.activeTexture(g.TEXTURE0); ruido(64, data); this.listo(); } };
-    this.chico = { t: this.textura(), f: g.createFramebuffer()!, w: 0, h: 0 };
+    w.onmessage = ({ data }: MessageEvent<Uint8Array>) => { w.terminate(); if (!g.isContextLost()) { g.activeTexture(g.TEXTURE0); ruido(64, data); this.version++; this.listo(); } };
+    this.lienzos = [0, 1].map(() => ({ t: this.textura(), f: g.createFramebuffer()!, w: 0, h: 0 }));
   }
 
   private textura(): WebGLTexture {
@@ -315,6 +329,7 @@ export class Dibujo {
       g.texImage2D(g.TEXTURE_2D, 0, g.RG8, ll.W, ll.H, 0, g.RG, g.UNSIGNED_BYTE, ll.d);
       return t;
     });
+    this.version++;
     this.caja = caja;
     this.borde = borde;
     this.mov(null, 1, 1);
@@ -322,6 +337,7 @@ export class Dibujo {
   /** Grados que se corren las nubes por imagen, en una grilla sobre la misma zona. */
   mov(d: Float32Array | null, W: number, H: number) {
     const g = this.g;
+    this.version++;
     g.bindTexture(g.TEXTURE_2D, this.flecha);
     g.texImage2D(g.TEXTURE_2D, 0, g.RG16F, W, H, 0, g.RG, g.FLOAT, d ?? new Float32Array(2));
   }
@@ -354,7 +370,8 @@ export class Dibujo {
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, rgba.length / 4, 1, 0, g.RGBA, g.UNSIGNED_BYTE, rgba);
   }
 
-  dibujar(v: Vista, e: Escena) {
+  /** `fino`: la vista está quieta, así que vale la pena una pasada con más detalle. Devuelve si calculó las nubes. */
+  dibujar(v: Vista, e: Escena, fino = false): boolean {
     const g = this.g, { width: w, height: h } = this.canvas, M = matriz(v, w / h), i = Math.max(0, Math.min(this.tex.length - 1, e.i)), a = Math.min(Math.floor(i), Math.max(0, this.tex.length - 2)), b = Math.min(a + 1, this.tex.length - 1);
     const [f, r, s] = ejes(v), tg = Math.tan((v.fov * Math.PI) / 360), rr = r.map((x) => (x * tg * w) / h), ss = s.map((x) => x * tg);
     let q: Prog;
@@ -366,9 +383,12 @@ export class Dibujo {
     const agua = (n0: number, conNubes: boolean) => { tx('RA', n0, conNubes ? this.agua[a] : this.seco); tx('RB', n0 + 1, conNubes ? this.agua[b] : this.seco); tx('palR', n0 + 2, this.paletaR); n('cero', e.cero); n('dentro', e.dentro); };
     g.disable(g.DEPTH_TEST);
     cinta(this.quad, 2);
-    const C = this.chico;
-    if (this.tex.length) {
-      const k = Math.min(1, Math.sqrt(this.puntos / (w * h))), cw = Math.max(16, Math.round(w * k)), ch = Math.max(16, Math.round(h * k));
+    const clave = [this.version, w, h, ...v.ojo, v.az, v.alt, v.fov, v.ex, v.giro ?? 0, e.i, e.corre, e.pasos, e.color, e.dentro, e.dia, e.ocaso, e.cero, ...e.sol, ...e.abajo, this.puntos, this.pasos].join();
+    const nuevo = clave !== this.hecho.clave || (fino && !this.hecho.fino);
+    if (nuevo) this.hecho = { clave, fino: fino ? 1 : 0 };
+    const C = this.lienzos[this.hecho.fino], pasos = fino ? Math.min(110, Math.round(this.pasos * 1.8)) : this.pasos;
+    if (this.tex.length && nuevo) {
+      const k = Math.min(1, Math.sqrt((this.puntos * (fino ? 3 : 1)) / (w * h))), cw = Math.max(16, Math.round(w * k)), ch = Math.max(16, Math.round(h * k));
       if (cw !== C.w || ch !== C.h) {
         g.bindTexture(g.TEXTURE_2D, C.t);
         g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, cw, ch, 0, g.RGBA, g.UNSIGNED_BYTE, null);
@@ -387,11 +407,8 @@ export class Dibujo {
       tx('V', 4, this.flecha);
       agua(5, true);
       n('cu0', this.agua[a] !== this.seco || this.agua[b] !== this.seco ? 1 : 0);
-      g.uniform1i(lu('nl'), e.luces.some((x, k) => k % 4 === 3 && x > 0.01) ? Math.min(this.pasos > 32 ? 6 : 3, e.luces.length / 4) : 0);
-      n('cae', this.pasos > 32 ? e.t : 0);
-      n('fr', a === b ? 0 : i - a); n('corre', e.corre); n('andado', e.pasos); n('pasos', this.pasos); n('color', e.color); n('ocaso', e.ocaso);
+      n('fr', a === b ? 0 : i - a); n('corre', e.corre); n('andado', e.pasos); n('pasos', pasos); n('color', e.color); n('ocaso', e.ocaso);
       n('cerca', this.nitidez); n('lejos', this.lejos); n('bordeUv', this.borde);
-      g.uniform4fv(lu('luces'), Float32Array.from({ length: 24 }, (_, x) => e.luces[x] ?? 0));
       todo();
     }
     g.bindFramebuffer(g.FRAMEBUFFER, null);
@@ -408,10 +425,17 @@ export class Dibujo {
     this.suelos.forEach((t, k) => tx(`T${k}`, 1 + k, t));
     g.uniform4fv(lu('pi'), this.pi); g.uniform1fv(lu('hay'), this.hay);
     todo();
-    if (!this.tex.length) return;
+    if (!this.tex.length) return false;
     usar(this.progs.unir);
     tx('C', 0, C.t);
-    n('px', 1 / C.w, 1 / C.h);
+    n('px', 1 / C.w, 1 / C.h); n('asp', w / h);
+    const lz: number[] = [];
+    for (let k = 0; k + 3 < e.luces.length && lz.length < 24; k += 4) {
+      const p = e.luces[k + 3] > 0.01 ? proyectar(M, v, [e.luces[k], e.luces[k + 1], e.luces[k + 2]]) : null;
+      if (p) lz.push(p[0], 1 - p[1], 17 / (2 * tg * Math.max(6, p[2])), e.luces[k + 3]);
+    }
+    g.uniform1i(lu('nl'), lz.length / 4);
+    if (lz.length) g.uniform4fv(lu('lz'), lz);
     todo();
     if (e.rayos.length) {
       usar(this.progs.rayo);
@@ -439,6 +463,7 @@ export class Dibujo {
       n('t', e.t % 1000); n('cu', Math.min(1, 0.12 + Math.sqrt(e.moja[0]) / 8)); n('ni', e.moja[1]); n('asp', w / h); n('dia', e.dia);
       todo();
     }
+    return nuevo;
   }
 
   quitar() {
