@@ -168,6 +168,8 @@ vec3 cc=luzSol*lu*(.55+plata*exp(-som*.5)*(1.-.6*v.w*smoothstep(0.,2.5,hondo)))+
 // De código a °C: (código − 1) × 0,7 + 160 K.
 if(color>.01){float gc=(v.z*255.-1.)*.7-113.15;vec3 ti=texture(pal,vec2(clamp((gc+110.)/140.,0.,1.),.5)).rgb;cc=mix(cc,ti*(.22+1.0*lu),color);}
 cc=mix(cc,abajo,(1.-exp(-t/(cerca+oz*14.)))*.75);
+// Hacia el Sol la nube brilla sin quemarse: lo que pasa de cierto brillo se comprime y se siguen viendo los bultos.
+cc=min(cc,vec3(.66))+.30*(1.-exp(-max(cc-.66,0.)/.55));
 float al=1.-exp(-den*sig*dk);col+=T*al*cc;T*=1.-al;if(T<.02){T=0.;break;}
 }
 o=vec4(col,1.-T);}`;
