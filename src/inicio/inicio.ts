@@ -126,7 +126,7 @@ export class Inicio {
           <button type="button" class="ini-lugar" data-i="buscar"></button>
           <button type="button" class="ini-b" data-i="campana" aria-label="Avisos al celu">${ICO.campana}<i></i></button>
           <button type="button" class="ini-b" data-i="ajustes" aria-label="Ajustes">${ICO.ajustes}</button></header>
-        <div class="ini-aire"><div data-s="mirar"></div><button type="button" class="ini-b" data-i="vuelta">${trazo('<circle cx="12" cy="12" r="9"/><path d="M12 5.500l3 6.500H9z" fill="currentColor"/><path d="M9 12l3 6.500 3-6.500"/>', 23)}</button></div>
+        <div class="ini-aire"><div class="ini-carteles"><div data-s="mirar"></div><a class="ini-fc" href="/fuentes/">${trazo('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.1"/>', 16)}Fuentes y créditos</a></div><button type="button" class="ini-b" data-i="vuelta">${trazo('<circle cx="12" cy="12" r="9"/><path d="M12 5.500l3 6.500H9z" fill="currentColor"/><path d="M9 12l3 6.500 3-6.500"/>', 23)}</button></div>
       </div>
       <main class="ini-suelo">
         <div data-s="lugares"></div>
