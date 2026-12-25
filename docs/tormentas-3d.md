@@ -6,7 +6,7 @@ Se abre desde Inicio («¿Qué nube es esa?» y «Nubes 3D»), con el botón **3
   La brújula queda escuchando siempre: mientras está abierto un cartel de permiso el celular no manda nada, así que no se la da por perdida. En iPhone puede hacer falta un toque. La cámara y los puntos cardinales no esperan al satélite.
   La cinta de arriba muestra siempre el rumbo; los carteles N, NE, E… se prenden y apagan con un botón. Si se entra desde una tormenta de Inicio, arriba dice para qué lado girar.
 - **Cielo**: lo mismo, dibujado, con el Sol, la Luna y los planetas.
-- **Nubes 3D**: toda la zona del satélite, para volar libremente, desde el espacio hasta parado en el suelo (`src/tresd/vuelo.ts`). Un dedo arrastra el mapa (en el suelo, gira la mirada); dos acercan, giran e inclinan; la palanca avanza y dobla, y las flechas suben y bajan. Al acercarse del todo la mirada se levanta sola. Tocando una nube se va hasta ella, y se la puede ver desde el suelo. La altura va al doble desde el aire y a escala real en el suelo.
+- **Nubes 3D**: toda la zona del satélite, para volar libremente, desde el espacio hasta parado en el suelo (`src/tresd/vuelo.ts`). Un dedo arrastra el mapa (en el suelo, gira la mirada); dos acercan, giran e inclinan; la palanca avanza y dobla, y las flechas suben y bajan. Al acercarse del todo la mirada se levanta sola. Tocando una nube se va hasta ella, y se la puede ver desde el suelo. La altura va a algo más del triple desde el aire (`ESTIRA`) y a escala real en el suelo: una tormenta mide 17 km de alto y 300 de ancho, y sin estirar se ve como una chapa.
 
 ## Qué es dato y qué es dibujo
 
@@ -21,7 +21,8 @@ Se abre desde Inicio («¿Qué nube es esa?» y «Nubes 3D»), con el botón **3
 | Lluvia: dónde y cuánta | Estimada por Nubento con las nubes y los rayos (docs de la lluvia), no medida. Es la misma del mapa |
 | Lluvia: altura y cortinas | Dibujo: pareja del suelo a los 0 °C y achicándose hasta el tope. Un satélite no ve la lluvia por dentro |
 | Nieve | El tipo estimado con el modelo: cortinas más blancas y copos |
-| Piso de la nube, bultos y sombras | Dibujo: desde arriba el satélite solo ve el techo |
+| Relieve del techo | Lo que un tope alto sobresale o se hunde respecto de los ~45 km de alrededor va agrandado 2,5 veces, hasta 3 km más (`resaltar`). **Los números de los carteles y la ficha son los medidos** |
+| Piso de la nube, bultos y sombras | Dibujo: desde arriba el satélite solo ve el techo. La torre (más de ~8 km de grosor) hierve en bultos grandes; el yunque y las capas van más lisos |
 
 **Núcleos** vuelve casi transparente la nube y muestra la lluvia estimada con los colores del mapa: donde más llueve, más lleno. En el suelo, la lluvia queda pintada desde el aire; parado abajo se ven las cortinas y, si llueve ahí, las gotas.
 
@@ -44,6 +45,12 @@ Para volar por toda la zona (`shared/mapa3d.ts`):
 - `/mapa3d/rayos?t=`: los rayos de los 5 minutos anteriores a esa imagen, con su recorrido.
 
 El navegador arma las nubes en otro hilo (`region.worker.ts`). Entre una imagen y la otra se corren con el movimiento medido (`shared/movimiento.ts`). El suelo son tres fotos del mapa, de lo lejano a lo cercano, que se renuevan al moverse (`suelo.ts`).
+
+## Fluidez
+
+- Las nubes se calculan solo si cambió algo (la vista, la hora, un botón). Quieto no se recalcula nada: los rayos prenden la nube al agrandar el lienzo, que cuesta casi nada.
+- Moviéndose se dibujan en un lienzo chico. Al quedar quieto se hace una sola pasada fina, con el triple de puntos.
+- Cada rayo de la vista avanza con pasos largos por el aire y cortos dentro de la nube.
 
 ## Celulares modestos
 

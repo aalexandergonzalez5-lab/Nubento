@@ -85,6 +85,8 @@ const GRAD_LLUVIA = [2, 6, 12, 25, 50, 100].map((v) => `rgb(${colorAt(PAL.stops,
 const cero = (h20: number) => Math.max(0.3, h20 / 1000 - 3.1);
 
 const VER = '<!--ver-->';
+/** Desde dónde se mira una tormenta (km): de costado y apenas por encima del tope, para que se note lo alta que es. */
+const LEJOS = 165, ALTO = 74;
 /** Los paneles tapan la parte de abajo: se mira un poco más bajo para que lo elegido quede en lo que se ve. */
 const encima = (o: Ojo, g: number): Ojo => ({ ...o, alt: o.alt - (innerHeight > innerWidth ? g : g / 2) });
 
@@ -587,7 +589,7 @@ class TresD {
       if (!c.toque) return;
       this.elegido = this.elegido === c ? null : c;
       this.usado = true;
-      if (this.modo === 'nubes' && this.elegido && this.o.z > 90) this.ir_a(encima(mirando(c.p[0], c.p[1], this.o.az, 120, 60, c.toque.techo / 2), 9));
+      if (this.modo === 'nubes' && this.elegido && this.o.z > 90) this.ir_a(encima(mirando(c.p[0], c.p[1], this.o.az, LEJOS, ALTO, c.toque.techo / 2), 6));
       return this.pedir();
     }
     switch (t.closest<HTMLElement>('[data-t]')?.dataset.t) {
@@ -605,7 +607,7 @@ class TresD {
       case 'bajar': { const c = { ...this.o }; correr(c, alCentro(this.o), 0); this.usado = true; this.ir_a({ ...c, z: SUELO_KM, alt: 6 }, 2400); break; }
       case 'subir': this.ir_a(mirando(this.o.lon, this.o.lat, this.o.az, 150, 130), 1900); break;
       // Lejos del centro para que entre entera, y mirando a la mitad de su altura.
-      case 'abajo': case 'aire': { const e = this.elegido?.toque; if (e) this.ir_a(enSuelo(this.o.z) ? encima(mirando(e.x, e.y, this.o.az, 120, 60, e.techo / 2), 9) : encima(mirando(e.x, e.y, this.o.az, Math.max(12, e.techo * 3.6), SUELO_KM, e.techo * 0.45), 5), 2400); break; }
+      case 'abajo': case 'aire': { const e = this.elegido?.toque; if (e) this.ir_a(enSuelo(this.o.z) ? encima(mirando(e.x, e.y, this.o.az, LEJOS, ALTO, e.techo / 2), 6) : encima(mirando(e.x, e.y, this.o.az, Math.max(12, e.techo * 3.6), SUELO_KM, e.techo * 0.45), 5), 2400); break; }
       case 'dentro': this.dentro = this.dentro ? 0 : 1; if (this.quieto) this.ve = this.dentro; break;
       case 'color': this.color = this.color ? 0 : 1; break;
       case 'card': this.cardinales = !this.cardinales; this.armar(); break;
@@ -763,9 +765,11 @@ class TresD {
     if (Math.abs(this.ve - this.dentro) < 0.005) this.ve = this.dentro;
     if (this.dib && !this.q('canvas').hidden) {
       const ini = performance.now();
-      this.dib.dibujar(v, this.escena(t, live));
+      const fino = !activo && performance.now() - this.movido > 220, hizo = this.dib.dibujar(v, this.escena(t, live), fino);
       this.ritmo((activo || performance.now() - this.movido < 60) && t - this.ult < 250 ? t - this.ult : performance.now() - ini);
-      this.ult = t;
+      // La pasada fina tarda más a propósito: no cuenta para bajar la calidad.
+      this.ult = hizo && fino ? 0 : t;
+      if (!fino && !activo && !live) { clearTimeout(this.espera); this.espera = window.setTimeout(() => this.pedir(), 240); }
     }
     this.rotulo();
     // La ficha primero: según su alto, los carteles tienen más o menos lugar.
@@ -780,7 +784,7 @@ class TresD {
   };
   /** Si el equipo no llega, primero baja la definición y después el detalle de las nubes. */
   private ritmo(ms: number) {
-    this.lentos = ms > 38 ? this.lentos + 1 : Math.max(0, this.lentos - 0.5);
+    this.lentos = ms > 30 ? this.lentos + 1 : Math.max(0, this.lentos - 0.5);
     if (this.lentos < 14) return;
     this.lentos = 0;
     const d = this.dib!;
@@ -834,7 +838,7 @@ class TresD {
     }
   }
   private escena(t: number, live: boolean): Escena {
-    const vuela = this.modo === 'nubes', d = this.d, g = this.reg, s = this.astro?.sol ?? { alt: 40, az: 330 }, a = Math.max(s.alt, 4) * RAD, z = s.az * RAD, o = this.v.ojo, tapado = this.modo === 'cielo' && !!d?.cielo && (arriba(d.cielo)?.tau ?? 0) > 8, c = colores(s.alt, tapado ? 0.8 : 0.15, false);
+    const vuela = this.modo === 'nubes', d = this.d, g = this.reg, s = this.astro?.sol ?? { alt: 40, az: 330 }, a = lim(s.alt, 4, 40) * RAD, z = s.az * RAD, o = this.v.ojo, tapado = this.modo === 'cielo' && !!d?.cielo && (arriba(d.cielo)?.tau ?? 0) > 8, c = colores(s.alt, tapado ? 0.8 : 0.15, false);
     const f = Math.floor(this.i), xs: number[] = [], luces = this.luz;
     // En vivo se repiten los últimos minutos, 12 veces más rápido.
     const gira = ((t / 1000) * 12) % 300, uno = (x: number, y: number, ts: number, v: number, ancho: number) => xs.push(x, y, 5 + ((ts * 7) % 5), (1 - v / ancho) ** 1.5);
@@ -874,7 +878,7 @@ class TresD {
     return {
       canales: Float32Array.from(cs), dentro: vuela ? this.ve : 0, cero: cero(this.h20(o[0], o[1])), t: this.quieto ? 0 : t / 1000, moja: this.quieto ? [0, 0] : this.lluviaAca(),
       i: this.i, corre: vuela && g?.mov ? 1 : 0, pasos: vuela ? this.i : 0, sol: [Math.sin(z) * Math.cos(a), Math.cos(z) * Math.cos(a), Math.sin(a)], dia: lim((s.alt + 6) / 14, vuela ? 0.55 : 0.06, 1), ocaso: lim(1 - Math.abs(s.alt - 2) / 9, 0, 1), // Parado abajo se ven como nubes: el color por temperatura es del lado de arriba.
-      color: vuela ? this.color * (1 - this.ve) * lim(Math.log((o[2] + 0.5) / 4) / 5.2, 0, 0.85) : 0,
+      color: vuela ? this.color * (1 - this.ve) * lim(Math.log((o[2] + 0.5) / 4) / 5.8, 0, 0.8) : 0,
       arriba: rgb(c.arriba), abajo: rgb(c.abajo), luces: L, rayos: Float32Array.from(xs), tam: vuela ? lim(0.35 + 160 / (o[2] + 160), 0.35, 1) : 1,
     };
   }

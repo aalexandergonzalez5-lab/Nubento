@@ -5,7 +5,7 @@ import { NUB, NUB_H, NUB_W, PERFIL_H, PERFIL_W, TECHO, levantar, type Mapa3D } f
 import { altCode, tauCode } from '../../shared/nubes.ts';
 import { SAT_GRID as G, satCode } from '../../shared/satelite.ts';
 import { desdeOjo, matriz, proyectar, type Vista } from '../../src/tresd/gl.ts';
-import { ARRIBA_KM, CIUDADES, SUELO_KM, acercar, arrastrar, correr, elevar, enSuelo, limitar, mirando, todo, viaje, type Ojo } from '../../src/tresd/vuelo.ts';
+import { ARRIBA_KM, CIUDADES, ESTIRA, SUELO_KM, acercar, arrastrar, correr, elevar, enSuelo, estirar, limitar, mirando, todo, viaje, type Ojo } from '../../src/tresd/vuelo.ts';
 import { NUBES_GRID } from '../providers/goes/abi.ts';
 import { Relieve } from '../relieve.ts';
 
@@ -94,4 +94,20 @@ test('volar: el viaje sale y llega justo, y lo elegido queda en el centro', () =
 test('volar: las ciudades están en la zona y sin repetir', () => {
   assert.equal(new Set(CIUDADES.map((c) => c[0])).size, CIUDADES.length);
   for (const [n, lon, lat] of CIUDADES) assert.ok(lon > G.w && lon < G.e && lat > G.s && lat < G.n, n);
+});
+
+test('mapa 3D: una torre que asoma del yunque se dibuja más alta, y el cartel dice lo medido', () => {
+  const m = Uint8Array.from(ir);
+  for (let j = 0; j < G.H; j++) for (let i = 0; i < G.W; i++) { const d = Math.hypot(G.w + (i + 0.5) * G.step - LON, G.n - (j + 0.5) * G.step - LAT); if (d < 2) m[j * G.W + i] = satCode(d < 0.12 ? 205 : 222); }
+  const r = levantar(m, 1, perfil, ns, null), en = (lon: number) => { const k = (Math.floor((G.n - LAT) / G.step) * r.W + Math.floor((lon - G.w) / G.step)) * 4; return (r.datos[k] * TECHO) / 255; };
+  // Lejos de la torre el yunque es parejo: queda como estaba.
+  const yunque = en(LON + 1.2), medida = r.topes[0] - yunque;
+  assert.ok(medida > 0.5, String(medida));
+  assert.ok(en(LON) - yunque > medida * 1.5, `${en(LON)} ${yunque} ${medida}`);
+  assert.ok(en(LON) < TECHO);
+});
+
+test('volar: la altura va a escala real en el suelo y se estira en el aire', () => {
+  assert.equal(estirar(SUELO_KM), 1);
+  assert.equal(estirar(74), ESTIRA);
 });

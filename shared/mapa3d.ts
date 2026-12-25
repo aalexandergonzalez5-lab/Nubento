@@ -54,6 +54,28 @@ function aNucleos(ns: Mapa3D['cuadros'][number]['n'], W: number, H: number, paso
   return o;
 }
 
+/** Cuánto se agranda, solo para dibujar, lo que un tope alto sobresale o se hunde respecto de los ~45 km de alrededor. */
+const RELIEVE = 1.5, RELIEVE_MAX = 3;
+/** Las torres que asoman del yunque miden 1 o 2 km y a esta escala no se notarían. Los números de los carteles salen de lo medido. */
+function resaltar(te: Float32Array, pi: Float32Array, cu: Float32Array, W: number, H: number, R: number) {
+  // Promedio de un cuadrado, sumando lo que entra y restando lo que sale: tarda lo mismo con cualquier radio.
+  const pasar = (a: Float32Array, n: number, m: number, dn: number, dm: number) => {
+    const o = new Float32Array(a.length);
+    for (let j = 0; j < m; j++) {
+      let s = 0;
+      for (let i = 0; i < R && i < n; i++) s += a[j * dm + i * dn];
+      for (let i = 0; i < n; i++) { if (i + R < n) s += a[j * dm + (i + R) * dn]; if (i > R) s -= a[j * dm + (i - R - 1) * dn]; o[j * dm + i * dn] = s; }
+    }
+    return o;
+  };
+  const caja = (a: Float32Array) => pasar(pasar(a, W, H, 1, W), H, W, W, 1), peso = caja(cu), suma = caja(te.map((v, k) => v * cu[k]));
+  for (let k = 0; k < te.length; k++) {
+    if (te[k] < 6 || cu[k] < 0.05) continue;
+    const d = (te[k] - suma[k] / Math.max(1e-3, peso[k])) * RELIEVE * suave(6, 9, te[k]) * suave(0.3, 0.9, cu[k]);
+    te[k] = Math.max(pi[k] + 0.2, Math.min(TECHO - 0.8, te[k] + Math.max(-RELIEVE_MAX, Math.min(RELIEVE_MAX, d))));
+  }
+}
+
 /** Una nube para nombrar. */
 export interface Nombrada { tipo: NubeId; lon: number; lat: number; techo: number; piso: number; tau: number }
 export interface Levantado {
@@ -102,6 +124,7 @@ export function levantar(cod: Uint8Array, paso: number, perfil: number[], ns: Ma
       te[i] = medio + (h - medio) * g; pi[i] = medio + (piso - medio) * g; cu[i] = f;
     }
   }
+  resaltar(te, pi, cu, W, H, Math.round(45 / KM / st));
   const datos = new Uint8Array(n * 4);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {

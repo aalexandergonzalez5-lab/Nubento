@@ -11,8 +11,9 @@ export const CAMPO = 50;
 const lim = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
 const suave = (a: number, b: number, x: number) => { const f = lim((x - a) / (b - a), 0, 1); return f * f * (3 - 2 * f); };
 
-/** Cuánto se estira la altura: nada parado en el suelo y el doble desde el aire, para que las nubes no queden chatas. */
-export const estirar = (z: number) => 1 + suave(1, 40, z);
+/** Cuánto se estira la altura: nada parado en el suelo y algo más del triple desde el aire. Una tormenta mide 17 km de alto y 300 de ancho: a escala real se ve como una chapa. */
+export const ESTIRA = 3.2;
+export const estirar = (z: number) => 1 + (ESTIRA - 1) * suave(1, 45, z);
 /** En el suelo el dedo gira la mirada; en el aire arrastra el mapa. */
 export const enSuelo = (z: number) => z < 1.2;
 
