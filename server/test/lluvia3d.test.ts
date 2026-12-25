@@ -109,3 +109,12 @@ test('destellos: muchos rayos prenden la nube por zonas, sin pasarse, y no más 
   d.fijos(xs, vista);
   assert.ok(d.luz(50, vista.ojo).length > 0 && !d.trazos(50, vista.ojo).length);
 });
+
+test('destellos: lo que tapa la Tierra o una nube no se dibuja', () => {
+  const d = new Destellos(lugar);
+  d.avanzar(0, 0, vista, () => [], []); d.avanzar(1, 100, vista, () => [], [{ t: 50, f: MEGA }]);
+  const todo = d.trazos(3, vista.ojo).length, medio = d.trazos(3, vista.ojo, (lon) => (lon < -59.2 ? 1 : 0)).length;
+  assert.ok(medio > 0 && medio < todo);
+  assert.equal(d.trazos(3, vista.ojo, () => 0).length, 0);
+  assert.equal(d.luz(2, vista.ojo, () => 0).length, 0);
+});

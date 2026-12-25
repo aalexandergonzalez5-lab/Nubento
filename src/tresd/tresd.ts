@@ -19,11 +19,12 @@ import { deliver } from '../ui/entregar.ts';
 import { markSvg } from '../ui/marca.ts';
 import { ICO, trazo } from '../ui/salida.ts';
 import { Dibujo, desdeOjo, matriz, proyectar, type Caja, type Escena, type Lamina, type V3, type Vista } from './gl.ts';
-import { Destellos, PULSO, type Rayo } from './destellos.ts';
+import { Destellos, PULSO, alcance, type Rayo } from './destellos.ts';
 import { Region } from './region.ts';
 import { Sensores } from './sensores.ts';
 import { Suelo } from './suelo.ts';
 import { CAMPO, CERCA_KM, CIUDADES, SUELO_KM, acercar, alCentro, arrastrar, correr, elevar, enSuelo, estirar, girar, limitar, mirando, nivel, todo, velocidad, viaje, volar, type Ojo } from './vuelo.ts';
+import { lejosDe, llega, type Aire } from './vista.ts';
 import './tresd.css';
 
 export type Modo = 'camara' | 'cielo' | 'nubes';
@@ -286,7 +287,7 @@ class TresD {
         const d = await this.traer(this.a.lon, this.a.lat);
         if (n !== this.turno) return;
         this.d = d;
-        if (this.dib) this.dib.lejos = 700;
+        if (this.dib) this.dib.lejos = lejosDe(0);
         this.dib?.poner(d.caja, [d.lamina], 0.1);
         this.i = 0;
         if (m === 'cielo') this.pisos();
@@ -312,7 +313,6 @@ class TresD {
   private async volar(n: number) {
     const lejos = todo(innerWidth / innerHeight), nuevo = !this.reg;
     if (nuevo) this.o = lejos;
-    if (this.dib) Object.assign(this.dib, { lejos: 12_000 });
     this.dib?.poner(CAJA, [], 0.03);
     this.pisos();
     const r = await this.region();
@@ -516,14 +516,14 @@ class TresD {
     }
     // En la imagen de ahora también van las demás nubes, con su tipo; desde muy arriba serían demasiadas.
     if (Math.round(this.i) === r.cuadros.length - 1 && o.z < 900)
-      for (const n of r.nombres.filter((n) => lejosDe(n.lon, n.lat) < radio && !junto(n.lon, n.lat, 40)).sort((a, b) => lejosDe(a.lon, a.lat) - lejosDe(b.lon, b.lat)).slice(0, 7)) poner([n.lon, n.lat, n.techo + 0.6], `<b><i style="background:${COLOR[n.tipo]}"></i>${NUBE[n.tipo].nombre}</b><span>${kmAlto(n.techo)}</span>`, n.tipo, 3.5 - lejosDe(n.lon, n.lat) / radio, { ...n, x: n.lon, y: n.lat, d: 0, az: 0, alt: 0 });
+      for (const n of r.nombres.filter((n) => n.techo > 0.4 && lejosDe(n.lon, n.lat) < radio && !junto(n.lon, n.lat, 40)).sort((a, b) => lejosDe(a.lon, a.lat) - lejosDe(b.lon, b.lat)).slice(0, 7)) poner([n.lon, n.lat, n.techo + 0.6], `<b><i style="background:${COLOR[n.tipo]}"></i>${NUBE[n.tipo].nombre}</b><span>${kmAlto(n.techo)}</span>`, n.tipo, 3.5 - lejosDe(n.lon, n.lat) / radio, { ...n, x: n.lon, y: n.lat, d: 0, az: 0, alt: 0 });
   }
 
   private ponerCarteles(M: Float32Array, v: Vista, w: number, h: number) {
     const ls = this.q('.td-ls').children as HTMLCollectionOf<HTMLElement>, puestos: number[][] = [], abajo = h - this.q('.td-ab').offsetHeight, cielo = this.modo !== 'nubes', [x0, y0] = this.casa();
     // Los puntos cardinales van sobre el horizonte; si se apunta más alto, suben para que siempre se vean.
     const card = Math.tan(Math.max(0, v.alt - 5) * RAD) * 1e4;
-    const mg = this.des.carteles(performance.now() / 1000).flatMap((m) => { const p = proyectar(M, v, [...desdeOjo(v.ojo, m.lon, m.lat), m.z]); return p && p[0] > 0 && p[0] < 1 && p[1] > 0 && p[1] * h < abajo - 20 ? [{ t: m.t, x: lim(p[0] * w, 100, w - 100), y: Math.max(118, p[1] * h) }] : []; }), caja = this.q('.td-megas');
+    const mg = this.des.carteles(performance.now() / 1000).filter((m) => this.llega(m.lon, m.lat, m.z) > 0.12).flatMap((m) => { const p = proyectar(M, v, [...desdeOjo(v.ojo, m.lon, m.lat), m.z]); return p && p[0] > 0 && p[0] < 1 && p[1] > 0 && p[1] * h < abajo - 20 ? [{ t: m.t, x: lim(p[0] * w, 100, w - 100), y: Math.max(118, p[1] * h) }] : []; }), caja = this.q('.td-megas');
     while (caja.children.length > mg.length) caja.lastElementChild!.remove();
     mg.forEach((m, k) => {
       const e = (caja.children[k] ?? caja.appendChild(document.createElement('div'))) as HTMLElement;
@@ -538,7 +538,8 @@ class TresD {
       const lejano = c.clase === 'card' || c.clase === 'astro', q: V3 = cielo ? [c.p[0] - x0, c.p[1] - y0, c.clase === 'card' ? card : c.p[2]] : [...desdeOjo(v.ojo, c.p[0], c.p[1]), c.p[2]];
       const p = proyectar(M, v, q, lejano ? 0 : 1), x = p ? p[0] * w : -999, y = p ? p[1] * h : 0, ancho = c.toque ? 74 : c.clase === 'ciu' ? 44 : 26, alto = c.toque ? 21 : 13;
       const mandos = !cielo && y > abajo - 150 && (x < 170 || x > w - 110);
-      const si = !!p && !mandos && x > 8 && x < w - 8 && y > 104 && y < abajo - (c.toque ? 26 : 16) && (c === this.elegido || !puestos.some((q) => Math.abs(q[0] - x) < q[2] + ancho && Math.abs(q[1] - y) < q[3] + alto));
+      const tapada = !cielo && !!c.toque && !!p && this.llega(c.p[0], c.p[1], c.toque.techo * 0.7) < (c === this.elegido ? 0.001 : 0.1);
+      const si = !!p && !tapada && !mandos && x > 8 && x < w - 8 && y > 104 && y < abajo - (c.toque ? 26 : 16) && (c === this.elegido || !puestos.some((q) => Math.abs(q[0] - x) < q[2] + ancho && Math.abs(q[1] - y) < q[3] + alto));
       e.style.visibility = si ? '' : 'hidden';
       if (!si) return;
       puestos.push([x, y, ancho, alto]);
@@ -560,7 +561,7 @@ class TresD {
     const e = this.elegido?.toque;
     if (vuela) {
       const t = this.reg!.cuadros[Math.round(this.i)].t, y = this.a.yo;
-      if (e) h = uno(e.tipo, { ...e, d: y ? Math.hypot(...desdeOjo([y.lon, y.lat, 0], e.x, e.y)) : 0 }, `A las ${hhmm(t)}`, e.tipo !== 'cb' ? 'No' : e.rayos && e.rayos >= 0.5 ? `${Math.round(e.rayos)}/min` : 'Pocos').replace(y ? '\0' : /<div><dt>Distancia.*?<\/div>/, '').replace('</dl>', `${e.tipo === 'cb' ? llueve(e) : ''}</dl>`).replace(VER, `<button type="button" class="td-ver" data-t="${enSuelo(this.o.z) ? 'aire' : 'abajo'}">${enSuelo(this.o.z) ? 'Desde el aire' : 'Desde el suelo'}</button>`);
+      if (e) h = uno(e.tipo, { ...e, d: y ? Math.hypot(...desdeOjo([y.lon, y.lat, 0], e.x, e.y)) : 0 }, `A las ${hhmm(t)}`, e.tipo !== 'cb' ? 'No' : e.rayos && e.rayos >= 0.5 ? `${Math.round(e.rayos)}/min` : 'Pocos').replace(y ? '\0' : /<div><dt>Distancia.*?<\/div>/, '').replace('</dl>', `${e.tipo === 'cb' ? llueve(e) : ''}</dl>`).replace(VER, enSuelo(this.o.z) ? '<button type="button" class="td-ver" data-t="aire">Desde el aire</button>' : this.deCasa(e) ? '<button type="button" class="td-ver" data-t="casa">Desde tu lugar</button>' : '<button type="button" class="td-ver" data-t="abajo">Ir hasta ahí</button>');
       else if (!this.usado) h = `<p class="td-pie">${matchMedia('(pointer: coarse)').matches ? 'Con un dedo mirás para todos lados y con dos te movés y te acercás. La palanca vuela hacia donde mirás.' : 'Arrastrá para mirar para todos lados, usá la rueda para acercarte y el botón derecho para moverte. La palanca vuela hacia donde mirás.'}</p>`;
     } else if (!d!.cielo) h = '<p class="td-pie">Todavía no llegó la altura de las nubes: se ven solo las altas, sin el nombre.</p>';
     else if (e) h = uno(e.tipo, e, `Al ${rumbo(e.az)}, ${punos(altoVisto((e.techo + e.piso) / 2, e.d))}${e.tapada ? '. Atrás de otra nube' : ''}`, tapa(e.tau));
@@ -571,6 +572,18 @@ class TresD {
     }
     if (h !== this.ultima) f.innerHTML = this.ultima = h;
   }
+  /** ¿Esa nube se alcanza a ver desde el lugar de la persona? */
+  private deCasa(e: { x: number; y: number; techo: number }): boolean {
+    const y = this.a.yo;
+    return !!y && llega({ ojo: [y.lon, y.lat, SUELO_KM], az: 0, alt: 0, fov: 60, ex: 1 }, this.aire, e.x, e.y, e.techo * 0.7) > 0.1;
+  }
+  /** Dónde se está parado: si no se dice, parece que se mira desde casa. */
+  private parado(): string {
+    const o = this.o, y = this.a.yo, d = (c: (typeof CIUDADES)[number]) => Math.hypot(...desdeOjo([o.lon, o.lat, 0], c[1], c[2]));
+    if (y && Math.hypot(...desdeOjo([o.lon, o.lat, 0], y.lon, y.lat)) < 8) return 'en tu lugar';
+    const c = CIUDADES.reduce((a, b) => (d(b) < d(a) ? b : a)), k = d(c);
+    return k < 12 ? `en ${c[0]}` : k < 250 ? `a ${Math.round(k / 5) * 5} km de ${c[0]}` : 'desde el suelo';
+  }
   /** Para qué lado girar hasta la tormenta por la que se entró. */
   private guia(): string {
     if (this.a.hacia === undefined) return '';
@@ -579,7 +592,7 @@ class TresD {
   }
   private rotulo() {
     const v = this.v, r = this.q('.td-rumbo'), q = this.reg?.cuadros[Math.round(this.i)], z = this.o.z / estirar(this.o.z);
-    const t = this.modo !== 'nubes' ? `<b>${rumbo(v.az)}</b> · ${Math.max(0, Math.round(v.alt))}° de alto${this.guia()}` : q ? `<b>${hhmm(q.t)}</b> · ${z < 0.6 ? 'desde el suelo' : `a ${z < 10 ? coma(z, 1) : coma(z < 100 ? Math.round(z) : Math.round(z / 10) * 10)} km de alto`}` : '';
+    const t = this.modo !== 'nubes' ? `<b>${rumbo(v.az)}</b> · ${Math.max(0, Math.round(v.alt))}° de alto${this.guia()}` : q ? `<b>${hhmm(q.t)}</b> · ${z < 0.6 ? this.parado() : `a ${z < 10 ? coma(z, 1) : coma(z < 100 ? Math.round(z) : Math.round(z / 10) * 10)} km de alto`}` : '';
     if (r.innerHTML !== t) r.innerHTML = t;
     const c = this.q('.td-cinta');
     c.hidden = this.modo !== 'nubes' && !this.cardinales;
@@ -623,7 +636,9 @@ class TresD {
         break;
       case 'todo': this.elegido = null; this.ir_a(todo(innerWidth / innerHeight), 1900); break;
       case 'norte': if (this.modo === 'nubes') this.ir_a({ ...this.o, az: 0 }, 500); break;
-      case 'bajar': { const c = { ...this.o }; correr(c, alCentro(this.o), 0); this.usado = true; this.ir_a({ ...c, z: SUELO_KM, alt: 6 }, 2400); break; }
+      // Si tu lugar anda por ahí, se baja en tu lugar; si no, donde se está mirando.
+      case 'bajar': { const c = { ...this.o }, y = this.a.yo; correr(c, alCentro(this.o), 0); if (y && Math.hypot(...desdeOjo([c.lon, c.lat, 0], y.lon, y.lat)) < 250) Object.assign(c, { lon: y.lon, lat: y.lat }); this.usado = true; this.ir_a({ ...c, z: SUELO_KM, alt: 6 }, 2400); break; }
+      case 'casa': { const e = this.elegido?.toque, y = this.a.yo; if (e && y) { const [dx, dy] = desdeOjo([y.lon, y.lat, 0], e.x, e.y); this.ir_a({ lon: y.lon, lat: y.lat, z: SUELO_KM, az: (Math.atan2(dx, dy) / RAD + 360) % 360, alt: Math.max(4, Math.min(35, altoVisto(e.techo * 0.45, Math.hypot(dx, dy)))) }, 2400); } break; }
       case 'subir': this.ir_a(mirando(this.o.lon, this.o.lat, this.o.az, 150, 130), 1900); break;
       // Lejos del centro para que entre entera, y mirando a la mitad de su altura.
       case 'abajo': case 'aire': { const e = this.elegido?.toque; if (e) this.ir_a(enSuelo(this.o.z) ? encima(mirando(e.x, e.y, this.o.az, LEJOS, ALTO, e.techo / 2), 6) : encima(mirando(e.x, e.y, this.o.az, Math.max(12, e.techo * 3.6), SUELO_KM, e.techo * 0.45), 5), 2400); break; }
@@ -679,7 +694,7 @@ class TresD {
       } else {
         const otro = e.shiftKey || e.buttons === 2, mira = this.o.z < CERCA_KM !== otro, s = Math.max(8, e.timeStamp - ult) / 1000;
         this.mover(dx, dy, mira ? 'mirar' : 'mover');
-        if (mira && this.modo === 'nubes') this.envion = [this.envion[0] * 0.5 + (dx / s) * 0.5, this.envion[1] * 0.5 + (dy / s) * 0.5];
+        if (mira && this.modo === 'nubes') this.envion = [this.envion[0] * 0.5 + (dx / s) * 0.25, this.envion[1] * 0.5 + (dy / s) * 0.25];
       }
       ult = e.timeStamp;
       lejos += Math.abs(dx) + Math.abs(dy);
@@ -791,13 +806,14 @@ class TresD {
       if (gira) {
         this.movido = t;
         girar(o, this.envion[0] * dt, this.envion[1] * dt, innerHeight);
-        const f = Math.exp(-dt * 5);
+        const f = Math.exp(-dt * 7);
         this.envion = Math.hypot(...this.envion) * f < 12 ? [0, 0] : [this.envion[0] * f, this.envion[1] * f];
       }
       const p = this.o, q = this.armadoEn, corrido = Math.hypot(...desdeOjo([q.lon, q.lat, 0], p.lon, p.lat));
       if (enSuelo(p.z) !== this.abajo) { this.abajo = !this.abajo; this.controles(); }
       if (corrido > 25 + p.z * 0.2 || Math.abs(Math.log((p.z + 5) / (q.z + 5))) > 0.25 || Math.abs(((p.az - q.az + 540) % 360) - 180) > 30) this.armar();
       Object.assign(v, { ojo: [p.lon, p.lat, p.z], az: p.az, alt: p.alt, fov: CAMPO, ex: estirar(p.z), giro: 0 });
+      if (this.dib) this.dib.lejos = Math.round(lejosDe(p.z));
       this.pisos();
     } else if (this.sensor?.mira) Object.assign(v, this.sensor.mira);
     if (this.modo === 'camara') v.fov = this.campoCamara();
@@ -841,12 +857,23 @@ class TresD {
   }
   /** Lluvia estimada donde está parado el ojo: mm/h y cuánto tiene de nieve. */
   private lluviaAca(): [number, number] {
-    const o = this.v.ojo, vuela = this.modo === 'nubes';
+    const o = this.v.ojo;
+    return this.modo === 'nubes' && o[2] >= 3 ? [0, 0] : this.lluviaDe(o[0], o[1]);
+  }
+  private lluviaDe(lon: number, lat: number): [number, number] {
     let c: [number, number] = [0, 0];
-    if (vuela) { if (this.reg && o[2] < 3) c = this.reg.lluviaEn(this.reg.cuadros[Math.round(this.i)], o[0], o[1]); }
-    else if (this.d?.lamina.ll) { const { caja: q, lamina: { ll } } = this.d, i = Math.floor(((o[0] - q.w) / (q.e - q.w)) * ll!.W), j = Math.floor(((q.n - o[1]) / (q.n - q.s)) * ll!.H), k = (j * ll!.W + i) * 2; c = [ll!.d[k] ?? 0, ll!.d[k + 1] ?? 0]; }
+    if (this.modo === 'nubes') { if (this.reg) c = this.reg.lluviaEn(this.reg.cuadros[Math.round(this.i)], lon, lat); }
+    else if (this.d?.lamina.ll) { const { caja: q, lamina: { ll } } = this.d, i = Math.floor(((lon - q.w) / (q.e - q.w)) * ll!.W), j = Math.floor(((q.n - lat) / (q.n - q.s)) * ll!.H), k = i < 0 || j < 0 || i >= ll!.W || j >= ll!.H ? -1 : (j * ll!.W + i) * 2; c = [ll!.d[k] ?? 0, ll!.d[k + 1] ?? 0]; }
     return [rrValue(c[0]) || 0, c[1] / 255];
   }
+  /** Lo que hay en un lugar, para saber si tapa lo de atrás. */
+  private aire: Aire = (lon, lat) => {
+    const vuela = this.modo === 'nubes', c = vuela ? CAJA : this.d?.caja, l = vuela ? this.reg?.cuadros[Math.round(this.i)] : this.d?.lamina;
+    if (!c || !l) return null;
+    const i = Math.floor(((lon - c.w) / (c.e - c.w)) * l.W), j = Math.floor(((c.n - lat) / (c.n - c.s)) * l.H), k = (j * l.W + i) * 4;
+    return i < 0 || j < 0 || i >= l.W || j >= l.H || l.d[k + 3] < 30 ? null : { techo: (l.d[k] * TECHO) / 255, piso: (l.d[k + 1] * TECHO) / 255, w: l.d[k + 3] / 255, mm: this.lluviaDe(lon, lat)[0] };
+  };
+  private llega = (lon: number, lat: number, h: number) => llega(this.v, this.aire, lon, lat, h);
   /** Altura de los −20 °C (m) en un lugar: por ahí anda la carga. */
   private h20(lon: number, lat: number): number {
     if (this.modo !== 'nubes') return this.d?.r.perfil.h20 ?? 7500;
@@ -893,7 +920,7 @@ class TresD {
     if (!live || s < this.sale) return;
     // En vivo, los megarrayos de la última media hora salen de a uno, con su hora: son pocos y en cinco minutos no se vería ninguno.
     this.sale = s + PULSO * 9;
-    const cerca = ms.filter((m) => m.t > fin - 1800 && m.t <= fin + 300 && Math.hypot(...desdeOjo(v.ojo, m.f.lon, m.f.lat)) < Math.max(500, v.ojo[2] * 2.5)), m = cerca[this.cual++ % Math.max(1, cerca.length)];
+    const cerca = ms.filter((m) => m.t > fin - 1800 && m.t <= fin + 300 && Math.hypot(...desdeOjo(v.ojo, m.f.lon, m.f.lat)) < alcance(v) * 0.7), m = cerca[this.cual++ % Math.max(1, cerca.length)];
     if (!m) return;
     const [mx, my] = corre(m.f.lon, m.f.lat, m.t), mv = ([x, y]: [number, number]): [number, number] => [x + mx, y + my];
     this.des.nacerMega({ ...m.f, lon: m.f.lon + mx, lat: m.f.lat + my, a: mv(m.f.a), b: mv(m.f.b), pts: m.f.pts!.map(([x, y, q]) => [x + mx, y + my, q]) }, s, null);
@@ -902,10 +929,10 @@ class TresD {
     const vuela = this.modo === 'nubes', d = this.d, g = this.reg, s = this.astro?.sol ?? { alt: 40, az: 330 }, a = lim(s.alt, 4, 40) * RAD, z = s.az * RAD, o = this.v.ojo, tapado = this.modo === 'cielo' && !!d?.cielo && (arriba(d.cielo)?.tau ?? 0) > 8, c = colores(s.alt, tapado ? 0.8 : 0.15, false);
     this.rayar(t / 1000, live);
     return {
-      canales: this.des.trazos(t / 1000, o), dentro: vuela ? this.ve : 0, cero: cero(this.h20(o[0], o[1])), t: this.quieto ? 0 : t / 1000, moja: this.quieto ? [0, 0] : this.lluviaAca(),
+      canales: this.des.trazos(t / 1000, o, this.llega), dentro: vuela ? this.ve : 0, cero: cero(this.h20(o[0], o[1])), t: this.quieto ? 0 : t / 1000, moja: this.quieto ? [0, 0] : this.lluviaAca(),
       i: this.i, corre: vuela && g?.mov ? 1 : 0, pasos: vuela ? this.i : 0, sol: [Math.sin(z) * Math.cos(a), Math.cos(z) * Math.cos(a), Math.sin(a)], dia: lim((s.alt + 6) / 14, vuela ? 0.55 : 0.06, 1), ocaso: lim(1 - Math.abs(s.alt - 2) / 9, 0, 1), // Parado abajo se ven como nubes: el color por temperatura es del lado de arriba.
       color: vuela ? this.color * (1 - this.ve) * lim(Math.log((o[2] + 0.5) / 4) / 5.8, 0, 0.8) : 0,
-      arriba: rgb(c.arriba), abajo: rgb(c.abajo), luces: this.des.luz(t / 1000, o),
+      arriba: rgb(c.arriba), abajo: rgb(c.abajo), luces: this.des.luz(t / 1000, o, this.llega),
     };
   }
 
