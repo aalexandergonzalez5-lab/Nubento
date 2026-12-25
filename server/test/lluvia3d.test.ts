@@ -1,3 +1,6 @@
+import { existsSync } from 'node:fs';
+import { FONDOS, fondoDe } from '../../src/tresd/fondos.ts';
+import { horaViva, RATO } from '../../src/tresd/destellos.ts';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
@@ -117,4 +120,17 @@ test('destellos: lo que tapa la Tierra o una nube no se dibuja', () => {
   assert.ok(medio > 0 && medio < todo);
   assert.equal(d.trazos(3, vista.ojo, () => 0).length, 0);
   assert.equal(d.luz(2, vista.ojo, () => 0).length, 0);
+});
+
+test('en vivo salen los rayos que hubo, ni uno más', () => {
+  // Una tormenta de 2 por minuto: en un minuto de pantalla se ven 2.
+  const fin = 9000, rayos = Array.from({ length: 10 }, (_, k) => fin - RATO + 15 + k * 30), v = { ojo: [-60, -34, 0.02] as [number, number, number], az: 0, alt: 10, fov: 60, ex: 1 }, d = new Destellos(() => ({ h: 6, tope: 12 }));
+  let n = 0;
+  for (let s = 0; s < 60; s += 0.1) d.avanzar(s, horaViva(fin, s), v, (a, b) => { const x = rayos.filter((t) => t > a && t <= b).map((t): [number, number, number] => [-60, -33.7, t]); n += x.length; return x; }, []);
+  assert.equal(n, 2);
+});
+
+test('cada zona arranca con un paisaje parecido, y están las fotos', () => {
+  for (const [lon, lat, f] of [[-58.4, -34.6, 'campo'], [-60.7, -31.6, 'campo'], [-64.5, -31.4, 'sierra'], [-66.85, -29.4, 'seco'], [-68.8, -32.9, 'seco'], [-65.3, -23.6, 'seco'], [-67.5, -45.8, 'seco'], [-57.6, -25.3, 'campo'], [-70.65, -33.45, 'campo'], [-51.2, -30, 'campo']] as const) assert.equal(fondoDe(lon, lat), f, `${lon},${lat}`);
+  for (const f of Object.keys(FONDOS)) for (const m of ['', '-m']) assert.ok(existsSync(new URL(`../../src/tresd/fondos/${f}${m}.webp`, import.meta.url)));
 });

@@ -109,3 +109,10 @@ button.td-l { pointer-events: auto; cursor: pointer; }
 .td-cerca span { display: block; margin-top: 1px; color: #d5dff0; font-size: 12.5px; line-height: 1.35; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .td-cerca p { margin: 0; padding: 10px 14px; border-radius: 13px; background: rgb(8 16 38 / .82); font-size: 14px; }
 @media (pointer: fine) { .td-cerca { padding-bottom: 8px; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .5) transparent; } }
+
+/* En el celu, la ficha del Cielo va corta para que se vea el paisaje. */
+@media (max-width: 700px) {
+  .td[data-modo='cielo'] .td-que:has(+ dl) :is(small, p), .td[data-modo='cielo'] .td-atras { display: none; }
+  .td[data-modo='cielo'] .td-ficha:has(dl) .td-que { padding-bottom: 0; }
+  .td[data-modo='cielo'] .td-ficha dl { padding: 2px 16px 10px 40px; }
+}
