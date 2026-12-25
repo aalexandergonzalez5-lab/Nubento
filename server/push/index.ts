@@ -128,6 +128,8 @@ export class PushService {
     return { clave: this.publicKey, persistente: this.persistente };
   }
 
+  /** Avisos que salieron desde que arrancó el servidor. */
+  mandadas = 0;
   get count() {
     return this.subs.size;
   }
@@ -262,6 +264,7 @@ export class PushService {
             // «high»: con el celu quieto y la pantalla apagada, Android guarda lo «normal» para después, y a la media hora ya venció.
             TTL: p.tag === 'tormenta' ? 1800 : 2 * 3600, urgency: p.silent ? 'normal' : 'high', timeout: 10_000, topic: p.tag.replace(/[^\w-]/g, '').slice(0, 32),
           });
+      if (r.statusCode < 300) this.mandadas++;
       return r.statusCode < 300;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;

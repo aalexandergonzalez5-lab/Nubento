@@ -18,6 +18,6 @@ test('priv: el resumen pide sesión y da todos los accesos', async () => {
   const { token } = (await (await pedir('/api/priv/entrar', { method: 'POST', body: JSON.stringify({ clave: 'clave-de-prueba' }) })).json()) as { token: string };
   const r = (await (await pedir('/api/priv/resumen', { headers: { authorization: `Bearer ${token}` } })).json()) as ResumenPriv;
   assert.equal(r.nivel, 'total');
-  assert.ok(r.memoriaMb > 0 && r.fuentes.length > 0 && r.fuentes.every((f) => f.nombre && f.grupo));
+  assert.ok(r.servidor === null && r.fuentes.length > 0 && r.fuentes.every((f) => f.nombre && f.grupo));
   assert.equal(r.comentarios.total, 0);
 });

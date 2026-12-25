@@ -550,6 +550,7 @@ export function createComunidad(o: OpcionesComunidad) {
       return f ? `data:${tipoFoto(Buffer.from(f))};base64,${Buffer.from(f).toString('base64')}` : null;
     };
     return json({
+      correos: { usados: (frenos.get('correos') ?? []).filter((x) => now() - x < DIA).length, tope: CORREOS_DIA },
       prendida: !!o.correo, cuentas: uno<{ n: number }>('SELECT COUNT(*) n FROM usuarios WHERE nombre IS NOT NULL')!.n, conectados: new Set([...cables].map((c) => c.uid)).size,
       limitadas: todos<{ id: string; nombre: string | null; t: number }>('SELECT u.id, u.nombre, f.t FROM faltas f JOIN usuarios u ON u.mail=f.mail WHERE f.n>=? ORDER BY f.t DESC LIMIT 200', FALTAS_MAX).map((x): Limitada => ({ id: x.id, nombre: x.nombre ?? 'Sin nombre', t: x.t })),
       denuncias: l.map((d, i): Denuncia => ({

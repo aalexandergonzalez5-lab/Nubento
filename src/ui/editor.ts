@@ -18,6 +18,7 @@ import { esc } from './panel.ts';
 import type { Denuncia, Limitada } from '../../shared/comunidad.ts';
 import { LEVEL_COLORS } from '../warnings/layers.ts';
 import { diaAr, EQUIPOS, ORIGENES, PAISES, resumir, SECCIONES, type Estadisticas } from '../../shared/estadisticas.ts';
+import { diasParaLlenar, holgura, pct, traficoMes, TRAFICO_MES } from '../../shared/servidor.ts';
 import type { ResumenPriv } from '../../shared/accesos.ts';
 import { guardarPriv, tokenPriv } from '../acceso.ts';
 import { markSvg } from './marca.ts';
@@ -90,7 +91,7 @@ let ctx: EditorCtx;
 let dlg: HTMLElement;
 let bar: HTMLElement;
 let token: string | null = tokenPriv();
-type Vista = 'entrar' | 'inicio' | 'numeros' | 'estado' | 'accesos' | 'lista' | 'editar' | 'historial' | 'comentarios' | 'comunidad';
+type Vista = 'entrar' | 'inicio' | 'numeros' | 'servidor' | 'estado' | 'accesos' | 'lista' | 'editar' | 'historial' | 'comentarios' | 'comunidad';
 let vista: Vista = 'entrar';
 let resumen: ResumenPriv | null = null;
 let est: Estadisticas | null = null;
@@ -199,7 +200,8 @@ const trazo = (d: string) => `<svg viewBox="0 0 24 24" width="20" height="20" fi
 const MENU: [Vista, string, string][] = [
   ['inicio', 'Resumen', trazo('<path d="M4 11.500 12 4l8 7.500V20h-5.500v-5h-5v5H4z"/>')],
   ['numeros', 'Estadísticas', trazo('<path d="M4 20h16M7 16v-4M12 16V6M17 16V9"/>')],
-  ['estado', 'Estado', trazo('<path d="M3 12h4l2.500-7 5 14 2.500-7h4"/>')],
+  ['servidor', 'Servidor', trazo('<rect x="3.500" y="4.500" width="17" height="6.500" rx="1.800"/><rect x="3.500" y="13" width="17" height="6.500" rx="1.800"/><path d="M7 7.750v.1M7 16.250v.1M11 7.750h6M11 16.250h6"/>')],
+  ['estado', 'Fuentes', trazo('<path d="M3 12h4l2.500-7 5 14 2.500-7h4"/>')],
   ['accesos', 'Accesos', trazo('<circle cx="8" cy="15" r="4"/><path d="M11 12l8.500-8.500M16 7l3 3"/>')],
   ['lista', 'Alertas a mano', trazo('<path d="M12 4 21 19.500H3z"/><path d="M12 10v4.500M12 17v.1"/>')],
   ['historial', 'Historial del SMN', trazo('<path d="M4 12a8 8 0 1 0 2.500-5.800M4 4.500V9h4.500"/><path d="M12 8v4.500l3 1.500"/>')],
@@ -208,7 +210,7 @@ const MENU: [Vista, string, string][] = [
 ];
 const nuevos = () => (coms ? coms.filter((c) => c.t > (localStorage.getItem(VISTO_KEY) ?? '')).length : 0);
 /** Lo que espera algo de quien administra: el número al lado de la sección. */
-const pendientes = (v: Vista) => (v === 'comentarios' ? nuevos() : v === 'comunidad' ? (resumen?.comunidad.denuncias ?? 0) : v === 'estado' ? fallan().length : 0);
+const pendientes = (v: Vista) => (v === 'comentarios' ? nuevos() : v === 'comunidad' ? (resumen?.comunidad.denuncias ?? 0) : v === 'estado' ? fallan().length : v === 'servidor' ? limites().filter((l) => holgura(l.p) !== 'bien').length : 0);
 const fallan = () => (resumen?.fuentes ?? []).filter((f) => f.error);
 const haceDe = (iso: string) => {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000));
@@ -229,12 +231,7 @@ function vistaInicio() {
       ${t('comunidad', r.comunidad.prendida ? String(r.comunidad.denuncias) : 'Apagada', r.comunidad.prendida ? 'denuncias por mirar' : 'comunidad', r.comunidad.denuncias ? ' ojo' : '')}
       ${t('lista', String(vigentes), vigentes === 1 ? 'alerta a mano sin vencer' : 'alertas a mano sin vencer')}
     </div>
-    <section class="pv-caja"><h2>Servidor</h2><dl class="pv-dl">
-      <div><dt>Prendido</dt><dd>${esc(haceDe(r.desde))}</dd></div>
-      <div><dt>Memoria en uso</dt><dd>${r.memoriaMb} MB</dd></div>
-      ${r.discoLibreGb === null ? '' : `<div><dt>Disco libre</dt><dd>${String(r.discoLibreGb).replace('.', ',')} GB</dd></div>`}
-      <div><dt>Celulares con avisos</dt><dd>${r.avisos ?? 'Avisos apagados'}</dd></div>
-    </dl></section>
+    ${limites().length ? `<section class="pv-caja"><h2>Servidor</h2><p>${esc(comoViene())}</p>${limites().filter((l) => l.corto).map(medida).join('')}<button type="button" class="chipbtn" data-ed="ir" data-v="servidor">Ver todo</button></section>` : ''}
     <section class="pv-caja"><h2>Tu sesión</h2><p>Tenés <b>todos los accesos</b>${token ? ` hasta las ${esc(fmt(new Date(Number(token.split('.')[0])).toISOString()).split(' ').pop()!)}` : ''}. Al cerrar la pestaña del navegador, se cierra.</p>
       <button type="button" class="chipbtn" data-ed="salir">Cerrar sesión</button></section>`;
 }
@@ -271,6 +268,61 @@ function vistaNumeros() {
     <p class="muted small">Se guardan solo cantidades, sin datos de nadie. Cada navegador cuenta como una persona: quien usa celu y compu suma dos.</p>`;
 }
 
+const uni = (b: number) => { const [n, u] = b >= 1e12 ? [b / 1e12, 'TB'] : b >= 1e9 ? [b / 1e9, 'GB'] : [b / 1e6, 'MB']; return `${n.toLocaleString('es-AR', { maximumFractionDigits: n < 100 && u !== 'MB' ? 1 : 0 })} ${u}`; };
+interface Limite { n: string; p: number; usa: string; queda: string; nota?: string; corto?: boolean }
+/** Todo lo que tiene un techo, con lo que falta para llegar. */
+function limites(): Limite[] {
+  const s = resumen?.servidor, l: Limite[] = [];
+  if (s) {
+    if (s.cpu !== null) l.push({ n: 'Procesador', p: s.cpu, usa: `${Math.round(s.cpu)} %`, queda: `Queda libre el ${100 - Math.round(s.cpu)} %`, corto: true, nota: 'Sube por ratos cuando se arman los mapas: es normal.' });
+    l.push({ n: 'Memoria', p: pct(s.mem.usada, s.mem.total), usa: `${uni(s.mem.usada)} de ${uni(s.mem.total)}`, queda: `Quedan ${uni(s.mem.total - s.mem.usada)}`, corto: true });
+    if (s.disco) {
+      const d = diasParaLlenar(s.dias, s.disco.total);
+      l.push({ n: 'Disco', p: pct(s.disco.usado, s.disco.total), usa: `${uni(s.disco.usado)} de ${uni(s.disco.total)}`, queda: `Quedan ${uni(s.disco.total - s.disco.usado)}`, corto: true, nota: d === null ? '' : d > 730 ? 'A este ritmo alcanza para más de dos años.' : `A este ritmo se llena en unos ${d > 90 ? `${Math.round(d / 30)} meses` : `${d} días`}.` });
+    }
+    const tx = traficoMes(s.dias, diaAr(Date.now()));
+    l.push({ n: 'Tráfico del mes', p: pct(tx, TRAFICO_MES), usa: `${uni(tx)} de ${uni(TRAFICO_MES)}`, queda: `Quedan ${uni(TRAFICO_MES - tx)}`, nota: 'Lo que manda el servidor. Si se pasa mucho, Contabo baja la velocidad.' });
+    l.push({ n: 'Memoria del programa', p: pct(s.programa.usada, s.programa.total), usa: `${uni(s.programa.usada)} de ${uni(s.programa.total)}`, queda: `Quedan ${uni(s.programa.total - s.programa.usada)}`, nota: 'Si llega al tope, Nubento se cae y vuelve solo en segundos.' });
+  }
+  const c = resumen?.cupos;
+  if (c?.ia) l.push({ n: 'Preguntas a la IA de Nubi, hoy', p: pct(c.ia.usadas, c.ia.tope), usa: `${c.ia.usadas} de ${c.ia.tope}`, queda: `Quedan ${Math.max(0, c.ia.tope - c.ia.usadas)}`, nota: 'Plan gratis. Se renueva a las 21 h.' });
+  if (c?.correos) l.push({ n: 'Correos para entrar, últimas 24 h', p: pct(c.correos.usados, c.correos.tope), usa: `${c.correos.usados} de ${c.correos.tope}`, queda: `Quedan ${Math.max(0, c.correos.tope - c.correos.usados)}`, nota: 'Plan gratis de Brevo.' });
+  return l;
+}
+const comoViene = () => {
+  const mal = limites().filter((l) => holgura(l.p) !== 'bien'), lleno = mal.filter((l) => holgura(l.p) === 'lleno');
+  return lleno.length ? `Cerca del límite: ${lleno.map((l) => l.n.toLowerCase()).join(', ')}.` : mal.length ? `Para ir mirando: ${mal.map((l) => l.n.toLowerCase()).join(', ')}.` : 'Va holgado: nada está cerca del límite.';
+};
+const medida = (l: Limite) => `<div class="pv-med ${holgura(l.p)}"><div><b>${esc(l.n)}</b><span>${esc(l.usa)}</span></div><i role="meter" aria-label="${esc(l.n)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(l.p)}"><i style="width:${Math.max(1, l.p).toFixed(1)}%"></i></i><p>${esc(l.queda)}${l.nota ? `. ${esc(l.nota)}` : ''}</p></div>`;
+const CARPETAS: Record<string, string> = { historia: 'Últimas 24 h de nubes, rayos y avisos', estaciones: 'Historial de las estaciones', lluvia: 'Lluvia por satélite', modelos: 'Pronósticos', vientos: 'Vientos por satélite', comunidad: 'Comunidad', smn: 'Respaldo del SMN', avisos: 'Celulares con avisos', comentarios: 'Comentarios', estadisticas: 'Estadísticas', servidor: 'Medidas del servidor', 'sondeos.json': 'Sondeos', 'sinoptica.json': 'Frentes', 'sinoptica-mapas': 'Mapas de frentes', 'sinoptica-campos': 'Viento, presión y CAPE' };
+
+function vistaServidor() {
+  if (!resumen) return '<p class="muted">Cargando…</p>';
+  const s = resumen.servidor;
+  if (!s) return '<p class="muted">No se pudo medir el servidor.</p>';
+  const dl = (xs: [string, string][]) => `<dl class="pv-dl">${xs.map(([a, b]) => `<div><dt>${esc(a)}</dt><dd>${esc(b)}</dd></div>`).join('')}</dl>`;
+  const hoy = s.dias.at(-1), h = (t: number) => fmt(new Date(t).toISOString()).split(' ').pop()!;
+  const graf = (t: string, k: 'cpu' | 'mem') => `<h3>${t}</h3><div class="pv-bars hs" role="img" aria-label="${t}: máximo ${Math.round(Math.max(...s.puntos.map((p) => p[k])))} %"><span class="pv-max">100 %</span>${s.puntos.map((p) => `<span title="${h(p.t)}: ${Math.round(p[k])} %"><i style="height:${Math.max(1, p[k]).toFixed(1)}%"></i></span>`).join('')}</div><div class="pv-eje"><span>${h(s.puntos[0].t)}</span><span>ahora</span></div>`;
+  return `<section class="pv-caja pv-prim"><h2>Cuánto falta para el límite</h2><p>${esc(comoViene())}</p>${s.reiniciar ? '<p class="ed-msg">Ubuntu pide reiniciar la máquina para terminar de instalar mejoras. Cuando no haya tormentas, en Termius: <code>reboot</code>. La web vuelve sola en un par de minutos.</p>' : ''}${limites().map(medida).join('')}</section>
+    <section class="pv-caja"><h2>Velocidad</h2>${dl([
+      ['Tarda en contestar', s.tarda === null ? 'Sin pedidos recién' : s.tarda < 1000 ? `${Math.max(1, Math.round(s.tarda))} ms` : `${(s.tarda / 1000).toLocaleString('es-AR', { maximumFractionDigits: 1 })} s`],
+      ['Pedidos por minuto', nf(Math.round(s.porMinuto))],
+      ['Pedidos en 24 h', nf(s.pedidos24)],
+      ['Pedidos que fallaron', s.fallas24 ? `${nf(s.fallas24)} (${((s.fallas24 / s.pedidos24) * 100).toLocaleString('es-AR', { maximumFractionDigits: 1 })} %)` : 'Ninguno'],
+    ])}</section>
+    ${s.puntos.length > 1 ? `<section class="pv-caja"><h2>Últimas 24 horas</h2>${graf('Procesador', 'cpu')}${graf('Memoria', 'mem')}</section>` : ''}
+    <section class="pv-caja"><h2>Nubento</h2>${dl([
+      ['Prendido', haceDe(resumen.desde)],
+      ...(hoy ? [['Arranques de hoy', String(hoy.arranques)] as [string, string]] : []),
+      ...(s.version ? [['Última actualización', haceDe(s.version.cuando)], ['Versión', s.version.que]] as [string, string][] : []),
+      ['Núcleos del procesador', String(s.nucleos)],
+      ['Memoria total de Nubento', uni(s.programa.todo)],
+      ['Celulares con avisos', resumen.avisos === null ? 'Avisos apagados' : nf(resumen.avisos)],
+      ['Avisos mandados desde que se prendió', nf(resumen.avisosMandados)],
+    ])}<p class="muted small">Cada vez que actualizás suma un arranque. Si hay más que eso, se cayó y volvió solo.</p></section>
+    ${s.carpetas.length ? `<section class="pv-caja"><h2>Qué ocupa lugar</h2>${dl(s.carpetas.map((c) => [CARPETAS[c.nombre] ?? c.nombre, uni(c.bytes)]))}</section>` : ''}`;
+}
+
 function vistaEstado() {
   if (!resumen) return '<p class="muted">Cargando…</p>';
   const grupos = [...new Set(resumen.fuentes.map((f) => f.grupo))];
@@ -288,7 +340,7 @@ function vistaAccesos() {
   const fila = (n: string, d: string) => `<li><div><b>${esc(n)}</b><span class="muted">${esc(d)}</span></div><span class="pv-st bien">Habilitado</span></li>`;
   return `<section class="pv-caja"><h2>Funciones de la web</h2><ul class="pv-fu">${fila('Todo lo gratis', 'Mapa, tormentas, ríos, estaciones, sondeos, análisis, capturas y videos')}${resumen.pagas.map((p) => fila(p, 'Función paga')).join('')}</ul>
       ${resumen.pagas.length ? '' : '<p class="muted">Todavía no hay funciones pagas. Cuando existan, van a aparecer acá, habilitadas para tu sesión sin pagar.</p>'}</section>
-    <section class="pv-caja"><h2>Intranet</h2><ul class="pv-fu">${MENU.filter(([v]) => v !== 'inicio' && v !== 'accesos').map(([v, n]) => fila(n, { numeros: 'Cuánta gente entra y qué usa', estado: 'Si anda cada fuente de datos', lista: 'Cargar zonas que el SMN no publica en sus datos', historial: 'Qué publicó el SMN en cada emisión', comentarios: 'Errores e ideas de la gente', comunidad: 'Denuncias y cuentas' }[v as string]!)).join('')}</ul></section>
+    <section class="pv-caja"><h2>Intranet</h2><ul class="pv-fu">${MENU.filter(([v]) => v !== 'inicio' && v !== 'accesos').map(([v, n]) => fila(n, { servidor: 'Cuánto falta para cada límite', numeros: 'Cuánta gente entra y qué usa', estado: 'Si anda cada fuente de datos', lista: 'Cargar zonas que el SMN no publica en sus datos', historial: 'Qué publicó el SMN en cada emisión', comentarios: 'Errores e ideas de la gente', comunidad: 'Denuncias y cuentas' }[v as string]!)).join('')}</ul></section>
     <p class="muted">Los accesos valen en este navegador mientras dure la sesión: 12 horas, o hasta que cierres la pestaña o se reinicie el servidor.</p>`;
 }
 
@@ -434,7 +486,7 @@ function vistaEditar() {
     </form>`;
 }
 
-const CUERPO: Record<Vista, () => string> = { entrar: vistaEntrar, inicio: vistaInicio, numeros: vistaNumeros, estado: vistaEstado, accesos: vistaAccesos, lista: vistaLista, editar: vistaEditar, historial: vistaHistorial, comentarios: vistaComentarios, comunidad: vistaComunidad };
+const CUERPO: Record<Vista, () => string> = { entrar: vistaEntrar, inicio: vistaInicio, numeros: vistaNumeros, servidor: vistaServidor, estado: vistaEstado, accesos: vistaAccesos, lista: vistaLista, editar: vistaEditar, historial: vistaHistorial, comentarios: vistaComentarios, comunidad: vistaComunidad };
 let pintada: Vista | null = null;
 function render() {
   if (!dlg) return;
@@ -782,8 +834,8 @@ export async function openEditor(c: EditorCtx) {
       render();
     });
     setInterval(() => {
-      if (dlg.hidden || document.hidden || !token || !['inicio', 'estado', 'numeros'].includes(vista)) return;
-      void cargarResumen().then(() => ['inicio', 'estado', 'numeros'].includes(vista) && render());
+      if (dlg.hidden || document.hidden || !token || !['inicio', 'estado', 'numeros', 'servidor'].includes(vista)) return;
+      void cargarResumen().then(() => ['inicio', 'estado', 'numeros', 'servidor'].includes(vista) && render());
     }, 60_000);
   }
   if (/^#(priv|editor)$/.test(location.hash) && !enPriv()) {
