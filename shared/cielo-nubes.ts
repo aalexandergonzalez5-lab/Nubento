@@ -136,10 +136,10 @@ export function vecinas(c: Cielo, ns: RelieveCuadro['n'], max?: Float32Array): V
     if (!m || Math.abs(alt - 28) < Math.abs(m[2] - 28)) mejor.set(k, [x, y, alt]);
   }
   for (const [k, [x, y]] of [...mejor].sort((a, b) => cuenta.get(b[0])! - cuenta.get(a[0])!)) {
-    if (out.length >= 10) break;
+    if (out.length >= 14) break;
     if (cuenta.get(k)! < 2) continue;
     const o = celda(c, x, y), az = (Math.atan2(x, y) / RAD + 360) % 360, id = c.tipo[o] as NubeId;
-    if (out.some((v) => Math.abs(((v.az - az + 540) % 360) - 180) < (v.tipo === id ? 50 : 14))) continue;
+    if (out.some((v) => Math.abs(((v.az - az + 540) % 360) - 180) < (v.tipo === id ? 40 : 12))) continue;
     poner(id, x, y, c.techo[o], c.piso[o], c.tau[o]);
   }
   return out;

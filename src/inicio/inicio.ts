@@ -64,8 +64,8 @@ export interface InicioCtx {
   ajustes(): void;
   comentar(): void;
   comunidad(): void;
-  /** El cielo en 3D: con la cámara o para girar. */
-  tresD(m: 'camara' | 'nubes', p: { lon: number; lat: number }, hacia?: number): void;
+  /** El cielo en 3D: desde tu lugar o para girar. */
+  tresD(m: 'cielo' | 'nubes', p: { lon: number; lat: number }, hacia?: number): void;
 }
 
 const CADA_MS = 2 * 60_000;
@@ -503,14 +503,14 @@ export class Inicio {
     return v.ir ? `<button type="button" class="ini-ver t-${v.tono}" data-ir="${v.ir}">${t}<span class="ini-ir">${v.ir === 'acp' || v.ir === 'alertas' ? 'Ver el aviso' : 'Ver en el mapa'}</span></button>` : `<div class="ini-ver t-${v.tono}">${t}</div>`;
   }
 
-  /** La tormenta se puede buscar en el cielo con la cámara. Solo si se está mirando el lugar propio. */
+  /** La tormenta se puede buscar en el cielo dibujado. Solo si se está mirando el lugar propio. */
   private mirarHtml(d: InicioResponse | null) {
     const t = this.c.otro() ? null : paraMirar(d?.tormentas?.lista ?? []);
     if (!t) return '';
     const r = rumbo(t.hacia), que = t.km === 0 ? 'Tormenta sobre tu zona' : t.eta !== null && !t.baja ? `${t.firme === false ? 'Puede venir' : 'Se acerca'} una tormenta del ${r}` : `Tormenta al ${r}, a ${n0(t.km)} km`;
     // Con la tormenta encima no se invita a salir a apuntar: se abre el mapa en 3D.
     const con = t.km > 0;
-    return `<button type="button" class="ini-mirar" data-tresd="${con ? 'camara' : 'nubes'}" data-hacia="${Math.round(t.hacia)}">${trazo('<path d="M4 8h3l1.5-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13.300" r="3.300"/>', 24)}<span><b>${que}</b><small>Podés verla en Nubes 3D${con ? ' (cámara)' : ''}</small></span></button>`;
+    return `<button type="button" class="ini-mirar" data-tresd="${con ? 'cielo' : 'nubes'}" data-hacia="${Math.round(t.hacia)}">${trazo('<path d="M8 17.500h8.500a3.500 3.500 0 0 0 .4-7 5.300 5.300 0 0 0-10.200-.7A3.900 3.900 0 0 0 8 17.500z"/>', 24)}<span><b>${que}</b><small>${con ? 'Mirá dónde está en tu cielo' : 'Podés verla en Nubes 3D'}</small></span></button>`;
   }
 
   private alrededorHtml(d: InicioResponse, p: Lugar, now: number) {
@@ -519,7 +519,7 @@ export class Inicio {
       <button type="button" class="al-b" data-ir="tormentas" aria-label="Ver las tormentas en el mapa">${alrededorSvg(d, p)}</button>
       <p class="al-ley"><span><i class="t"></i>Nube de tormenta</span><span><i class="y"></i>Rayo</span>${ts.some((t) => t.mov && t.mov.kmh >= 10) ? '<span><i class="m"></i>Adónde va en 30 min</span>' : ''}<span><b>24°</b> Estaciones</span></p>
       ${ts.length ? `<ul class="al-l">${ts.slice(0, 4).map((t) => { const x = dichoTormenta(t, now); return `<li><b>${x.que}</b><span>${x.como}</span></li>`; }).join('')}</ul>` : ''}
-      <div class="ini-3d"><button type="button" data-tresd="camara">${trazo('<path d="M4 8h3l1.5-2.500h7L17 8h3v11H4z"/><circle cx="12" cy="13.300" r="3.300"/>', 25)}<span><b>¿Qué nube es esa?</b><small>Apuntá con la cámara</small></span></button><button type="button" data-tresd="nubes">${trazo('<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M4 7.500l8 4.500 8-4.500M12 12v9"/>', 25)}<span><b>Nubes 3D</b><small>Girá y acercate a las tormentas</small></span></button></div>`;
+      <div class="ini-3d"><button type="button" data-tresd="cielo">${trazo('<path d="M8 17.500h8.500a3.500 3.500 0 0 0 .4-7 5.300 5.300 0 0 0-10.200-.7A3.900 3.900 0 0 0 8 17.500z"/>', 25)}<span><b>Tu cielo</b><small>Qué nubes tenés cerca</small></span></button><button type="button" data-tresd="nubes">${trazo('<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9z"/><path d="M4 7.500l8 4.500 8-4.500M12 12v9"/>', 25)}<span><b>Nubes 3D</b><small>Girá y acercate a las tormentas</small></span></button></div>`;
   }
 
   /** Últimas 24 h de temperatura de la estación, con la noche sombreada. */
@@ -695,7 +695,7 @@ export class Inicio {
     if (t.closest('[data-s="sevdia"] [data-como]')) return this.verComo();
     const ir = t.closest<HTMLElement>('[data-ir]')?.dataset.ir as Destino | undefined;
     if (ir) return this.c.abrir(ir);
-    const b3 = t.closest<HTMLElement>('[data-tresd]')?.dataset, tr = b3?.tresd as 'camara' | 'nubes' | undefined, aca = this.c.otro() ?? this.c.user();
+    const b3 = t.closest<HTMLElement>('[data-tresd]')?.dataset, tr = b3?.tresd as 'cielo' | 'nubes' | undefined, aca = this.c.otro() ?? this.c.user();
     if (tr) return void (aca && this.c.tresD(tr, aca, b3?.hacia === undefined ? undefined : Number(b3.hacia)));
     const nubi = t.closest<HTMLElement>('[data-nubi]')?.dataset.nubi;
     if (nubi !== undefined) return void this.charlar(nubi || undefined);

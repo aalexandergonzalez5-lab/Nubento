@@ -1,13 +1,11 @@
 # El cielo y las nubes en 3D
 
-Se abre desde Inicio («¿Qué nube es esa?» y «Nubes 3D»), con el botón **3D** del mapa y desde la ficha de una tormenta. El código (`src/tresd/`) se baja recién al abrirlo.
+Se abre desde Inicio («Tu cielo» y «Nubes 3D»), con el botón **3D** del mapa y desde la ficha de una tormenta. El código (`src/tresd/`) se baja recién al abrirlo.
 
-- **Cámara**: se prende al entrar. Con la brújula y el giróscopo, dice qué nube hay en esa dirección, su altura y a cuántos km está. La imagen no se guarda ni sale del celular. Si la brújula está corrida, se arrastra. El norte magnético se pasa al verdadero con el modelo IGRF (tabla en `shared/cielo-nubes.ts`: en el sur de Brasil son ~20°).
-  La primera vez sale un mini tutorial (`src/tresd/guia.ts`, uno por pantalla; se vuelve a ver con «?»). El toque de «Empezar» pide los permisos: iPhone y los Chrome nuevos solo dan el de los sensores dentro de un toque, y sin él no mandan ningún dato. Si falta, sale un botón para activarla.
+- **Cielo**: el cielo del lugar elegido, dibujado, con el Sol, la Luna y los planetas. Abajo va la lista de todas las nubes de alrededor (hasta 300 km, de la más cercana a la más lejana): qué es, para dónde queda, a cuántos km y su altura. Tocando una, la mirada gira hasta ella. Lo que queda en el círculo del medio se explica en la ficha. Si se entra desde una tormenta de Inicio, arriba dice para qué lado girar. No usa la cámara del celular.
+  La primera vez sale un mini tutorial (`src/tresd/guia.ts`, uno por pantalla; se vuelve a ver con «?»).
 
-  `src/tresd/brujula.ts` junta los sensores: el giróscopo da el movimiento y la brújula lo corrige de a poco. Sin norte, se acomoda con el dedo o con «Calibrar» (poniendo el Sol o la Luna en el círculo). Sin giróscopo ni brújula queda la inclinación, con el acelerómetro. La cámara no espera al satélite.
-  La cinta de arriba muestra siempre el rumbo; los carteles N, NE, E… se prenden y apagan con un botón. Si se entra desde una tormenta de Inicio, arriba dice para qué lado girar.
-- **Cielo**: lo mismo, dibujado, con el Sol, la Luna y los planetas.
+  «Seguir el celular» es opcional: el cielo gira con el teléfono. Los permisos se piden en ese toque, porque iPhone y los Chrome nuevos solo los dan ahí. `src/tresd/brujula.ts` junta los sensores: el giróscopo da el movimiento y la brújula lo corrige de a poco. Sin norte, se acomoda con el dedo o con «Calibrar» (poniendo el Sol o la Luna en el círculo). Sin giróscopo ni brújula queda la inclinación. El norte magnético se pasa al verdadero con el modelo IGRF (tabla en `shared/cielo-nubes.ts`: en el sur de Brasil son ~20°).
 - **Nubes 3D**: toda la zona del satélite, para volar libremente, desde el espacio hasta parado en el suelo (`src/tresd/vuelo.ts`). Desde muy arriba un dedo arrastra el mapa; a menos de 500 km de alto (`CERCA_KM`) un dedo mira para todos lados, y dos mueven, acercan y giran. La palanca vuela hacia donde se mira (también para arriba y para abajo) y de costado; las flechas suben y bajan. Al acercarse del todo la mirada se levanta sola, salvo que la persona ya la haya movido. Tocando una nube se va hasta ella, y se la puede ver desde el suelo. La altura va a algo más del triple desde el aire (`ESTIRA`) y a escala real en el suelo: una tormenta mide 17 km de alto y 300 de ancho, y sin estirar se ve como una chapa.
 
 ## Qué es dato y qué es dibujo

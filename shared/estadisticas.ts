@@ -5,7 +5,7 @@
 export const SECCIONES: Record<string, string> = {
   ahora: 'Inicio', severo: 'Tiempo severo', dias: 'Pronóstico por días', tops: 'Tops', cielo: 'Sol y Luna', clima: 'Climatología',
   mapa: 'Mapa', satelite: 'Satélite', lluvia: 'Seguimiento de tormentas', rayos: 'Rayos', alertas: 'Alertas y ACP', sinoptica: 'Frentes', rios: 'Ríos',
-  estaciones: 'Estaciones', sondeos: 'Sondeos', nubi: 'Nubi', analisis: 'Lápiz y medir', tresd: 'Nubes 3D y cámara', descargas: 'Fotos y videos bajados',
+  estaciones: 'Estaciones', sondeos: 'Sondeos', nubi: 'Nubi', analisis: 'Lápiz y medir', tresd: 'Cielo y Nubes 3D', descargas: 'Fotos y videos bajados',
 };
 export const PAISES: Record<string, string> = { AR: 'Argentina', CL: 'Chile', UY: 'Uruguay', PY: 'Paraguay', BR: 'Brasil', otro: 'Otro' };
 export const EQUIPOS: Record<string, string> = { celu: 'Celular', compu: 'Compu', app: 'Instalada en el celu o la compu' };
