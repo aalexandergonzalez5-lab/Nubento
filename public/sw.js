@@ -51,7 +51,8 @@ self.addEventListener('fetch', (e) => {
     return;
   }
   // La página: primero la red (para tener siempre la última versión); si tarda, la guardada.
-  if (req.mode === 'navigate') {
+  // Solo la principal: otra (como /fuentes/) no tiene que pisar la guardada.
+  if (req.mode === 'navigate' && url.pathname === '/') {
     const key = new Request('/', { credentials: 'same-origin' });
     const net = fetch(req).then((res) => {
       if (res.ok) e.waitUntil(put(key, res.clone()));

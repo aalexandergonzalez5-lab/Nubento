@@ -469,6 +469,7 @@ export function renderPanel(m: PanelModel): string {
     ${m.riosHtml ? '<p class="muted small">Ríos: Instituto Nacional del Agua (INA, Argentina) con las escalas de Prefectura Naval, Dirección de Meteorología e Hidrología (Paraguay) y Serviço Geológico do Brasil. Son datos sin validar, tal como los publica cada organismo.</p>' : ''}
     ${m.extraSources?.some((s) => s.id === 'goes-glm') ? '<p class="muted small">Rayos: GOES-19 GLM, NOAA (datos abiertos, dominio público), leídos con h5wasm (NIST). El satélite detecta el destello de todos los rayos, entre nubes y a tierra; no mide su polaridad.</p>' : ''}
     <p class="muted small">Nubes, rayos y lluvia por satélite: datos abiertos del GOES-19 (NOAA). La lluvia es una estimación de Nubento con las nubes y los rayos, no lluvia medida ni pronóstico.</p>
+    <p class="small"><a href="/fuentes/">Todas las fuentes y permisos</a></p>
   </details>
   ${m.error ? `<p class="warn small">Última actualización falló: ${esc(m.error)}. Se muestran los datos anteriores.</p>` : ''}`;
 }

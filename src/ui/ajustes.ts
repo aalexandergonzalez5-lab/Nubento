@@ -134,6 +134,7 @@ export function ajustesView(p: Prefs, theme: Theme): string {
         <button type="button" class="chipbtn" data-aj="tutorial">Ver el tutorial</button>
         <button type="button" class="chipbtn" data-aj="bienvenida">Pantalla de bienvenida</button>
         <button type="button" class="chipbtn" data-aj="comentarios">💬 Mandar un comentario</button>
+        <a class="chipbtn" href="/fuentes/">Fuentes y permisos</a>
         <button type="button" class="chipbtn priv-btn" data-aj="priv">PRIV <span class="muted">· acceso privado</span></button>
       </div>
       <p class="muted small">Todo se guarda solo en este navegador.</p>
