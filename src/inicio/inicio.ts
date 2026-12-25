@@ -345,7 +345,7 @@ export class Inicio {
   }
   private clima: Promise<import('./corredor.ts').Climatologia> | null = null;
   private verClima() {
-    this.clima ??= import('./corredor.ts').then((m) => new m.Climatologia(this.host.querySelector<HTMLElement>('[data-s="clima"]')!));
+    this.clima ??= import('./corredor.ts').then((m) => new m.Climatologia(this.host.querySelector<HTMLElement>('[data-s="clima"]')!, () => this.lugar));
     void this.clima.then((c) => this.vista === 'clima' && c.ver()).catch(() => (this.clima = null));
   }
   private tops: Promise<import('./tops.ts').Tops> | null = null;

@@ -27,7 +27,7 @@ const rango = (g: GrafClima): [number, number] => {
 const X = (g: GrafClima, k: number) => L + 5 + (g.barras ? (k + 0.5) / largo(g) : k / Math.max(1, largo(g) - 1)) * AN;
 
 export function dibujo(g: GrafClima): string {
-  const [lo, hi] = rango(g), y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B), f = (k: number, v: number) => `${X(g, k).toFixed(1)} ${y(v).toFixed(1)}`, D = g.x.length, w = AN / largo(g), cada = hi - lo > 6 ? 2 : 1;
+  const [lo, hi] = rango(g), y = (v: number) => T + ((hi - v) / (hi - lo)) * (H - T - B), f = (k: number, v: number) => `${X(g, k).toFixed(1)} ${y(v).toFixed(1)}`, D = g.x.length, w = AN / largo(g), alto = hi - lo, cada = alto > 30 ? 10 : alto > 12 ? 5 : alto > 6 ? 2 : 1;
   let s = '';
   for (let v = lo; v <= hi; v++) if (v % cada === 0) s += `<path d="M${L} ${y(v).toFixed(1)}H${W}" class="${v ? 'oc-r' : 'oc-0'}"/><text x="${L - 5}" y="${(y(v) + 3.5).toFixed(1)}" text-anchor="end">${v ? num(v, 0, g.signo !== false) : 0}</text>`;
   if (g.barras) s += g.x.map(([, v], k) => `<rect x="${(X(g, k) - w / 2 + 1).toFixed(1)}" y="${Math.min(y(0), y(v)).toFixed(1)}" width="${(w - 2).toFixed(1)}" height="${Math.max(0.8, Math.abs(y(v) - y(0))).toFixed(1)}" rx="1.5" class="${v < 0 !== !!g.alReves ? 'oc-neg' : 'oc-pos'}"/>`).join('');
