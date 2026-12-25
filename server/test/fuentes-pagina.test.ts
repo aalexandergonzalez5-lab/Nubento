@@ -12,7 +12,7 @@ const QUIEN: Record<string, string> = {
   'cap-sources.s3.amazonaws.com': 'DMH', 'www.meteorologia.gov.py': 'DMH', 'apiprevmet3.inmet.gov.br': 'INMET', 'avisos.inmet.gov.br': 'INMET',
   'archivos.meteochile.gob.cl': 'DMC', 'www.meteochile.gob.cl': 'DMC', 'sace.sgb.gov.br': 'SGB', 'aviationweather.gov': 'METAR',
   'tgftp.nws.noaa.gov': 'Globos sonda', 'www.ncei.noaa.gov': 'IGRA', 'www.cpc.ncep.noaa.gov': 'Centro de Predicción Climática', 'noaa-goes19.s3.amazonaws.com': 'GOES-19',
-  'noaa-gfs-bdp-pds.s3.amazonaws.com': 'GFS', 'storage.googleapis.com': 'ECMWF', 'opendata.dwd.de': 'ICON', 'tiles.openfreemap.org': 'OpenFreeMap',
+  'noaa-gfs-bdp-pds.s3.amazonaws.com': 'GFS', 'storage.googleapis.com': 'ECMWF', 'opendata.dwd.de': 'ICON', 'ftp.cpc.ncep.noaa.gov': 'Centro de Predicción Climática', 'tiles.openfreemap.org': 'OpenFreeMap',
 };
 /** Solo aparecen en explicaciones o en el índice de emisores; no traen datos que se muestren. */
 const NO_DATOS = new Set(['alert-hub-sources.s3.amazonaws.com', 'www.hidro.gob.ar', 'registry.opendata.aws', 'www.spc.noaa.gov', 'github.com', 'www.w3.org']);

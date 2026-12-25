@@ -91,8 +91,8 @@ const nombre = (p: PuertoNino) => PUERTO[p.id] ?? p.id;
 export interface NinoModel { data: NinoResponse | null; error: boolean; estaciones: EstacionRio[]; puerto: string; now: number }
 
 /** La fuerza, por el índice de los trimestres: los cortes que se usan siempre (0,5, 1, 1,5 y 2 °C). */
-const FUERZA: [number, string][] = [[0.5, 'Débil'], [1, 'Moderado'], [1.5, 'Fuerte'], [2, 'Muy fuerte']];
-function ensoHtml(e: Enso): string {
+export const FUERZA: [number, string][] = [[0.5, 'Débil'], [1, 'Moderado'], [1.5, 'Fuerte'], [2, 'Muy fuerte']];
+export function ensoHtml(e: Enso): string {
   const [dia, v] = e.semanas.at(-1)!, d = new Date(`${dia}T12:00:00Z`), i = e.indice, abs = i ? Math.abs(i.v) : 0, k = FUERZA.findLastIndex(([x]) => abs >= x);
   const cual = e.que === 'La Niña' ? 'frío' : 'caliente';
   return `<section class="nn-c"><p class="nn-e">${esc(e.estado)}</p>
