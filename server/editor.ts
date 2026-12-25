@@ -185,6 +185,8 @@ export interface Editor {
   /** Avisos cargados a mano, para sumar a /api/warnings. */
   features(): WarningFeature[];
   handle(req: Request): Promise<Response>;
+  /** true si el pedido trae una sesión de PRIV vigente. */
+  conSesion(req: Request): boolean;
   /** Termina cuando se leyó lo guardado (para los tests). */
   ready: Promise<void>;
 }
@@ -289,6 +291,7 @@ export function createEditor(opts: {
   return {
     features: () => feats.filter((f) => Date.parse(f.properties.expires!) > now()),
     ready,
+    conSesion: (req) => !!clave && tokenOk(req),
     async handle(req) {
       const path = new URL(req.url).pathname;
       if (path === '/api/priv/estado' && req.method === 'GET') return json({ habilitado: !!clave, persistente: opts.store.persistente, motivo });

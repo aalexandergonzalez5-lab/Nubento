@@ -1,3 +1,4 @@
+import { uso } from '../estadisticas.ts';
 /** Compartir un archivo (celular) o descargarlo. */
 export function sePuedeCompartir(blob: Blob, nombre: string): boolean {
   const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
@@ -5,6 +6,7 @@ export function sePuedeCompartir(blob: Blob, nombre: string): boolean {
 }
 /** Hay que llamarla justo en el toque: los navegadores no dejan compartir más tarde. */
 export async function compartir(blob: Blob, nombre: string) {
+  uso('descargas');
   try {
     await navigator.share({ files: [new File([blob], nombre, { type: blob.type })], title: 'Nubento' });
   } catch (e) {
@@ -12,6 +14,7 @@ export async function compartir(blob: Blob, nombre: string) {
   }
 }
 export function descargar(blob: Blob, nombre: string) {
+  uso('descargas');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = nombre;

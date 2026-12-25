@@ -3,6 +3,7 @@
  * resaltado del mapa. Se guardan solo en este navegador. Celular o computadora se detecta solo y se
  * cambia acá.
  */
+import { tokenPriv } from '../acceso.ts';
 import { esc } from './panel.ts';
 import { BASEMAPS, resolveBase, type BaseId, type Pueblos, type Theme } from '../map/basemaps.ts';
 import { optCol, optRow } from './info.ts';
@@ -135,7 +136,7 @@ export function ajustesView(p: Prefs, theme: Theme): string {
         <button type="button" class="chipbtn" data-aj="bienvenida">Pantalla de bienvenida</button>
         <button type="button" class="chipbtn" data-aj="comentarios">💬 Mandar un comentario</button>
         <a class="chipbtn" href="/fuentes/">Fuentes y créditos</a>
-        <button type="button" class="chipbtn priv-btn" data-aj="priv">PRIV <span class="muted">· acceso privado</span></button>
+        <button type="button" class="chipbtn priv-btn" data-aj="priv">PRIV <span class="muted">· ${tokenPriv() ? 'sesión abierta' : 'intranet'}</span></button>
       </div>
       <p class="muted small">Todo se guarda solo en este navegador.</p>
     </div>`;

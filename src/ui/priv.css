@@ -1,0 +1,84 @@
+/* PRIV: la intranet, una pantalla entera aparte de la web. */
+.pv { position: fixed; inset: 0; z-index: 80; display: grid; grid-template: auto auto 1fr / minmax(0, 1fr); background: var(--suelo); color: var(--fg); }
+.pv[hidden] { display: none; }
+.pv h1, .pv h2 { margin: 0; }
+.pv-top { display: flex; align-items: center; gap: 11px; padding: calc(10px + env(safe-area-inset-top)) 16px 10px; background: #04102e; color: #fff; }
+.pv-mark { width: 36px; height: 36px; }
+.pv-nom { flex: 1; min-width: 0; line-height: 1.15; }
+.pv-nom b, .pv-nom span { display: block; }
+.pv-nom b { font-size: 17px; }
+.pv-nom span { font-size: 13px; color: #b9c8e8; }
+.pv-top .chipbtn { min-height: 40px; padding: 0 16px; border-color: rgb(255 255 255 / .4); background: none; color: #fff; font-size: 14px; font-weight: 600; }
+.pv-menu { display: flex; gap: 4px; overflow-x: auto; padding: 8px 12px; background: var(--bg); border-bottom: 1px solid var(--border); scrollbar-width: none; }
+.pv-menu::-webkit-scrollbar { display: none; }
+.pv-menu button { flex: none; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 12px; background: none; color: var(--muted); font-size: 14.5px; font-weight: 600; cursor: pointer; }
+.pv-menu [aria-current] { background: color-mix(in srgb, var(--accent) 14%, var(--bg)); color: var(--accent); }
+.pv-menu i { min-width: 21px; padding: 1px 6px; border-radius: 11px; background: var(--rojo); color: #fff; font-size: 12px; font-style: normal; text-align: center; }
+.pv-main { overflow-y: auto; overscroll-behavior: contain; }
+.pv-in { max-width: 860px; margin: 0 auto; padding: 20px 16px calc(40px + env(safe-area-inset-bottom)); font-size: 15px; line-height: 1.5; }
+.pv-in > h1 { margin-bottom: 14px; font-size: 25px; line-height: 1.2; }
+.pv-datos { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.pv-dato { display: flex; flex-direction: column; gap: 2px; min-height: 96px; padding: 14px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); text-align: left; cursor: pointer; }
+.pv-dato b { font-size: 23px; line-height: 1.2; }
+.pv-dato span { font-size: 14px; line-height: 1.35; color: var(--muted); }
+.pv-dato.ojo { border-color: var(--rojo); }
+.pv-dato.ojo b { color: var(--rojo); }
+.pv-dato.hay { border-color: var(--accent); }
+.pv-dato.hay b { color: var(--accent); }
+.pv-caja { margin-top: 14px; padding: 16px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); }
+.pv-caja h2 { margin-bottom: 8px; font-size: 17px; }
+.pv-caja p { margin: 0 0 12px; }
+.pv-dl { margin: 0; }
+.pv-dl div { display: flex; justify-content: space-between; gap: 14px; padding: 9px 0; border-top: 1px solid var(--border); }
+.pv-dl div:first-child { border-top: 0; }
+.pv-dl dt { color: var(--muted); }
+.pv-dl dd { margin: 0; font-weight: 650; text-align: right; }
+.pv-fu { list-style: none; margin: 0; padding: 0; }
+.pv-fu li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--border); }
+.pv-fu li:first-child { border-top: 0; }
+.pv-fu li > div { min-width: 0; }
+.pv-fu b, .pv-fu div > span { display: block; }
+.pv-fu div > span { font-size: 13.5px; }
+.pv-err { color: var(--rojo); overflow-wrap: anywhere; }
+.pv-st { flex: none; padding: 2px 10px; border-radius: 11px; background: var(--bg-2); color: var(--muted); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.pv-st.bien { background: color-mix(in srgb, var(--ok) 16%, var(--bg)); color: color-mix(in srgb, var(--ok) 65%, var(--fg)); }
+.pv-st.mal { background: color-mix(in srgb, var(--rojo) 14%, var(--bg)); color: var(--rojo); }
+.pv-filtro { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.pv-filtro .chipbtn { min-height: 38px; }
+.pv-filtro [aria-pressed=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--bg)); font-weight: 650; }
+.pv .priv-coms .pc-h { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 4px 10px; }
+.ed-bar > span { flex: 1; }
+.pv .ed-form { max-width: 620px; }
+.pv-login { grid-row: 1 / -1; align-self: center; justify-self: center; width: min(360px, calc(100% - 40px)); text-align: center; }
+.pv-login .pv-logo { width: 76px; height: 76px; }
+.pv-login h1 { margin: 10px 0 4px; font-size: 25px; }
+.pv-login p { margin: 0 0 16px; }
+.pv-login .ed-f { text-align: left; }
+.pv-login input { min-height: 48px; font-size: 16px; }
+.pv-login .primary { max-width: none; min-height: 48px; }
+@media (min-width: 900px) {
+  .pv { grid-template: auto 1fr / 236px minmax(0, 1fr); }
+  .pv-top { grid-column: 1 / -1; }
+  .pv-menu { flex-direction: column; overflow: hidden auto; padding: 16px 12px; border-right: 1px solid var(--border); border-bottom: 0; }
+  .pv-menu i { margin-left: auto; }
+  .pv-in { padding: 28px 32px 48px; }
+}
+.pv-rango { margin: 16px 0 0; }
+.pv-lee { min-height: 23px; }
+.pv-caja .small { margin-top: -4px; font-size: 13.5px; }
+.pv-bars { position: relative; display: flex; align-items: stretch; gap: 2px; height: 132px; border-bottom: 1px solid var(--border); }
+.pv-bars > button, .pv-bars > span:not(.pv-max) { flex: 1; min-width: 0; display: flex; align-items: flex-end; padding: 0; border: 0; background: none; }
+.pv-bars > button { cursor: pointer; }
+.pv-bars i { display: block; width: 100%; max-width: 24px; margin: 0 auto; border-radius: 4px 4px 0 0; background: var(--accent); }
+.pv-bars.fino { gap: 1px; }
+.pv-bars.fino i { border-radius: 1px 1px 0 0; }
+.pv-bars:has([aria-pressed]) button:not([aria-pressed]) i { opacity: .55; }
+.pv-bars button:hover i { opacity: 1 !important; }
+.pv-bars.hs { height: 90px; }
+.pv-max { position: absolute; top: -4px; left: 0; font-size: 12px; color: var(--muted); pointer-events: none; }
+.pv-eje { display: flex; justify-content: space-between; margin: 4px 0 10px; font-size: 12.5px; color: var(--muted); }
+.pv-lis { list-style: none; margin: 0; padding: 0; }
+.pv-lis li { position: relative; display: flex; justify-content: space-between; gap: 12px; padding: 7px 0 12px; }
+.pv-lis li::after, .pv-lis i { content: ''; position: absolute; left: 0; bottom: 5px; height: 4px; border-radius: 2px; }
+.pv-lis li::after { right: 0; background: var(--bg-2); }
+.pv-lis i { z-index: 1; background: var(--accent); }
