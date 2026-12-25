@@ -252,9 +252,9 @@ export class Dibujo {
   private tipo: WebGLTexture[];
   private hayTipo = [false, false];
   /** El paisaje fijo del modo Cielo. */
-  private pano: { t: WebGLTexture; arriba: number; norte: number } | null = null;
-  /** Se está en el modo Cielo: va el paisaje fijo y no el dibujado. */
-  fijo = false;
+  private pano: { t: WebGLTexture; x: { arriba: number; norte: number; veces: number } } | null = null;
+  /** Cuánto se ve el paisaje fijo (0 a 1): todo parado en el suelo y nada volando. */
+  fijo = 0;
   /** Lo último que se dibujó y en cuál: si nada cambió, las nubes no se vuelven a calcular. */
   private hecho = { clave: '', fino: 0 };
   private version = 0;
@@ -397,7 +397,7 @@ export class Dibujo {
     g.texImage2D(g.TEXTURE_2D, 0, g.RGBA, rgba.length / 4, 1, 0, g.RGBA, g.UNSIGNED_BYTE, rgba);
   }
 
-  fondo(img: ImageBitmap, arriba: number, norte: number) {
+  fondo(img: ImageBitmap, x: { arriba: number; norte: number; veces: number }) {
     const g = this.g, t = this.pano?.t ?? g.createTexture()!, m = g.getParameter(g.MAX_TEXTURE_SIZE) as number;
     if (img.width > m) throw new Error('foto muy grande');
     g.activeTexture(g.TEXTURE0);
@@ -409,7 +409,7 @@ export class Dibujo {
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MIN_FILTER, g.LINEAR_MIPMAP_LINEAR);
     g.texParameteri(g.TEXTURE_2D, g.TEXTURE_MAG_FILTER, g.LINEAR);
-    this.pano = { t, arriba, norte };
+    this.pano = { t, x };
   }
 
   /** `fino`: la vista está quieta, así que vale la pena una pasada con más detalle. Devuelve si calculó las nubes. */
@@ -453,7 +453,7 @@ export class Dibujo {
       n('cerca', this.nitidez); n('lejos', this.lejos); n('bordeUv', this.borde);
       todo();
     }
-    const pano = this.fijo ? this.pano : null, cerca = !pano && this.hayTipo[0] && v.ojo[2] < PAISAJE_KM, pies = this.tierra[this.hecho.fino];
+    const pano = this.fijo > 0 ? this.pano : null, cerca = !(pano && this.fijo >= 1) && this.hayTipo[0] && v.ojo[2] < PAISAJE_KM, pies = this.tierra[this.hecho.fino];
     if (cerca && (nuevo || !pies.w)) {
       this.progs.paisaje ??= this.armar(paisajeF(LUGAR, CURVA));
       const k = fino ? Math.min(1, Math.sqrt(Math.min(1_500_000, this.puntos * 16) / (w * h))) : Math.min(1, Math.sqrt((this.puntos * 3.5) / (w * h))), cw = Math.round(w * k), ch = Math.round(h * k);
@@ -499,11 +499,13 @@ export class Dibujo {
       if (!pano) return;
       this.progs.pano ??= this.armar(PANO_F);
       usar(this.progs.pano);
+      cinta(this.quad, 2);
+      g.blendFunc(g.ONE, g.ONE_MINUS_SRC_ALPHA);
       mirada();
       // Un rayo cerca alumbra el campo.
       let ray = 0;
       for (let k = 0; k + 3 < e.luces.length; k += 4) { const p = e.luces[k + 3] > 0.01 ? desdeOjo(v.ojo, e.luces[k], e.luces[k + 1]) : null; if (p) ray += e.luces[k + 3] / (1 + (p[0] * p[0] + p[1] * p[1]) / 900); }
-      tx('P', 0, pano.t); n('pa', pano.arriba, ABAJO); n('norte', pano.norte); n('ocaso', e.ocaso); n('rayo', Math.min(0.55, ray * 0.4));
+      tx('P', 0, pano.t); n('pa', pano.x.arriba, ABAJO); n('norte', pano.x.norte); n('ve', pano.x.veces); n('va', this.fijo); n('ocaso', e.ocaso); n('rayo', Math.min(0.55, ray * 0.4));
       todo();
     };
     pasar(0);
@@ -521,7 +523,6 @@ export class Dibujo {
     todo();
     // Las nubes del horizonte quedan atrás de las casas y los árboles.
     pasar(1);
-    paisajeFijo();
     if (e.canales.length) {
       usar(this.progs.canal);
       n('oz', v.ojo[2]); n('ex', v.ex); n('pant', w, h);
@@ -534,6 +535,8 @@ export class Dibujo {
       for (const k of [0, 1, 2]) g.vertexAttribDivisor(k, 0);
       g.disableVertexAttribArray(1); g.disableVertexAttribArray(2);
     }
+    // Los rayos caen detrás de las casas y los edificios.
+    paisajeFijo();
     if (e.moja[0] > 0.3 && v.ojo[2] / v.ex < 2 && !e.dentro) {
       usar(this.progs.gota);
       cinta(this.quad, 2);

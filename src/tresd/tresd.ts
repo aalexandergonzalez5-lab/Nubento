@@ -15,7 +15,8 @@ import type { Astro } from '../inicio/astro.ts';
 import { colores } from '../inicio/cielo.ts';
 import { NUBENTO_PALETTES, colorAt } from '../capas/paletas.ts';
 import { densidad, liviano } from '../map/fluidez.ts';
-import { FONDOS, fondoDe, traerFondo, type Fondo } from './fondos.ts';
+import { FONDOS, miniatura, traerFondo, type Fondo } from './fondos.ts';
+import { claveZona, zonaDe } from './zona.ts';
 import { deliver } from '../ui/entregar.ts';
 import { markSvg } from '../ui/marca.ts';
 import { ICO, trazo } from '../ui/salida.ts';
@@ -124,8 +125,15 @@ class TresD {
   private cargando = '';
   private carteles: Cartel[] = [];
   private sensor: Sensores | null = null;
-  private tema: Fondo;
-  private puesto: Fondo | 'no' | null = null;
+  /** El paisaje elegido a mano en Cielo. null: el que va con la zona. */
+  private tema: Fondo | null;
+  private zona: Fondo | null = null;
+  private eligiendo = false;
+  /** Paisaje pedido, el que ya está cargado, y si el que se ve es el que va acá. */
+  private pide = '';
+  private puesto: Fondo | null = null;
+  private bien = false;
+  private sinFoto = false;
   /** De día o de noche a mano. null: según la hora. */
   private luz: 'dia' | 'noche' | null = null;
   /** Hacia dónde está girando sola la mirada (Cielo). */
@@ -164,7 +172,7 @@ class TresD {
     this.a = a;
     this.modo = a.modo;
     const g = localStorage.getItem('nb.td.fondo');
-    this.tema = g && g in FONDOS ? (g as Fondo) : fondoDe(a.lon, a.lat);
+    this.tema = g && g in FONDOS ? (g as Fondo) : null;
     this.el.className = 'td';
     this.el.setAttribute('role', 'dialog');
     this.el.setAttribute('aria-label', 'El cielo en 3D');
@@ -276,7 +284,8 @@ class TresD {
     for (const b of this.el.querySelectorAll<HTMLElement>('[data-m]')) b.setAttribute('aria-selected', String(b.dataset.m === m));
     if (m === 'nubes') this.apagarSensor();
     const vuela = m === 'nubes';
-    if (this.dib) this.dib.fijo = !vuela;
+    this.pide = '';
+    this.bien = false;
     if (!vuela) void this.paisaje();
     this.q('.td-mira').hidden = vuela;
     this.q('.td-palanca').hidden = this.q('.td-alza').hidden = !vuela;
@@ -318,20 +327,29 @@ class TresD {
     return this.luz === 'dia' ? { alt: 40, az: 330 } : this.luz === 'noche' ? { alt: -20, az: s.az } : s;
   }
   private get noche() { return this.sol.alt < -4; }
-  /** El paisaje fijo del modo Cielo. Si no se puede traer, queda el suelo dibujado. */
+  /** El paisaje del suelo: en Cielo, el elegido o el de la zona; en Nubes 3D, siempre el del lugar donde se baja. Si no se puede traer, queda el suelo dibujado. */
   private async paisaje() {
-    const f = this.tema, x = FONDOS[f];
-    if (!this.dib || this.puesto === f) return;
-    this.puesto = f;
+    const mano = this.modo === 'cielo' ? this.tema : null, o = this.modo === 'cielo' ? this.a : this.o, k = mano ?? claveZona(o.lon, o.lat);
+    if (!this.dib || this.pide === k) return;
+    this.pide = k;
+    const f = mano ?? (await zonaDe(o.lon, o.lat));
+    if (this.modo === 'cielo' && !mano && this.zona !== f) { this.zona = f; if (this.eligiendo) this.controles(); }
+    if (this.pide !== k) return;
     try {
-      const img = await traerFondo(f, liviano() || innerWidth < 900);
-      if (this.tema === f) this.dib.fondo(img, x.arriba, x.norte);
-      img.close();
-      this.pedir();
+      if (this.puesto !== f) {
+        const img = await traerFondo(f, liviano() || innerWidth < 900);
+        if (this.pide === k && this.el.isConnected) { this.dib.fondo(img, FONDOS[f]); this.puesto = f; }
+        img.close();
+      }
+      if (this.pide !== k) return;
+      this.bien = true;
     } catch {
-      if (this.puesto === f) this.puesto = 'no';
+      if (this.pide !== k) return;
+      this.bien = false;
+      this.sinFoto = true;
       this.pisos();
     }
+    this.pedir();
   }
   private cambiarLuz() {
     const va = this.noche ? 'dia' : 'noche';
@@ -383,7 +401,7 @@ class TresD {
   /** Fotos del suelo: toda la zona una vez, y las de cerca cada vez que el ojo se va de lo que cubren. */
   private pisos() {
     if (this.sacando || !this.dib) return;
-    if (this.modo === 'cielo' && this.puesto !== 'no') return;
+    if (this.modo === 'cielo' && !this.sinFoto) return;
     const vuela = this.modo === 'nubes', o: Ojo = vuela ? this.o : { lon: this.a.lon, lat: this.a.lat, z: SUELO_KM, az: 0, alt: 0 }, h = vuela ? Math.min(alCentro(o), o.z * 2.5 + 3) : 0, c = { ...o };
     const quiero: (Puesto | null)[] = [{ lon: -61.5, lat: -38, ancho: 6100 }, null, null];
     for (const [k, veces, min, max] of [[1, 9, 170, 4500], [2, 2.3, 15, 3200]]) {
@@ -671,10 +689,16 @@ class TresD {
       const g = this.reg, n = g ? g.cuadros.length : 0;
       if (g) h = `${b('play', this.cargando || (this.anda ? '❚❚' : g.tieneHistoria ? '▶' : '▶ 90 min'), false, this.anda ? 'Pausar' : 'Ver la última hora y media')}${n > 1 ? `<input type="range" data-t="barra" min="0" max="${n - 1}" step="0.05" value="${this.i}" aria-label="Hora"/>` : ''}${b('todo', 'Mapa', false, 'Ver todo el mapa')}${n > 1 ? '' : b(enSuelo(this.o.z) ? 'subir' : 'bajar', enSuelo(this.o.z) ? 'Subir' : 'Al suelo')}${b('dentro', 'Núcleos', !!this.dentro)}${this.dentro ? '' : b('color', 'Colores', !!this.color)}${this.dentro ? `<div class="td-esc" role="img" aria-label="Lluvia estimada, de débil a muy fuerte"><small>Débil</small><i style="background:linear-gradient(90deg,${GRAD_LLUVIA})"></i><small>Muy fuerte</small></div>` : ''}`;
     }
-    else h = b('fondo', 'Paisaje', false, `Cambiar el paisaje (${FONDOS[this.tema].nombre})`) + b('card', 'Cardinales', this.cardinales, 'Puntos cardinales') + (matchMedia('(pointer: coarse)').matches ? b('brujula', 'Seguir el celular', !!this.sensor) : '') + (this.sensor ? b('calibrar', 'Calibrar') : '');
+    else h = b('fondo', 'Paisaje', this.eligiendo, 'Elegir el paisaje de fondo') + b('card', 'Cardinales', this.cardinales, 'Puntos cardinales') + (matchMedia('(pointer: coarse)').matches ? b('brujula', 'Seguir el celular', !!this.sensor) : '') + (this.sensor ? b('calibrar', 'Calibrar') : '');
+    if (this.modo === 'cielo' && this.eligiendo) {
+      const mini = (id: Fondo | '', f: Fondo | null, t: string) => `<button type="button" data-f="${id}" aria-pressed="${(this.tema ?? '') === id}">${f ? `<img src="${miniatura(f)}" alt="" width="80" height="52"/>` : '<i></i>'}<span>${t}</span></button>`;
+      h += `<div class="td-pais" role="group" aria-label="Paisaje de fondo">${mini('', this.zona, 'Mi zona')}${(Object.keys(FONDOS) as Fondo[]).map((f) => mini(f, f, FONDOS[f].nombre)).join('')}</div>`;
+    }
+    const corrido = c.querySelector('.td-pais')?.scrollLeft ?? 0;
     c.innerHTML = h;
+    if (corrido) c.querySelector('.td-pais')?.scrollTo(corrido, 0);
     const hora = this.modo === 'nubes' ? this.reg?.m.nubes ?? this.reg?.cuadros.at(-1)!.t : d && (d.r.nubes?.t ?? d.r.cuadros.at(-1)!.t);
-    this.q('.td-fte').innerHTML = hora && this.modo === 'nubes' ? `GOES-19 (NOAA), ${hhmm(hora)}. Tope medido; lo de abajo y la lluvia, estimado. Casas y árboles, dibujo. ${this.noche ? 'Luces: NASA Black Marble. ' : ''}<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>` : hora ? `Satélite GOES-19 de la NOAA, ${hhmm(hora)}. Altura medida; lo de abajo del tope y la lluvia, estimado. El paisaje es una foto de <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>, no es tu zona.` : '';
+    this.q('.td-fte').innerHTML = hora && this.modo === 'nubes' ? `GOES-19 (NOAA), ${hhmm(hora)}. Tope medido; lo de abajo y la lluvia, estimado. ${enSuelo(this.o.z) ? 'El paisaje es una foto de <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> parecida a la zona, no es el lugar. ' : ''}${this.noche ? 'Luces: NASA Black Marble. ' : ''}<a href="https://cloudless.eox.at" target="_blank" rel="noopener">EOxCloudless</a> (Copernicus Sentinel 2016 modificado), <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a>` : hora ? `Satélite GOES-19 de la NOAA, ${hhmm(hora)}. Altura medida; lo de abajo del tope y la lluvia, estimado. El paisaje es una foto de <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a>, no es tu zona.` : '';
   }
 
   // ---------- toques ----------
@@ -682,6 +706,13 @@ class TresD {
     const t = e.target as HTMLElement, m = t.closest<HTMLElement>('[data-m]')?.dataset.m as Modo | undefined, k = t.closest<HTMLElement>('[data-k]')?.dataset.k;
     const de = t.closest<HTMLElement>('[data-v]')?.dataset.v;
     if (de !== undefined) return this.mirarA(de);
+    const pa = t.closest<HTMLElement>('[data-f]')?.dataset.f;
+    if (pa !== undefined) {
+      this.tema = pa ? (pa as Fondo) : null;
+      try { if (pa) localStorage.setItem('nb.td.fondo', pa); else localStorage.removeItem('nb.td.fondo'); } catch { /* sin guardar */ }
+      void this.paisaje();
+      return this.controles();
+    }
     if (m) return void (m !== this.modo || m === 'nubes' ? this.ir(m) : 0);
     if (k !== undefined) {
       const c = this.carteles[Number(k)];
@@ -711,7 +742,7 @@ class TresD {
       case 'dentro': this.dentro = this.dentro ? 0 : 1; if (this.quieto) this.ve = this.dentro; break;
       case 'color': this.color = this.color ? 0 : 1; break;
       case 'card': this.cardinales = !this.cardinales; this.armar(); break;
-      case 'fondo': { const l = Object.keys(FONDOS) as Fondo[]; this.tema = l[(l.indexOf(this.tema) + 1) % l.length]; try { localStorage.setItem('nb.td.fondo', this.tema); } catch { /* sin guardar */ } void this.paisaje(); break; }
+      case 'fondo': this.eligiendo = !this.eligiendo; if (!this.zona) void zonaDe(this.a.lon, this.a.lat).then((z) => { this.zona = z; this.controles(); }); break;
       case 'brujula': return this.brujula();
       case 'calibrar': return this.calibrar();
       case 'centrar': return this.centrar();
@@ -889,6 +920,7 @@ class TresD {
       if (corrido > 25 + p.z * 0.2 || Math.abs(Math.log((p.z + 5) / (q.z + 5))) > 0.25 || Math.abs(((p.az - q.az + 540) % 360) - 180) > 30) this.armar();
       Object.assign(v, { ojo: [p.lon, p.lat, p.z], az: p.az, alt: p.alt, fov: CAMPO, ex: estirar(p.z), giro: 0 });
       if (this.dib) this.dib.lejos = Math.round(lejosDe(p.z));
+      if (p.z < 6) void this.paisaje();
       this.pisos();
     } else if (this.sensor?.mira) Object.assign(v, this.sensor.mira);
     else if (this.va) {
@@ -902,7 +934,8 @@ class TresD {
     this.ve += (this.dentro - this.ve) * Math.min(1, dt * 5);
     if (Math.abs(this.ve - this.dentro) < 0.005) this.ve = this.dentro;
     if (this.dib && !this.q('canvas').hidden) {
-      const ini = performance.now();
+      const ini = performance.now(), sube = lim((v.ojo[2] - 0.08) / 0.32, 0, 1);
+      this.dib.fijo = this.bien ? (vuela ? 1 - sube * sube * (3 - 2 * sube) : 1) : 0;
       const fino = !activo && performance.now() - this.movido > 220, hizo = this.dib.dibujar(v, this.escena(t, live), fino);
       this.ritmo((activo || performance.now() - this.movido < 60) && t - this.ult < 250 ? t - this.ult : performance.now() - ini);
       // La pasada fina tarda más a propósito: no cuenta para bajar la calidad.

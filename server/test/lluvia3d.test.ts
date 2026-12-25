@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { FONDOS, fondoDe } from '../../src/tresd/fondos.ts';
+import { clase, cuadro } from '../../src/tresd/zona.ts';
 import { horaViva, RATO } from '../../src/tresd/destellos.ts';
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
@@ -132,5 +133,18 @@ test('en vivo salen los rayos que hubo, ni uno más', () => {
 
 test('cada zona arranca con un paisaje parecido, y están las fotos', () => {
   for (const [lon, lat, f] of [[-58.4, -34.6, 'campo'], [-60.7, -31.6, 'campo'], [-64.5, -31.4, 'sierra'], [-66.85, -29.4, 'seco'], [-68.8, -32.9, 'seco'], [-65.3, -23.6, 'seco'], [-67.5, -45.8, 'seco'], [-57.6, -25.3, 'campo'], [-70.65, -33.45, 'campo'], [-51.2, -30, 'campo']] as const) assert.equal(fondoDe(lon, lat), f, `${lon},${lat}`);
-  for (const f of Object.keys(FONDOS)) for (const m of ['', '-m']) assert.ok(existsSync(new URL(`../../src/tresd/fondos/${f}${m}.webp`, import.meta.url)));
+  for (const f of Object.keys(FONDOS)) for (const m of ['', '-m', '-mini']) assert.ok(existsSync(new URL(`../../src/tresd/fondos/${f}${m}.webp`, import.meta.url)));
+});
+
+test('el paisaje del suelo sale del lugar: ciudad, barrio, playa o el de la región', () => {
+  const r = { altos: 0, lugares: 0, calles: 3, urbano: false, mar: false };
+  assert.equal(clase({ ...r, altos: 69, lugares: 6763, calles: 300, urbano: true }, -58.38, -34.6), 'ciudad');
+  assert.equal(clase({ ...r, altos: 5, lugares: 2827, calles: 229, urbano: true }, -68.84, -32.89), 'ciudad');
+  assert.equal(clase({ ...r, altos: 3, lugares: 1165, calles: 355, urbano: true }, -58.62, -34.65), 'barrio');
+  assert.equal(clase({ ...r, urbano: true }, -60.5, -37.8), 'barrio');
+  assert.equal(clase({ ...r, mar: true }, -57.05, -37.5), 'playa');
+  assert.equal(clase(r, -61.1, -34.5), 'campo');
+  assert.equal(clase(r, -67.85, -29.8), 'seco');
+  const c = cuadro(-58.62, -34.651);
+  assert.deepEqual([c.x, c.y], [5524, 9874]);
 });
