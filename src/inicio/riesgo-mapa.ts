@@ -173,6 +173,17 @@ export class FondoRiesgo {
       m.addLayer({ id: 'focos', type: 'circle', source: 'focos', paint: { 'circle-color': ['interpolate', ['linear'], ['get', 'n'], 1, '#ffb347', 10, '#ff7a1a', 40, '#ff2d1a'], 'circle-stroke-color': '#3a0a00', 'circle-stroke-width': 0.6, 'circle-radius': zoom(3, r(1), 8, r(2.6)) } }, 'vos');
     });
   }
+  /** Incendios que se siguen: un círculo por cada uno; o, si se eligió uno, los pedazos de suelo que se vieron con calor (`c` es el color y `r` el tamaño). */
+  seguidos(xs: { lon: number; lat: number; c: string; r: number }[] | null) {
+    this.cuando(() => {
+      const m = this.map, data: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: (xs ?? []).map(({ lon, lat, c, r }) => ({ type: 'Feature', properties: { c, r }, geometry: { type: 'Point', coordinates: [lon, lat] } })) }, src = m.getSource<GeoJSONSource>('seguidos');
+      if (src) return void src.setData(data);
+      if (!xs) return;
+      m.addSource('seguidos', { type: 'geojson', data });
+      m.addLayer({ id: 'seguidos-b', type: 'circle', source: 'seguidos', paint: { 'circle-color': ['get', 'c'], 'circle-opacity': 0.28, 'circle-blur': 0.7, 'circle-radius': zoom(3, ['*', ['get', 'r'], 2], 8, ['*', ['get', 'r'], 3.4]) } }, 'vos');
+      m.addLayer({ id: 'seguidos', type: 'circle', source: 'seguidos', paint: { 'circle-color': ['get', 'c'], 'circle-stroke-color': '#2a0a02', 'circle-stroke-width': 1.2, 'circle-radius': zoom(3, ['get', 'r'], 8, ['*', ['get', 'r'], 1.8]) } }, 'vos');
+    });
+  }
   /** Hacia dónde lleva el viento el humo de cada foco. */
   humo(xs: { x: [number, number][] }[] | null) {
     this.cuando(() => {
@@ -180,7 +191,7 @@ export class FondoRiesgo {
       if (src) return void src.setData(data);
       if (!xs) return;
       m.addSource('humo', { type: 'geojson', data, lineMetrics: true });
-      m.addLayer({ id: 'humo', type: 'line', source: 'humo', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-width': zoom(3, 5, 8, 18), 'line-blur': 2, 'line-gradient': ['interpolate', ['linear'], ['line-progress'], 0, 'rgba(235,238,245,.85)', 1, 'rgba(235,238,245,.12)'] } }, m.getLayer('focos') ? 'focos' : 'vos');
+      m.addLayer({ id: 'humo', type: 'line', source: 'humo', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-width': zoom(3, 5, 8, 18), 'line-blur': 2, 'line-gradient': ['interpolate', ['linear'], ['line-progress'], 0, 'rgba(235,238,245,.85)', 1, 'rgba(235,238,245,.12)'] } }, m.getLayer('seguidos-b') ? 'seguidos-b' : m.getLayer('focos') ? 'focos' : 'vos');
     });
   }
   /** Los tornados que ya pasaron, abajo del dedo. */

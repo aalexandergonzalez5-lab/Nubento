@@ -25,7 +25,7 @@ import { Movimientos } from './movimiento.ts';
 import { limpiarSiempre } from './limpieza.ts';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { FUENTE_LUGARES, buscar, cercaDe, ciudadesGrandes, vecinaDe } from './geo/buscar.ts';
+import { FUENTE_LUGARES, buscar, cercaDe, ciudadesGrandes, dondeQueda, vecinaDe } from './geo/buscar.ts';
 import { cazarAhora, cazarDia, type DatosCaza } from './caza.ts';
 import { vientoDeMapas } from './viento-rumbo.ts';
 import { createHash } from 'node:crypto';
@@ -70,6 +70,7 @@ import { RADIOS } from '../shared/relieve.ts';
 import { SAT_REGION } from '../shared/satelite.ts';
 import { HistoriaSat } from './providers/goes/historia.ts';
 import { countNear, SatTops } from './providers/goes/topes.ts';
+import { Incendios } from './providers/goes/incendios.ts';
 import { abiProcess, GoesSat } from './providers/goes/index.ts';
 import { CAMPOS, type CampoId } from '../shared/campos.ts';
 import type { VientosSat } from './providers/goes/vientos.ts';
@@ -365,6 +366,8 @@ export function createApi(opts: ApiOptions): Api {
   historiaClima?.start();
   const campo = mapasClima && new Campo(httpNet(), archivoDatos('campo/estado.bin'), trabajoAparte, () => mapasClima.response(), () => historiaClima?.lluviaAnual() ?? null);
   campo?.start();
+  const incendios = campo && new Incendios(httpGlm(), abiProcess().fuegos, archivoDatos('incendios/estado.json'), dondeQueda, (lon, lat) => campo.humoDesde(lon, lat));
+  incendios?.start();
   const sondeos = opts.sondeos && opts.polling ? new Sondeos(opts.sondeos.bajar, opts.sondeos.archivo) : null;
   void sondeos?.start();
   const estaciones = opts.estaciones && opts.polling ? new Estaciones(opts.estaciones.bajar, opts.estaciones.dir ?? null, (lon, lat, t) => opts.modelos?.superficie(lon, lat, t)?.temp ?? null) : null;
@@ -1087,6 +1090,12 @@ export function createApi(opts: ApiOptions): Api {
       if (path === '/api/clima/mapas') {
         const v = await mapasClima?.response();
         return v ? json(v, 200, { 'cache-control': 'public, max-age=1800' }) : json({ error: mapasClima ? 'Se están armando los mapas' : 'No está disponible en este servidor' }, mapasClima ? 503 : 404, { 'cache-control': 'no-store' });
+      }
+      if (path === '/api/incendios') {
+        if (!incendios) return json({ error: 'No está disponible en este servidor' }, 404, { 'cache-control': 'no-store' });
+        const v = incendios.response();
+        if (!v) void incendios.renovar();
+        return v ? json(v, 200, { 'cache-control': 'public, max-age=120' }) : json({ error: 'Se está armando' }, 503, { 'cache-control': 'no-store' });
       }
       if (path === '/api/clima/historia' || path === '/api/clima/enso-mapa' || path === '/api/campo/mapas' || path === '/api/campo/punto') {
         if (!historiaClima || !campo) return json({ error: 'No está disponible en este servidor' }, 404, { 'cache-control': 'no-store' });

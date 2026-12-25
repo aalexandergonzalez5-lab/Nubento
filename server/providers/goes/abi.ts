@@ -77,7 +77,7 @@ interface H5File {
 }
 
 let h5p: Promise<H5> | null = null;
-function h5(): Promise<H5> {
+export function h5(): Promise<H5> {
   h5p ??= import('h5wasm/node').then(async (m) => {
     const mod = await m.default.ready;
     return { File: m.default.File as unknown as H5['File'], FS: mod.FS as H5['FS'] };
@@ -85,7 +85,7 @@ function h5(): Promise<H5> {
   return h5p;
 }
 
-const num = (v: unknown, d: number) => {
+export const num = (v: unknown, d: number) => {
   const x = v && typeof v === 'object' && 'length' in (v as ArrayLike<number>) ? (v as ArrayLike<number>)[0] : v;
   return typeof x === 'number' && Number.isFinite(x) ? x : d;
 };

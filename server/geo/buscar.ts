@@ -42,6 +42,20 @@ const VECINAS = (vecinas.grupos as unknown as [string, string, string, [string, 
   });
 });
 /** La localidad vecina más cercana a un punto, a 20 km o menos (una ciudad a menos de 8 km gana a un paraje de al lado). */
+const RUMBO8 = ['norte', 'noreste', 'este', 'sudeste', 'sur', 'sudoeste', 'oeste', 'noroeste'];
+/** Dónde queda un punto en el campo: «Cerca de X, Provincia» o «A 40 km al sur de X, Provincia». null: a más de 120 km de todo lo que conocemos. */
+export function dondeQueda(lon: number, lat: number): string | null {
+  const k = Math.cos((lat * Math.PI) / 180) * 111.32;
+  let mejor: Lugar | null = null, d = 120;
+  for (const { l } of [...LIST, ...VECINAS]) {
+    if (Math.abs(l.lat - lat) > 1.1) continue;
+    const q = Math.hypot((l.lat - lat) * 110.57, (l.lon - lon) * k);
+    if (q < d) (d = q), (mejor = l);
+  }
+  if (!mejor) return null;
+  const n = `${mejor.nombre}, ${mejor.provincia}`;
+  return d <= 12 ? `Cerca de ${n}` : `A ${Math.round(d / 5) * 5} km al ${RUMBO8[Math.round(((Math.atan2((lon - mejor.lon) * k, (lat - mejor.lat) * 110.57) * 180) / Math.PI + 360) / 45) % 8]} de ${n}`;
+}
 export function vecinaDe(lon: number, lat: number): Lugar | null {
   const k = Math.cos((lat * Math.PI) / 180) * 111.32;
   let mejor: Lugar | null = null, d = 20;

@@ -1,14 +1,16 @@
 /** Pestaña «Incendios y sequía»: el peligro de cada día, a qué horas corre más el fuego, el humo, y cuánta agua falta. Está siempre, con Niño, con Niña o sin ninguno. */
+import type { IncendiosResponse } from '../../shared/incendios.ts';
 import type { MapasCampo, PuntoCampo } from '../../shared/campo.ts';
 import { GRILLA_CAMPO } from '../../shared/campo.ts';
 import type { ClimaResponse } from '../../shared/clima.ts';
 import type { HistoriaPunto } from '../../shared/historia-clima.ts';
 import { REGION, abre, type MapasClima } from '../../shared/mapas-clima.ts';
 import { nivelFwi } from '../../shared/fwi.ts';
-import { Armando, pideClima, pideJson, pideMapas, pidePunto, porQue, tablaHtml } from './campo-datos.ts';
+import { Armando, pideClima, pideIncendios, pideJson, pideMapas, pidePunto, porQue, tablaHtml } from './campo-datos.ts';
 import { COL_FWI, ESCALA_FWI, ESCALA_SECO, casiTreinta, diaDe, diasSeco, falta, fwiDias, giro, horaDe, lluviaQueViene, nivel, nombreDia, tabla, treinta } from './campo-texto.ts';
 import { filaEnsoHtml, filasEnso } from './historia-texto.ts';
 import { MapaCapas, type Capa, type Lugar } from './mapa-capas.ts';
+import { ESTADO, LEY_SEG, leyUno, distancia, fichaHtml, listaHtml, reloj } from './seguimiento.ts';
 import { CAPAS, abrir, enLugar, fechaCapa } from './mapas-clima-texto.ts';
 
 export class Incendios {
@@ -20,23 +22,35 @@ export class Incendios {
   private c: MapasClima | null = null;
   private abiertos = new Map<string, Int16Array>();
   private vez = 0;
+  private s: IncendiosResponse | null = null;
+  private uno: number | null = null;
+  private orden: 'fuertes' | 'cerca' = 'fuertes';
+  private todos = false;
+  private reloj: ReturnType<typeof setInterval> | null = null;
 
   constructor(host: HTMLElement, lugar: () => Lugar | null) {
     this.host = host;
     this.lugar = lugar;
-    host.innerHTML = '<h2>Incendios y sequía</h2><div data-f="zona" aria-live="polite"></div><h3>En toda la región</h3><p class="ini-sub">Tocá el mapa para ver ese lugar.</p><div data-f="mapa"></div><div data-f="nina"></div>';
-    this.mapa = new MapaCapas(this.q('mapa'), (s) => this.capas(s), (l) => { this.toque = l; this.zona(); }, -45.1);
+    host.innerHTML = '<h2>Incendios y sequía</h2><div data-f="mapa"></div><div data-f="seg" aria-live="polite"></div><h3 class="se-z">En tu zona</h3><div data-f="zona" aria-live="polite"></div><div data-f="nina"></div>';
+    this.mapa = new MapaCapas(this.q('mapa'), (s) => this.capas(s), (l, km, capa) => this.tocan(l, km, capa), -45.1);
+    host.addEventListener('click', (e) => this.boton(e.target as HTMLElement));
     host.addEventListener('click', (e) => { if ((e.target as HTMLElement).closest('[data-fv]')) { this.toque = null; this.zona(); } });
   }
   private q = (k: string) => this.host.querySelector<HTMLElement>(`[data-f="${k}"]`)!;
   private grilla(b: string) { let x = this.abiertos.get(b); if (!x) this.abiertos.set(b, (x = abre(b))); return x; }
   private capas(s: string): Capa[] {
     const { m, c } = this, out: Capa[] = [], now = Date.now();
+    if (this.s) {
+      const f = this.s.x.find((q) => q.id === this.uno), h = this.s.hora;
+      const fte = `Última mirada: ${reloj(h)}. Puede ser también una quema controlada. No es información oficial: ante un fuego, llamá a los bomberos (100 en Argentina). El satélite no ve los más chicos ni a través de las nubes, y la posición puede errar unos 3 km. Fuente: GOES-19, NOAA.`;
+      out.push(f ? { id: 'seg', n: 'Seguimiento', que: `${f.lugar}. Cada punto es un pedazo de suelo de 2 a 4 km que se vio con calor.`, fte, ley: leyUno(!!f.humo), humo: f.humo ? [{ x: f.humo }] : [], seguidos: f.px.map(([lon, lat, , z]) => ({ lon, lat, r: 6, c: h - z < 3600_000 ? '#ffe14d' : h - z < 6 * 3600_000 ? '#ff6a1f' : '#8f1d14' })).reverse() }
+        : { id: 'seg', n: 'Seguimiento', que: 'Los incendios que ve el satélite, seguidos cada 10 minutos. Tocá uno para ver cómo viene.', fte, ley: LEY_SEG, seguidos: [...this.s.x].sort((a, b) => a.mw - b.mw).map((q) => ({ lon: q.lon, lat: q.lat, c: ESTADO[q.estado].c, r: q.estado === 'sin' ? 3 : 4 + Math.min(6, Math.sqrt(q.mw) / 5) })) });
+    }
     if (m?.fwi.length) {
       const d = m.fwi.find((q) => q.dia === s) ?? m.fwi[0];
       out.push({ id: 'peligro', n: 'Peligro', sub: m.fwi.map((q) => [q.dia, nombreDia(q.dia, now)]), que: 'Qué tan fácil prendería y avanzaría un fuego, por lo seco que está todo, el calor, la humedad y el viento. No dice que vaya a haber uno.', fte: `El valor del medio entre ${d.de} modelos. Índice canadiense FWI con los niveles de Copernicus (EFFIS). En la estepa patagónica hay pocas plantas: ahí un nivel alto no pesa igual que en un bosque o un pastizal. Cuenta de Nubento; el nivel oficial lo da el servicio de manejo del fuego de cada lugar.`, pinta: { id: `p${d.dia}`, x: this.grilla(d.b), g: GRILLA_CAMPO, e: ESCALA_FWI } });
     }
-    if (c?.fuegos) out.push({ id: 'humo', n: 'Fuegos y humo', que: 'Los puntos calientes que vio el satélite, y en blanco hacia dónde lleva el viento el humo de los más grandes en las próximas 12 horas.', fte: `${fechaCapa(c, 'fuegos')}. Puede ser también una quema controlada, un volcán o el gas de Vaca Muerta. El humo es una estimación de Nubento con el viento del ECMWF cerca del suelo. Fuente: ${CAPAS.fuegos.fte}.`, focos: c.fuegos.x, humo: m?.humo, ley: '<div class="mc-fl"><span><i></i>Pocos</span><span><i class="g"></i>Muchos juntos</span><span><i class="h"></i>Hacia dónde va el humo</span></div>' });
+    if (c?.fuegos) out.push({ id: 'humo', n: 'Puntos de calor', que: 'Los puntos calientes que vio el satélite, y en blanco hacia dónde lleva el viento el humo de los más grandes en las próximas 12 horas.', fte: `${fechaCapa(c, 'fuegos')}. Puede ser también una quema controlada, un volcán o el gas de Vaca Muerta. El humo es una estimación de Nubento con el viento del ECMWF cerca del suelo. Fuente: ${CAPAS.fuegos.fte}.`, focos: c.fuegos.x, humo: m?.humo, ley: '<div class="mc-fl"><span><i></i>Pocos</span><span><i class="g"></i>Muchos juntos</span><span><i class="h"></i>Hacia dónde va el humo</span></div>' });
     if (m?.seco) out.push({ id: 'seco', n: 'Días sin lluvia', que: 'Cuántos días seguidos lleva cada lugar sin 5 mm en un día.', fte: 'Con la lluvia que calculó el ECMWF cada día: una tormenta chica puede no estar.', pinta: { id: `s${m.seco.dia}`, x: this.grilla(m.seco.b), g: GRILLA_CAMPO, e: ESCALA_SECO } });
     for (const k of ['campo', 'suelo', 'plantas'] as const) {
       const d = c?.[k];
@@ -44,14 +58,54 @@ export class Incendios {
     }
     return out;
   }
-  soltar() { this.mapa.soltar(); }
+  soltar() { if (this.reloj) clearInterval(this.reloj); this.reloj = null; this.mapa.soltar(); }
+  private boton(t: HTMLElement) {
+    const b = t.closest<HTMLElement>('button');
+    if (!b) return;
+    if (b.dataset.si) this.elige(Number(b.dataset.si));
+    else if ('sv' in b.dataset) this.elige(null);
+    else if (b.dataset.so) { this.orden = b.dataset.so as 'fuertes' | 'cerca'; this.seg(); }
+    else if ('sm' in b.dataset) { this.todos = true; this.seg(); }
+    // Con otra capa puesta, la lista de incendios no va.
+    else if (b.dataset.kc) { this.uno = null; this.dibuja(); }
+  }
+  private elige(id: number | null) {
+    const f = this.s?.x.find((q) => q.id === id) ?? null;
+    this.uno = f?.id ?? null;
+    this.dibuja();
+    this.mapa.ir(f);
+    if (f) this.host.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+  private tocan(l: Lugar, km: number, capa: string) {
+    if (capa === 'seg' && this.s) {
+      if (this.uno !== null) return;
+      const f = this.s.x.map((q) => ({ q, d: distancia(q, l) })).sort((a, b) => a.d - b.d)[0];
+      if (f && f.d <= km) return this.elige(f.q.id);
+    }
+    this.toque = l;
+    this.zona();
+  }
+  private seg() {
+    const s = this.s, e = this.q('seg'), f = s?.x.find((q) => q.id === this.uno);
+    e.hidden = this.mapa.actual !== 'seg';
+    if (s && !e.hidden) e.innerHTML = f ? fichaHtml(f, this.lugar(), Date.now()) : listaHtml(s, this.orden, this.lugar(), this.todos, Date.now());
+  }
+  private pideSeg() {
+    void pideIncendios().then((s) => {
+      this.s = s;
+      if (!s.x.some((q) => q.id === this.uno)) this.uno = null;
+      this.dibuja();
+    }).catch((e) => { if (e instanceof Armando) setTimeout(() => this.host.offsetParent && this.pideSeg(), 25_000); });
+  }
   ver() {
+    this.pideSeg();
+    this.reloj ??= setInterval(() => { if (!document.hidden && this.host.offsetParent) this.pideSeg(); }, 5 * 60_000);
     void pideMapas().then((m) => { this.m = m; this.dibuja(); }).catch((e) => { if (e instanceof Armando) setTimeout(() => this.host.offsetParent && this.ver(), 25_000); });
     void pideClima().then((c) => { this.c = c; this.dibuja(); if (this.host.offsetParent) this.zona(); }).catch(() => undefined);
     this.dibuja();
     this.zona();
   }
-  private dibuja() { if (this.host.offsetParent && (this.m || this.c)) { this.mapa.ver(); this.mapa.marcas(this.lugar(), this.toque); } }
+  private dibuja() { if (this.host.offsetParent && (this.m || this.c || this.s)) { this.mapa.ver(); this.seg(); this.mapa.marcas(this.lugar(), this.toque); } }
   private zona() {
     const l = this.toque ?? this.lugar(), z = this.q('zona'), n = ++this.vez;
     this.mapa.marcas(this.lugar(), this.toque);
@@ -62,7 +116,7 @@ export class Incendios {
   }
   private html(p: PuntoCampo, l: Lugar): string {
     const now = Date.now(), ds = fwiDias(p, now), hoy = ds[0], out: string[] = [];
-    if (this.toque) out.push(`<p class="ini-sub">Donde tocaste. ${this.lugar() ? '<button type="button" class="hi-v" data-fv>Volver a mi zona</button>' : ''}</p>`);
+    if (this.toque) out.push(`<p class="ini-sub">Es el lugar que tocaste en el mapa. ${this.lugar() ? '<button type="button" class="hi-v" data-fv>Volver a mi zona</button>' : ''}</p>`);
     if (hoy) {
       const peor = ds.reduce((a, b) => (b.v > a.v ? b : a)), k = nivelFwi(hoy.v);
       out.push(`<div class="ca-h" style="--c:${COL_FWI[k]}"><span>Peligro de incendio ${nombreDia(hoy.dia, now).toLowerCase()}</span><b>${nivel(hoy.v)}</b>${peor !== hoy && nivelFwi(peor.v) > k ? `<em>El peor día: ${nombreDia(peor.dia, now).toLowerCase()}, ${nivel(peor.v).toLowerCase()}</em>` : ''}</div>
