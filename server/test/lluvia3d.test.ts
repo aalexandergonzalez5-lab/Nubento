@@ -6,7 +6,8 @@ import { BLANCO, LL_H, LL_W } from '../../shared/mapa3d.ts';
 import { SAT_GRID as G, satCode } from '../../shared/satelite.ts';
 import { TIPOS } from '../../shared/tipo-precip.ts';
 import { copos } from '../../src/tresd/copos.ts';
-import { arbol, canal } from '../../src/tresd/rayos.ts';
+import { Destellos, MAX_LUCES } from '../../src/tresd/destellos.ts';
+import { arbol, canal, mega } from '../../src/tresd/rayos.ts';
 import { GlmFeed } from '../providers/glm/index.ts';
 import { Relieve } from '../relieve.ts';
 
@@ -67,4 +68,44 @@ test('copos: el ruido de las nubes ocupa todo el rango y se repite sin costura',
   for (let y = 0; y < N; y++) for (let z = 0; z < N; z++) (costura += Math.abs(en(N - 1, y, z) - en(N, y, z))), (adentro += Math.abs(en(7, y, z) - en(8, y, z)));
   assert.ok(costura < adentro * 1.6, `${costura} ${adentro}`);
   assert.ok(Math.min(...c) < 10 && Math.max(...c) > 245);
+});
+
+const MEGA = { t: '2026-12-25T05:00:00.000Z', s: 2, km: 150, lon: -59.2, lat: -32, a: [-60, -32] as [number, number], b: [-58.4, -32] as [number, number], parts: 3, pts: [[-60, -32, 0], [-59.85, -32, 0.5], [-58.55, -32, 1.5], [-58.4, -32, 2]] as [number, number, number][], edges: [[0, 1], [2, 1], [2, 3]] as [number, number][] };
+const lugar = () => ({ h: 7, tope: 14 }), vista = { ojo: [-59.2, -33.5, 60] as [number, number, number], az: 0, alt: -15, fov: 50, ex: 3 };
+
+test('megarrayo en 3D: va de donde empezó a donde terminó, dentro de la nube, y no toca el suelo', () => {
+  const ts = mega(MEGA, lugar);
+  assert.ok(ts.length > 20 && ts.every((t) => t.a[2] >= 1.2 && t.b[2] >= 1.2 && t.a[2] <= 14 && t.b[2] <= 14 && t.tono >= 1 && t.tono <= 2));
+  // Lo que se prende primero está al oeste y lo último al este.
+  const oeste = Math.min(...ts.map((t) => t.k)), este = Math.max(...ts.map((t) => t.k));
+  assert.ok(ts.find((t) => t.k === oeste)!.a[0] < -60 && ts.find((t) => t.k === este)!.a[0] > 40);
+  // El tramo donde el satélite no vio luz (más de 20 km) va fino.
+  assert.ok(ts.some((t) => t.g < 0.4 && Math.abs(t.a[0]) < 60) && ts.some((t) => t.g > 2));
+  assert.deepEqual(mega(MEGA, lugar), ts);
+});
+
+test('destellos: en la animación cada megarrayo sale a su hora, avanza y se apaga', () => {
+  const d = new Destellos(lugar), ms = [{ t: 100, f: MEGA }], nada = () => [];
+  d.avanzar(0, 0, vista, nada, ms); d.avanzar(1, 90, vista, nada, ms);
+  assert.equal(d.carteles(1).length, 0);
+  d.avanzar(2, 110, vista, nada, ms);
+  const a = d.trazos(2.2, vista.ojo).length, b = d.trazos(3.2, vista.ojo).length;
+  assert.ok(a > 0 && b > a && a % 9 === 0);
+  assert.match(d.carteles(2.2)[0].t, /^Megarrayo de 150 km · /);
+  assert.ok(d.luz(2.5, vista.ojo).length);
+  d.avanzar(9, 120, vista, nada, ms);
+  assert.equal(d.trazos(9, vista.ojo).length, 0);
+  assert.equal(d.luz(9, vista.ojo).length, 0);
+});
+
+test('destellos: muchos rayos prenden la nube por zonas, sin pasarse, y no más de dos veces por segundo', () => {
+  const xs = Array.from({ length: 900 }, (_, k): [number, number, number] => [-61 + (k % 30) * 0.12, -33 + Math.floor(k / 30) * 0.12, k]);
+  const d = new Destellos(lugar);
+  let veces = 0;
+  const entre = () => (veces++, xs);
+  for (let s = 0; s <= 2; s += 0.05) { d.avanzar(s, s * 100, vista, entre, []); const l = d.luz(s, vista.ojo); assert.ok(l.length <= MAX_LUCES * 4 && l.every((x, k) => k % 4 !== 3 || (x > 0 && x <= 1.3))); }
+  assert.ok(veces >= 3 && veces <= 4, String(veces));
+  // Quieto en una hora: prendida pareja, sin rayos dibujados.
+  d.fijos(xs, vista);
+  assert.ok(d.luz(50, vista.ojo).length > 0 && !d.trazos(50, vista.ojo).length);
 });

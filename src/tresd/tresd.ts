@@ -8,7 +8,7 @@ import { rainWord, rrValue } from '../../shared/lluvia.ts';
 import { PERFIL, PERFIL_H, PERFIL_W, TECHO, type Rayos3D } from '../../shared/mapa3d.ts';
 import { MOV_H, MOV_W } from '../../shared/movimiento.ts';
 import { NUBE, type NubeId } from '../../shared/nubes.ts';
-import { SAFE_KM } from '../../shared/rayos.ts';
+import { SAFE_KM, type LongFlashesResponse, type LongFlashMark } from '../../shared/rayos.ts';
 import { aKm, altoVisto, enderezar, punos, relieve, type RelieveResponse } from '../../shared/relieve.ts';
 import { SAT_REGION, irEnhanced, satCode } from '../../shared/satelite.ts';
 import type { Astro } from '../inicio/astro.ts';
@@ -19,11 +19,11 @@ import { deliver } from '../ui/entregar.ts';
 import { markSvg } from '../ui/marca.ts';
 import { ICO, trazo } from '../ui/salida.ts';
 import { Dibujo, desdeOjo, matriz, proyectar, type Caja, type Escena, type Lamina, type V3, type Vista } from './gl.ts';
-import { canal, type Tramo } from './rayos.ts';
+import { Destellos, PULSO, type Rayo } from './destellos.ts';
 import { Region } from './region.ts';
 import { Sensores } from './sensores.ts';
 import { Suelo } from './suelo.ts';
-import { CAMPO, CIUDADES, SUELO_KM, acercar, alCentro, arrastrar, correr, elevar, enSuelo, estirar, girar, limitar, mirando, nivel, todo, velocidad, viaje, type Ojo } from './vuelo.ts';
+import { CAMPO, CERCA_KM, CIUDADES, SUELO_KM, acercar, alCentro, arrastrar, correr, elevar, enSuelo, estirar, girar, limitar, mirando, nivel, todo, velocidad, viaje, volar, type Ojo } from './vuelo.ts';
 import './tresd.css';
 
 export type Modo = 'camara' | 'cielo' | 'nubes';
@@ -133,10 +133,17 @@ class TresD {
   private elegido: Cartel | null = null;
   private lentos = 0;
   private escala = 1;
-  private luz = { t: 0, l: [] as number[] };
-  /** Rayos con su recorrido, por imagen, y los que se están dibujando ahora. */
+  /** Rayos con su recorrido, por imagen; los megarrayos de las últimas horas, y lo que se está viendo ahora. */
   private formas = new Map<number, Rayos3D | null>();
-  private canales: { lon: number; lat: number; tramos: Tramo[] }[] = [];
+  private megas: LongFlashMark[] = [];
+  private des = new Destellos((lon, lat) => { const h = this.h20(lon, lat) / 1000; return { h, tope: Math.max(this.tope(lon, lat), h + 1.5) }; });
+  /** Cuándo sale el próximo megarrayo en vivo (s) y cuál le toca. */
+  private sale = 0;
+  private cual = 0;
+  /** La persona ya giró la cámara: no se la vuelve a acomodar sola. */
+  private libre = false;
+  /** Lo que sigue girando al soltar el dedo (píxeles por segundo). */
+  private envion = [0, 0];
   /** «Núcleos»: 0 apagado, 1 prendido; `ve` va de uno al otro de a poco. */
   private dentro = 0;
   private ve = 0;
@@ -151,7 +158,7 @@ class TresD {
     this.el.setAttribute('role', 'dialog');
     this.el.setAttribute('aria-label', 'El cielo en 3D');
     this.el.tabIndex = -1;
-    this.el.innerHTML = `<video class="td-v" muted playsinline hidden></video><canvas class="td-c"></canvas><div class="td-ls"></div><i class="td-mira" hidden></i>
+    this.el.innerHTML = `<video class="td-v" muted playsinline hidden></video><canvas class="td-c"></canvas><div class="td-ls"></div><div class="td-megas"></div><i class="td-mira" hidden></i>
       <div class="td-top"><button type="button" class="td-b" data-t="x" aria-label="Cerrar">✕</button><div class="td-med"><div class="td-rumbo" aria-live="off"></div><button type="button" class="td-cinta" data-t="norte" aria-label="Brújula"><div>${Array.from({ length: 25 }, (_, k) => `<b${k % 8 === 4 ? ' class="td-n"' : ''} style="left:${(k * 45 - 180) * GRADO_PX}px">${['S', 'SO', 'O', 'NO', 'N', 'NE', 'E', 'SE'][k % 8]}</b>`).join('')}</div></button></div><button type="button" class="td-b" data-t="foto" aria-label="Guardar una foto">${trazo(ICO.bajar, 21)}</button></div>
       <div class="td-aviso" role="status" hidden></div>
       <div class="td-intro" hidden></div>
@@ -227,6 +234,7 @@ class TresD {
   private async traerFormas(t: number) {
     if (this.quieto || this.formas.has(t)) return;
     this.formas.set(t, null);
+    if (!this.megas.length) void fetch('/api/rayos/largos?min=180').then((r) => (r.ok ? r.json() : null)).then((x: LongFlashesResponse | null) => { if (x) this.megas = x.flashes.filter((f) => f.km >= x.megaKm && f.pts?.length); }).catch(() => undefined);
     const x = (await fetch(`/api/satelite/mapa3d/rayos?t=${t}`).then((r) => (r.ok ? r.json() : null)).catch(() => null)) as Rayos3D | null;
     if (x) this.formas.set(t, x);
     else this.formas.delete(t);
@@ -263,6 +271,7 @@ class TresD {
     this.q('.td-ficha').innerHTML = this.ultima = (vuela ? this.reg : this.d) ? '' : '<p class="td-carga">Buscando las nubes en el satélite…</p>';
     this.viaje = null;
     this.anda = false;
+    this.des.borrar();
     if (!vuela) Object.assign(this.v, { ojo: [this.a.lon, this.a.lat, SUELO_KM], ex: 1, giro: 0, fov: 62 });
     this.aviso(null);
     this.armar();
@@ -318,6 +327,8 @@ class TresD {
     if (r.mov) this.dib?.mov(r.mov, MOV_W, MOV_H);
   }
   private ir_a(b: Ojo, ms = 1600) {
+    this.libre = false;
+    this.envion = [0, 0];
     if (this.quieto) this.o = b;
     else this.viaje = { a: { ...this.o }, b, t: 0, ms };
     this.pedir();
@@ -512,6 +523,14 @@ class TresD {
     const ls = this.q('.td-ls').children as HTMLCollectionOf<HTMLElement>, puestos: number[][] = [], abajo = h - this.q('.td-ab').offsetHeight, cielo = this.modo !== 'nubes', [x0, y0] = this.casa();
     // Los puntos cardinales van sobre el horizonte; si se apunta más alto, suben para que siempre se vean.
     const card = Math.tan(Math.max(0, v.alt - 5) * RAD) * 1e4;
+    const mg = this.des.carteles(performance.now() / 1000).flatMap((m) => { const p = proyectar(M, v, [...desdeOjo(v.ojo, m.lon, m.lat), m.z]); return p && p[0] > 0 && p[0] < 1 && p[1] > 0 && p[1] * h < abajo - 20 ? [{ t: m.t, x: lim(p[0] * w, 100, w - 100), y: Math.max(118, p[1] * h) }] : []; }), caja = this.q('.td-megas');
+    while (caja.children.length > mg.length) caja.lastElementChild!.remove();
+    mg.forEach((m, k) => {
+      const e = (caja.children[k] ?? caja.appendChild(document.createElement('div'))) as HTMLElement;
+      if (e.textContent !== m.t) e.textContent = m.t;
+      e.style.transform = `translate(${m.x.toFixed(1)}px,${m.y.toFixed(1)}px) translate(-50%,-50%)`;
+      puestos.push([m.x, m.y, 96, 36]);
+    });
     this.carteles.forEach((c, k) => {
       const e = ls[k];
       if (!e) return;
@@ -542,7 +561,7 @@ class TresD {
     if (vuela) {
       const t = this.reg!.cuadros[Math.round(this.i)].t, y = this.a.yo;
       if (e) h = uno(e.tipo, { ...e, d: y ? Math.hypot(...desdeOjo([y.lon, y.lat, 0], e.x, e.y)) : 0 }, `A las ${hhmm(t)}`, e.tipo !== 'cb' ? 'No' : e.rayos && e.rayos >= 0.5 ? `${Math.round(e.rayos)}/min` : 'Pocos').replace(y ? '\0' : /<div><dt>Distancia.*?<\/div>/, '').replace('</dl>', `${e.tipo === 'cb' ? llueve(e) : ''}</dl>`).replace(VER, `<button type="button" class="td-ver" data-t="${enSuelo(this.o.z) ? 'aire' : 'abajo'}">${enSuelo(this.o.z) ? 'Desde el aire' : 'Desde el suelo'}</button>`);
-      else if (!this.usado) h = `<p class="td-pie">${matchMedia('(pointer: coarse)').matches ? 'Arrastrá para moverte y juntá los dedos para alejarte.' : 'Arrastrá para moverte y usá la rueda para acercarte; con el botón derecho girás.'} Al acercarte del todo llegás al suelo.</p>`;
+      else if (!this.usado) h = `<p class="td-pie">${matchMedia('(pointer: coarse)').matches ? 'Con un dedo mirás para todos lados y con dos te movés y te acercás. La palanca vuela hacia donde mirás.' : 'Arrastrá para mirar para todos lados, usá la rueda para acercarte y el botón derecho para moverte. La palanca vuela hacia donde mirás.'}</p>`;
     } else if (!d!.cielo) h = '<p class="td-pie">Todavía no llegó la altura de las nubes: se ven solo las altas, sin el nombre.</p>';
     else if (e) h = uno(e.tipo, e, `Al ${rumbo(e.az)}, ${punos(altoVisto((e.techo + e.piso) / 2, e.d))}${e.tapada ? '. Atrás de otra nube' : ''}`, tapa(e.tau));
     else {
@@ -626,11 +645,11 @@ class TresD {
   }
   private tecla = (e: KeyboardEvent) => {
     if (e.key === 'Escape') return history.state?.td ? history.back() : this.cerrar();
-    if (this.modo === 'nubes' && (e.key === '+' || e.key === '-')) { this.tocado(); acercar(this.o, e.key === '+' ? 0.8 : 1.25); return this.pedir(); }
+    if (this.modo === 'nubes' && (e.key === '+' || e.key === '-')) { this.tocado(); acercar(this.o, e.key === '+' ? 0.8 : 1.25, this.libre); return this.pedir(); }
     const p = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
     if (!p || (e.target as HTMLElement).tagName === 'INPUT') return;
     e.preventDefault();
-    if (this.modo !== 'nubes' || e.shiftKey) return this.mover(p[0] * -28, p[1] * 28, true);
+    if (this.modo !== 'nubes' || e.shiftKey) return this.mover(p[0] * -28, p[1] * 28, 'mirar');
     this.tocado();
     correr(this.o, p[1] * velocidad(this.o.z) * 0.12, 0);
     this.o.az += p[0] * 3;
@@ -639,9 +658,9 @@ class TresD {
   };
   private gestos() {
     const ps = new Map<number, [number, number]>(), z = this.el;
-    let lejos = 0;
+    let lejos = 0, ult = 0;
     const libre = (e: PointerEvent) => !(e.target as HTMLElement).closest('.td-ab, .td-top, .td-intro, .td-palanca, .td-alza');
-    z.addEventListener('pointerdown', (e) => { if (libre(e)) { ps.set(e.pointerId, [e.clientX, e.clientY]); lejos = 0; } });
+    z.addEventListener('pointerdown', (e) => { if (libre(e)) { ps.set(e.pointerId, [e.clientX, e.clientY]); lejos = 0; ult = e.timeStamp; this.envion = [0, 0]; } });
     addEventListener('pointermove', this.mueve = (e) => {
       const a = ps.get(e.pointerId);
       if (!a) return;
@@ -653,19 +672,32 @@ class TresD {
           // Girar los dos dedos gira el mapa; subirlos o bajarlos inclina la mirada.
           const g = Math.atan2(e.clientY - o[1], e.clientX - o[0]) - Math.atan2(a[1] - o[1], a[0] - o[0]);
           this.o.az -= (((g / RAD + 540) % 360) - 180);
-          girar(this.o, 0, dy * 0.6, innerHeight);
+          // De cerca, los dos dedos juntos mueven; de lejos, donde uno ya arrastra el mapa, inclinan.
+          if (this.o.z < CERCA_KM) arrastrar(this.o, dx / 2, dy / 2, innerHeight);
+          else girar(this.o, 0, dy * 0.3, innerHeight);
         }
-      } else if (e.shiftKey || e.buttons === 2) this.mover(dx, dy, true);
-      else this.mover(dx, dy);
+      } else {
+        const otro = e.shiftKey || e.buttons === 2, mira = this.o.z < CERCA_KM !== otro, s = Math.max(8, e.timeStamp - ult) / 1000;
+        this.mover(dx, dy, mira ? 'mirar' : 'mover');
+        if (mira && this.modo === 'nubes') this.envion = [this.envion[0] * 0.5 + (dx / s) * 0.5, this.envion[1] * 0.5 + (dy / s) * 0.5];
+      }
+      ult = e.timeStamp;
       lejos += Math.abs(dx) + Math.abs(dy);
       if (lejos > 12 && this.elegido && this.modo !== 'nubes') this.elegido = null;
       ps.set(e.pointerId, [e.clientX, e.clientY]);
     });
-    addEventListener('pointerup', this.suelta = (e) => void ps.delete(e.pointerId));
+    addEventListener('pointerup', this.suelta = (e) => {
+      if (!ps.delete(e.pointerId)) return;
+      // Al soltar sigue girando un poquito, solo si el dedo venía en movimiento.
+      if (ps.size || e.timeStamp - ult > 60 || this.quieto) this.envion = [0, 0];
+      this.soltado = !ps.size;
+      this.pedir();
+    });
     addEventListener('pointercancel', this.suelta);
     z.addEventListener('contextmenu', (e) => this.modo === 'nubes' && e.preventDefault());
     z.addEventListener('wheel', (e) => { if (!libre(e as unknown as PointerEvent)) return; e.preventDefault(); this.zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
   }
+  private soltado = false;
   private mueve: (e: PointerEvent) => void = () => undefined;
   private suelta: (e: PointerEvent) => void = () => undefined;
   /** La persona tomó el mando: se corta el viaje y se va la ayuda. */
@@ -675,16 +707,18 @@ class TresD {
     this.movido = performance.now();
   }
   private zoom(k: number) {
-    if (this.modo === 'nubes') { this.tocado(); acercar(this.o, k); }
+    if (this.modo === 'nubes') { this.tocado(); acercar(this.o, k, this.libre); }
     else if (this.modo !== 'camara') this.v.fov = lim(this.v.fov * k, 22, 85);
     this.pedir();
   }
-  private mover(dx: number, dy: number, mirar = false) {
+  private mover(dx: number, dy: number, como: 'mirar' | 'mover' = 'mirar') {
     this.movido = performance.now();
     const g = this.v.fov / innerHeight;
     if (this.modo === 'nubes') {
       this.tocado();
-      (mirar ? girar : arrastrar)(this.o, dx, dy, innerHeight);
+      this.soltado = false;
+      if (como === 'mirar') this.libre = true;
+      (como === 'mirar' ? girar : arrastrar)(this.o, dx, dy, innerHeight);
     } else if (this.sensor?.mira) this.sensor.ajuste = lim(this.sensor.ajuste - dx * g, -180, 180);
     else {
       this.v.az = (this.v.az - dx * g + 360) % 360;
@@ -692,7 +726,7 @@ class TresD {
     }
     this.pedir();
   }
-  /** La palanca para avanzar y doblar, y los botones para subir y bajar mientras se los aprieta. */
+  /** La palanca para volar hacia donde se mira y de costado, y los botones para subir y bajar mientras se los aprieta. */
   private mandos() {
     const p = this.q('.td-palanca'), i = p.firstElementChild as HTMLElement, R = 34;
     const lleva = (e: PointerEvent) => {
@@ -709,7 +743,7 @@ class TresD {
     for (const b of this.el.querySelectorAll<HTMLElement>('[data-z]')) {
       b.addEventListener('pointerdown', (e) => { b.setPointerCapture(e.pointerId); this.sube = Number(b.dataset.z); this.tocado(); this.pedir(); });
       for (const n of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) b.addEventListener(n, () => (this.sube = 0));
-      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { this.tocado(); elevar(this.o, b.dataset.z === '1' ? 1.4 : 0.7); this.pedir(); } });
+      b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { this.tocado(); elevar(this.o, b.dataset.z === '1' ? 1.4 : 0.7, this.libre); this.pedir(); } });
     }
   }
 
@@ -729,7 +763,7 @@ class TresD {
   }
   private paso = (t: number) => {
     this.pedido = 0;
-    const vuela = this.modo === 'nubes', dt = this.antes ? Math.min(0.1, (t - this.antes) / 1000) : 0, v = this.v, mando = !!this.sube || !!this.palanca[0] || !!this.palanca[1];
+    const vuela = this.modo === 'nubes', dt = this.antes ? Math.min(0.1, (t - this.antes) / 1000) : 0, v = this.v, mando = !!this.sube || !!this.palanca[0] || !!this.palanca[1], gira = vuela && this.soltado && !!(this.envion[0] || this.envion[1]);
     if (vuela) {
       const o = this.o, j = this.viaje;
       if (this.anda && this.reg) {
@@ -747,10 +781,18 @@ class TresD {
       } else if (mando) {
         const [x, y] = this.palanca;
         this.movido = t;
-        correr(o, y * Math.abs(y) * velocidad(o.z) * dt, 0);
-        o.az += x * Math.abs(x) * 60 * dt;
-        if (this.sube) elevar(o, Math.exp(this.sube * 1.7 * dt));
+        // Desde muy arriba la palanca corre el mapa; de cerca se vuela para donde se mira, también para arriba y para abajo.
+        const v = velocidad(o.z) * dt, a = y * Math.abs(y) * v, b = x * Math.abs(x) * v * 0.7;
+        if (o.z < CERCA_KM) volar(o, a, b);
+        else correr(o, a, b);
+        if (this.sube) elevar(o, Math.exp(this.sube * 1.7 * dt), this.libre);
         limitar(o);
+      }
+      if (gira) {
+        this.movido = t;
+        girar(o, this.envion[0] * dt, this.envion[1] * dt, innerHeight);
+        const f = Math.exp(-dt * 5);
+        this.envion = Math.hypot(...this.envion) * f < 12 ? [0, 0] : [this.envion[0] * f, this.envion[1] * f];
       }
       const p = this.o, q = this.armadoEn, corrido = Math.hypot(...desdeOjo([q.lon, q.lat, 0], p.lon, p.lat));
       if (enSuelo(p.z) !== this.abajo) { this.abajo = !this.abajo; this.controles(); }
@@ -760,7 +802,7 @@ class TresD {
     } else if (this.sensor?.mira) Object.assign(v, this.sensor.mira);
     if (this.modo === 'camara') v.fov = this.campoCamara();
     // En vivo: los rayos de los últimos minutos, mirando la imagen de ahora.
-    const w = innerWidth, h = innerHeight, live = !this.quieto && this.modo !== 'camara' && (vuela ? !!this.reg && !this.anda && this.i > this.reg.cuadros.length - 1.05 : !!this.d?.rayos.length), activo = !!this.viaje || this.anda || mando || (vuela && Math.abs(this.ve - this.dentro) > 0.005);
+    const w = innerWidth, h = innerHeight, live = !this.quieto && this.modo !== 'camara' && (vuela ? !!this.reg && !this.anda && this.i > this.reg.cuadros.length - 1.05 : !!this.d?.rayos.length), activo = !!this.viaje || this.anda || mando || gira || (vuela && Math.abs(this.ve - this.dentro) > 0.005);
     this.ve += (this.dentro - this.ve) * Math.min(1, dt * 5);
     if (Math.abs(this.ve - this.dentro) < 0.005) this.ve = this.dentro;
     if (this.dib && !this.q('canvas').hidden) {
@@ -779,7 +821,7 @@ class TresD {
     this.antes = t;
     if (activo) this.pedir();
     // Los rayos en vivo no necesitan más de 15 cuadros por segundo: cuida la batería.
-    else if (live) { clearTimeout(this.espera); this.espera = window.setTimeout(() => this.pedir(), this.lluviaAca()[0] > 0.3 ? 36 : 66); }
+    else if (live) { clearTimeout(this.espera); this.espera = window.setTimeout(() => this.pedir(), this.lluviaAca()[0] > 0.3 || this.des.carteles(t / 1000).length ? 36 : 66); }
     else this.antes = 0;
   };
   /** Si el equipo no llega, primero baja la definición y después el detalle de las nubes. */
@@ -818,68 +860,52 @@ class TresD {
     const i = Math.floor(((lon - c.w) / (c.e - c.w)) * l.W), j = Math.floor(((c.n - lat) / (c.n - c.s)) * l.H), k = (j * l.W + i) * 4;
     return i < 0 || j < 0 || i >= l.W || j >= l.H || l.d[k + 3] < 30 ? 0 : (l.d[k] * TECHO) / 255;
   }
-  /** Los rayos que se dibujan enteros este medio segundo: los más cercanos de lo que se mira. `desde`, `hasta`: segundos dentro de los cinco minutos. */
-  private elegir(desde: number, hasta: number) {
-    const f = this.formas.get(this.modo === 'nubes' ? this.reg?.cuadros.at(-1)!.t ?? 0 : this.d?.r.cuadros.at(-1)!.t ?? 0), v = this.v;
-    this.canales = [];
-    if (!f) return;
-    const xs: { r: number[]; d: number }[] = [], s = Math.sin(v.az * RAD), c = Math.cos(v.az * RAD);
-    for (const r of f.rayos) {
-      if (r[0] < desde * 10 || r[0] >= hasta * 10) continue;
-      const [x, y] = desdeOjo(v.ojo, r[1] / 100, r[2] / 100), d = Math.hypot(x, y);
-      // Los que quedan a un costado o atrás no se ven.
-      if (d < 420 && x * s + y * c > d * 0.75) xs.push({ r, d: d - r.length * 3 });
-    }
-    for (const { r } of xs.sort((a, b) => a.d - b.d).slice(0, 3)) {
-      const lon = r[1] / 100, lat = r[2] / 100, p: [number, number][] = [];
-      for (let k = 1; k + 1 < r.length; k += 2) { const [x, y] = desdeOjo([lon, lat, 0], r[k] / 100, r[k + 1] / 100); p.push([x, y]); }
-      const h = this.h20(lon, lat) / 1000, tope = Math.max(this.tope(lon, lat), h + 1.5);
-      this.canales.push({ lon, lat, tramos: canal(p, Math.min(h, tope - 1.5), tope, r[0] * 7919 + r[1]) });
-    }
+  /** Los rayos de este momento: en vivo se repiten los últimos cinco minutos, 12 veces más rápido; en la animación, los de la hora que va pasando. */
+  private rayar(s: number, live: boolean) {
+    const vuela = this.modo === 'nubes', d = this.d, g = this.reg, v = this.v;
+    if (vuela ? !g : !d) return;
+    const cs = vuela ? g!.cuadros : d!.r.cuadros, desde = vuela ? g!.m.desde : d!.r.desde, f = Math.min(cs.length - 1, Math.floor(this.i)), fin = (cs.at(-1)!.t - desde) / 1000;
+    const hora = live || !vuela ? fin - 300 + ((s * 12) % 300) : (cs[f].t + (this.i - f) * ((cs[f + 1]?.t ?? cs[f].t) - cs[f].t) - desde) / 1000;
+    // La nube se mira como está ahora: los de hace un rato van donde iba la tormenta.
+    const corre = (lon: number, lat: number, ts: number): [number, number] => { const [mx, my] = live && vuela ? g!.movEn(lon, lat) : [0, 0], k = (fin - ts) / 600; return [mx * k, my * k]; };
+    const entre = (a: number, b: number): Rayo[] => {
+      const out: Rayo[] = [], x = live ? this.formas.get(cs.at(-1)!.t) : null;
+      if (x) {
+        const de = (x.desde - desde) / 1000;
+        for (const r of x.rayos) {
+          const ts = de + r[0] / 10;
+          if (ts <= a || ts > b) continue;
+          const [mx, my] = corre(r[1] / 100, r[2] / 100, ts);
+          out.push([r[1] / 100 + mx, r[2] / 100 + my, ts, r.slice(1).map((c, k) => c / 100 + (k % 2 ? my : mx))]);
+        }
+      } else if (vuela) {
+        // Están en orden de hora: se busca el primero que sirve.
+        const r = g!.m.rayos;
+        let i = 0, j = r.length / 3;
+        while (i < j) { const k = (i + j) >> 1; if (r[k * 3 + 2] <= a) i = k + 1; else j = k; }
+        for (; i * 3 < r.length && r[i * 3 + 2] <= b; i++) { const lon = r[i * 3] / 100, lat = r[i * 3 + 1] / 100, [mx, my] = corre(lon, lat, r[i * 3 + 2]); out.push([lon + mx, lat + my, r[i * 3 + 2]]); }
+      } else for (const q of d!.rayos) if (q.t > a && q.t <= b) out.push([d!.r.lon + q.x / (111.32 * Math.cos(d!.r.lat * RAD)), d!.r.lat + q.y / 111.32, q.t]);
+      return out;
+    };
+    if (!live && !this.anda) return this.des.fijos(entre(hora - 160, hora), v);
+    const ms = this.megas.map((x) => ({ t: (Date.parse(x.t) - desde) / 1000, f: x }));
+    this.des.avanzar(s, hora, v, entre, live ? [] : ms);
+    if (!live || s < this.sale) return;
+    // En vivo, los megarrayos de la última media hora salen de a uno, con su hora: son pocos y en cinco minutos no se vería ninguno.
+    this.sale = s + PULSO * 9;
+    const cerca = ms.filter((m) => m.t > fin - 1800 && m.t <= fin + 300 && Math.hypot(...desdeOjo(v.ojo, m.f.lon, m.f.lat)) < Math.max(500, v.ojo[2] * 2.5)), m = cerca[this.cual++ % Math.max(1, cerca.length)];
+    if (!m) return;
+    const [mx, my] = corre(m.f.lon, m.f.lat, m.t), mv = ([x, y]: [number, number]): [number, number] => [x + mx, y + my];
+    this.des.nacerMega({ ...m.f, lon: m.f.lon + mx, lat: m.f.lat + my, a: mv(m.f.a), b: mv(m.f.b), pts: m.f.pts!.map(([x, y, q]) => [x + mx, y + my, q]) }, s, null);
   }
   private escena(t: number, live: boolean): Escena {
     const vuela = this.modo === 'nubes', d = this.d, g = this.reg, s = this.astro?.sol ?? { alt: 40, az: 330 }, a = lim(s.alt, 4, 40) * RAD, z = s.az * RAD, o = this.v.ojo, tapado = this.modo === 'cielo' && !!d?.cielo && (arriba(d.cielo)?.tau ?? 0) > 8, c = colores(s.alt, tapado ? 0.8 : 0.15, false);
-    const f = Math.floor(this.i), xs: number[] = [], luces = this.luz;
-    // En vivo se repiten los últimos minutos, 12 veces más rápido.
-    const gira = ((t / 1000) * 12) % 300, uno = (x: number, y: number, ts: number, v: number, ancho: number) => xs.push(x, y, 5 + ((ts * 7) % 5), (1 - v / ancho) ** 1.5);
-    if (vuela && g) {
-      const m = g.m, q = g.cuadros, hora = q[f].t + (this.i - f) * ((q[f + 1]?.t ?? q[f].t) - q[f].t), fin = (q.at(-1)!.t - m.desde) / 1000, ahora = live ? fin - 300 + gira : (hora - m.desde) / 1000, ancho = live ? 9 : 160, R = Math.max(500, o[2] * 1.6), r = m.rayos;
-      // Están en orden de hora: se busca el primero que sirve.
-      let i = 0, j = r.length / 3;
-      while (i < j) { const k = (i + j) >> 1; if (r[k * 3 + 2] < ahora - ancho) i = k + 1; else j = k; }
-      for (; i * 3 < r.length && r[i * 3 + 2] <= ahora; i++) {
-        const lon = r[i * 3] / 100, lat = r[i * 3 + 1] / 100, ts = r[i * 3 + 2], [mx, my] = g.movEn(lon, lat), k = ((live ? fin : ahora) - ts) / 600, [x, y] = desdeOjo(o, lon + mx * k, lat + my * k);
-        // Donde iba la tormenta a la hora que se mira: si no, los de hace un rato quedan atrás.
-        if (Math.hypot(x, y) < R) uno(x, y, ts, ahora - ts, ancho);
-      }
-    } else if (!vuela && d && live) {
-      const fin = (d.r.cuadros.at(-1)!.t - d.r.desde) / 1000, ahora = fin - 300 + gira, [x0, y0] = this.casa();
-      for (const r of d.rayos) { const v = ahora - r.t; if (v >= 0 && v <= 8) uno(r.x - x0, r.y - y0, r.t, v, 8); }
-    }
-    // La nube se prende de adentro, suave y como mucho dos veces por segundo.
-    if (live && t - luces.t > 480) {
-      luces.t = t;
-      // Las más cercanas al ojo: desde lejos no se nota una nube prendida.
-      const ks = Array.from({ length: xs.length / 4 }, (_, k) => k).sort((a, b) => Math.hypot(xs[a * 4], xs[a * 4 + 1]) - Math.hypot(xs[b * 4], xs[b * 4 + 1])).slice(0, 6);
-      this.elegir(gira - 5.8 < 0 ? 0 : gira - 5.8, gira);
-      // La nube se prende a lo largo del rayo; si no llegó su recorrido, donde estuvo.
-      const ps = this.canales.flatMap((c) => { const n = Math.min(this.canales.length > 1 ? 2 : 5, c.tramos.length); return Array.from({ length: n }, (_, k) => { const q = c.tramos[Math.floor(((k + 0.5) / n) * c.tramos.length)].a; return [c.lon + q[0] / (111.32 * Math.cos(c.lat * RAD)), c.lat + q[1] / 111.32, q[2], 1.2]; }); });
-      luces.l = ps.length ? ps.flat() : ks.flatMap((k) => { const [x, y] = xs.slice(k * 4, k * 4 + 2); return [o[0] + x / (111.32 * Math.cos(o[1] * RAD)), o[1] + y / 111.32, xs[k * 4 + 2], xs[k * 4 + 3]]; });
-    }
-    const k = live ? Math.sin(Math.PI * Math.min(1, (t - luces.t) / 480)) : 0, L = live ? luces.l.flatMap((_, n) => (n % 4 ? [] : [(luces.l[n] - o[0]) * 111.32 * Math.cos(o[1] * RAD), (luces.l[n + 1] - o[1]) * 111.32, luces.l[n + 2], luces.l[n + 3] * k * 0.1])) : xs.slice(-24).map((v, n) => (n % 4 === 3 ? v * 0.08 : v));
-    const edad = live ? (t - luces.t) / 480 : 1, brillo = edad < 1 ? (1 - edad) ** 0.8 : 0, cs: number[] = [];
-    // El rayo avanza por su recorrido y se va apagando: sin parpadeos.
-    if (brillo > 0.02) for (const c of this.canales) {
-      const [x, y] = desdeOjo(o, c.lon, c.lat);
-      for (const { a, b, g: g2, k: k2 } of c.tramos) if (k2 <= edad * 6) cs.push(a[0] + x, a[1] + y, a[2], b[0] + x, b[1] + y, b[2], brillo * (0.45 + 0.55 * g2), g2);
-    }
-    // De cerca se ve el rayo dibujado: el punto de luz queda suave.
-    if (this.canales.length) for (let n = 0; n < xs.length; n += 4) xs[n + 3] *= lim(Math.hypot(xs[n], xs[n + 1]) / 260, 0.12, 1);
+    this.rayar(t / 1000, live);
     return {
-      canales: Float32Array.from(cs), dentro: vuela ? this.ve : 0, cero: cero(this.h20(o[0], o[1])), t: this.quieto ? 0 : t / 1000, moja: this.quieto ? [0, 0] : this.lluviaAca(),
+      canales: this.des.trazos(t / 1000, o), dentro: vuela ? this.ve : 0, cero: cero(this.h20(o[0], o[1])), t: this.quieto ? 0 : t / 1000, moja: this.quieto ? [0, 0] : this.lluviaAca(),
       i: this.i, corre: vuela && g?.mov ? 1 : 0, pasos: vuela ? this.i : 0, sol: [Math.sin(z) * Math.cos(a), Math.cos(z) * Math.cos(a), Math.sin(a)], dia: lim((s.alt + 6) / 14, vuela ? 0.55 : 0.06, 1), ocaso: lim(1 - Math.abs(s.alt - 2) / 9, 0, 1), // Parado abajo se ven como nubes: el color por temperatura es del lado de arriba.
       color: vuela ? this.color * (1 - this.ve) * lim(Math.log((o[2] + 0.5) / 4) / 5.8, 0, 0.8) : 0,
-      arriba: rgb(c.arriba), abajo: rgb(c.abajo), luces: L, rayos: Float32Array.from(xs), tam: vuela ? lim(0.35 + 160 / (o[2] + 160), 0.35, 1) : 1,
+      arriba: rgb(c.arriba), abajo: rgb(c.abajo), luces: this.des.luz(t / 1000, o),
     };
   }
 
