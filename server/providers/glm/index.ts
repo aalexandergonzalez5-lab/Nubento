@@ -5,6 +5,8 @@
  * Se lee a pedido (nadie mirando = ningún pedido) y como mucho cada 20 s; los archivos ya leídos quedan en memoria
  * y solo se bajan los nuevos. Al navegador llega una lista chica de puntos, no los archivos (~250 KB cada uno).
  */
+import type { RayoForma } from '../../../shared/mapa3d.ts';
+import { SAT_REGION } from '../../../shared/satelite.ts';
 import type { LightningResponse } from '../../../shared/rayos.ts';
 import type { SourceStatus } from '../../../shared/warnings.ts';
 import type { HistoriaRayos } from './historia.ts';
@@ -86,6 +88,7 @@ async function mapLimit<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R
 
 const slim = (x: LongFlash, path: boolean) => ({ t: new Date(x.t0).toISOString(), s: Math.round((x.t1 - x.t0) / 100) / 10, km: x.km, lon: x.lon, lat: x.lat, a: x.a, b: x.b, parts: x.parts, ...(x.junto ? { junto: x.junto } : {}), ...(x.salto ? { salto: x.salto } : {}), ...(path ? { pts: x.pts, edges: x.edges } : {}) });
 
+const MAX_FORMAS = 6000;
 export class GlmFeed {
   private files = new Map<string, { start: number; end: number; flashes: Flash[]; groups?: Groups }>();
   private largos: { key: string; at: number; body: LongFlashesResponse } | null = null;
@@ -200,6 +203,34 @@ export class GlmFeed {
       for (const m of faltan) await g.guardar(m, megas.filter((x) => Math.floor(Date.parse(x.t) / 60_000) === m));
     }
     await g.podar();
+  }
+
+  /**
+   * Rayos de un rato con los lugares por donde se los vio pasar (pedazos de 2 ms), en orden y a 3 km o más uno de
+   * otro. El GLM no dice si tocó el suelo: eso no se puede sacar de acá.
+   */
+  formas(desde: number, hasta: number): RayoForma[] {
+    const out: RayoForma[] = [];
+    for (const f of this.files.values()) {
+      const g = f.groups;
+      if (!g || f.end < desde || f.start > hasta) continue;
+      const por = new Map<number, RayoForma>();
+      for (let k = 0; k < g.t.length; k++) {
+        const lon = g.lon[k], lat = g.lat[k];
+        if (lon < SAT_REGION.w || lon > SAT_REGION.e || lat < SAT_REGION.s || lat > SAT_REGION.n) continue;
+        let r = por.get(g.fid[k]);
+        if (!r) por.set(g.fid[k], (r = { t: g.t[k], lon, lat, p: [] }));
+        const p = r.p, cos = Math.cos((lat * Math.PI) / 180);
+        let lejos = p.length < 24;
+        for (let i = 0; lejos && i < p.length; i += 2) lejos = Math.hypot((p[i] - lon) * cos, p[i + 1] - lat) * 111.32 >= 3;
+        if (lejos) p.push(lon, lat);
+      }
+      for (const r of por.values()) if (r.t >= desde && r.t <= hasta) out.push(r);
+    }
+    out.sort((a, b) => a.t - b.t);
+    // Con una tormenta enorme se saltean parejo.
+    const s = Math.max(1, out.length / MAX_FORMAS);
+    return s === 1 ? out : Array.from({ length: MAX_FORMAS }, (_, k) => out[Math.floor(k * s)]);
   }
 
   /** Todos los megarrayos de los archivos que hay en memoria, con su forma. */

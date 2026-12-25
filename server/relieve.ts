@@ -1,7 +1,7 @@
 /** El recorte para las tormentas en 3D (shared/relieve.ts): la última hora y media de nubes, núcleos y rayos alrededor de un punto. */
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
-import { PERFIL, PERFIL_H, PERFIL_W, type Mapa3D } from '../shared/mapa3d.ts';
+import { BLANCO, LL_H, LL_W, PERFIL, PERFIL_H, PERFIL_W, type Mapa3D, type RayoForma, type Rayos3D } from '../shared/mapa3d.ts';
 import { RELIEVE_MIN, type RelieveResponse } from '../shared/relieve.ts';
 import { NUBES_GRID } from './providers/goes/abi.ts';
 import type { CampoNubes } from './providers/goes/nubes.ts';
@@ -23,6 +23,10 @@ export interface RelieveDeps {
   perfil: (lon: number, lat: number) => { hTrop: number; tTrop: number; h20: number } | null;
   nubes: () => CampoNubes | null;
   rayos: (desde: number, hasta: number) => { lon: number; lat: number; t: number }[] | null;
+  /** Lluvia estimada de esa hora, celda por celda como las nubes, y qué cae (lugar en TIPOS). null: no hay. */
+  lluvia?: (t: number) => { g: Uint8Array; tipo: Uint8Array | null } | null;
+  /** Rayos de un rato con su recorrido. */
+  formas?: (desde: number, hasta: number) => RayoForma[];
 }
 
 function recorte(c: CampoNubes, lon: number, lat: number, km: number): RelieveResponse['nubes'] {
@@ -47,7 +51,7 @@ export class Relieve {
     const nub = this.d.nubes(), k = `${cielo}${nub?.t ?? ''},${lon.toFixed(1)},${lat.toFixed(1)},${km},${u.id},${Math.floor(Date.now() / MIN)}`;
     let p = this.hechos.get(k);
     if (!p) {
-      p = this.armar(lon, lat, km, fs.filter((f) => u.t - f.t <= RELIEVE_MIN * MIN + 30_000).slice(cielo ? -1 : 0), nub && recorte(nub, lon, lat, km));
+      p = this.armar(lon, lat, km, fs.filter((f) => u.t - f.t <= RELIEVE_MIN * MIN + 30_000).slice(cielo ? -1 : 0), nub && recorte(nub, lon, lat, km), cielo);
       p.catch(() => this.hechos.delete(k));
       this.hechos.set(k, p);
       while (this.hechos.size > GUARDA) this.hechos.delete(this.hechos.keys().next().value!);
@@ -55,7 +59,7 @@ export class Relieve {
     return p;
   }
 
-  private async armar(lon: number, lat: number, km: number, fs: { id: string; t: number }[], nubes: RelieveResponse['nubes']): Promise<RelieveResponse | null> {
+  private async armar(lon: number, lat: number, km: number, fs: { id: string; t: number }[], nubes: RelieveResponse['nubes'], cielo: boolean): Promise<RelieveResponse | null> {
     const G = SAT_GRID, dx = km / (KM * Math.cos(lat * RAD)), dy = km / KM;
     const i0 = Math.max(0, Math.floor((lon - dx - G.w) / G.step) - 6), i1 = Math.min(G.W - 1, Math.ceil((lon + dx - G.w) / G.step) + 6);
     const j0 = Math.max(0, Math.floor((G.n - lat - dy) / G.step) - 6), j1 = Math.min(G.H - 1, Math.ceil((G.n - lat + dy) / G.step) + 6);
@@ -82,7 +86,34 @@ export class Relieve {
       for (const x of this.d.rayos(t, t + MIN - 1) ?? []) if (Math.abs(x.lon - lon) < dx && Math.abs(x.lat - lat) < dy) xs.push(Math.round((x.lon - lon) * 100), Math.round((x.lat - lat) * 100), Math.round((x.t - desde) / 1000));
     const n = xs.length / 3, salto = Math.max(1, n / RAYOS), rayos: number[] = [];
     for (let k = 0; k < n; k += salto) rayos.push(...xs.slice(Math.floor(k) * 3, Math.floor(k) * 3 + 3));
-    return { lon: r3(lon), lat: r3(lat), km, w: r3(G.w + (i0 + 0.5) * G.step + 1e-9), nn: r3(G.n - (j0 + 0.5) * G.step), step: G.step, W, H, perfil: { hTrop: perfil.hTrop, tTrop: perfil.tTrop, h20: perfil.h20 }, par: [0, 0], nubes, cuadros, desde, rayos };
+    return { lon: r3(lon), lat: r3(lat), km, w: r3(G.w + (i0 + 0.5) * G.step + 1e-9), nn: r3(G.n - (j0 + 0.5) * G.step), step: G.step, W, H, perfil: { hTrop: perfil.hTrop, tTrop: perfil.tTrop, h20: perfil.h20 }, par: [0, 0], nubes, cuadros, desde, rayos, ...(cielo ? { lluvia: this.recorteLluvia(cuadros.at(-1)!.t, i0, j0, W, H) } : {}) };
+  }
+
+  private recorteLluvia(t: number, i0: number, j0: number, W: number, H: number): RelieveResponse['lluvia'] {
+    const l = this.d.lluvia?.(t);
+    if (!l) return null;
+    const mm = new Uint8Array(W * H), nieve = new Uint8Array(W * H);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const k = (j0 + j) * SAT_GRID.W + i0 + i, o = j * W + i; mm[o] = l.g[k]; if (l.g[k] > 1 && l.tipo) nieve[o] = BLANCO[l.tipo[k]] ?? 0; }
+    return { mm: Buffer.from(mm).toString('base64'), nieve: Buffer.from(nieve).toString('base64') };
+  }
+  /** La lluvia de una imagen para el mapa entero: el código más alto de cada cuatro celdas (un chaparrón chico no se pierde) y lo blanco. */
+  async lluvia(id: string): Promise<Buffer | null> {
+    const f = this.recientes().find((x) => x.id === id), l = f && this.d.lluvia?.(f.t);
+    if (!l) return null;
+    const n = LL_W * LL_H, o = new Uint8Array(n * 2), W = SAT_GRID.W;
+    for (let y = 0; y < LL_H; y++) for (let x = 0; x < LL_W; x++) {
+      let m = 0, k = 0;
+      for (const q of [0, 1, W, W + 1]) { const c = 2 * (y * W + x) + q; if (l.g[c] > m) (m = l.g[c]), (k = c); }
+      o[y * LL_W + x] = m;
+      if (m > 1 && l.tipo) o[n + y * LL_W + x] = BLANCO[l.tipo[k]] ?? 0;
+    }
+    return (await comprimir(o)) as Buffer;
+  }
+  /** Los rayos de los cinco minutos anteriores a una imagen, con su recorrido. */
+  rayos3d(t: number): Rayos3D | null {
+    if (!this.d.formas || !this.recientes().some((x) => x.t === t)) return null;
+    const desde = t - 5 * MIN, c = (v: number) => Math.round(v * 100);
+    return { desde, hasta: t, rayos: this.d.formas(desde, t).map((r) => [Math.round((r.t - desde) / 100), ...(r.p.length ? r.p : [r.lon, r.lat]).map(c)]) };
   }
 
   // ---------- toda la zona, para volar por el mapa (shared/mapa3d.ts) ----------

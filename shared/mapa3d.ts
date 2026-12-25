@@ -4,7 +4,7 @@
  */
 import { NUBE, tauDe, tipoNube, type NubeId } from './nubes.ts';
 import { alto } from './relieve.ts';
-import { SAT_REGION, SAT_STEP, satTemp } from './satelite.ts';
+import { SAT_GRID, SAT_REGION, SAT_STEP, satTemp } from './satelite.ts';
 
 export interface Mapa3D {
   /** Del más viejo al más nuevo. Núcleos: lon, lat, radio (km), rayos por minuto. */
@@ -17,6 +17,14 @@ export interface Mapa3D {
   desde: number;
   rayos: number[];
 }
+/** Lluvia estimada para el 3D: a la mitad del detalle; un plano con el código (rrCode) y otro con cuánto tiene de nieve o hielo. */
+export const LL_W = SAT_GRID.W >> 1, LL_H = SAT_GRID.H >> 1;
+/** Por tipo (TIPOS): lluvia, nieve, aguanieve, graupel, hielo, engelante. */
+export const BLANCO = [0, 255, 130, 200, 160, 0];
+/** Un rayo del GLM: hora (ms), lon, lat y los lugares por donde se lo vio pasar, en orden (de a dos). */
+export interface RayoForma { t: number; lon: number; lat: number; p: number[] }
+/** Rayos de los minutos anteriores a una imagen. En `rayos`, cada uno: [décimas de segundo desde `desde`, y centésimas de grado: lon, lat, lon, lat…]. */
+export interface Rayos3D { desde: number; hasta: number; rayos: number[][] }
 export const PERFIL = 2;
 export const PERFIL_W = Math.ceil((SAT_REGION.e - SAT_REGION.w) / PERFIL) + 1, PERFIL_H = Math.round((SAT_REGION.n - SAT_REGION.s) / PERFIL) + 1;
 /** Celda de la altura medida (grados). */

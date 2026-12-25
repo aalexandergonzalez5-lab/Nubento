@@ -284,6 +284,7 @@ export function createApi(opts: ApiOptions): Api {
     nubes: () => satNubes?.actual() ?? null,
     imagenes: () => sat.guardadas(), ir: (id) => sat.irFrame(id)?.ir ?? null, nucleos: (id, t) => seguidor.nucleos(id, t),
     perfil: (lon, lat) => { const g = gfs.current(); return g ? nivelesAt(g, lon, lat) : null; }, rayos: (a, b) => glm.flashesBetween(a, b),
+    lluvia: (t) => rain.mapa(t), formas: (a, b) => glm.formas(a, b),
   });
   const SIN_HISTORIA = 'de esa hora no quedaron guardados los rayos';
   const waitBudgetMs = opts.waitBudgetMs ?? 7000;
@@ -912,6 +913,15 @@ export function createApi(opts: ApiOptions): Api {
         b ? new Response(new Uint8Array(b), { headers: { ...(parte ? { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip' } : { 'content-type': 'application/json' }), 'cache-control': parte ? 'public, max-age=86400, immutable' : 'public, max-age=30' } }) : json({ error: 'todavía no hay imágenes para armarlo' }, parte ? 404 : 503, { 'cache-control': 'no-store' });
       if (parte === '/ir') return zip(await relieves.imagen(q.get('id') ?? '', q.get('paso') === '2' ? 2 : 1));
       if (parte === '/nubes') return zip(await relieves.medidas(Number(q.get('t'))));
+      if (parte === '/lluvia') {
+        // La de la imagen de ahora puede ser todavía la de 10 minutos antes: no se guarda para siempre.
+        const l = await relieves.lluvia(q.get('id') ?? '');
+        return l ? new Response(new Uint8Array(l), { headers: { 'content-type': 'application/octet-stream', 'content-encoding': 'gzip', 'cache-control': 'public, max-age=60' } }) : json({ error: 'sin lluvia para esa imagen' }, 404, { 'cache-control': 'no-store' });
+      }
+      if (parte === '/rayos') {
+        const r = relieves.rayos3d(Number(q.get('t')));
+        return r ? json(r, 200, { 'cache-control': 'public, max-age=300' }) : json({ error: 'no está esa imagen' }, 404, { 'cache-control': 'no-store' });
+      }
       if (parte) return json({ error: 'no existe' }, 404);
       await Promise.race([Promise.all([sat.refresh(), gfs.get(), glm.refresh(Date.now(), 30), histSat?.lista, satNubes?.refresh()]), new Promise((r) => setTimeout(r, Math.max(waitBudgetMs, 12_000)))]);
       return zip(await relieves.mapa());
