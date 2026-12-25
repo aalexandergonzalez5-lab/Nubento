@@ -5,8 +5,8 @@
  *   GET /api/warnings  → WarningsResponse (ETag)
  *   GET /api/health
  *   /api/priv/*              → PRIV (acceso privado): por ahora, zonas de alerta cargadas a mano (ver server/editor.ts)
- *   GET /api/lugar?lat=&lon= → departamento/provincia del punto (límites IGN), sin registro
- *   GET /api/buscar?q= → localidades que coinciden (INDEC), para elegir tu lugar sin compartir la ubicación
+ *   GET /api/lugar?lat=&lon= → departamento/provincia del punto (límites IGN) o localidad vecina más cercana, sin registro
+ *   GET /api/buscar?q= → localidades de Argentina, Chile, Uruguay, Paraguay y el sur de Brasil, para elegir tu lugar sin compartir la ubicación
  *   GET /api/lluvia/cuadros?producto=lluvia|acum1|acum3|acum24&min=120 → imágenes de lluvia estimada
  *   GET /api/lluvia/teselas/{producto}/{id}/{z}/{x}/{y}.png → teselas con el valor codificado (shared/lluvia.ts)
  *   GET /api/satelite/cuadros · /api/satelite/teselas/{foto|ir}/{id}/{z}/{x}/{y}.png (con el valor codificado) · /api/satelite/punto?id=&lon=&lat=
@@ -25,7 +25,7 @@ import { Movimientos } from './movimiento.ts';
 import { limpiarSiempre } from './limpieza.ts';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { buscar, cercaDe, ciudadesGrandes } from './geo/buscar.ts';
+import { FUENTE_LUGARES, buscar, cercaDe, ciudadesGrandes, vecinaDe } from './geo/buscar.ts';
 import { cazarAhora, cazarDia, type DatosCaza } from './caza.ts';
 import { vientoDeMapas } from './viento-rumbo.ts';
 import { createHash } from 'node:crypto';
@@ -817,7 +817,7 @@ export function createApi(opts: ApiOptions): Api {
     if (q.get('lat') === null || q.get('lon') === null || !Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
       return json({ error: 'lat/lon inválidos' }, 400);
     }
-    return json({ lugar: placeAt(lon, lat), fuente: 'Límites: IGN vía Georef (datos.gob.ar)' }, 200, { 'cache-control': 'public, max-age=86400' });
+    return json({ lugar: placeAt(lon, lat) ?? vecinaDe(lon, lat), fuente: 'Límites: IGN vía Georef (datos.gob.ar). Países vecinos: GeoNames (CC BY 4.0)' }, 200, { 'cache-control': 'public, max-age=86400' });
   }
 
   /** Rayos: se actualizan a pedido (máximo cada 20 s); si tarda más que el tope, se responde con lo que haya. */
@@ -1022,7 +1022,7 @@ export function createApi(opts: ApiOptions): Api {
       if (path === '/api/inicio') return inicioRoute(url);
       if (path === '/api/buscar') {
         const q = (url.searchParams.get('q') ?? '').slice(0, 60);
-        return json({ lugares: buscar(q), fuente: 'Localidades censales del INDEC vía Georef (datos.gob.ar), CC BY 4.0' }, 200, { 'cache-control': 'public, max-age=86400' });
+        return json({ lugares: buscar(q), fuente: FUENTE_LUGARES }, 200, { 'cache-control': 'public, max-age=86400' });
       }
       if (path === '/api/estaciones' || path.startsWith('/api/estaciones/')) return estacionesRoute(req, url);
       if (path === '/api/sondeos' || path.startsWith('/api/sondeos/')) return sondeosRoute(url);
