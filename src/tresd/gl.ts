@@ -36,13 +36,9 @@ export interface Escena {
   color: number;
   arriba: V3;
   abajo: V3;
-  /** x, y, z, fuerza de hasta 6 destellos que alumbran la nube (km desde el ojo; z, alto). */
+  /** x, y, z, fuerza de hasta 12 destellos que alumbran la nube (km desde el ojo; z, alto). */
   luces: number[];
-  /** x, y, z, brillo de cada rayo. */
-  rayos: Float32Array;
-  /** Tamaño de los rayos (0 a 1): más chicos desde lejos. */
-  tam: number;
-  /** Canales de los rayos: de a ocho (desde x, y, z; hasta x, y, z; brillo; grosor), km desde el ojo. */
+  /** Canales de los rayos: de a nueve (desde x, y, z; hasta x, y, z; brillo; grosor; tono), km desde el ojo. */
   canales: Float32Array;
   /** Las nubes se vuelven transparentes y se ve la lluvia de adentro (0 a 1). */
   dentro: number;
@@ -177,27 +173,24 @@ float al=1.-exp(-den*sig*dk);col+=T*al*cc;T*=1.-al;if(T<.02){T=0.;break;}
 o=vec4(col,1.-T);}`;
 /** Agranda el lienzo de nubes, alisa el grano de los pasos y prende la nube con los rayos (`lz`: lugar en la pantalla, radio y fuerza). */
 const UNIR_F = `#version 300 es
-precision highp float;in vec2 u;uniform sampler2D C;uniform vec2 px;uniform vec4 lz[6];uniform int nl;uniform float asp;out vec4 o;
+precision highp float;in vec2 u;uniform sampler2D C;uniform vec2 px;uniform vec4 lz[12];uniform int nl;uniform float asp;out vec4 o;
 void main(){o=texture(C,u)*.28;for(int k=0;k<4;k++){vec2 e=vec2(k<2?1.:-1.,k%2==0?1.:-1.);o+=texture(C,u+e*px*.8)*.11+texture(C,u+vec2(e.x*float(k%2),e.y*float(1-k%2))*px*1.35)*.07;}
 float s=0.;for(int i=0;i<nl;i++){vec2 d=(u-lz[i].xy)*vec2(asp,1.)/lz[i].z;s+=lz[i].w*exp(-dot(d,d));}
 // La luz sale de adentro: respeta los bultos y las sombras de la nube.
-if(s>.002){s=.36*(1.-exp(-s*1.3));float l=dot(o.rgb,vec3(.3,.5,.2))/max(o.a,.05);o.rgb+=vec3(.72,.8,1.)*s*o.a*(.12+.95*l);}}`;
-const RAYO_V = `#version 300 es
-precision highp float;layout(location=0) in vec4 a;uniform mat4 M;uniform float px,ex,oz;out float b;void main(){b=a.w;gl_Position=M*vec4(a.xy,a.z*ex-oz-dot(a.xy,a.xy)/${CURVA},1.);gl_PointSize=px*(.6+.9*a.w);}`;
-const RAYO_F = `#version 300 es
-precision highp float;in float b;out vec4 o;void main(){float d=length(gl_PointCoord-.5)*2.;float g=exp(-d*d*5.)*b,n=smoothstep(.3,.05,d)*b;o=vec4(vec3(1.,.86,.38)*g+vec3(1.)*n,0.);}`;
-
+if(s>.002){s=.52*(1.-exp(-s*1.3));float l=dot(o.rgb,vec3(.3,.5,.2))/max(o.a,.05);o.rgb+=vec3(.72,.8,1.)*s*o.a*(.12+.95*l);}}`;
 /** Los canales: una cinta que mira al ojo, con el centro blanco y un halo. La nube que tiene adelante la va tapando. */
 const CANAL_V = `#version 300 es
-precision highp float;layout(location=0) in vec3 p;layout(location=1) in vec3 q;layout(location=2) in vec2 bg;uniform mat4 M;uniform float ex,oz;uniform vec2 pant;out vec3 w;
+precision highp float;layout(location=0) in vec3 p;layout(location=1) in vec3 q;layout(location=2) in vec3 bg;uniform mat4 M;uniform float ex,oz;uniform vec2 pant;out vec4 w;
 vec4 en(vec3 a){return M*vec4(a.xy,a.z*ex-oz-dot(a.xy,a.xy)/${CURVA},1.);}
 void main(){vec4 A=en(p),B=en(q);if(A.w<.5||B.w<.5){gl_Position=vec4(2.,2.,2.,1.);return;}
 vec2 a=A.xy/A.w*pant,b=B.xy/B.w*pant,d=b-a;float l=length(d);d=l>.001?d/l:vec2(1.,0.);
-int k=gl_VertexID%6;float s=(k==0||k==1||k==3)?-1.:1.,e=(k==0||k==2||k==5)?0.:1.;float an=bg.y*clamp(120./A.w,1.,5.)*pant.y*.0045;
-vec2 c=mix(a,b,e)+d*(e*2.-1.)*an*.5+vec2(-d.y,d.x)*s*an;w=vec3(s,bg.x,bg.y);gl_Position=vec4(c/pant,0.,1.);}`;
+int k=gl_VertexID%6;float s=(k==0||k==1||k==3)?-1.:1.,e=(k==0||k==2||k==5)?0.:1.;float an=bg.y*clamp(120./A.w,1.,bg.z>.5?1.5:4.)*pant.y*.0045;
+vec2 c=mix(a,b,e)+d*(e*2.-1.)*an*.5+vec2(-d.y,d.x)*s*an;w=vec4(s,bg);gl_Position=vec4(c/pant,0.,1.);}`;
 const CANAL_F = `#version 300 es
-precision highp float;in vec3 w;uniform sampler2D C;uniform vec2 pant;out vec4 o;void main(){float d=abs(w.x),h=exp(-d*d*7.)*.38*w.z,n=smoothstep(.30,.10,d);
-float ta=texture(C,gl_FragCoord.xy/pant).a,v=w.y*(1.-.72*ta*ta);o=vec4((vec3(.55,.64,1.)*h+vec3(1.,.98,1.)*n)*v,0.);}`;
+precision highp float;in vec4 w;uniform sampler2D C;uniform vec2 pant;out vec4 o;void main(){float d=abs(w.x),h=exp(-d*d*(w.w>.5?4.:7.))*(w.w>.5?.5:.38*w.z),n=smoothstep(.30,.10,d);
+float ta=texture(C,gl_FragCoord.xy/pant).a,m=step(.5,w.w),v=w.y*(1.-mix(.72,.35,m)*ta*ta);
+// El megarrayo va de blanco, donde empezó, a celeste y azul, donde terminó: como en el mapa.
+vec3 az=mix(vec3(.4,.91,.98),vec3(.23,.51,.96),clamp(w.w-1.,0.,1.));o=vec4((mix(vec3(.55,.64,1.),az*1.5,m)*h+mix(vec3(1.,.98,1.),mix(vec3(1.),az,clamp(w.w-1.,0.,1.)*.75),m)*n)*v,0.);}`;
 /** Gotas o copos delante de los ojos, cuando está lloviendo donde uno está parado. */
 const GOTA_F = `#version 300 es
 precision highp float;in vec2 u;uniform float t,cu,ni,asp,dia;out vec4 o;
@@ -232,7 +225,7 @@ type Prog = { p: WebGLProgram; u: Map<string, WebGLUniformLocation | null> };
 export class Dibujo {
   readonly canvas: HTMLCanvasElement;
   private g: WebGL2RenderingContext;
-  private progs: Record<'fondo' | 'nube' | 'unir' | 'rayo' | 'canal' | 'gota', Prog>;
+  private progs: Record<'fondo' | 'nube' | 'unir' | 'canal' | 'gota', Prog>;
   private quad: WebGLBuffer;
   private bRayos: WebGLBuffer;
   private tex: WebGLTexture[] = [];
@@ -282,7 +275,7 @@ export class Dibujo {
       if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(`no compila: ${g.getProgramInfoLog(p)} ${g.getAttachedShaders(p)?.map((x) => g.getShaderInfoLog(x)).join(' ')}`);
       return { p, u: new Map() };
     };
-    this.progs = { fondo: prog(PANTALLA_V, FONDO_F), nube: prog(PANTALLA_V, NUBE_F), unir: prog(PANTALLA_V, UNIR_F), rayo: prog(RAYO_V, RAYO_F), canal: prog(CANAL_V, CANAL_F), gota: prog(PANTALLA_V, GOTA_F) };
+    this.progs = { fondo: prog(PANTALLA_V, FONDO_F), nube: prog(PANTALLA_V, NUBE_F), unir: prog(PANTALLA_V, UNIR_F), canal: prog(CANAL_V, CANAL_F), gota: prog(PANTALLA_V, GOTA_F) };
     this.quad = g.createBuffer()!;
     this.bRayos = g.createBuffer()!;
     g.bindBuffer(g.ARRAY_BUFFER, this.quad);
@@ -430,21 +423,13 @@ export class Dibujo {
     tx('C', 0, C.t);
     n('px', 1 / C.w, 1 / C.h); n('asp', w / h);
     const lz: number[] = [];
-    for (let k = 0; k + 3 < e.luces.length && lz.length < 24; k += 4) {
+    for (let k = 0; k + 3 < e.luces.length && lz.length < 48; k += 4) {
       const p = e.luces[k + 3] > 0.01 ? proyectar(M, v, [e.luces[k], e.luces[k + 1], e.luces[k + 2]]) : null;
-      if (p) lz.push(p[0], 1 - p[1], 17 / (2 * tg * Math.max(6, p[2])), e.luces[k + 3]);
+      if (p) lz.push(p[0], 1 - p[1], Math.max(0.008, 20 / (2 * tg * Math.max(8, p[2]))), e.luces[k + 3]);
     }
     g.uniform1i(lu('nl'), lz.length / 4);
     if (lz.length) g.uniform4fv(lu('lz'), lz);
     todo();
-    if (e.rayos.length) {
-      usar(this.progs.rayo);
-      n('oz', v.ojo[2]); n('ex', v.ex); n('px', Math.min(w, h) * 0.05 * e.tam);
-      g.uniformMatrix4fv(lu('M'), false, M);
-      cinta(this.bRayos, 4);
-      g.bufferData(g.ARRAY_BUFFER, e.rayos, g.DYNAMIC_DRAW);
-      g.drawArrays(g.POINTS, 0, e.rayos.length / 4);
-    }
     if (e.canales.length) {
       usar(this.progs.canal);
       n('oz', v.ojo[2]); n('ex', v.ex); n('pant', w, h);
@@ -452,8 +437,8 @@ export class Dibujo {
       tx('C', 0, C.t);
       g.bindBuffer(g.ARRAY_BUFFER, this.bRayos);
       g.bufferData(g.ARRAY_BUFFER, e.canales, g.DYNAMIC_DRAW);
-      for (const [k, c, o] of [[0, 3, 0], [1, 3, 12], [2, 2, 24]]) { g.enableVertexAttribArray(k); g.vertexAttribPointer(k, c, g.FLOAT, false, 32, o); g.vertexAttribDivisor(k, 1); }
-      g.drawArraysInstanced(g.TRIANGLES, 0, 6, e.canales.length / 8);
+      for (const [k, c, o] of [[0, 3, 0], [1, 3, 12], [2, 3, 24]]) { g.enableVertexAttribArray(k); g.vertexAttribPointer(k, c, g.FLOAT, false, 36, o); g.vertexAttribDivisor(k, 1); }
+      g.drawArraysInstanced(g.TRIANGLES, 0, 6, e.canales.length / 9);
       for (const k of [0, 1, 2]) g.vertexAttribDivisor(k, 0);
       g.disableVertexAttribArray(1); g.disableVertexAttribArray(2);
     }

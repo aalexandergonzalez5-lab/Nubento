@@ -5,7 +5,7 @@ import { NUB, NUB_H, NUB_W, PERFIL_H, PERFIL_W, TECHO, levantar, type Mapa3D } f
 import { altCode, tauCode } from '../../shared/nubes.ts';
 import { SAT_GRID as G, satCode } from '../../shared/satelite.ts';
 import { desdeOjo, matriz, proyectar, type Vista } from '../../src/tresd/gl.ts';
-import { ARRIBA_KM, CIUDADES, ESTIRA, SUELO_KM, acercar, arrastrar, correr, elevar, enSuelo, estirar, limitar, mirando, todo, viaje, type Ojo } from '../../src/tresd/vuelo.ts';
+import { ARRIBA_KM, CERCA_KM, CIUDADES, ESTIRA, SUELO_KM, acercar, arrastrar, correr, elevar, enSuelo, estirar, girar, limitar, mirando, todo, viaje, volar, type Ojo } from '../../src/tresd/vuelo.ts';
 import { NUBES_GRID } from '../providers/goes/abi.ts';
 import { Relieve } from '../relieve.ts';
 
@@ -110,4 +110,20 @@ test('mapa 3D: una torre que asoma del yunque se dibuja más alta, y el cartel d
 test('volar: la altura va a escala real en el suelo y se estira en el aire', () => {
   assert.equal(estirar(SUELO_KM), 1);
   assert.equal(estirar(74), ESTIRA);
+});
+
+test('volar: la mirada gira libre y nadie la acomoda, y la palanca va para donde se mira', () => {
+  const o = ojo({ z: 80, alt: -20 });
+  girar(o, 0, 400, 800);
+  assert.ok(o.alt > 60);
+  const a = o.alt;
+  acercar(o, 0.5, true); elevar(o, 0.5, true);
+  assert.equal(o.alt, a);
+  const z = o.z;
+  volar(o, 10, 0);
+  assert.ok(o.z > z + 8);
+  // Mirando para abajo se baja, sin pasar del suelo.
+  o.alt = -89; volar(o, 9999, 0);
+  assert.equal(o.z, SUELO_KM);
+  assert.ok(CERCA_KM > 330);
 });

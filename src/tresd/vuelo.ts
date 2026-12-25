@@ -14,7 +14,10 @@ const suave = (a: number, b: number, x: number) => { const f = lim((x - a) / (b 
 /** Cuánto se estira la altura: nada parado en el suelo y algo más del triple desde el aire. Una tormenta mide 17 km de alto y 300 de ancho: a escala real se ve como una chapa. */
 export const ESTIRA = 3.2;
 export const estirar = (z: number) => 1 + (ESTIRA - 1) * suave(1, 45, z);
-/** En el suelo el dedo gira la mirada; en el aire arrastra el mapa. */
+/** Desde acá para abajo un dedo mira para todos lados; más arriba, arrastra el mapa. */
+export const CERCA_KM = 500;
+/** Cuánto gira la mirada: una pasada del dedo por la pantalla da casi media vuelta. */
+const GIRO = 190;
 export const enSuelo = (z: number) => z < 1.2;
 
 export function limitar(o: Ojo): Ojo {
@@ -22,7 +25,7 @@ export function limitar(o: Ojo): Ojo {
   o.lon = lim(o.lon, SAT_REGION.w - 4, SAT_REGION.e + 4);
   // De lejos se mira desde el sur: ahí se puede salir más de la zona.
   o.lat = lim(o.lat, SAT_REGION.s - 4 - Math.min(28, o.z / 60), SAT_REGION.n + 4 + Math.min(20, o.z / 90));
-  o.alt = lim(o.alt, -89, 85);
+  o.alt = lim(o.alt, -89, 89);
   o.az = (o.az + 720) % 360;
   return o;
 }
@@ -37,31 +40,37 @@ export const alCentro = (o: Ojo) => (o.alt < -4 ? Math.min(o.z / Math.tan(-o.alt
 
 /** Arrastrar el mapa: lo que está debajo del dedo lo sigue. `px`: alto de la pantalla. */
 export function arrastrar(o: Ojo, dx: number, dy: number, px: number) {
-  if (enSuelo(o.z)) return girar(o, dx, dy, px);
   const d = Math.hypot(alCentro(o), o.z), k = (2 * d * Math.tan((CAMPO / 2) * RAD)) / px;
   correr(o, (dy * k) / Math.max(0.35, Math.sin(-Math.min(o.alt, -4) * RAD)), -dx * k);
   limitar(o);
 }
 export function girar(o: Ojo, dx: number, dy: number, px: number) {
-  o.az -= (dx * CAMPO) / px;
-  o.alt += (dy * CAMPO) / px;
+  o.az -= (dx * GIRO) / px;
+  o.alt += (dy * GIRO) / px;
   limitar(o);
 }
 /** La mirada que va con cada altura: desde arriba, para abajo; al llegar al suelo, para el cielo. */
 export const miradaDe = (z: number) => 6 - 42 * lim(Math.log(z / 0.15) / Math.log(60 / 0.15), 0, 1);
-/** Acercarse (k < 1) o alejarse hacia lo que está en el centro. Cerca del suelo la mirada se levanta sola. */
-export function acercar(o: Ojo, k: number) {
+/** Acercarse (k < 1) o alejarse hacia lo que está en el centro. Cerca del suelo la mirada se levanta sola, salvo que la persona ya la haya movido (`libre`). */
+export function acercar(o: Ojo, k: number, libre = false) {
   const h = o.alt < -4 ? alCentro(o) : 0, z = lim((o.z + 0.15) * k - 0.15, SUELO_KM, ARRIBA_KM);
   if (z !== o.z || k > 1) correr(o, (1 - (z + 0.15) / (o.z + 0.15)) * h, 0);
-  if (Math.min(z, o.z) < 60) o.alt += (miradaDe(z) - o.alt) * (1 - Math.exp(-Math.abs(Math.log(k)) * 1.6));
+  if (!libre && Math.min(z, o.z) < 60) o.alt += (miradaDe(z) - o.alt) * (1 - Math.exp(-Math.abs(Math.log(k)) * 1.6));
   o.z = z;
   limitar(o);
 }
 /** Subir o bajar derecho. */
-export function elevar(o: Ojo, k: number) {
+export function elevar(o: Ojo, k: number, libre = false) {
   const z = lim((o.z + 0.15) * k - 0.15, SUELO_KM, ARRIBA_KM);
-  if (z !== o.z && Math.min(z, o.z) < 60) o.alt += (miradaDe(z) - o.alt) * (1 - Math.exp(-Math.abs(Math.log(k)) * 1.6));
+  if (!libre && z !== o.z && Math.min(z, o.z) < 60) o.alt += (miradaDe(z) - o.alt) * (1 - Math.exp(-Math.abs(Math.log(k)) * 1.6));
   o.z = z;
+  limitar(o);
+}
+/** Volar para donde se mira: adelante (sube o baja con la mirada) y de costado, en km. */
+export function volar(o: Ojo, adelante: number, derecha: number) {
+  const a = o.alt * RAD;
+  correr(o, adelante * Math.cos(a), derecha);
+  o.z += adelante * Math.sin(a);
   limitar(o);
 }
 /** Km por segundo con la palanca a fondo: cuanto más alto, más rápido. */
