@@ -127,7 +127,7 @@ export class Inicio {
           <button type="button" class="ini-lugar" data-i="buscar"></button>
           <button type="button" class="ini-b" data-i="campana" aria-label="Avisos al celu">${ICO.campana}<i></i></button>
           <button type="button" class="ini-b" data-i="ajustes" aria-label="Ajustes">${ICO.ajustes}</button></header>
-        <div class="ini-aire"><div class="ini-carteles"><div data-s="mirar"></div><a class="ini-fc" href="/fuentes/">${trazo('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.1"/>', 16)}Fuentes y créditos</a></div><button type="button" class="ini-b" data-i="vuelta">${trazo('<circle cx="12" cy="12" r="9"/><path d="M12 5.500l3 6.500H9z" fill="currentColor"/><path d="M9 12l3 6.500 3-6.500"/>', 23)}</button></div>
+        <div class="ini-aire"><div class="ini-carteles"><div data-s="mirar"></div><div class="ini-fcs"><a class="ini-fc" href="/fuentes/">${trazo('<circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.1"/>', 16)}Fuentes y créditos</a><button type="button" class="ini-fc ini-ent" data-i="comu" hidden></button></div></div><button type="button" class="ini-b" data-i="vuelta">${trazo('<circle cx="12" cy="12" r="9"/><path d="M12 5.500l3 6.500H9z" fill="currentColor"/><path d="M9 12l3 6.500 3-6.500"/>', 23)}</button></div>
       </div>
       <main class="ini-suelo">
         <div data-s="lugares"></div>
@@ -699,6 +699,10 @@ export class Inicio {
   comunidad(yo: { nombre: string; sinLeer: number; enVivo: boolean } | null) {
     const b = this.host.querySelector<HTMLElement>('.ini-com')!;
     b.hidden = false;
+    // Lo mismo, arriba de todo: abajo no lo encontraba nadie.
+    const e = this.host.querySelector<HTMLElement>('.ini-ent')!;
+    e.hidden = false;
+    e.innerHTML = `${ICO.gente}${yo ? 'Comunidad' : 'Registrarme'}${yo?.sinLeer ? `<i>${yo.sinLeer}</i>` : ''}`;
     b.innerHTML = `${ICO.gente}<span><b>Comunidad</b><small>${yo ? (yo.enVivo ? 'Te están viendo en el mapa' : 'Tu grupo, tus privados y quién está en el mapa') : 'Chateá con gente de tu región y aparecé en el mapa'}</small></span>${yo?.sinLeer ? `<i>${yo.sinLeer}</i>` : ''}`;
   }
 

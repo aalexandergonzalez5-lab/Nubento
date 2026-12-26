@@ -459,6 +459,11 @@ button.ini-ver { cursor: pointer; }
 .ini-ray > i { flex: none; color: var(--muted); font-size: 22px; font-style: normal; line-height: 1; }
 .ini-ray.cerca { box-shadow: inset 0 0 0 2px #dc2626; }
 .ini-ray.cerca > svg { color: #dc2626; }
+.ini-fcs { display: flex; flex-wrap: wrap; gap: 8px; }
+.ini-fc.ini-ent { border-color: #fff; background: #fff; color: #0a1838; font-family: inherit; cursor: pointer; }
+.ini-fc.ini-ent[hidden] { display: none; }
+.ini-ent svg { width: 17px; height: 17px; }
+.ini-ent i { min-width: 20px; padding: 0 5px; border-radius: 10px; background: #1757c2; color: #fff; font-size: 12px; font-style: normal; line-height: 20px; text-align: center; }
 .ini-com { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; margin: 12px 0 0; padding: 10px 16px; border: 0; border-radius: 18px; background: var(--bg); color: var(--fg); text-align: left; cursor: pointer; }
 .ini-com[hidden] { display: none; }
 .ini-com > svg { flex: none; width: 28px; height: 28px; color: var(--accent); }
