@@ -4,9 +4,9 @@
  */
 import './comunidad.css';
 import type { IControl, Map as Mapa, Marker } from 'maplibre-gl';
-import { MOTIVOS, NOMBRE_MAX, NOMBRE_MIN, REGIONES, TERMINOS_VERSION, TEXTO_MAX, regionNombre, type Charla, type EnMapa, type EstadoComunidad, type Mensaje, type Persona, type Yo } from '../../shared/comunidad.ts';
+import { MOTIVOS, NOMBRE_MAX, NOMBRE_MIN, REGIONES, TERMINOS_CUENTA, TERMINOS_VERSION, TEXTO_MAX, regionNombre, type Charla, type EnMapa, type EstadoComunidad, type Mensaje, type Persona, type Yo } from '../../shared/comunidad.ts';
 import { esc } from '../ui/panel.ts';
-import { TERMINOS } from './terminos.ts';
+import { TERMINOS, TERMINOS_SOLO_CUENTA } from './terminos.ts';
 
 export interface ComunidadCtx {
   user(): { lon: number; lat: number } | null;
@@ -15,10 +15,11 @@ export interface ComunidadCtx {
   cambio(): void;
 }
 type Vista = 'puerta' | 'terminos' | 'correo' | 'codigo' | 'perfil' | 'lista' | 'sala' | 'persona' | 'denuncia' | 'ubicar';
-const LS_VER = 'nb.comu.ver', LS_AVISADO = 'nb.comu.ubic';
+const LS_VER = 'nb.comu.ver', LS_AVISADO = 'nb.comu.ubic', GUARDADO = 'Listo, quedó guardado.';
 
 const svg = (d: string, n = 21) => `<svg viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 export const GENTE = '<circle cx="9" cy="8.5" r="3.4"/><path d="M2.8 19.5c.4-3.6 3-5.6 6.2-5.6s5.8 2 6.2 5.6"/><path d="M15.6 5.4a3.2 3.2 0 0 1 0 6.2M18 14.4c1.9.8 3 2.6 3.2 5.1"/>';
+const YO = '<circle cx="12" cy="8.300" r="3.700"/><path d="M4.800 20c.5-4 3.400-6.200 7.200-6.200s6.700 2.200 7.200 6.200"/>';
 const PIN = '<path d="M12 21.5s-6.8-6-6.8-11.2a6.8 6.8 0 0 1 13.6 0c0 5.2-6.8 11.2-6.8 11.2Z"/><circle cx="12" cy="10.2" r="2.5"/>';
 const ENVIAR = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 12 20 4l-5 16-3.4-6.4z" fill="currentColor"/></svg>';
 
@@ -43,6 +44,8 @@ async function achicar(f: File): Promise<string> {
 }
 
 export class Comunidad {
+  /** Con chat y mapa; si no, solo la cuenta. */
+  readonly social: boolean;
   yo: Yo | null;
   enVivo = false;
   private c: ComunidadCtx;
@@ -76,11 +79,12 @@ export class Comunidad {
   constructor(c: ComunidadCtx, e: EstadoComunidad) {
     this.c = c;
     this.yo = e.yo;
+    this.social = !!e.social;
     this.el.className = 'com';
     this.el.hidden = true;
     this.el.setAttribute('role', 'dialog');
     this.el.setAttribute('aria-modal', 'true');
-    this.el.setAttribute('aria-label', 'Comunidad de Nubento');
+    this.el.setAttribute('aria-label', this.social ? 'Comunidad de Nubento' : 'Tu cuenta de Nubento');
     document.body.append(this.el);
     this.el.addEventListener('click', (ev) => {
       if (ev.target === this.el) return this.cerrar();
@@ -132,7 +136,7 @@ export class Comunidad {
     return (this.charlas ?? []).reduce((s, c) => s + c.sinLeer, 0);
   }
   private get completo() {
-    return !!this.yo?.nombre && !!this.yo.region;
+    return !!this.yo?.nombre && (!this.social || !!this.yo.region);
   }
 
   // ---------- servidor ----------
@@ -163,7 +167,7 @@ export class Comunidad {
     this.sync();
   }
   private conectar() {
-    if (!this.completo || (this.es && this.es.readyState !== EventSource.CLOSED)) return;
+    if (!this.social || !this.completo || (this.es && this.es.readyState !== EventSource.CLOSED)) return;
     const es = (this.es = new EventSource('/api/comunidad/vivo'));
     const oir = <T>(n: string, f: (x: T) => void) => es.addEventListener(n, (e) => f(JSON.parse((e as MessageEvent<string>).data) as T));
     oir<{ cable: string }>('hola', (x) => {
@@ -199,6 +203,7 @@ export class Comunidad {
     };
   }
   private async traerCharlas() {
+    if (!this.social) return;
     try {
       this.charlas = (await this.api<{ charlas: Charla[] }>('charlas')).charlas;
     } catch {
@@ -306,7 +311,7 @@ export class Comunidad {
 
   // ---------- mapa ----------
   enMapa(mapa: Mapa, ml: typeof import('maplibre-gl')) {
-    if (this.mapa) return;
+    if (this.mapa || !this.social) return;
     this.mapa = mapa;
     this.ml = ml;
     const el = this.ctrl;
@@ -375,7 +380,7 @@ export class Comunidad {
     this.atras = [];
     this.msg = '';
     if (this.completo && v && v !== 'lista') this.atras = ['lista'];
-    this.ir(!this.yo ? 'puerta' : !this.completo ? 'perfil' : (v ?? 'lista'), true);
+    this.ir(!this.yo ? 'puerta' : !this.completo || !this.social ? 'perfil' : (v ?? 'lista'), true);
     if (this.completo) void this.traerCharlas();
   }
   cerrar() {
@@ -393,7 +398,7 @@ export class Comunidad {
     if (!reemplaza) this.atras.push(this.vista);
     this.vista = v;
     this.msg = '';
-    if (v === 'perfil' && !this.yo?.region) void this.proponerRegion();
+    if (v === 'perfil' && this.social && !this.yo?.region) void this.proponerRegion();
     this.pintar();
     const fino = matchMedia('(pointer: fine)').matches;
     (this.el.querySelector<HTMLElement>(fino || v === 'correo' || v === 'codigo' ? 'form input:not([type=file])' : '.com-cuerpo') ?? this.el.querySelector<HTMLElement>('.com-cuerpo'))?.focus({ preventScroll: true });
@@ -423,7 +428,7 @@ export class Comunidad {
     const foco = misma ? (document.activeElement as HTMLInputElement | null)?.name : '';
     this.el.dataset.v = this.vista;
     this.el.innerHTML = `<div class="com-in"><header>${this.atras.length ? `<button type="button" class="com-x" data-c="atras" aria-label="Volver">${svg('<path d="M15 5 8 12l7 7"/>')}</button>` : ''}${tit}<button type="button" class="com-x" data-c="cerrar" aria-label="Cerrar">✕</button></header>
-      <div class="com-cuerpo" tabindex="0">${cuerpo}${this.msg && this.vista !== 'sala' ? `<p class="com-mal" role="alert">${esc(this.msg)}</p>` : ''}</div>${pie}</div>`;
+      <div class="com-cuerpo" tabindex="0">${cuerpo}${this.msg && this.vista !== 'sala' ? `<p class="com-mal${this.msg === GUARDADO ? ' bien' : ''}" role="alert">${esc(this.msg)}</p>` : ''}</div>${pie}</div>`;
     for (const [n, v] of escrito) {
       const x = this.el.querySelector<HTMLInputElement>(`form [name="${n}"]`);
       if (x) x.value = v;
@@ -438,12 +443,16 @@ export class Comunidad {
     const yo = this.yo, dis = this.ocupado ? ' disabled' : '';
     switch (this.vista) {
       case 'puerta':
+        if (!this.social) return [h('Tu cuenta'), `<div class="com-hola">${svg(YO, 46)}<h3>Creá tu cuenta de Nubento</h3><p>Solo con tu correo, sin contraseña. Si ya tenés una, entrás por acá también.</p></div>
+          <button type="button" class="com-b" data-c="acepto">Seguir con mi correo</button>
+          <p class="com-nota">Al seguir aceptás los términos y cómo cuidamos tus datos.</p><button type="button" class="com-link" data-c="terminos">Leer los términos</button>
+          <p class="com-nota">Nubento se usa igual sin cuenta: el tiempo, los mapas y los avisos son para todos.</p>`, ''];
         return [h('Comunidad'), `<div class="com-hola">${svg(GENTE, 46)}<h3>Gente que mira el cielo como vos</h3><p>Chateá con los de tu región y, si querés, aparecé en el mapa en tiempo real.</p></div>
           <div class="com-caja"><p><b>Antes de entrar</b></p><p>Es solo para mayores de 18. Al aceptar, declarás que tenés 18 años o más y que leíste los términos y cómo cuidamos tus datos.</p><button type="button" class="com-link" data-c="terminos">Leer los términos</button></div>
           <button type="button" class="com-b" data-c="acepto">Tengo 18 o más y acepto</button><button type="button" class="com-b dos" data-c="cerrar">No acepto</button>
           <p class="com-nota">Si no aceptás, Nubento sigue funcionando igual que siempre, sin cuenta.</p>`, ''];
       case 'terminos':
-        return [h('Términos y privacidad'), TERMINOS.map(([t, ps]) => `<section class="com-ter"><h3>${esc(t)}</h3><ul>${ps.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></section>`).join(''), ''];
+        return [h('Términos y privacidad'), (this.social ? TERMINOS : TERMINOS_SOLO_CUENTA).map(([t, ps]) => `<section class="com-ter"><h3>${esc(t)}</h3><ul>${ps.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></section>`).join(''), ''];
       case 'correo':
         return [h('Entrar'), `<form class="com-form"><label>Tu correo<input name="mail" type="email" autocomplete="email" inputmode="email" required maxlength="120" value="${esc(this.mail)}" placeholder="nombre@correo.com"></label>
           <button class="com-b"${dis}>${this.ocupado ? 'Mandando…' : 'Mandame el código'}</button><p class="com-nota">Sin contraseña: te llega un código de 6 números. Sirve para crear la cuenta y para volver a entrar. Nadie ve tu correo.</p></form>`, ''];
@@ -452,11 +461,11 @@ export class Comunidad {
           <button class="com-b"${dis}>${this.ocupado ? 'Entrando…' : 'Entrar'}</button><p class="com-nota">¿No llegó? Mirá en correo no deseado.</p><button type="button" class="com-link" data-c="otro-codigo">Mandar otro código</button></form>`, ''];
       case 'perfil': {
         const p = yo!, paises = [...new Set(REGIONES.map((r) => r[1]))];
-        return [h(this.completo ? 'Tu perfil' : 'Armá tu perfil'), `<div class="com-foto">${cara({ ...p, nombre: p.nombre || '?' }, 'xl')}<div><label class="com-b dos">${p.foto ? 'Cambiar foto' : 'Poner una foto'}<input type="file" accept="image/*"></label>${p.foto ? '<button type="button" class="com-link" data-c="sin-foto">Sacar la foto</button>' : '<small>Es opcional</small>'}</div></div>
-          <form class="com-form"><label>Nombre que ven los demás<input name="nombre" required minlength="${NOMBRE_MIN}" maxlength="${NOMBRE_MAX}" autocomplete="nickname" value="${esc(p.nombre)}"></label>
-          <label>Tu región<select name="region" required><option value="">Elegí…</option>${paises.map((x) => `<optgroup label="${x}">${REGIONES.filter((r) => r[1] === x).map((r) => `<option value="${r[0]}"${r[0] === p.region ? ' selected' : ''}>${r[2]}</option>`).join('')}</optgroup>`).join('')}</select></label>
-          <p class="com-nota">Es el grupo donde vas a chatear.</p><button class="com-b"${dis}>${this.completo ? 'Guardar' : 'Listo'}</button></form>
-          ${this.completo && p.bloqueados.length ? `<h3 class="com-sec">Personas bloqueadas</h3>${p.bloqueados.map((b) => `<div class="com-fila">${cara(b)}<span><b>${esc(b.nombre)}</b></span><button type="button" class="com-link" data-c="desbloquear" data-id="${esc(b.id)}">Desbloquear</button></div>`).join('')}` : ''}
+        return [h(!this.social ? 'Tu cuenta' : this.completo ? 'Tu perfil' : 'Armá tu perfil'), `<div class="com-foto">${cara({ ...p, nombre: p.nombre || '?' }, 'xl')}<div><label class="com-b dos">${p.foto ? 'Cambiar foto' : 'Poner una foto'}<input type="file" accept="image/*"></label>${p.foto ? '<button type="button" class="com-link" data-c="sin-foto">Sacar la foto</button>' : '<small>Es opcional</small>'}</div></div>
+          <form class="com-form"><label>${this.social ? 'Nombre que ven los demás' : 'Tu nombre'}<input name="nombre" required minlength="${NOMBRE_MIN}" maxlength="${NOMBRE_MAX}" autocomplete="nickname" value="${esc(p.nombre)}"></label>
+          ${!this.social ? `<button class="com-b"${dis}>${this.completo ? 'Guardar' : 'Listo'}</button></form>` : `<label>Tu región<select name="region" required><option value="">Elegí…</option>${paises.map((x) => `<optgroup label="${x}">${REGIONES.filter((r) => r[1] === x).map((r) => `<option value="${r[0]}"${r[0] === p.region ? ' selected' : ''}>${r[2]}</option>`).join('')}</optgroup>`).join('')}</select></label>
+          <p class="com-nota">Es el grupo donde vas a chatear.</p><button class="com-b"${dis}>${this.completo ? 'Guardar' : 'Listo'}</button></form>`}
+          ${this.social && this.completo && p.bloqueados.length ? `<h3 class="com-sec">Personas bloqueadas</h3>${p.bloqueados.map((b) => `<div class="com-fila">${cara(b)}<span><b>${esc(b.nombre)}</b></span><button type="button" class="com-link" data-c="desbloquear" data-id="${esc(b.id)}">Desbloquear</button></div>`).join('')}` : ''}
           <div class="com-pie"><button type="button" class="com-link" data-c="terminos">Términos y privacidad</button><button type="button" class="com-link" data-c="salir">Cerrar sesión</button><button type="button" class="com-link rojo" data-c="borrar-cuenta">Borrar mi cuenta</button></div>`, ''];
       }
       case 'ubicar':
@@ -547,9 +556,12 @@ export class Comunidad {
       this.pintarMs();
     } else void this.traerMensajes();
   }
+  private get acepta() {
+    return { acepto: true, terminos: this.social ? TERMINOS_VERSION : TERMINOS_CUENTA };
+  }
   private async enviar(d: FormData) {
     const v = (k: string) => String(d.get(k) ?? '').trim();
-    const ok = { acepto: true, terminos: TERMINOS_VERSION };
+    const ok = this.acepta;
     if (this.vista === 'correo') {
       this.mail = v('mail');
       await this.con(async () => {
@@ -567,6 +579,10 @@ export class Comunidad {
       await this.con(async () => {
         const era = this.completo;
         this.yo = (await this.api<{ yo: Yo }>('perfil', { nombre: v('nombre'), region: v('region') })).yo;
+        if (!this.social) {
+          this.msg = GUARDADO;
+          return this.sync();
+        }
         if (era) {
           await this.traerCharlas();
           this.retroceder();
@@ -592,7 +608,7 @@ export class Comunidad {
   /** Ya entró: si le falta el perfil, a completarlo; si no, adentro. */
   private adentro() {
     this.ocupado = false;
-    if (!this.completo) return this.ir('perfil', true);
+    if (!this.completo || !this.social) return this.sync(), this.ir('perfil', true);
     this.conectar();
     const q = this.quiere;
     this.quiere = false;
@@ -621,7 +637,7 @@ export class Comunidad {
         this.prender();
         return this.enVivo ? this.cerrar() : undefined;
       case 'otro-codigo': return this.con(async () => {
-        await this.api('codigo', { mail: this.mail, acepto: true, terminos: TERMINOS_VERSION });
+        await this.api('codigo', { mail: this.mail, ...this.acepta });
         this.msg = 'Listo, te mandamos otro. El anterior ya no sirve.';
       });
       case 'sin-foto': return this.con(async () => void (this.yo = (await this.api<{ yo: Yo }>('foto', { foto: null })).yo));
@@ -689,7 +705,7 @@ export class Comunidad {
         this.afuera();
       });
       case 'borrar-cuenta':
-        if (!confirm('¿Borrar tu cuenta para siempre? Se van tu nombre, tu foto, tus mensajes y tus charlas privadas.')) return;
+        if (!confirm(`¿Borrar tu cuenta para siempre? Se van tu nombre${this.social ? ', tu foto, tus mensajes y tus charlas privadas' : ' y tu foto'}.`)) return;
         return this.con(async () => {
           await this.api('borrar-cuenta', {});
           this.afuera();

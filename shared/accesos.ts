@@ -27,6 +27,6 @@ export interface ResumenPriv {
   /** Celulares con avisos activados; null: los avisos están apagados. */
   avisos: number | null;
   comentarios: { total: number; ultimo: string | null };
-  comunidad: { prendida: boolean; denuncias: number; cuentas: number };
+  comunidad: { prendida: boolean; social: boolean; denuncias: number; cuentas: number };
   fuentes: FuentePriv[];
 }

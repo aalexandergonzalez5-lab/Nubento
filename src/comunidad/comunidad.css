@@ -71,6 +71,7 @@ button.com-fila { cursor: pointer; }
 .mio .com-g { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
 .com .mio .com-g small { color: inherit; }
 .com-abajo { padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--border); }
+.com .com-mal.bien { border-left-color: var(--accent); }
 .com-abajo .com-mal { margin: 0 0 8px; }
 .com-abajo > .com-nota, .com-pedido p { margin: 4px 2px; }
 .com-esc { display: flex; gap: 8px; }

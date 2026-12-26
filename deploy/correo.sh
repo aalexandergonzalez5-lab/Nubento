@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prende la comunidad (cuentas, gente en el mapa y chat): guarda la clave de Brevo, que manda el código para entrar (gratis: 300 correos por día).
+# Prende el registro (cuentas con el correo): guarda la clave de Brevo, que manda el código para entrar (gratis: 300 correos por día).
 # Como root: bash /opt/nubento/deploy/correo.sh     Para apagarla (no borra las cuentas): bash /opt/nubento/deploy/correo.sh apagar
 set -euo pipefail
 ENV=/etc/nubento.env
@@ -35,8 +35,8 @@ systemctl restart nubento
 for _ in $(seq 1 20); do
   sleep 2
   if curl -fsS http://127.0.0.1:8787/api/health > /dev/null 2>&1; then
-    [ "${1:-}" = apagar ] && { echo "Listo: la comunidad quedó apagada."; exit 0; }
-    curl -fsS http://127.0.0.1:8787/api/comunidad/estado | grep -q '"prendida":true' && echo "Listo: la comunidad está prendida. Fijate si te llegó el correo de prueba (mirá también en no deseado)." || echo "La clave quedó guardada, pero la comunidad no prendió: journalctl -u nubento -n 50"
+    [ "${1:-}" = apagar ] && { echo "Listo: el registro quedó apagado."; exit 0; }
+    curl -fsS http://127.0.0.1:8787/api/comunidad/estado | grep -q '"prendida":true' && echo "Listo: el registro está prendido. Fijate si te llegó el correo de prueba (mirá también en no deseado)." || echo "La clave quedó guardada, pero el registro no prendió: journalctl -u nubento -n 50"
     exit 0
   fi
 done

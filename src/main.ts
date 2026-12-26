@@ -1644,14 +1644,14 @@ async function abrir3D(a: Omit<import('./tresd/tresd.ts').Abrir, 'yo'>) {
 document.addEventListener('nb-3d', (e) => void abrir3D((e as CustomEvent).detail));
 
 // ---------- comunidad ----------
-/** Cuentas, gente en el mapa y chat: se baja recién cuando el servidor dice que está prendida. */
+/** La cuenta y, si está prendida, la comunidad (chat y gente en el mapa): se baja recién cuando el servidor dice que está prendida. */
 let comunidad: import('./comunidad/comunidad.ts').Comunidad | null = null;
 void fetch('/api/comunidad/estado')
   .then(async (r) => {
     const e = (await r.json()) as import('../shared/comunidad.ts').EstadoComunidad;
     if (!r.ok || !e.prendida) return;
     const { Comunidad } = await import('./comunidad/comunidad.ts');
-    const pintar = () => comunidad && inicio?.comunidad(comunidad.yo ? { nombre: comunidad.yo.nombre, sinLeer: comunidad.sinLeer, enVivo: comunidad.enVivo } : null);
+    const pintar = () => comunidad && inicio?.comunidad(comunidad.yo ? { nombre: comunidad.yo.nombre, sinLeer: comunidad.sinLeer, enVivo: comunidad.enVivo } : null, comunidad.social);
     comunidad = new Comunidad({ user: () => state.user, verEn: (p) => irAlMapa(() => map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 11), duration: 600 })), cambio: pintar }, e);
     pintar();
     if (mapReady) comunidad.enMapa(map, ml);
