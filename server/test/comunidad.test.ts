@@ -223,6 +223,7 @@ test('solo cuentas: se entra sin «+18», y chat, mapa y privados no existen; al
     assert.equal((await j(pedir(m.c, 'perfil', cookie, { nombre: 'Ana' }))).yo.nombre, 'Ana', 'sin región');
     const e = await j(pedir(m.c, 'estado', cookie));
     assert.deepEqual([e.prendida, e.social, e.yo.nombre], [true, false, 'Ana']);
+    assert.equal(e.yo.nuevos, undefined, 'recién aceptó los de ahora');
     for (const q of ['vivo', 'charlas', 'mensajes?sala=r:ar-centro']) assert.equal((await pedir(m.c, q, cookie)).status, 503, q);
     for (const [q, b] of [['mensaje', { txt: 'hola' }], ['ubicacion', { lat: -31, lon: -64, cable: 'x' }], ['denunciar', { id: 'x' }]] as const) assert.equal((await pedir(m.c, q, cookie, b)).status, 503, q);
     m.c.cerrar();

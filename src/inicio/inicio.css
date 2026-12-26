@@ -222,6 +222,7 @@ button.ini-ver { cursor: pointer; }
 
 .ini-pie { margin-top: 40px; }
 .ini-pie .ini-sg { width: 100%; max-width: 440px; }
+.ini-pie a.ini-sg { display: flex; align-items: center; justify-content: center; margin-top: 10px; text-decoration: none; }
 .ini-pie p { margin-top: 14px; font-size: 12.5px; line-height: 1.5; color: var(--muted); max-width: 60em; }
 .ini-pie .ini-autor { font-size: 14px; color: var(--fg); }
 .ini-fp { position: relative; display: block; max-width: 440px; margin-bottom: 12px; padding: 14px 40px 14px 16px; border: 1.5px solid var(--accent); border-radius: 12px; color: var(--fg); text-decoration: none; }

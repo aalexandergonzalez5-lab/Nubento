@@ -678,6 +678,7 @@ export class Inicio {
   private pieHtml() {
     return `<a class="ini-fp" href="/fuentes/"><b>Fuentes y créditos</b><span>De dónde sale cada dato. ¿Algo es tuyo? Escribinos</span></a>
       <button type="button" class="ini-sg" data-i="comentar">¿Algo anda mal o tenés una idea? Contanos</button>
+      <a class="ini-sg" href="/terminos/">Términos y privacidad</a>
       <p>Datos: SMN, INA, INUMET, DMH, aeropuertos (METAR), GOES-19 (NOAA), ECMWF, GFS e ICON. Horas de Argentina. Nubento no reemplaza los avisos oficiales.</p>
       <p class="ini-autor">Desarrollado por <b>Alexander Gonzalez / Stratos Weather</b><br>Contacto: <a href="mailto:aalexandergonzalez5@gmail.com">aalexandergonzalez5@gmail.com</a></p>`;
   }

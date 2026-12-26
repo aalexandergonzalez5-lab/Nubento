@@ -26,6 +26,7 @@
 .com-b.dos { background: none; color: var(--accent); }
 .com-b:disabled { opacity: .6; }
 .com-link { min-height: 44px; padding: 6px 0; border: 0; background: none; color: var(--accent); font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.com-a { display: inline-flex; align-items: center; }
 .com-link.rojo { color: var(--rojo); }
 .com .com-nota { margin: 10px 0; color: var(--muted); font-size: 14px; }
 .com .com-mal { margin: 12px 0; padding: 11px 14px; border: 1px solid var(--border); border-left: 4px solid var(--naranja); border-radius: 12px; background: var(--bg); font-size: 15px; }

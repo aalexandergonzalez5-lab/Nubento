@@ -16,7 +16,7 @@ export interface ComunidadCtx {
   /** Cambió lo que muestra el botón del inicio. */
   cambio(): void;
 }
-type Vista = 'puerta' | 'terminos' | 'correo' | 'codigo' | 'perfil' | 'lista' | 'sala' | 'persona' | 'denuncia' | 'ubicar' | 'recorte';
+type Vista = 'puerta' | 'terminos' | 'correo' | 'codigo' | 'perfil' | 'lista' | 'sala' | 'persona' | 'denuncia' | 'ubicar' | 'recorte' | 'nuevos';
 const LS_VER = 'nb.comu.ver', LS_AVISADO = 'nb.comu.ubic', GUARDADO = 'Listo, quedó guardado.';
 
 const svg = (d: string, n = 21) => `<svg viewBox="0 0 24 24" width="${n}" height="${n}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -387,12 +387,12 @@ export class Comunidad {
     this.atras = [];
     this.msg = '';
     if (this.completo && v && v !== 'lista') this.atras = ['lista'];
-    this.ir(!this.yo ? 'puerta' : !this.completo || !this.social ? 'perfil' : (v ?? 'lista'), true);
+    this.ir(!this.yo ? 'puerta' : this.yo.nuevos ? 'nuevos' : !this.completo || !this.social ? 'perfil' : (v ?? 'lista'), true);
     if (this.completo) void this.traerCharlas();
   }
   /** Una función para quien tiene cuenta. */
   pedir(f: Funcion): Promise<boolean> {
-    if (this.completo || this.pase) return Promise.resolve(true);
+    if ((this.completo && !this.yo!.nuevos) || this.pase) return Promise.resolve(true);
     return new Promise((r) => {
       this.espera?.r(false);
       this.espera = { f, r };
@@ -410,7 +410,7 @@ export class Comunidad {
     this.quiere = false;
     this.rec = null;
     this.volver?.focus?.({ preventScroll: true });
-    const e = this.espera, ok = this.completo || this.pase;
+    const e = this.espera, ok = (this.completo && !this.yo!.nuevos) || this.pase;
     this.espera = null;
     // El «atrás» que cierra la pantalla tiene que terminar antes de abrir otra.
     if (e) setTimeout(() => e.r(ok), 60);
@@ -473,8 +473,12 @@ export class Comunidad {
           <div class="com-caja"><p><b>Antes de entrar</b></p><p>Es solo para mayores de 18. Al aceptar, declarás que tenés 18 años o más y que leíste los términos y cómo cuidamos tus datos.</p><button type="button" class="com-link" data-c="terminos">Leer los términos</button></div>
           <button type="button" class="com-b" data-c="acepto">Tengo 18 o más y acepto</button><button type="button" class="com-b dos" data-c="cerrar">No acepto</button>
           <p class="com-nota">Si no aceptás, Nubento sigue funcionando igual que siempre, sin cuenta.</p>`, ''];
+      case 'nuevos':
+        return [h('Cambiaron los términos'), `<p>Los escribimos más completos: ahora cuentan cómo cuidamos tus datos, qué podés esperar de Nubento y qué puede venir más adelante.</p><a class="com-link com-a" href="/terminos/" target="_blank" rel="noopener">Leer los términos completos</a>
+          <button type="button" class="com-b" data-c="aceptar-nuevos"${dis}>Acepto</button><button type="button" class="com-b dos" data-c="cerrar">Ahora no</button>
+          <p class="com-nota">Sin aceptar podés seguir usando todo lo que no necesita cuenta.</p><div class="com-pie"><button type="button" class="com-link" data-c="salir">Cerrar sesión</button><button type="button" class="com-link rojo" data-c="borrar-cuenta">Borrar mi cuenta</button></div>`, ''];
       case 'terminos':
-        return [h('Términos y privacidad'), (this.social ? TERMINOS : TERMINOS_SOLO_CUENTA).map(([t, ps]) => `<section class="com-ter"><h3>${esc(t)}</h3><ul>${ps.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></section>`).join(''), ''];
+        return [h('Términos y privacidad'), '<a class="com-link com-a" href="/terminos/" target="_blank" rel="noopener">Leer los términos completos</a>' + (this.social ? TERMINOS : TERMINOS_SOLO_CUENTA).map(([t, ps]) => `<section class="com-ter"><h3>${esc(t)}</h3><ul>${ps.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></section>`).join(''), ''];
       case 'correo':
         return [h('Entrar'), `<form class="com-form"><label>Tu correo<input name="mail" type="email" autocomplete="email" inputmode="email" required maxlength="120" value="${esc(this.mail)}" placeholder="nombre@correo.com"></label>
           <button class="com-b"${dis}>${this.ocupado ? 'Mandando…' : 'Mandame el código'}</button><p class="com-nota">Sin contraseña: te llega un código de 6 números. Sirve para crear la cuenta y para volver a entrar. Nadie ve tu correo.</p></form>`, ''];
@@ -668,6 +672,12 @@ export class Comunidad {
       case 'atras': return this.atras.length ? this.retroceder() : this.cerrar();
       case 'terminos': return this.ir('terminos');
       case 'acepto': return this.ir('correo');
+      case 'aceptar-nuevos': return this.con(async () => {
+        this.yo = (await this.api<{ yo: Yo }>('aceptar-terminos', this.acepta)).yo;
+        this.sync();
+        if (this.espera && this.completo) this.cerrar();
+        else this.ir('perfil', true);
+      });
       case 'perfil': return this.ir('perfil');
       case 'alternar': return this.alternar();
       case 'prender':
