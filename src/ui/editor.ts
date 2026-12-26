@@ -102,7 +102,7 @@ let eligiendo = false;
 let tipoCom = '';
 /** Hasta dónde estaba leído al abrir los comentarios: los de después se marcan como nuevos. */
 let leidoHasta = '';
-let comu: { prendida: boolean; cuentas: number; conectados: number; limitadas: Limitada[]; denuncias: Denuncia[] } | null = null;
+let comu: { prendida: boolean; social: boolean; cuentas: number; conectados: number; limitadas: Limitada[]; denuncias: Denuncia[] } | null = null;
 let coms: { id: string; t: string; tipo: string; texto: string; contacto: string | null; donde: string | null }[] | null = null;
 
 interface HistGrupo { nombre: string; emision: string; avisos: number; provincias: string[]; copiaDe?: string; respaldoDe?: string }
@@ -228,7 +228,7 @@ function vistaInicio() {
       ${t('numeros', nf(hoyP), hoyP === 1 ? 'persona hoy' : 'personas hoy')}
       ${t('estado', mal ? String(mal) : 'Todo bien', mal ? (mal === 1 ? 'fuente con error' : 'fuentes con error') : `${plural(r.fuentes.length, 'fuente', 'fuentes')} de datos`, mal ? ' ojo' : '')}
       ${t('comentarios', String(n), n === 1 ? 'comentario nuevo' : 'comentarios nuevos', n ? ' hay' : '')}
-      ${t('comunidad', r.comunidad.prendida ? String(r.comunidad.denuncias) : 'Apagada', r.comunidad.prendida ? 'denuncias por mirar' : 'comunidad', r.comunidad.denuncias ? ' ojo' : '')}
+      ${t('comunidad', !r.comunidad.prendida ? 'Apagadas' : String(r.comunidad.social ? r.comunidad.denuncias : r.comunidad.cuentas), !r.comunidad.prendida ? 'cuentas' : r.comunidad.social ? 'denuncias por mirar' : r.comunidad.cuentas === 1 ? 'cuenta creada' : 'cuentas creadas', r.comunidad.denuncias ? ' ojo' : '')}
       ${t('lista', String(vigentes), vigentes === 1 ? 'alerta a mano sin vencer' : 'alertas a mano sin vencer')}
     </div>
     ${limites().length ? `<section class="pv-caja"><h2>Servidor</h2><p>${esc(comoViene())}</p>${limites().filter((l) => l.corto).map(medida).join('')}<button type="button" class="chipbtn" data-ed="ir" data-v="servidor">Ver todo</button></section>` : ''}
@@ -362,7 +362,7 @@ function vistaComentarios() {
 function vistaComunidad() {
   if (!comu) return '<p class="muted">Cargando…</p>';
   const b = (a: string, t: string, id: number) => `<button type="button" class="link" data-ed="comu" data-a="${a}" data-id="${id}">${t}</button>`;
-  return `<p class="muted small">${comu.prendida ? `${comu.cuentas} cuenta${comu.cuentas === 1 ? '' : 's'}, ${comu.conectados} conectada${comu.conectados === 1 ? '' : 's'} ahora.` : 'La comunidad está apagada: se prende en el servidor con deploy/correo.sh.'}</p>
+  return `<p class="muted small">${comu.prendida ? `${comu.cuentas} cuenta${comu.cuentas === 1 ? '' : 's'}, ${comu.conectados} conectada${comu.conectados === 1 ? '' : 's'} ahora.${comu.social ? '' : ' El chat y la gente en el mapa están apagados: por ahora hay solo cuentas.'}` : 'El registro está apagado: se prende en el servidor con deploy/correo.sh.'}</p>
     ${comu.denuncias.length ? '' : '<p class="muted">No hay denuncias.</p>'}<ul class="priv-coms">${comu.denuncias
       .map(
         (d) => `<li><div class="pc-h">${d.img ? `<img src="${esc(d.img)}" alt="Foto de la cuenta" width="48" height="48" style="border-radius:50%">` : ''}<b>${esc(d.contra.nombre)}</b><span class="muted small">${esc(d.motivo)} · ${esc(fmt(new Date(d.t).toISOString()))} · la denunciaron ${d.total} persona${d.total === 1 ? '' : 's'}${d.contra.suspendido ? ' · SUSPENDIDA' : ''}${d.contra.existe ? '' : ' · borró su cuenta'}</span></div>
@@ -531,7 +531,7 @@ function ir(v: Vista) {
   draft = null;
   const falla = (e: unknown) => { if ((e as Error).message !== 'sesión') msg = (e as Error).message; };
   const pedir = v === 'historial' ? api('historial').then((j) => (historial = j.historial), (e) => { historial ??= []; falla(e); })
-    : v === 'comunidad' ? api('comunidad').then((j) => (comu = j), (e) => { comu ??= { prendida: false, cuentas: 0, conectados: 0, limitadas: [], denuncias: [] }; falla(e); })
+    : v === 'comunidad' ? api('comunidad').then((j) => (comu = j), (e) => { comu ??= { prendida: false, social: false, cuentas: 0, conectados: 0, limitadas: [], denuncias: [] }; falla(e); })
       : v === 'lista' ? cargar().catch(falla) : cargarResumen();
   if (v === 'comentarios') {
     leidoHasta = localStorage.getItem(VISTO_KEY) ?? '';

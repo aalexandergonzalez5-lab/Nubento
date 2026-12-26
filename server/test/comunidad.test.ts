@@ -9,10 +9,10 @@ import { regionDe } from '../../shared/comunidad.ts';
 import { placeAt } from '../geo/zonas.ts';
 
 type C = NonNullable<ReturnType<typeof createComunidad>>;
-function armar(dir = ':memory:') {
+function armar(dir = ':memory:', social = true) {
   let t = 1_800_000_000_000;
   const correos: Record<string, string> = {};
-  const c = createComunidad({ dir, segura: true, now: () => t, correo: async (a, k) => void (correos[a] = k) })!;
+  const c = createComunidad({ dir, segura: true, social, now: () => t, correo: async (a, k) => void (correos[a] = k) })!;
   return { c, correos, pasa: (ms: number) => (t += ms) };
 }
 const pedir = (c: C, que: string, cookie = '', body?: unknown, h: Record<string, string> = {}) =>
@@ -176,7 +176,7 @@ test('comunidad: el disco no tiene correos ni ubicaciones, los mensajes vencen y
   assert.equal(statSync(dir).mode & 0o77, 0);
   m.c.cerrar();
   // Al volver a arrancar, la cuenta sigue y lo viejo del grupo se borra.
-  const n = createComunidad({ dir, segura: true, now: () => 1_800_000_000_000 + 86_400_001, correo: async () => {} })!;
+  const n = createComunidad({ dir, segura: true, social: true, now: () => 1_800_000_000_000 + 86_400_001, correo: async () => {} })!;
   assert.equal((await j(pedir(n, 'estado', a.cookie))).yo.nombre, 'Ana');
   assert.equal((await j(pedir(n, 'mensajes?sala=r:ar-centro', a.cookie))).mensajes.length, 0);
   await pedir(n, 'borrar-cuenta', a.cookie, {});
@@ -210,4 +210,28 @@ test('comunidad: correo por Brevo, sin filtrar la dirección si falla; apagada s
   const e = correoDelEntorno({ NUBENTO_CORREO_CLAVE: 'k', NUBENTO_CORREO_DE: 'a@b.com' }, (async () => new Response('x', { status: 401 })) as never)!;
   await assert.rejects(e('ana@ejemplo.com', '123456'), (x: Error) => !/ana@/.test(x.message) && /401/.test(x.message));
   assert.match(armarCorreo('a@b.com', 'c@d.com', '123456').textContent, /123456/);
+});
+
+test('solo cuentas: se entra sin «+18», y chat, mapa y privados no existen; al prender la comunidad hay que aceptarla', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'nb-cuenta-'));
+  try {
+    const m = armar(dir, false), mail = 'ana@ejemplo.com', ok = { mail, acepto: true, terminos: 101 };
+    assert.equal((await pedir(m.c, 'codigo', '', { ...ok, acepto: false })).status, 403);
+    await pedir(m.c, 'codigo', '', ok);
+    const r = await pedir(m.c, 'entrar', '', { ...ok, codigo: m.correos[mail] }), cookie = r.headers.get('set-cookie')!.split(';')[0];
+    assert.equal(r.status, 200);
+    assert.equal((await j(pedir(m.c, 'perfil', cookie, { nombre: 'Ana' }))).yo.nombre, 'Ana', 'sin región');
+    const e = await j(pedir(m.c, 'estado', cookie));
+    assert.deepEqual([e.prendida, e.social, e.yo.nombre], [true, false, 'Ana']);
+    for (const q of ['vivo', 'charlas', 'mensajes?sala=r:ar-centro']) assert.equal((await pedir(m.c, q, cookie)).status, 503, q);
+    for (const [q, b] of [['mensaje', { txt: 'hola' }], ['ubicacion', { lat: -31, lon: -64, cable: 'x' }], ['denunciar', { id: 'x' }]] as const) assert.equal((await pedir(m.c, q, cookie, b)).status, 503, q);
+    m.c.cerrar();
+    const s = armar(dir);
+    assert.equal((await j(pedir(s.c, 'estado', cookie))).yo, null, 'tiene que volver a entrar');
+    assert.equal((await pedir(s.c, 'codigo', '', ok)).status, 403, 'los términos de la cuenta no alcanzan');
+    assert.equal((await pedir(s.c, 'codigo', '', { ...ok, terminos: 1 })).status, 200);
+    s.c.cerrar();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

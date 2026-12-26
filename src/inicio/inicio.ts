@@ -84,6 +84,7 @@ const ICO = {
   sinoptica: ico('<path d="M3 15.5c5-6.500 12-7.500 18-4.500"/><path d="m6.500 11.500 1.300-5 3.700 3zM14 9l2.600-4.300 2.400 4.900z" fill="currentColor"/>'),
   estaciones: ico('<path d="M9.2 13.6V5.2a2.8 2.8 0 0 1 5.6 0v8.4a5 5 0 1 1-5.6 0Z"/><path d="M12 9v8"/>'),
   sondeos: ico('<path d="M12 2.8a5.4 5.4 0 0 1 5.4 5.6c0 3.2-2.6 5.4-4.3 7h-2.2c-1.7-1.6-4.3-3.8-4.3-7A5.4 5.4 0 0 1 12 2.8z"/><path d="M12 15.4v3M10 18.4h4v3h-4z"/>'),
+  yo: ico('<circle cx="12" cy="8.300" r="3.700"/><path d="M4.800 20c.5-4 3.400-6.200 7.200-6.200s6.700 2.200 7.200 6.200"/>'),
   gente: ico('<circle cx="9" cy="8.5" r="3.4"/><path d="M2.8 19.5c.4-3.6 3-5.600 6.200-5.600s5.800 2 6.200 5.600M15.600 5.400a3.200 3.200 0 0 1 0 6.200M18 14.400c1.900.8 3 2.600 3.200 5.100"/>'),
   pin: ico('<path d="M12 21s6.6-6 6.6-11.4a6.6 6.6 0 0 0-13.2 0C5.4 15 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/>'),
   campana: ico('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.6 2H4.4zM10 20.6a2.2 2.2 0 0 0 4 0"/>'),
@@ -695,14 +696,14 @@ export class Inicio {
     localStorage.setItem(LS_RECIENTES, JSON.stringify(x));
   }
 
-  /** Botón de la comunidad: aparece solo si el servidor la tiene prendida. null: sin cuenta. */
-  comunidad(yo: { nombre: string; sinLeer: number; enVivo: boolean } | null) {
+  /** Botón de la cuenta: aparece solo si el servidor puede mandar códigos. null: sin cuenta. El de abajo es de la comunidad. */
+  comunidad(yo: { nombre: string; sinLeer: number; enVivo: boolean } | null, social: boolean) {
     const b = this.host.querySelector<HTMLElement>('.ini-com')!;
-    b.hidden = false;
+    b.hidden = !social;
     // Lo mismo, arriba de todo: abajo no lo encontraba nadie.
     const e = this.host.querySelector<HTMLElement>('.ini-ent')!;
     e.hidden = false;
-    e.innerHTML = `${ICO.gente}${yo ? 'Comunidad' : 'Registrarme'}${yo?.sinLeer ? `<i>${yo.sinLeer}</i>` : ''}`;
+    e.innerHTML = `${social ? ICO.gente : ICO.yo}${yo ? (social ? 'Comunidad' : 'Mi cuenta') : 'Registrarme'}${yo?.sinLeer ? `<i>${yo.sinLeer}</i>` : ''}`;
     b.innerHTML = `${ICO.gente}<span><b>Comunidad</b><small>${yo ? (yo.enVivo ? 'Te están viendo en el mapa' : 'Tu grupo, tus privados y quién está en el mapa') : 'Chateá con gente de tu región y aparecé en el mapa'}</small></span>${yo?.sinLeer ? `<i>${yo.sinLeer}</i>` : ''}`;
   }
 

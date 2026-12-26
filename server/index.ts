@@ -45,7 +45,9 @@ const api = createApi({ fetcher, medidor, vecinos: fixtures ? null : httpFetcher
     dir: process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones') },
   sondeos: fixtures ? null : { archivo: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos/estaciones'), 'sondeos.json') },
   // Cuentas, gente en el mapa y chat (server/comunidad). En el disco del servidor, nunca en GitHub. Se prende con deploy/correo.sh.
-  comunidad: fixtures ? null : { dir: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos'), 'comunidad'), correo: correoDelEntorno(), segura: (process.env.NUBENTO_URL ?? '').startsWith('https:') },
+  comunidad: fixtures ? null : { dir: resolve(process.env.NUBENTO_DATOS || resolve(import.meta.dirname, '../datos'), 'comunidad'), correo: correoDelEntorno(), segura: (process.env.NUBENTO_URL ?? '').startsWith('https:'),
+    // Por ahora solo cuentas. Con NUBENTO_COMUNIDAD=si vuelven el chat y la gente en el mapa.
+    social: process.env.NUBENTO_COMUNIDAD === 'si' },
   // Nubi consulta a NASA y AEMET (server/fuentes.ts). NUBENTO_FUENTES=no lo apaga.
   fuentes: fixtures || process.env.NUBENTO_FUENTES === 'no' ? undefined : fetch,
   // Búsqueda de Nubi en Wikipedia: apagada salvo que se prenda con deploy/wikipedia.sh.

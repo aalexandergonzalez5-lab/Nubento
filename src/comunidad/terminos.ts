@@ -1,4 +1,15 @@
 /** Términos y privacidad de la comunidad. Si cambia algo de fondo, subir TERMINOS_VERSION (shared/comunidad.ts): se vuelve a pedir que acepten. */
+/** Los de quien solo tiene cuenta (chat y mapa apagados). Si cambian de fondo, subir TERMINOS_CUENTA. */
+export const TERMINOS_SOLO_CUENTA: [string, string[]][] = [
+  ['Tu cuenta', ['Una cuenta por persona. No podés hacerte pasar por otra persona, por Nubento ni por un organismo oficial.', 'Si sos menor de edad, creala con permiso de tu mamá, tu papá o quien te cuida.', 'Podemos cerrar cuentas que no cumplan.']],
+  ['Qué guardamos', [
+    'Tu nombre y, si querés, tu foto. Nadie más los ve.',
+    'Tu correo no lo guardamos: queda una huella que sirve para reconocer tu cuenta, no para escribirte. El código lo manda Brevo, una empresa de envío de correos, que sí recibe tu dirección.',
+    'Usamos una cookie solo para que sigas con la sesión abierta. No vendemos ni compartimos tus datos.',
+  ]],
+  ['Si más adelante hay comunidad', ['No vas a quedar adentro sin saberlo: para usarla te vamos a pedir que aceptes sus propias condiciones.']],
+  ['Irte', ['Podés borrar tu cuenta cuando quieras desde esta misma pantalla. Se van tu nombre y tu foto.', 'El servicio es gratis y se ofrece como está: puede fallar, cambiar o cerrarse. Por dudas o para pedir tus datos: aalexandergonzalez5@gmail.com']],
+];
 export const TERMINOS: [string, string[]][] = [
   ['Quién puede entrar', ['Solo personas de 18 años o más. Al aceptar declarás que los tenés. Si nos enteramos de que una cuenta es de un menor, la cerramos.', 'Una cuenta por persona. No podés hacerte pasar por otra persona, por Nubento ni por un organismo oficial.']],
   ['Tu ubicación en el mapa', [

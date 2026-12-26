@@ -1,5 +1,7 @@
 /** Comunidad de Nubento: cuentas, gente en el mapa y chat. Lo que comparten la página y el servidor. */
 export const TERMINOS_VERSION = 1;
+/** Términos de quien solo tiene cuenta, con el chat y el mapa apagados. Al prenderlos se piden los de arriba, con el «+18». */
+export const TERMINOS_CUENTA = 101;
 export const TEXTO_MAX = 500;
 /** Con tantos mensajes frenados por el filtro, no se puede escribir más ni usar la ubicación. */
 export const FALTAS_MAX = 10;
@@ -72,6 +74,8 @@ export interface Charla {
 }
 export interface EstadoComunidad {
   prendida: boolean;
+  /** Chat, gente en el mapa y privados. Apagado: solo cuentas. */
+  social: boolean;
   yo: Yo | null;
 }
 /** Cuenta limitada por el filtro, para PRIV. */

@@ -12,7 +12,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { FALTAS_MAX, MOTIVOS, NOMBRE_MAX, NOMBRE_MIN, TERMINOS_VERSION, TEXTO_MAX, regionDe, regionOk, type Charla, type Denuncia, type Limitada, type EnMapa, type EstadoComunidad, type Mensaje, type Persona, type Yo } from '../../shared/comunidad.ts';
+import { FALTAS_MAX, MOTIVOS, NOMBRE_MAX, NOMBRE_MIN, TERMINOS_CUENTA, TERMINOS_VERSION, TEXTO_MAX, regionDe, regionOk, type Charla, type Denuncia, type Limitada, type EnMapa, type EstadoComunidad, type Mensaje, type Persona, type Yo } from '../../shared/comunidad.ts';
 import { placeAt } from '../geo/zonas.ts';
 import type { Correo } from './correo.ts';
 import { DICHO, revisar } from './filtro.ts';
@@ -66,11 +66,15 @@ export interface OpcionesComunidad {
   correo: Correo | null;
   /** La web va por https: la cookie también. */
   segura: boolean;
+  /** Chat, privados y gente en el mapa. Sin esto hay solo cuentas: el servidor no atiende nada de lo demás. */
+  social?: boolean;
   now?: () => number;
 }
 
 export function createComunidad(o: OpcionesComunidad) {
-  const now = o.now ?? Date.now;
+  const now = o.now ?? Date.now, social = !!o.social;
+  /** Quien aceptó los de la comunidad aceptó de más para tener solo cuenta; al revés no alcanza. */
+  const aceptado = (b: Record<string, unknown>) => (b.acepto !== true ? 0 : b.terminos === TERMINOS_VERSION ? TERMINOS_VERSION : !social && b.terminos === TERMINOS_CUENTA ? TERMINOS_CUENTA : 0);
   let db: DatabaseSync, secreto: Buffer;
   try {
     // Con require: si esta versión de Node no lo trae, se apaga la comunidad y no todo Nubento.
@@ -276,7 +280,7 @@ export function createComunidad(o: OpcionesComunidad) {
   // ---------- entrar ----------
   const codigos = new Map<string, { h: string; vence: number; fallas: number }>();
   async function pedirCodigo(b: Record<string, unknown>, ip: string): Promise<Response> {
-    if (b.acepto !== true || b.terminos !== TERMINOS_VERSION) return mal('Para crear la cuenta hay que tener 18 años o más y aceptar los términos.', 403);
+    if (!aceptado(b)) return mal(social ? 'Para crear la cuenta hay que tener 18 años o más y aceptar los términos.' : 'Para crear la cuenta hay que aceptar los términos.', 403);
     const mail = typeof b.mail === 'string' ? b.mail.trim().toLowerCase() : '';
     if (!esMail(mail)) return mal('Ese correo no parece estar bien escrito.');
     const m = huella(mail);
@@ -299,7 +303,8 @@ export function createComunidad(o: OpcionesComunidad) {
   function entrar(b: Record<string, unknown>, ip: string): Response {
     const m = huella(typeof b.mail === 'string' ? b.mail.trim().toLowerCase() : ''), cod = typeof b.codigo === 'string' ? b.codigo.replace(/\D/g, '') : '';
     if (!deja(`ent ${ip}`, 150, 60 * MIN)) return mal('Muchos intentos. Probá más tarde.', 429);
-    if (b.acepto !== true || b.terminos !== TERMINOS_VERSION) return mal('Falta aceptar los términos.', 403);
+    const acepta = aceptado(b);
+    if (!acepta) return mal('Falta aceptar los términos.', 403);
     const c = codigos.get(m);
     if (!c || c.vence < now()) return mal('El código venció. Pedí otro.');
     if (!igual(c.h, huella(`${m} ${cod}`))) {
@@ -309,10 +314,10 @@ export function createComunidad(o: OpcionesComunidad) {
     codigos.delete(m);
     if (vetado(m)) return mal('Esta cuenta está suspendida por no respetar las reglas.', 403);
     let u = uno<Fila>(`SELECT ${FILA} FROM usuarios WHERE mail=?`, m);
-    if (u) hacer('UPDATE usuarios SET terminos=?, acepto=? WHERE id=?', TERMINOS_VERSION, now(), u.id);
+    if (u) hacer('UPDATE usuarios SET terminos=?, acepto=? WHERE id=?', acepta, now(), u.id);
     else {
       const id = randomBytes(9).toString('base64url');
-      hacer('INSERT INTO usuarios(id, mail, creado, terminos, acepto) VALUES(?,?,?,?,?)', id, m, now(), TERMINOS_VERSION, now());
+      hacer('INSERT INTO usuarios(id, mail, creado, terminos, acepto) VALUES(?,?,?,?,?)', id, m, now(), acepta, now());
       u = usuario(id)!;
     }
     const token = randomBytes(32).toString('base64url');
@@ -325,6 +330,8 @@ export function createComunidad(o: OpcionesComunidad) {
     if (!v) return null;
     const h = hash(v), s = uno<{ uid: string }>('SELECT uid FROM sesiones WHERE h=? AND vence>?', h, now());
     const u = s && usuario(s.uid);
+    // Con la comunidad prendida, quien solo aceptó tener cuenta vuelve a entrar y acepta el resto.
+    if (u && social && uno<{ terminos: number }>('SELECT terminos FROM usuarios WHERE id=?', u.id)?.terminos !== TERMINOS_VERSION) return null;
     return u && !vetado(u.mail) ? { u, h } : null;
   }
 
@@ -376,7 +383,7 @@ export function createComunidad(o: OpcionesComunidad) {
     const url = new URL(req.url), que = url.pathname.slice('/api/comunidad/'.length), get = req.method === 'GET';
     if (que === 'estado' && get) {
       const s = o.correo ? sesion(req) : null;
-      return json({ prendida: !!o.correo, yo: s && yo(s.u) } satisfies EstadoComunidad);
+      return json({ prendida: !!o.correo, social, yo: s && yo(s.u) } satisfies EstadoComunidad);
     }
     if (!o.correo) return mal('La comunidad todavía no está prendida.', 503);
     // La última la pone Caddy; las anteriores las puede inventar cualquiera. Los topes son altos porque en el celu mucha gente sale por la misma.
@@ -409,10 +416,11 @@ export function createComunidad(o: OpcionesComunidad) {
       const clave = plano(nombre);
       if (revisar(nombre)) return mal('Ese nombre no va en esta comunidad: elegí otro, sin datos de contacto.');
       if (RESERVADOS.test(clave)) return mal('Ese nombre está reservado: elegí otro.');
-      if (!regionOk(b.region)) return mal('Elegí tu región.');
+      if (social && !regionOk(b.region)) return mal('Elegí tu región.');
+      const region = regionOk(b.region) ? b.region : u.region;
       if (uno('SELECT 1 FROM usuarios WHERE clave=? AND id<>?', clave, u.id)) return mal('Ese nombre ya lo usa otra persona.', 409);
       if (nombre !== u.nombre && !deja(`nom ${u.id}`, 5, DIA)) return mal('Cambiaste el nombre muchas veces hoy.', 429);
-      hacer('UPDATE usuarios SET nombre=?, clave=?, region=? WHERE id=?', nombre, clave, b.region, u.id);
+      hacer('UPDATE usuarios SET nombre=?, clave=?, region=? WHERE id=?', nombre, clave, region, u.id);
       cambio = true;
       return json({ yo: yo(usuario(u.id)!) });
     }
@@ -429,12 +437,13 @@ export function createComunidad(o: OpcionesComunidad) {
     }
     const fid = /^foto\/([\w-]{6,20})$/.exec(que)?.[1];
     if (fid && get) {
-      const f = bloqueo(u.id, fid) ? undefined : uno<{ foto: Uint8Array | null }>('SELECT foto FROM usuarios WHERE id=?', fid);
+      const f = bloqueo(u.id, fid) || (!social && fid !== u.id) ? undefined : uno<{ foto: Uint8Array | null }>('SELECT foto FROM usuarios WHERE id=?', fid);
       if (!f?.foto) return new Response(null, { status: 404 });
       const x = Buffer.from(f.foto);
       return new Response(x, { headers: { 'content-type': tipoFoto(x) ?? 'application/octet-stream', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'", 'cache-control': 'private, max-age=86400' } });
     }
 
+    if (!social) return mal('La comunidad todavía no está prendida.', 503);
     // De acá en adelante, con el perfil completo.
     if (!u.nombre) return mal('Primero completá tu perfil.', 403);
     if (que === 'vivo' && get) return vivo(u, s.h);
@@ -551,7 +560,7 @@ export function createComunidad(o: OpcionesComunidad) {
     };
     return json({
       correos: { usados: (frenos.get('correos') ?? []).filter((x) => now() - x < DIA).length, tope: CORREOS_DIA },
-      prendida: !!o.correo, cuentas: uno<{ n: number }>('SELECT COUNT(*) n FROM usuarios WHERE nombre IS NOT NULL')!.n, conectados: new Set([...cables].map((c) => c.uid)).size,
+      prendida: !!o.correo, social, cuentas: uno<{ n: number }>('SELECT COUNT(*) n FROM usuarios WHERE nombre IS NOT NULL')!.n, conectados: new Set([...cables].map((c) => c.uid)).size,
       limitadas: todos<{ id: string; nombre: string | null; t: number }>('SELECT u.id, u.nombre, f.t FROM faltas f JOIN usuarios u ON u.mail=f.mail WHERE f.n>=? ORDER BY f.t DESC LIMIT 200', FALTAS_MAX).map((x): Limitada => ({ id: x.id, nombre: x.nombre ?? 'Sin nombre', t: x.t })),
       denuncias: l.map((d, i): Denuncia => ({
         img: i < 40 ? foto(d.uid) : null, id: d.id, t: d.t, motivo: d.motivo, txt: d.txt, mid: d.mid, de: d.de ?? '', total: d.total, contra: { ...persona({ id: d.uid, nombre: d.nombre, fotov: d.fotov ?? 0 }), suspendido: !!d.vet, existe: d.fotov !== null } })),

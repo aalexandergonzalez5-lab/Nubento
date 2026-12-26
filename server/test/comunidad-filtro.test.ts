@@ -25,7 +25,7 @@ test('filtro: lo que se habla del tiempo pasa', () => {
 
 test('filtro: en el chat frena sin guardar, y al insistir hay que esperar', async () => {
   let t = 1_800_000_000_000, cod = '';
-  const c = createComunidad({ dir: ':memory:', segura: false, now: () => t, correo: async (_a, k) => void (cod = k) })!;
+  const c = createComunidad({ dir: ':memory:', segura: false, social: true, now: () => t, correo: async (_a, k) => void (cod = k) })!;
   let cookie = '';
   const p = (q: string, body?: unknown) => c.handle(new Request(`http://x/api/comunidad/${q}`, { method: body ? 'POST' : 'GET', headers: { cookie, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }));
   const ok = { mail: 'a@ejemplo.com', acepto: true, terminos: 1 };
