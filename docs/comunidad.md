@@ -4,6 +4,8 @@ Cuentas con el correo, gente en el mapa en tiempo real y chat. El registro está
 
 **Por ahora hay solo cuentas** (nombre y foto, que no ve nadie más). El chat, los privados y la gente en el mapa se prenden con `NUBENTO_COMUNIDAD=si`; sin eso el servidor tampoco los atiende. Al prenderlos, quien tenía solo cuenta tiene que volver a entrar y aceptar el «+18» y los términos de la comunidad. Lo que sigue describe todo prendido.
 
+**Funciones con cuenta** (`src/registro.ts`): modo análisis, nubes en 3D y crear fotos o animaciones del mapa. Se pide en el momento de usarlas y, al terminar, sigue con lo que la persona quería hacer. El tiempo, los mapas, las alertas, los avisos y Nubi no la piden nunca. Si el registro está apagado o ese día no salen más códigos, tampoco se pide. Es un pedido de la pantalla, no una protección: por ahí no pasan datos reservados.
+
 - **Entrar**: primero hay que aceptar «tengo 18 o más» y los términos (`src/comunidad/terminos.ts`); después, código de 6 números al correo. Sin contraseña.
 - **Ubicación**: exacta, a pedido, y solo mientras la página está abierta y conectada. Vive en memoria: nunca va al disco. Sale al apagarla, a los 10 s de cortarse la conexión o a los 75 s sin noticias (por ejemplo, con el celu bloqueado). La ven solo las cuentas.
 - **Chat**: un grupo por región (`REGIONES` en `shared/comunidad.ts`) y privados. El primer mensaje privado es un pedido que la otra persona acepta o no.
