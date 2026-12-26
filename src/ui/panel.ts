@@ -471,5 +471,6 @@ export function renderPanel(m: PanelModel): string {
     <p class="muted small">Nubes, rayos y lluvia por satélite: datos abiertos del GOES-19 (NOAA). La lluvia es una estimación de Nubento con las nubes y los rayos, no lluvia medida ni pronóstico.</p>
   </details>
   <a class="fu-link" href="/fuentes/">Fuentes y créditos · contacto</a>
+  <a class="fu-link" href="/terminos/">Términos y privacidad</a>
   ${m.error ? `<p class="warn small">Última actualización falló: ${esc(m.error)}. Se muestran los datos anteriores.</p>` : ''}`;
 }

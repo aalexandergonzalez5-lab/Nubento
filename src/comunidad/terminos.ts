@@ -1,7 +1,11 @@
+/**
+ * Lo principal de los términos, para leer sin salir de la pantalla. Los completos, de toda la web, están en public/terminos/index.html:
+ * si se cambia uno hay que mirar el otro.
+ */
 /** Términos y privacidad de la comunidad. Si cambia algo de fondo, subir TERMINOS_VERSION (shared/comunidad.ts): se vuelve a pedir que acepten. */
 /** Los de quien solo tiene cuenta (chat y mapa apagados). Si cambian de fondo, subir TERMINOS_CUENTA. */
 export const TERMINOS_SOLO_CUENTA: [string, string[]][] = [
-  ['Tu cuenta', ['Una cuenta por persona. No podés hacerte pasar por otra persona, por Nubento ni por un organismo oficial.', 'Si sos menor de edad, creala con permiso de tu mamá, tu papá o quien te cuida.', 'Podemos cerrar cuentas que no cumplan.']],
+  ['Tu cuenta', ['Una cuenta por persona. No podés hacerte pasar por otra persona, por Nubento ni por un organismo oficial.', 'Si tenés menos de 18, creala con permiso de tu mamá, tu papá o quien te cuida. Con menos de 13, la tiene que crear y manejar esa persona.', 'Podemos cerrar cuentas que no cumplan.']],
   ['Para qué sirve', [
     'Con cuenta podés dibujar y medir en el mapa, ver las nubes en 3D y guardar fotos y animaciones. Es gratis.',
     'El tiempo, los mapas, las alertas y los avisos se usan sin cuenta. Qué funciones la piden puede cambiar; las alertas oficiales van a seguir siendo para todos.',
@@ -14,7 +18,7 @@ export const TERMINOS_SOLO_CUENTA: [string, string[]][] = [
     'Usamos una cookie solo para que sigas con la sesión abierta. No vendemos ni compartimos tus datos.',
   ]],
   ['Si más adelante hay comunidad', ['No vas a quedar adentro sin saberlo: para usarla te vamos a pedir que aceptes sus propias condiciones.']],
-  ['Irte', ['Podés borrar tu cuenta cuando quieras desde esta misma pantalla. Se van tu nombre y tu foto.', 'El servicio es gratis y se ofrece como está: puede fallar, cambiar o cerrarse. Por dudas o para pedir tus datos: aalexandergonzalez5@gmail.com']],
+  ['Irte', ['Podés borrar tu cuenta cuando quieras desde esta misma pantalla. Se van tu nombre y tu foto.', 'Nubento puede fallar o cambiar, y no reemplaza los avisos oficiales. Por dudas o para pedir tus datos: aalexandergonzalez5@gmail.com']],
 ];
 export const TERMINOS: [string, string[]][] = [
   ['Quién puede entrar', ['Solo personas de 18 años o más. Al aceptar declarás que los tenés. Si nos enteramos de que una cuenta es de un menor, la cerramos.', 'Una cuenta por persona. No podés hacerte pasar por otra persona, por Nubento ni por un organismo oficial.']],
@@ -38,5 +42,5 @@ export const TERMINOS: [string, string[]][] = [
     'De cada denuncia queda una copia hasta 180 días, y de las cuentas con mensajes frenados o suspendidas, su huella y la cantidad (no el texto), aunque se borre la cuenta.',
     'Usamos una cookie solo para que sigas con la sesión abierta. No vendemos ni compartimos tus datos.',
   ]],
-  ['Irte', ['Podés borrar tu cuenta cuando quieras desde tu perfil. Se van tu nombre, tu foto, tus mensajes y tus charlas privadas enteras.', 'El servicio es gratis y se ofrece como está: puede fallar, cambiar o cerrarse. Por dudas o para pedir tus datos: aalexandergonzalez5@gmail.com']],
+  ['Irte', ['Podés borrar tu cuenta cuando quieras desde tu perfil. Se van tu nombre, tu foto, tus mensajes y tus charlas privadas enteras.', 'Nubento puede fallar o cambiar, y no reemplaza los avisos oficiales. Por dudas o para pedir tus datos: aalexandergonzalez5@gmail.com']],
 ];

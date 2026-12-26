@@ -16,4 +16,6 @@ Cuentas con el correo, gente en el mapa en tiempo real y chat. El registro está
 - **En vivo**: `/api/comunidad/vivo` es un flujo de eventos (SSE). Detrás de Caddy anda sin tocar nada.
 - **Probar en desarrollo**: `NUBENTO_CORREO=consola` muestra el código en la consola en vez de mandarlo (no funciona en producción).
 
+**Términos**: los completos, de toda la web, están en `public/terminos/index.html` (`/terminos/`); en la pantalla de la cuenta va lo principal (`src/comunidad/terminos.ts`). Si se empieza a guardar o mandar a otro lado un dato nuevo, hay que contarlo ahí. Un cambio de fondo se avisa en la web 15 días antes; al llegar la fecha se sube `TERMINOS_CUENTA` y quien tiene cuenta los acepta con un botón, sin otro código. Antes de cobrar hacen falta el botón de arrepentimiento y el de baja (Disposición 954/2025). Las cláusulas que no valen con consumidores están en la Disposición 377/2026: aceptar por solo navegar, cambiar el contrato sin límite, no responder por daños u obligar a reclamar en otro lugar.
+
 Los términos no los revisó un abogado, y la declaración de edad no reemplaza las leyes de cada país.

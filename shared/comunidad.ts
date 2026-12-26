@@ -1,7 +1,7 @@
 /** Comunidad de Nubento: cuentas, gente en el mapa y chat. Lo que comparten la página y el servidor. */
 export const TERMINOS_VERSION = 1;
 /** Términos de quien solo tiene cuenta, con el chat y el mapa apagados. Al prenderlos se piden los de arriba, con el «+18». */
-export const TERMINOS_CUENTA = 102;
+export const TERMINOS_CUENTA = 103;
 export const TEXTO_MAX = 500;
 /** Con tantos mensajes frenados por el filtro, no se puede escribir más ni usar la ubicación. */
 export const FALTAS_MAX = 10;
@@ -50,6 +50,8 @@ export interface Yo extends Persona {
   bloqueados: Persona[];
   /** Juntó demasiados mensajes frenados: puede leer, pero no escribir ni aparecer o ver gente en el mapa. */
   limitado: boolean;
+  /** Cambiaron los términos y todavía no aceptó los nuevos (solo cuentas). */
+  nuevos?: true;
 }
 export interface EnMapa extends Persona {
   lat: number;

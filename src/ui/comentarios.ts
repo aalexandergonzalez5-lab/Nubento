@@ -27,7 +27,7 @@ export function showComentarios(donde: string) {
       ${msg ? `<p class="wmsg">${esc(msg)}</p>` : ''}
       <button type="button" class="wbtn" data-c="send" ${busy ? 'disabled' : ''}>${busy ? 'Enviando…' : 'Enviar'}</button>
       <button type="button" class="wlink" data-c="close">Cancelar</button>
-      <p class="wsmall">No guardamos tu ubicación ni tu IP. Solo lo que escribas acá.</p>
+      <p class="wsmall">No guardamos tu ubicación ni tu IP: solo lo que escribas, si es celu o compu y la sección. <a href="/terminos/#datos" target="_blank" rel="noopener">Cómo cuidamos tus datos</a>.</p>
     </div>`;
   };
   host.addEventListener('click', async (e) => {

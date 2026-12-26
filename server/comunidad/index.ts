@@ -324,14 +324,15 @@ export function createComunidad(o: OpcionesComunidad) {
     hacer('INSERT INTO sesiones(h, uid, vence) VALUES(?,?,?)', hash(token), u.id, now() + SESION_DIAS * DIA);
     return json({ yo: yo(u) }, 200, { 'set-cookie': cookie(token, SESION_DIAS * 86_400) });
   }
-  const yo = (u: Fila): Yo => ({ ...persona(u), nombre: u.nombre ?? '', region: u.region, limitado: limitado(u), bloqueados: todos<{ id: string; nombre: string; fotov: number }>('SELECT u.id, u.nombre, u.fotov FROM bloqueos b JOIN usuarios u ON u.id=b.otro WHERE b.uid=?', u.id).map(persona) });
+  const aceptados = (id: string) => uno<{ terminos: number }>('SELECT terminos FROM usuarios WHERE id=?', id)?.terminos;
+  const yo = (u: Fila): Yo => ({ ...persona(u), ...(!social && aceptados(u.id) !== TERMINOS_CUENTA ? { nuevos: true as const } : {}), nombre: u.nombre ?? '', region: u.region, limitado: limitado(u), bloqueados: todos<{ id: string; nombre: string; fotov: number }>('SELECT u.id, u.nombre, u.fotov FROM bloqueos b JOIN usuarios u ON u.id=b.otro WHERE b.uid=?', u.id).map(persona) });
   function sesion(req: Request): { u: Fila; h: string } | null {
     const v = new RegExp(`(?:^|;\\s*)${COOKIE}=([\\w-]{20,})`).exec(req.headers.get('cookie') ?? '')?.[1];
     if (!v) return null;
     const h = hash(v), s = uno<{ uid: string }>('SELECT uid FROM sesiones WHERE h=? AND vence>?', h, now());
     const u = s && usuario(s.uid);
     // Con la comunidad prendida, quien solo aceptó tener cuenta vuelve a entrar y acepta el resto.
-    if (u && social && uno<{ terminos: number }>('SELECT terminos FROM usuarios WHERE id=?', u.id)?.terminos !== TERMINOS_VERSION) return null;
+    if (u && social && aceptados(u.id) !== TERMINOS_VERSION) return null;
     return u && !vetado(u.mail) ? { u, h } : null;
   }
 
@@ -401,6 +402,12 @@ export function createComunidad(o: OpcionesComunidad) {
       apagar(u.id);
       cortar((c) => c.sesion === s.h);
       return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
+    }
+    if (req.method === 'POST' && que === 'aceptar-terminos') {
+      const v = aceptado(b);
+      if (!v) return mal('Para seguir hay que aceptar los términos.', 403);
+      hacer('UPDATE usuarios SET terminos=?, acepto=? WHERE id=?', v, now(), u.id);
+      return json({ yo: yo(usuario(u.id)!) });
     }
     if (req.method === 'POST' && que === 'borrar-cuenta') {
       borrarCuenta(u.id);

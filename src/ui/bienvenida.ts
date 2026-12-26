@@ -80,7 +80,7 @@ export function showBienvenida(host: HTMLElement, ctx: BienvenidaCtx) {
       }
       <input class="wq" type="search" placeholder="Ej.: Rosario, Montevideo, Temuco" value="${esc(q)}" autocomplete="off" aria-label="${ver ? 'Localidad' : 'Tu localidad'}">
       <div class="wsr">${found()}</div>
-      <p class="wsmall">${ver ? 'También podés tocar cualquier punto del mapa.' : 'Tu ubicación se usa redondeada a ~1 km y solo en el servidor de Nubento.'} Lo que escribís se busca en el servidor de Nubento. Localidades: INDEC y GeoNames.</p>
+      <p class="wsmall">${ver ? 'También podés tocar cualquier punto del mapa.' : 'Tu ubicación se usa redondeada a ~1 km y solo en el servidor de Nubento.'} Lo que escribís se busca en el servidor de Nubento. Localidades: INDEC y GeoNames. <a href="/terminos/#datos" target="_blank" rel="noopener">Cómo cuidamos tus datos</a>.</p>
       <button type="button" class="wlink" data-w="skip">${solo ? 'Cancelar' : 'Ahora no'}</button>
       ${dots()}`;
     const canPush = ctx.push === 'si';
