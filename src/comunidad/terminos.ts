@@ -2,6 +2,12 @@
 /** Los de quien solo tiene cuenta (chat y mapa apagados). Si cambian de fondo, subir TERMINOS_CUENTA. */
 export const TERMINOS_SOLO_CUENTA: [string, string[]][] = [
   ['Tu cuenta', ['Una cuenta por persona. No podés hacerte pasar por otra persona, por Nubento ni por un organismo oficial.', 'Si sos menor de edad, creala con permiso de tu mamá, tu papá o quien te cuida.', 'Podemos cerrar cuentas que no cumplan.']],
+  ['Para qué sirve', [
+    'Con cuenta podés dibujar y medir en el mapa, ver las nubes en 3D y guardar fotos y animaciones. Es gratis.',
+    'El tiempo, los mapas, las alertas y los avisos se usan sin cuenta. Qué funciones la piden puede cambiar; las alertas oficiales van a seguir siendo para todos.',
+    'Las fotos y animaciones que guardes las podés compartir. No borres la marca de Nubento ni los créditos de las fuentes.',
+    'No subas fotos de otras personas sin su permiso ni contenido sexual, violento o ilegal.',
+  ]],
   ['Qué guardamos', [
     'Tu nombre y, si querés, tu foto. Nadie más los ve.',
     'Tu correo no lo guardamos: queda una huella que sirve para reconocer tu cuenta, no para escribirte. El código lo manda Brevo, una empresa de envío de correos, que sí recibe tu dirección.',

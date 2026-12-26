@@ -1,5 +1,5 @@
 /* Comunidad: pantalla completa en el celu, columna a la derecha en la compu. */
-.com { position: fixed; inset: 0; z-index: 9; background: rgb(7 15 40 / .5); }
+.com { position: fixed; inset: 0; z-index: 65; background: rgb(7 15 40 / .5); }
 .com[hidden], .com [hidden], .com-ctrl [hidden] { display: none !important; }
 .com-in { display: flex; flex-direction: column; height: 100%; background: var(--suelo); color: var(--fg); }
 .com header { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: calc(8px + env(safe-area-inset-top)) 14px 8px; background: var(--bg); border-bottom: 1px solid var(--border); }
@@ -38,6 +38,14 @@
 .com-foto input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .com-foto small { margin-top: 6px; text-align: center; }
 .com-foto label:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+.com-rec { max-width: 340px; margin: 0 auto; }
+.com-marco { position: relative; overflow: hidden; border-radius: 18px; background: var(--bg-2); }
+.com-marco canvas { display: block; width: 100%; aspect-ratio: 1; touch-action: none; cursor: grab; }
+.com-marco canvas:active { cursor: grabbing; }
+/* Lo que queda afuera del círculo se ve más oscuro. */
+.com-marco::after { content: ''; position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 200px rgb(7 15 40 / .55), inset 0 0 0 2px #fff; pointer-events: none; }
+.com-rec label { display: block; margin-top: 14px; font-size: 14.5px; font-weight: 600; }
+.com-rec input { min-height: 40px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
 .com-sec { margin: 22px 0 6px; font-size: 14px; font-weight: 600; color: var(--muted); }
 .com-fila { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg); text-align: left; }
 button.com-fila { cursor: pointer; }

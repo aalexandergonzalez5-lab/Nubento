@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createComunidad, nombreOk } from '../comunidad/index.ts';
 import { armarCorreo, correoDelEntorno } from '../comunidad/correo.ts';
-import { regionDe } from '../../shared/comunidad.ts';
+import { regionDe, TERMINOS_CUENTA } from '../../shared/comunidad.ts';
 import { placeAt } from '../geo/zonas.ts';
 
 type C = NonNullable<ReturnType<typeof createComunidad>>;
@@ -215,7 +215,7 @@ test('comunidad: correo por Brevo, sin filtrar la dirección si falla; apagada s
 test('solo cuentas: se entra sin «+18», y chat, mapa y privados no existen; al prender la comunidad hay que aceptarla', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'nb-cuenta-'));
   try {
-    const m = armar(dir, false), mail = 'ana@ejemplo.com', ok = { mail, acepto: true, terminos: 101 };
+    const m = armar(dir, false), mail = 'ana@ejemplo.com', ok = { mail, acepto: true, terminos: TERMINOS_CUENTA };
     assert.equal((await pedir(m.c, 'codigo', '', { ...ok, acepto: false })).status, 403);
     await pedir(m.c, 'codigo', '', ok);
     const r = await pedir(m.c, 'entrar', '', { ...ok, codigo: m.correos[mail] }), cookie = r.headers.get('set-cookie')!.split(';')[0];

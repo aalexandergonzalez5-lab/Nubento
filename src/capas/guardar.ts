@@ -5,6 +5,8 @@ import { pasoDe } from '../../shared/historia.ts';
 import { RR_HISTORY } from '../../shared/lluvia.ts';
 import { ICO, resultado, trazo, ventana } from '../ui/salida.ts';
 
+import { conCuenta } from '../registro.ts';
+
 export interface Guardado {
   src: CaptureSource;
   link(): string;
@@ -109,6 +111,7 @@ export function abrirGuardado(G: Guardado, animacion = false) {
     v.el.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
   }
   async function hacer() {
+    if (!(await conCuenta('guardar'))) return;
     v.ocupada(true);
     v.alCerrar = () => (corte.cancelado = true);
     v.el.onclick = null;

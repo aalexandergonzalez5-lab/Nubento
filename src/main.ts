@@ -19,6 +19,7 @@ import { nubiSvg } from './asistente/personaje.ts';
 import { NOMBRE, iconoSvg } from './warnings/iconos.ts';
 import { LAPIZ } from './dibujo/icono.ts';
 import type { ModoAnalisis } from './dibujo/modo.ts';
+import { conCuenta, ponerRegistro } from './registro.ts';
 import { FENOMENOS, fenomenoDe, type Fenomeno } from './warnings/fenomeno.ts';
 import { pollWarnings } from './warnings/api.ts';
 import { renderPanel, renderTabs, type PanelTab, type PointInfo } from './ui/panel.ts';
@@ -796,6 +797,7 @@ async function cargarAnalisis() {
   return analisis;
 }
 async function analizar() {
+  if (!analisis?.hay && !(await conCuenta('analisis'))) return;
   uso('analisis');
   cerrarEstacion();
   abrirVer(false);
@@ -1634,6 +1636,7 @@ inicio = new Inicio($('inicio'), {
 });
 /** El cielo en 3D: se baja recién al abrirlo. */
 async function abrir3D(a: Omit<import('./tresd/tresd.ts').Abrir, 'yo'>) {
+  if (!(await conCuenta('tresd'))) return;
   uso('tresd');
   try {
     (await import('./tresd/tresd.ts')).abrirTresD({ ...a, yo: state.user });
@@ -1654,6 +1657,7 @@ void fetch('/api/comunidad/estado')
     const pintar = () => comunidad && inicio?.comunidad(comunidad.yo ? { nombre: comunidad.yo.nombre, sinLeer: comunidad.sinLeer, enVivo: comunidad.enVivo } : null, comunidad.social);
     comunidad = new Comunidad({ user: () => state.user, verEn: (p) => irAlMapa(() => map.easeTo({ center: [p.lon, p.lat], zoom: Math.max(map.getZoom(), 11), duration: 600 })), cambio: pintar }, e);
     pintar();
+    ponerRegistro((f) => comunidad!.pedir(f));
     if (mapReady) comunidad.enMapa(map, ml);
   })
   .catch(() => {});
